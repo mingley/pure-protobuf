@@ -1,0 +1,362 @@
+use super::*;
+use gm2::GoogleMessage2 as Grouped;
+use gm12::GoogleMessage1 as Old;
+use gm13::GoogleMessage1 as New;
+use grpc::load_balancer_stats_response::RpcsByPeer;
+
+fn compare<T: Default + ClearAndParse + Serialize + UpbGetMessagePtr>(wire: &[u8]) -> Option<bool> {
+    let mut eager = T::default();
+    let normal = eager.merge_from_bytes(wire);
+    let direct = T::parse(wire);
+    assert_eq!(
+        direct.is_ok(),
+        normal.is_ok(),
+        "{} accepted {:?} differently",
+        std::any::type_name::<T>(),
+        wire
+    );
+    let direct = direct.ok()?;
+    let was_pending = pending(&direct);
+    let expected = eager.serialize().unwrap();
+    if was_pending {
+        assert_eq!(
+            wire,
+            expected,
+            "noncanonical pending {}",
+            std::any::type_name::<T>()
+        );
+    }
+    exact(&direct, &expected);
+    let _ = direct.get_ptr(Private);
+    exact(&direct, &expected);
+    Some(was_pending)
+}
+fn vint(mut n: u64) -> Vec<u8> {
+    let mut v = Vec::new();
+    while n >= 128 {
+        v.push((n as u8) | 128);
+        n >>= 7;
+    }
+    v.push(n as u8);
+    v
+}
+fn scalar(n: u32, v: u64) -> Vec<u8> {
+    [vint(u64::from(n) << 3), vint(v)].concat()
+}
+fn len(n: u32, b: &[u8]) -> Vec<u8> {
+    [
+        vint((u64::from(n) << 3) + 2),
+        vint(b.len() as u64),
+        b.to_vec(),
+    ]
+    .concat()
+}
+fn fixed(n: u32, b: &[u8]) -> Vec<u8> {
+    [
+        vint((u64::from(n) << 3) + if b.len() == 4 { 5 } else { 1 }),
+        b.to_vec(),
+    ]
+    .concat()
+}
+#[test]
+fn official_corpus() {
+    for size in ["tiny", "typical"] {
+        let ge = |name: &str| {
+            std::fs::read(format!(
+                "../corpora/payloads/google-messages/{name}/{size}.bin"
+            ))
+            .unwrap()
+        };
+        compare::<Old>(&ge("gm1_proto2")).unwrap();
+        compare::<New>(&ge("gm1_proto3")).unwrap();
+        compare::<Grouped>(&ge("gm2")).unwrap();
+    }
+}
+
+#[test]
+fn required_defaults_and_replacement() {
+    for missing in [
+        &[][..],
+        &[10, 0],
+        &[16, 0, 24, 0],
+        &[10, 0, 16, 0, 16, 0],
+        &[10, 0, 24, 0, 24, 0],
+    ] {
+        assert_eq!(compare::<Old>(missing), None);
+    }
+    for value in [b"".as_slice(), b"abc", b"\xff"] {
+        let mut wire = [field(10, value), scalar(2, 0), scalar(3, 0)].concat();
+        assert_eq!(compare::<Old>(&wire), Some(true));
+        let mut msg = Old::parse(&wire).unwrap();
+        assert!(msg.has_field1());
+        assert_eq!(msg.field1_opt().unwrap().as_bytes(), value);
+        assert_eq!(msg.field129().as_bytes(), b"xxxxxxxxxxxxxxxxxxxxx");
+        assert!(msg.field129_opt().is_none());
+        assert!(pending(&msg));
+        msg.clear_field1();
+        assert!(!msg.has_field1());
+        let mut tree = Old::new();
+        tree.merge_from_bytes(&wire).unwrap();
+        tree.clear_field1();
+        assert_eq!(msg.serialize().ok(), tree.serialize().ok());
+        msg.set_field1("ok");
+        wire = [field(10, b"ok"), scalar(2, 0), scalar(3, 0)].concat();
+        exact(&msg, &wire);
+        msg.set_field129("");
+        wire.extend(len(129, b""));
+        exact(&msg, &wire);
+        let mut msg = Old::parse(&wire).unwrap();
+        assert_eq!(msg.field129_opt().unwrap().as_bytes(), b"");
+        msg.clear_field129();
+        assert_eq!(msg.field129().as_bytes(), b"xxxxxxxxxxxxxxxxxxxxx");
+    }
+}
+
+#[test]
+fn sorted_nested_and_sparse_fields() {
+    let mut msg = Old::new();
+    msg.set_field1("ok");
+    msg.set_field2(-1);
+    msg.set_field3(0);
+    msg.set_field4("x");
+    msg.set_field7("y");
+    msg.set_field9("z");
+    msg.field15_mut().set_field15("child");
+    msg.set_field18("here");
+    msg.set_field129("sparse");
+    let bytes = msg.serialize().unwrap();
+    assert_eq!(compare::<Old>(&bytes), Some(true));
+    let mut read = Old::parse(&bytes).unwrap();
+    assert!(read.has_field15());
+    let child = read.field15_opt().unwrap();
+    let text = child.field15();
+    assert_eq!(text.as_bytes(), b"child");
+    assert_eq!(read.field18().as_bytes(), b"here");
+    assert!(pending(&read));
+    assert_eq!(read.field129().as_bytes(), b"sparse");
+    assert_eq!(text.as_bytes(), b"child");
+    read.field15_mut().set_field15("updated");
+    assert_eq!(read.field15().field15().as_bytes(), b"updated");
+    read.clear_field15();
+    assert!(!read.has_field15());
+    assert!(!read.field15().has_field15());
+    let duplicate = [bytes.clone(), bytes.clone()].concat();
+    assert_eq!(compare::<Old>(&duplicate), Some(false));
+}
+
+#[test]
+fn scalar_widths_defaults_packing() {
+    let vals = [
+        0,
+        1,
+        2,
+        127,
+        128,
+        129,
+        16383,
+        16384,
+        (1 << 28) - 1,
+        1 << 28,
+        i32::MAX as u64,
+        1 << 31,
+        u32::MAX as u64,
+        1 << 32,
+        1 << 56,
+        1 << 63,
+        i32::MIN as u64,
+        (-2i32) as u64,
+        (-1i32) as u64,
+    ];
+    for v in vals {
+        for n in [2, 22, 30, 280] {
+            let wire = scalar(n, v);
+            compare::<New>(&wire).unwrap();
+            let mut padded = wire;
+            *padded.last_mut().unwrap() |= 128;
+            padded.push(0);
+            if padded.len() <= 10 {
+                assert_eq!(compare::<New>(&padded), Some(false));
+            }
+        }
+        let fixed64 = fixed(5, &v.to_le_bytes());
+        assert_eq!(compare::<New>(&fixed64), Some(false));
+        let packed = len(5, &v.to_le_bytes());
+        assert_eq!(compare::<New>(&packed), Some(true));
+        assert_eq!(compare::<New>(&packed.repeat(2)), Some(false));
+        let both = [fixed64, packed].concat();
+        assert_eq!(compare::<New>(&both), Some(false));
+        let mut old = vec![10, 0, 16, 1, 24, 0];
+        old.extend(&both);
+        compare::<Old>(&old).unwrap();
+    }
+    assert_eq!(compare::<New>(&len(5, &[])), Some(false));
+    for v in [
+        0u32,
+        1,
+        (-0.0f32).to_bits(),
+        f32::INFINITY.to_bits(),
+        f32::NAN.to_bits(),
+        0xff90_abcd,
+    ] {
+        let wire = fixed(25, &v.to_le_bytes());
+        assert_eq!(compare::<Grouped>(&wire), Some(true));
+    }
+}
+
+#[test]
+fn groups_and_required_children() {
+    let begin = vec![83];
+    let end = vec![84];
+    let mut group = [
+        begin.clone(),
+        fixed(11, &1.0f32.to_le_bytes()),
+        scalar(15, 42),
+        end.clone(),
+    ]
+    .concat();
+    assert_eq!(compare::<Grouped>(&group.repeat(3)), Some(true));
+    let mut parent = Grouped::parse(&group.repeat(3)).unwrap();
+    let original = parent.clone();
+    assert_eq!(parent.group1().get(1).unwrap().field15(), 42);
+    parent.group1_mut().get_mut(1).unwrap().set_field15(43);
+    assert_eq!(parent.group1().get(1).unwrap().field15(), 43);
+    assert_eq!(original.group1().get(1).unwrap().field15(), 42);
+    let invalid = [begin, scalar(15, 42), end].concat();
+    assert_eq!(compare::<Grouped>(&invalid), None);
+    group.extend(&invalid);
+    assert_eq!(compare::<Grouped>(&group), None);
+}
+
+#[test]
+fn maps_preserve_values_and_order() {
+    for keys in [
+        "a",
+        "abc",
+        "cba",
+        "aab",
+        "aba",
+        "acb",
+        "acbd",
+        "abcdefghijklmno",
+        "onmlkjihgfedcba",
+    ] {
+        let mut wire = vec![];
+        for (i, key) in keys.bytes().enumerate() {
+            let entry = [len(1, &[key]), scalar(2, i as u64 + 1)].concat();
+            wire.extend(len(1, &entry));
+        }
+        compare::<RpcsByPeer>(&wire).unwrap();
+        let mut parsed = RpcsByPeer::parse(&wire).unwrap();
+        for (i, key) in keys.char_indices().rev() {
+            let s = key.to_string();
+            assert_eq!(
+                parsed.rpcs_by_peer().get(s.as_str()),
+                Some((keys.rfind(key).unwrap() + 1) as i32)
+            );
+            if i == 0 {
+                parsed.rpcs_by_peer_mut().insert(s.as_str(), 44);
+            }
+        }
+    }
+    for entry in [
+        vec![],
+        vec![10, 0],
+        vec![16, 0],
+        vec![10, 0, 16, 0],
+        vec![16, 0, 10, 0],
+        vec![10, 1, 65, 10, 1, 66, 16, 0],
+    ] {
+        compare::<RpcsByPeer>(&len(1, &entry)).unwrap();
+    }
+}
+
+#[test]
+fn variable_views_original_copy_and_mutation() {
+    for n in [1, 2, 3, 4, 8, 40, 1024] {
+        for tag in [10, 18] {
+            let mut wire = Vec::new();
+            let mut items = Vec::new();
+            for i in 0..n {
+                let w = [0, 1, 2, 31, 127, 128, 252, 300][i % 8];
+                let mut payload = vec![b'a' + (i % 26) as u8; w];
+                if tag == 18 && w >= 2 {
+                    payload[..2].copy_from_slice("λ".as_bytes());
+                }
+                if tag == 10 && w >= 1 {
+                    payload[0] = 0xff;
+                }
+                wire.extend(field(tag, &payload));
+                items.push(payload);
+            }
+            assert_eq!(compare::<Batch>(&wire), Some(true));
+            let mut source = Batch::parse(&wire).unwrap();
+            let mut dest = Batch::new();
+            if tag == 10 {
+                let view = source.values();
+                assert_eq!(view.get(usize::MAX), None);
+                assert_eq!(view.len(), n);
+                assert!(view.iter().eq(items.iter().map(Vec::as_slice)));
+                assert!(view.iter().eq(source.as_view().values()));
+                dest.set_values(view);
+                source.values_mut().set(n - 1, b"new".as_slice());
+            } else {
+                let view = source.labels();
+                assert_eq!(view.get(usize::MAX), None);
+                assert_eq!(view.len(), n);
+                assert!(
+                    view.iter()
+                        .map(|p| p.as_bytes())
+                        .eq(items.iter().map(Vec::as_slice))
+                );
+                assert!(view.iter().eq(source.as_view().labels()));
+                dest.set_labels(view);
+                source.labels_mut().set(n - 1, "new");
+            }
+            drop(source);
+            exact(&dest, &wire);
+        }
+    }
+    for wire in [
+        vec![10, 0, 18, 0, 10, 0, 18, 0],
+        vec![10, 1, 0, 10, 1, 2, 10, 0, 10, 2, 1, 2, 26, 1, 3],
+        vec![10, 1, 1, 10, 1, 2, 10, 1, 3, 10, 129, 0, 4],
+        vec![10, 1, 1, 10, 1, 2, 10, 1, 3, 138, 0, 1, 4],
+        vec![10, 0, 26, 1, 7, 26, 0],
+    ] {
+        assert_eq!(compare::<Batch>(&wire), Some(false));
+    }
+}
+
+#[test]
+fn equality_with_different_map_orders_uses_semantic_comparison() {
+    let entry = |key, value| len(1, &[len(1, &[key]), scalar(2, value)].concat());
+    let a = entry(b'a', 1);
+    let b = entry(b'b', 2);
+    let first = RpcsByPeer::parse(&[&a[..], &b].concat()).unwrap();
+    let second = RpcsByPeer::parse(&[&b[..], &a].concat()).unwrap();
+    let changed = RpcsByPeer::parse(&[&a[..], &entry(b'b', 3)].concat()).unwrap();
+    assert!(pending(&first) && pending(&second) && pending(&changed));
+    assert!(protobuf::message_eq(
+        &first.as_view(),
+        &first.clone().as_view()
+    ));
+    assert!(pending(&first));
+    assert!(protobuf::message_eq(&first.as_view(), &second.as_view()));
+    assert!(!protobuf::message_eq(&first.as_view(), &changed.as_view()));
+}
+
+#[test]
+fn a_short_run_cannot_forward_padded_headers() {
+    let expected = [10, 1, 1, 10, 2, 2, 3];
+    for wire in [
+        &[138, 0, 1, 1, 10, 2, 2, 3][..],
+        &[10, 129, 0, 1, 10, 2, 2, 3],
+        &[10, 1, 1, 138, 0, 2, 2, 3],
+        &[10, 1, 1, 10, 130, 0, 2, 3],
+    ] {
+        let value = Batch::parse(wire).unwrap();
+        assert!(!pending(&value));
+        exact(&value, &expected);
+        assert!(value.values().iter().eq([&[1][..], &[2, 3]]));
+    }
+}

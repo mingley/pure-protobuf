@@ -5,6 +5,9 @@
     reason = "null MiniTable/MessagePtr is a rust_out kernel invariant, not a user Result"
 )]
 
+mod owned;
+pub use owned::{ChildMutPtr, MessageMutInner, MessageViewInner, OwnedMessageInner};
+
 use super::byte_run::ArrayItems;
 use crate::internal::{Private, SealedInternal};
 use crate::message::{Clear, CopyFrom};
@@ -20,7 +23,6 @@ use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 use std::slice;
 use std::sync::Arc;
-use std::sync::OnceLock;
 
 use super::arena::EMPTY_BYTES;
 #[cfg(test)]
@@ -309,8 +311,8 @@ impl DerefMut for FieldSlots {
     }
 }
 
-// Only long singular values need an owner. Index them by field slot,
-// so replacements release old values and sparse tables stay sparse.
+// Long singular values from one verified message can share a detached
+// frame. Eager parsing and subsequent writes own each long value separately.
 #[derive(Clone, Debug, Default)]
 pub enum StringOwners {
     #[default]
@@ -318,6 +320,13 @@ pub enum StringOwners {
     One(u32, Arc<[u8]>),
     Few(Vec<(u32, Arc<[u8]>)>),
     Many(BTreeMap<u32, Arc<[u8]>>),
+    // Initial verified fields share one immutable allocation per message.
+    // A later write can own a replacement independently of live windows.
+    Shared {
+        bytes: Arc<[u8]>,
+        live: u32,
+        writes: Option<Box<Self>>,
+    },
 }
 
 impl StringOwners {
@@ -327,6 +336,9 @@ impl StringOwners {
             Self::One(_, _) => 1,
             Self::Few(values) => values.len(),
             Self::Many(values) => values.len(),
+            Self::Shared { live, writes, .. } => {
+                *live as usize + writes.as_deref().map_or(0, Self::len)
+            }
         }
     }
 
@@ -336,6 +348,46 @@ impl StringOwners {
 
     pub fn clear(&mut self) {
         *self = Self::Empty;
+    }
+
+    // The owner identifies the detached frame. The index addresses the
+    // canonical LEN prefix. No pointer into the frame is retained.
+    pub(super) fn window(
+        &mut self,
+        bytes: &Arc<[u8]>,
+        encoded: &[u8],
+        len: usize,
+    ) -> Option<FieldKind> {
+        // Inline values need no owner. Larger values keep at most a 1 KiB
+        // frame or a frame for which they occupy at least a quarter.
+        if len <= INLINE_BYTES || (bytes.len() > 1024 && len.saturating_mul(4) < bytes.len()) {
+            return None;
+        }
+        let owner = bytes.as_ptr().addr();
+        let offset = encoded.as_ptr().addr().checked_sub(owner)?;
+        bytes.get(offset..)?.get(..encoded.len())?;
+        let index = u32::try_from(offset).ok()?;
+        match self {
+            Self::Shared {
+                bytes: source,
+                live,
+                ..
+            } => {
+                if !Arc::ptr_eq(bytes, source) {
+                    return None;
+                }
+                *live += 1;
+            }
+            _ => {
+                let writes = (!self.is_empty()).then(|| Box::new(std::mem::take(self)));
+                *self = Self::Shared {
+                    bytes: Arc::clone(bytes),
+                    live: 1,
+                    writes,
+                };
+            }
+        }
+        Some(FieldKind::ByteIndex { owner, index })
     }
 
     fn insert(&mut self, index: u32, value: Arc<[u8]>) -> FieldKind {
@@ -366,11 +418,42 @@ impl StringOwners {
                 Self::Many(values)
             }
             Self::Empty | Self::One(..) => Self::One(index, value),
+            Self::Shared {
+                bytes,
+                live,
+                mut writes,
+            } => {
+                writes.get_or_insert_default().insert(index, value);
+                Self::Shared {
+                    bytes,
+                    live,
+                    writes,
+                }
+            }
         };
         FieldKind::ByteIndex { owner, index }
     }
 
-    fn remove(&mut self, index: u32) {
+    fn remove(&mut self, index: u32, owner: usize, replaced: bool) {
+        if let Self::Shared {
+            bytes,
+            live,
+            writes,
+        } = self
+        {
+            if owner == bytes.as_ptr().addr() {
+                *live -= 1;
+                if *live == 0 {
+                    *self = writes.take().map_or(Self::Empty, |values| *values);
+                }
+            } else if let Some(writes) = writes {
+                writes.remove(index, owner, replaced);
+            }
+            return;
+        }
+        if replaced {
+            return;
+        }
         match self {
             Self::One(i, _) if *i == index => self.clear(),
             Self::Few(v) => {
@@ -401,8 +484,18 @@ impl MsgData {
         self.unknown.clear();
     }
 
-    pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&Arc<[u8]>> {
-        let value = match &self.strs {
+    pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&[u8]> {
+        let values = match &self.strs {
+            StringOwners::Shared { bytes, writes, .. } => {
+                if owner == bytes.as_ptr().addr() {
+                    let encoded = bytes.get(index as usize..)?;
+                    return crate::wire::read_len_bytes(encoded, &mut 0).ok();
+                }
+                writes.as_deref()?
+            }
+            other => other,
+        };
+        let value = match values {
             StringOwners::One(i, value) if *i == index => value,
             StringOwners::Few(v) => &v.iter().find(|(i, _)| *i == index)?.1,
             StringOwners::Many(values) => values.get(&index)?,
@@ -413,11 +506,14 @@ impl MsgData {
 
     #[inline]
     fn assign(&mut self, index: usize, value: FieldKind) {
-        // Long-to-long writes already replaced the owner in insert().
-        if matches!(self.slots[index], FieldKind::ByteIndex { .. })
-            && !matches!(value, FieldKind::ByteIndex { .. })
-        {
-            self.strs.remove(index as u32);
+        // insert() already replaced an ordinary long value. A window
+        // still needs to release its reference to the original frame.
+        if let FieldKind::ByteIndex { owner, .. } = self.slots[index] {
+            self.strs.remove(
+                index as u32,
+                owner,
+                matches!(value, FieldKind::ByteIndex { .. }),
+            );
         }
         self.slots[index] = value;
     }
@@ -425,7 +521,7 @@ impl MsgData {
     #[inline]
     pub(super) fn string_bytes<'a>(&'a self, slot: &'a FieldKind) -> Option<&'a [u8]> {
         match slot {
-            FieldKind::ByteIndex { owner, index } => Some(self.indexed(*owner, *index)?),
+            FieldKind::ByteIndex { owner, index } => self.indexed(*owner, *index),
             _ => slot.string_bytes(),
         }
     }
@@ -874,182 +970,6 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
         }
         d.strs = strings;
         d.slots = slots;
-    }
-}
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct OwnedMessageInner<T> {
-    ptr: MessagePtr<T>,
-    arena: Arena,
-}
-
-impl<T: AssociatedMiniTable> Default for OwnedMessageInner<T> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
-    pub fn new() -> Self {
-        let (arena, raw) = Arena::with_message(T::mini_table());
-        let ptr = MessagePtr {
-            raw,
-            _phantom: PhantomData,
-        };
-        Self { ptr, arena }
-    }
-
-    /// Clear an owned root before a replacement parse. Child allocations
-    /// stay alive until arena drop, even after their slots have been cleared.
-    #[doc(hidden)]
-    pub fn reset_for_parse(&mut self) {
-        if self.arena.has_child_allocations() {
-            *self = Self::new();
-        } else {
-            self.ptr.data_mut().clear();
-        }
-    }
-
-    pub fn ptr_mut(&mut self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn ptr(&self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn raw(&self) -> RawMessage {
-        self.ptr.raw()
-    }
-    pub fn arena(&mut self) -> &Arena {
-        &self.arena
-    }
-}
-
-/// A child prepared by the generated mutable accessor. A general
-/// [`MessagePtr`] may be shared or no longer live.
-#[repr(transparent)]
-pub struct ChildMutPtr<T>(MessagePtr<T>);
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct MessageMutInner<'msg, T> {
-    pub(super) ptr: MessagePtr<T>,
-    pub(super) arena: &'msg Arena,
-}
-
-impl<'msg, T> MessageMutInner<'msg, T> {
-    pub fn mut_of_owned(msg: &'msg mut OwnedMessageInner<T>) -> Self {
-        Self {
-            ptr: msg.ptr,
-            arena: &msg.arena,
-        }
-    }
-    pub fn from_parent<ParentT>(
-        parent_msg: MessageMutInner<'msg, ParentT>,
-        child: ChildMutPtr<T>,
-    ) -> Self {
-        Self {
-            ptr: child.0,
-            arena: parent_msg.arena,
-        }
-    }
-
-    /// # Safety
-    /// `ptr` must point to a live message of type `T` in `arena`. The caller
-    /// must have exclusive access to the message for all of `'msg` and must
-    /// prevent concurrent mutation of the arena.
-    pub unsafe fn wrap(ptr: MessagePtr<T>, arena: &'msg Arena) -> Self {
-        Self { ptr, arena }
-    }
-    pub fn ptr_mut(&mut self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn ptr(&self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn raw(&self) -> RawMessage {
-        self.ptr.raw()
-    }
-    pub fn arena(&self) -> &Arena {
-        self.arena
-    }
-    pub fn as_view(&self) -> MessageViewInner<'_, T> {
-        MessageViewInner {
-            ptr: self.ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn into_view(self) -> MessageViewInner<'msg, T> {
-        MessageViewInner {
-            ptr: self.ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn reborrow(&mut self) -> MessageMutInner<'_, T> {
-        Self {
-            ptr: self.ptr,
-            arena: self.arena,
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct MessageViewInner<'msg, T> {
-    pub(crate) ptr: MessagePtr<T>,
-    pub(crate) _phantom: PhantomData<&'msg ()>,
-}
-
-impl<T> Copy for MessageViewInner<'_, T> {}
-impl<T> Clone for MessageViewInner<'_, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<'msg, T> MessageViewInner<'msg, T> {
-    pub unsafe fn wrap(ptr: MessagePtr<T>) -> Self {
-        Self {
-            ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn view_of_owned(owned: &'msg OwnedMessageInner<T>) -> Self {
-        Self {
-            ptr: owned.ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn ptr(&self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn raw(&self) -> RawMessage {
-        self.ptr.raw()
-    }
-}
-
-struct EmptyMsg(MsgData);
-unsafe impl Sync for EmptyMsg {}
-unsafe impl Send for EmptyMsg {}
-
-impl<T: AssociatedMiniTable> Default for MessageViewInner<'static, T> {
-    fn default() -> Self {
-        static EMPTY: OnceLock<EmptyMsg> = OnceLock::new();
-        let raw = EMPTY.get_or_init(|| {
-            EmptyMsg(MsgData {
-                slots: Vec::new().into(),
-                strs: Default::default(),
-                unknown: UnknownFields::default(),
-                mt: MiniTablePtr::dangling(),
-            })
-        });
-        MessageViewInner {
-            ptr: MessagePtr {
-                raw: (&raw.0 as *const MsgData as *mut MsgData),
-                _phantom: PhantomData,
-            },
-            _phantom: PhantomData,
-        }
     }
 }
 

@@ -131,9 +131,25 @@ A string extension can look like unknown bytes to the parser. For example,
 [conformance suite](#protobuf-conformance-by-rust-backend). [C upb](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-google-conformance-20261207/controls.csv) also needs an extension
 registry to reject it.
 
-Enable the runtime feature `rust-out-extensions`. Register each verified
-string extension, including repeated ones, for the exact generated host
-type. Install the registry once before parsing or starting workers.
+Enable `rust-out-extensions` on the runtime. To derive checks at build
+time, also pass `--include_imports`, `--descriptor_set_out` and
+`out_dir.join("schema.pb")` to protoc. Include the files declaring your extensions.
+In [the build script above](#prepare-google-generated-bindings), replace
+the preparation call with this block.
+
+```rust
+let schema = std::fs::read(out_dir.join("schema.pb"))?;
+let pool = pbrs::DescriptorPool::from_file_descriptor_set(&schema)
+    .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+pbrs::codegen::prepare_rust_out_with_extensions(&out_dir, &pool)?;
+```
+
+The [build helper](../src/codegen/rust_out_extensions.rs) embeds the
+verified field numbers on each generated message, including nested types.
+The application needs no descriptor pool. The output directory must contain
+all the extended types that need these checks. For types from another
+crate, install [manual policies](../src/runtime/extension.rs) before the
+first parse, using each exact generated type.
 
 ```rust
 let mut registry = pbrs::RustOutUtf8Extensions::default();
@@ -141,10 +157,9 @@ registry.register::<TestAllTypesEdition2023>(133)?;
 registry.install()?;
 ```
 
-The first lookup freezes the [policy](../src/runtime/extension.rs), even
-if empty. Separately generated copies have different MiniTables.
-Leave bytes and unchecked strings unregistered. Declared fields take
-precedence. [Valid extensions](../tests/rust_out_conformance/src/extensions.rs)
+The first lookup freezes the registry, even if empty. Leave bytes and
+unchecked strings unregistered. Declared fields take precedence.
+[Valid extensions](../tests/rust_out_conformance/src/extensions.rs)
 still round-trip as unknown data. For typed accessors, see the native
 [Edition 2024 subset](guides/codegen.md#read-and-write-typed-extensions).
 

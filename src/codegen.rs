@@ -26,6 +26,8 @@ const fn build_hex_byte_chunk() -> [[u8; 5]; 256] {
 
 mod rust_out;
 pub use rust_out::prepare_rust_out;
+mod rust_out_extensions;
+pub use rust_out_extensions::prepare_rust_out_with_extensions;
 
 mod boxed;
 mod btree;

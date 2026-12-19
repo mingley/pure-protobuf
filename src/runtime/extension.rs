@@ -15,9 +15,10 @@ mod utf8 {
     ///
     /// Public protoc 35.1 and 36.1 emit the file descriptor separately from
     /// the message MiniTable. A string extension therefore looks like an
-    /// unknown byte sequence to the generated parser. Register every string
-    /// extension with UTF-8 validation enabled, including repeated extensions.
-    /// Bytes, unchecked strings and other unknown fields need no registration.
+    /// unknown byte sequence to the generated parser. The build helper
+    /// `pbrs::codegen::prepare_rust_out_with_extensions` embeds the policy.
+    /// For additional schemas register verified string extensions here,
+    /// including repeated ones. Other fields need no registration.
     ///
     /// This adds validation only. Valid extensions retain the same wire
     /// storage as unknown fields. No typed extension accessors are generated.
@@ -86,11 +87,9 @@ mod utf8 {
     }
 
     pub(crate) fn verifies_utf8(table: &MiniTable, number: u32) -> bool {
-        REGISTRY
-            .get_or_init(RustOutUtf8Extensions::default)
-            .by_number
-            .get(&number)
-            .is_some_and(|hosts| {
+        let registry = REGISTRY.get_or_init(RustOutUtf8Extensions::default);
+        table.verifies_extension(number)
+            || registry.by_number.get(&number).is_some_and(|hosts| {
                 hosts
                     .binary_search_by_key(&std::ptr::from_ref(table), |get| get().0)
                     .is_ok()

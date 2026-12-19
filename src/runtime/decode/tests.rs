@@ -1,3 +1,4 @@
+use super::maps::MapFields;
 use super::*;
 use crate::runtime::encode::encode_slot;
 use crate::runtime::{Arena, FieldType, MiniField, MiniTablePtr};
@@ -29,12 +30,7 @@ fn recursion_descent_checks_the_limit_before_incrementing() {
 #[test]
 fn message_value_at_the_limit_is_rejected_before_null_table_access() {
     let arena = Arena::new();
-    let mut context = DecodeContext {
-        enforce_required: true,
-        arena: &arena,
-        maps: Vec::new(),
-        missing_map_required: false,
-    };
+    let mut context = DecodeContext::new(&arena, true);
     let field = MiniField {
         ty: FieldType::Message,
         ..string_field(false)
@@ -221,12 +217,7 @@ fn byte_runs_preserve_valid_prefixes_and_verify_string_tails() {
 #[test]
 fn parsed_string_storage_is_owned_by_the_arena() {
     let arena = Arena::new();
-    let mut context = DecodeContext {
-        enforce_required: true,
-        arena: &arena,
-        maps: Vec::new(),
-        missing_map_required: false,
-    };
+    let mut context = DecodeContext::new(&arena, true);
     let mut pos = 0;
     let field = string_field(false);
     let kind = decode_one(
@@ -313,19 +304,71 @@ fn omitted_scalar_map_values_encode_the_explicit_zero_for_their_wire_type() {
         // test, stays live through encoding, and has no linked children.
         let table = unsafe { Box::from_raw(build_mini_table(descriptor).0.cast_mut()) };
         let arena = Arena::new();
-        let mut context = DecodeContext {
-            enforce_required: true,
-            arena: &arena,
-            maps: Vec::new(),
-            missing_map_required: false,
-        };
+        let mut context = DecodeContext::new(&arena, true);
         for payload in [&[][..], explicit] {
-            let (_, value) = decode_map_entry(MiniTablePtr(&*table), payload, &mut context, 1)
+            let (_, value) = MapFields::new(Some(&table))
+                .decode(payload, &mut context, 1)
                 .unwrap()
                 .unwrap();
             let mut bytes = Vec::new();
             encode_slot(&table.fields[1], value, &mut bytes);
             assert_eq!(bytes, explicit, "{descriptor}");
+        }
+    }
+}
+
+#[test]
+fn ordered_scalar_maps_match_reordered_and_duplicate_fields() {
+    use crate::runtime::MiniTable;
+    use FieldType::*;
+
+    fn payload(number: u8, ty: FieldType) -> Vec<u8> {
+        let wire = field_wire_type(ty);
+        let mut data = vec![(number << 3) | wire as u8];
+        match wire {
+            WIRE_VARINT => data.extend([129, 1]),
+            WIRE_I32 => data.extend([1, 2, 3, 4]),
+            WIRE_I64 => data.extend([0, 1, 2, 3, 4, 5, 6, 7]),
+            _ => data.extend([2, b'a', b'b']),
+        }
+        data
+    }
+
+    let numeric = [
+        Bool, Int32, Int64, UInt32, UInt64, SInt32, SInt64, Fixed32, Fixed64, SFixed32, SFixed64,
+    ];
+    for key in numeric.into_iter().chain([String]) {
+        for value in numeric.into_iter().chain([Enum, Float, Double]) {
+            let key_field = MiniField {
+                ty: key,
+                ..string_field(false)
+            };
+            let value_field = MiniField {
+                ty: value,
+                number: 2,
+                ..key_field
+            };
+            let table = MiniTable::new(vec![key_field, value_field], true, true);
+            let fields = MapFields::new(Some(&table));
+            let arena = Arena::new();
+            let mut context = DecodeContext::new(&arena, true);
+            let mut decode = |buf: &[u8]| {
+                fields
+                    .decode(buf, &mut context, 1)
+                    .unwrap()
+                    .map(|(key, slot)| {
+                        let mut bytes = Vec::new();
+                        encode_slot(&value_field, slot, &mut bytes);
+                        (key, bytes)
+                    })
+            };
+            let k = payload(1, key);
+            let v = payload(2, value);
+            let expected = decode(&[v.as_slice(), &k].concat());
+            assert!(expected.is_some());
+            assert_eq!(decode(&[k.as_slice(), &v].concat()), expected);
+            assert_eq!(decode(&[k.as_slice(), &v, &k, &v].concat()), expected);
+            assert_eq!(decode(&[k.as_slice(), &v, &[24, 1]].concat()), None);
         }
     }
 }

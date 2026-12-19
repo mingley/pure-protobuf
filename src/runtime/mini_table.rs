@@ -112,68 +112,147 @@ struct DecodePlan {
     // schema size and the width of the index. Zero denotes an absent field.
     slots: Box<[Slot]>,
     checks: Box<[usize]>,
+    #[cfg(feature = "rust-out-extensions")]
+    utf8_extensions: &'static [u32],
+    required: usize,
 }
 
 // A small entry also carries the scalar operation. A missing field
 // or a different wire kind reuses the normal parser, including unknowns.
 #[derive(Clone, Copy, Debug)]
-struct Slot {
+pub(super) enum Kind {
+    Invalid,
+    Bool,
+    I32,
+    U32,
+    Wide,
+    Fixed32,
+    Fixed64,
+    Data,
+    Text,
+    Child,
+    Group,
+    Packed,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Slot {
     index: u16,
-    wire: u8,
+    flags: u8,
     ty: FieldType,
+    pub(super) kind: Kind,
 }
 
 impl Slot {
     const EMPTY: Self = Self {
         index: 0,
-        wire: 255,
+        flags: 7,
         ty: FieldType::Group,
+        kind: Kind::Invalid,
     };
-    const IMPLICIT: u8 = 128;
+    const IMPLICIT: u8 = 8;
+    const REPEATED: u8 = 16;
+    const REQUIRED: u8 = 32;
+    const SCALAR: u8 = 64;
 
-    fn new(i: usize, field: &MiniField) -> Self {
-        let mut wire = if field.oneof_group != 0 || field.repeated || field.is_map {
-            255
+    fn new(i: usize, table: &MiniTable, f: &MiniField) -> Self {
+        use FieldType::*;
+        let (wire, kind) = if f.oneof_group != 0 || f.closed_enum.is_some() {
+            (7, Kind::Invalid)
+        } else if f.packed {
+            (2, Kind::Packed)
         } else {
-            match field.ty {
-                FieldType::Enum
-                | FieldType::Group
-                | FieldType::Message
-                | FieldType::Bytes
-                | FieldType::String => 255,
-                FieldType::Fixed32 | FieldType::SFixed32 | FieldType::Float => 5,
-                FieldType::Fixed64 | FieldType::SFixed64 | FieldType::Double => 1,
-                _ => 0,
+            match f.ty {
+                Bool => (0, Kind::Bool),
+                Int32 | Enum => (0, Kind::I32),
+                UInt32 | SInt32 => (0, Kind::U32),
+                Int64 | UInt64 | SInt64 => (0, Kind::Wide),
+                Fixed32 | SFixed32 | Float => (5, Kind::Fixed32),
+                Fixed64 | SFixed64 | Double => (1, Kind::Fixed64),
+                String if table.verifies_utf8(f) => (2, Kind::Text),
+                String | Bytes => (2, Kind::Data),
+                Group => (3, Kind::Group),
+                Message => (2, Kind::Child),
             }
         };
-        if field.proto3_singular {
-            wire |= Self::IMPLICIT;
+        let mut flags = wire;
+        if f.proto3_singular {
+            flags |= Self::IMPLICIT;
+        }
+        if f.required {
+            flags |= Self::REQUIRED;
+        }
+        if f.repeated && !f.packed {
+            flags |= Self::REPEATED;
+        }
+        if !f.repeated && matches!(wire, 0 | 1 | 5) && f.ty != Enum {
+            flags |= Self::SCALAR;
         }
         Self {
-            index: (i + 1) as u16,
-            wire,
-            ty: field.ty,
+            index: u16::try_from(i + 1).unwrap_or_default(),
+            ty: f.ty,
+            flags,
+            kind,
         }
     }
+    #[inline(always)]
+    pub(super) fn implicit(self) -> bool {
+        self.flags & Self::IMPLICIT != 0
+    }
+    #[inline(always)]
+    pub(super) fn required(self) -> bool {
+        self.flags & Self::REQUIRED != 0
+    }
+    #[inline(always)]
+    pub(super) fn repeats(self) -> bool {
+        self.flags & Self::REPEATED != 0
+    }
+    #[inline(always)]
+    pub(super) fn index(self) -> usize {
+        usize::from(self.index) - 1
+    }
 }
-
 impl MiniTable {
+    #[cfg(feature = "rust-out-extensions")]
+    pub(super) fn verifies_extension(&self, number: u32) -> bool {
+        self.plan
+            .as_ref()
+            .is_some_and(|plan| plan.utf8_extensions.binary_search(&number).is_ok())
+    }
+
+    #[inline(always)]
+    pub(super) fn required_count(&self) -> Option<usize> {
+        self.plan.as_ref().map(|p| p.required)
+    }
     #[inline(always)]
     pub(super) fn scalar_slot(&self, number: u32, wire: u32) -> Option<(usize, FieldType, bool)> {
         let slot = self.plan.as_ref()?.slots.get(number as usize)?;
-        if slot.wire & !Slot::IMPLICIT != wire as u8 {
+        if slot.flags & (7 | Slot::SCALAR) != wire as u8 | Slot::SCALAR {
             return None;
         }
-        Some((
-            usize::from(slot.index) - 1,
-            slot.ty,
-            slot.wire & Slot::IMPLICIT != 0,
-        ))
+        Some((slot.index(), slot.ty, slot.implicit()))
+    }
+    #[inline(always)]
+    pub(super) fn check(&self, number: u32, wire: u32) -> Option<Slot> {
+        let slot = if let Some(&slot) = self.plan.as_ref()?.slots.get(number as usize) {
+            slot
+        } else {
+            let (i, f) = self.field_by_number(number)?;
+            if i >= u16::MAX as usize {
+                return None;
+            }
+            Slot::new(i, self, f)
+        };
+        if slot.flags & 7 != wire as u8 || wire == 7 {
+            return None;
+        }
+        Some(slot)
     }
 }
 
 impl DecodePlan {
-    fn new(fields: &[MiniField]) -> Self {
+    fn new(table: &MiniTable, _utf8_extensions: &'static [u32]) -> Self {
+        let fields = &table.fields;
         let limit = fields.len().saturating_mul(8).min(u16::MAX as usize);
         let width = if fields.len() <= u16::MAX as usize {
             fields
@@ -191,7 +270,7 @@ impl DecodePlan {
             if f.number != 0 {
                 if let Some(slot) = slots.get_mut(f.number as usize) {
                     if slot.index == 0 {
-                        *slot = Slot::new(i, f);
+                        *slot = Slot::new(i, table, f);
                     }
                 }
             }
@@ -202,6 +281,9 @@ impl DecodePlan {
         Self {
             slots: slots.into_boxed_slice(),
             checks: checks.into_boxed_slice(),
+            #[cfg(feature = "rust-out-extensions")]
+            utf8_extensions: _utf8_extensions,
+            required: fields.iter().filter(|f| f.required).count(),
         }
     }
 }
@@ -290,8 +372,28 @@ fn decode_base92_varint(s: &[u8], i: &mut usize, first: u8, min: u8, max: u8) ->
 }
 
 pub unsafe fn build_mini_table(mini_descriptor: &'static str) -> MiniTablePtr {
+    generated_table(mini_descriptor, &[])
+}
+
+/// Build a generated table with a sorted list of UTF-8 checked extensions.
+///
+/// # Safety
+/// The descriptor and tags must come from this generated message's schema.
+/// Link the table before publishing it, as for `build_mini_table`.
+#[doc(hidden)]
+#[cfg(feature = "rust-out-extensions")]
+// SAFETY: The generated call supplies a static, per-message list. The
+// returned allocation follows the ordinary MiniTable linking contract.
+pub unsafe fn build_mini_table_with_extensions(
+    utf8_extensions: &'static [u32],
+    mini_descriptor: &'static str,
+) -> MiniTablePtr {
+    generated_table(mini_descriptor, utf8_extensions)
+}
+
+fn generated_table(mini_descriptor: &str, utf8_extensions: &'static [u32]) -> MiniTablePtr {
     let mut mt = decode_mini_table(mini_descriptor.as_bytes());
-    mt.plan = Some(DecodePlan::new(&mt.fields));
+    mt.plan = Some(DecodePlan::new(&mt, utf8_extensions));
     MiniTablePtr(Box::into_raw(Box::new(mt)))
 }
 

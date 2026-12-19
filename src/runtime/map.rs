@@ -116,7 +116,7 @@ const SMALL: usize = 8;
 // no duplicates, the table already contains the final positions.
 fn compact(entries: &mut Vec<Entry>, mut release: impl FnMut(FieldKind)) -> Option<KeyIndex> {
     if entries.len() <= SMALL {
-        crate::map::retain_last_keys(entries, release);
+        crate::map::retain_last_keys(entries, release, |a, b| same_key(a, b));
         return None;
     }
     let index = KeyIndex::new(entries);
@@ -234,12 +234,18 @@ impl MapStorage {
     }
 }
 
+// Avoid a whole-slice comparison on obvious misses in linear scans.
+#[inline]
+fn same_key(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.first() == b.first() && a.last() == b.last() && a == b
+}
+
 #[inline]
 fn scan(entries: &[Entry], key: &[u8]) -> Option<FieldKind> {
     entries
         .iter()
         .rev()
-        .find(|(k, _)| k == key)
+        .find(|(k, _)| same_key(k, key))
         .map(|(_, v)| *v)
 }
 
@@ -437,5 +443,33 @@ mod tests {
         assert!(matches!(edited.lookup(&[0]), Some(FieldKind::I32(99))));
         assert_eq!(edited.read().unique_len(), 32);
         assert_eq!(edited.read().len(), 33);
+    }
+
+    #[test]
+    fn small_map_scans_compare_the_whole_key() {
+        let map = MapStorage::parsed(vec![
+            (vec![], FieldKind::U64(1)),
+            (vec![0], FieldKind::U64(2)),
+            (vec![0, 0], FieldKind::U64(3)),
+            (vec![0, 1, 0], FieldKind::U64(4)),
+            (vec![0, 255, 0], FieldKind::U64(5)),
+            (vec![0, 1, 0], FieldKind::U64(6)),
+        ]);
+        let check = || {
+            assert_eq!(map.read().unique_len(), 5);
+            for (key, expected) in [
+                (&[][..], 1),
+                (&[0], 2),
+                (&[0, 0], 3),
+                (&[0, 255, 0], 5),
+                (&[0, 1, 0], 6),
+            ] {
+                assert!(matches!(map.lookup(key), Some(FieldKind::U64(n)) if n==expected));
+            }
+            assert!(map.lookup(&[0, 2, 0]).is_none());
+        };
+        check();
+        drop(map.borrow());
+        check();
     }
 }

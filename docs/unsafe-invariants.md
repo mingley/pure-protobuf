@@ -31,12 +31,16 @@ proxy signatures. The native generator needs no adjustment.
 
 ### 2.1 Generated layouts
 
-In [layout.rs](../src/runtime/layout.rs), `MessagePtr<T>` carries a raw
-`*mut MsgData` and a phantom type. The three `repr(C)` inner wrappers put
-that pointer first. `OwnedMessageInner` owns the arena, `MessageMutInner`
-borrows it, and `MessageViewInner` carries a lifetime marker. Copying a
-pointer grants neither ownership nor permission to mutate. Never assume
-an outer generated type has the layout of its inner wrapper.
+[`MessagePtr<T>`](../src/runtime/layout.rs) holds a raw `*mut MsgData` and
+a phantom type. Copying it grants no ownership or mutation rights. Use
+the [inner accessors](../src/runtime/layout/owned.rs) for generated types.
+Only `MessageMutInner` pairs the pointer with a borrowed arena. A view
+can refer to a tree, an owner or a verified child slice.
+
+`OwnedMessageInner` can retain a [verified frame](../src/runtime/canonical.rs).
+`OnceLock` publishes the complete tree and arena together. Keep the frame
+alive while shared views can still borrow it. Before granting mutable
+access, materialize the tree and retire the owner's wire view.
 
 Raw wrappers require a live, aligned message of the declared type throughout
 the borrow. A mutator needs exclusive access, including through parent and
@@ -56,6 +60,10 @@ immutable metadata that outlives every message and view. Generated code
 retains it for the process lifetime. The scalar dispatch table and list
 of required or nested fields depend on the original descriptors. Use
 `MiniTable::new` for hand-built tables and finish edits before publication.
+With [generated extension checks](upb.md#validate-strings-and-extensions),
+`build_mini_table_with_extensions` uses the same descriptor and allocation.
+Each table borrows a sorted static slice of verified extension numbers for
+its own message. Build the slice from the same descriptors as the bindings.
 
 Field indices address `FieldKind` slots. Up to four fit inline. An
 unallocated tail represents absent fields. Growth can move slots, so
@@ -78,10 +86,11 @@ Shared readers must never touch non-atomic borrow or reference counts.
 - An owned replacement parse can discard the whole tree. Invalidate
   every raw handle to the old arena first. A mutable proxy clears its own
   message in place because its siblings still need the arena.
-- Each thread may keep one empty allocation. Remove its own weak link,
-  require `Rc::get_mut` to succeed and reject overflow storage. Drop both
-  cell contents before reuse. This releases payload owners without
-  guaranteeing that their bytes have been erased.
+- A thread may cache one empty root. With a sole strong owner, drop the
+  internal weak link and overflow storage first. Require `Rc::get_mut`
+  to succeed before caching. Clear both cells to release all payloads.
+  [Reuse tests](../src/runtime/arena/reuse_tests.rs) check that external
+  observers prevent recycling. Unused storage is not scrubbed.
 - Additional allocations live in a separate overflow list. `MessageList`
   takes ownership with `Box::into_raw` before projecting `data`. Splice
   disjoint lists through the tail link. Reclaim each node once with
@@ -102,10 +111,12 @@ Shared readers must never touch non-atomic borrow or reference counts.
 - A short singular value lives in its `FieldKind::Inline` slot. Return a
   view into the actual slot and end that borrow before moving or replacing
   it. Copy incoming bytes before mutation, even on self-assignment.
-- `MsgData::strs` uses `StringOwners` to retain `Arc<[u8]>` for long singular
-  values. Resolve each `ByteIndex` by field index and matching owner address.
-  Use the address only for identity. Release replaced owners on clear,
-  overwrite or oneof switch. Keep owners alive through all source reads.
+- [`StringOwners`](../src/runtime/layout.rs) retains long singular values
+  in immutable `Arc<[u8]>` storage. Match the `ByteIndex` owner by address
+  only. An independent value uses its field index. A shared frame uses
+  a checked offset to the LEN prefix. Bounds-check both the prefix and
+  payload. Release the frame when its last shared field is replaced or
+  cleared. Clones keep independent edits.
 - `FieldKind::Bytes` needs a live `Vec<u8>` header in stable storage or
   the static empty header. Release only matching edit storage. A clone
   must retain or deep-copy every payload, including mixed edited arrays.
@@ -113,9 +124,17 @@ Shared readers must never touch non-atomic borrow or reference counts.
 [ByteRun](../src/runtime/byte_run.rs) owns immutable repeated bytes or
 strings. Validate tags, lengths and required UTF-8 before publishing a run.
 Fixed records require `count * width == wire.len()` and a canonical prefix
-within each record. Reuse wire only for the matching field. Variable ranges
-must fit `u32` and lie inside the owned bytes. Gathering disjoint spans must
+within each record. Short runs reserve zero range starts for unused
+slots. Even empty payloads start after the tag and length. Reuse wire only
+for canonical records of the matching field. Variable ranges must fit
+`u32` and stay inside the owned bytes. Gathering disjoint spans must
 exclude unrelated fields.
+
+[Materialization](../src/runtime/decode.rs) may reuse verified UTF-8 and
+required-field checks only for the original schema and a fresh target.
+Verified repeated records are contiguous. Ordinary merges must still
+[handle interleaving](../src/runtime/decode/strings.rs) and retain
+complete fields before a parse error.
 
 Readers can use an untouched run directly. `OnceLock` materializes edit
 slots on demand. A `ByteIndex` stores an address solely as an identity token.

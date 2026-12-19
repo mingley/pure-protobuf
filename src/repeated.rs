@@ -39,13 +39,7 @@ impl<T> Repeated<T> {
     }
 
     pub fn as_view(&self) -> RepeatedView<'_, T> {
-        RepeatedView {
-            inner: self.as_slice(),
-            #[cfg(pbrs_std)]
-            raw: None,
-            #[cfg(pbrs_std)]
-            kernel_codec: None,
-        }
+        RepeatedView::from_slice(self.as_slice())
     }
 
     pub fn as_mut(&mut self) -> RepeatedMut<'_, T> {
@@ -178,13 +172,25 @@ impl<T> FromIterator<T> for Repeated<T> {
 }
 
 /// View of a repeated field.
-pub struct RepeatedView<'msg, T> {
-    inner: &'msg [T],
+pub struct RepeatedView<'msg, T>(Source<'msg, T>);
+
+enum Source<'a, T> {
+    Slice(&'a [T]),
     #[cfg(pbrs_std)]
-    raw: Option<*const crate::runtime::RawArrayInner>,
+    Kernel(
+        crate::runtime::RawRepeatedField,
+        Option<crate::runtime::KernelCodec<'a, T>>,
+    ),
     #[cfg(pbrs_std)]
-    kernel_codec: Option<crate::runtime::KernelCodec<'msg, T>>,
+    Bytes(&'a crate::runtime::ByteRun),
 }
+
+impl<T> Clone for Source<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Source<'_, T> {}
 
 impl<T> Clone for RepeatedView<'_, T> {
     fn clone(&self) -> Self {
@@ -195,13 +201,12 @@ impl<T> Copy for RepeatedView<'_, T> {}
 
 impl<'msg, T> RepeatedView<'msg, T> {
     pub fn from_slice(inner: &'msg [T]) -> Self {
-        Self {
-            inner,
-            #[cfg(pbrs_std)]
-            raw: None,
-            #[cfg(pbrs_std)]
-            kernel_codec: None,
-        }
+        Self(Source::Slice(inner))
+    }
+
+    #[cfg(pbrs_std)]
+    pub(crate) fn run(run: &'msg crate::runtime::ByteRun) -> Self {
+        Self(Source::Bytes(run))
     }
 
     #[doc(hidden)]
@@ -214,13 +219,10 @@ impl<'msg, T> RepeatedView<'msg, T> {
         T: crate::internal::EntityType,
         T::Tag: crate::runtime::KernelCollectionValue<T>,
     {
-        Self {
-            inner: &[],
-            #[cfg(pbrs_std)]
-            raw: Some(raw),
-            #[cfg(pbrs_std)]
-            kernel_codec: <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec(),
-        }
+        Self(Source::Kernel(
+            raw,
+            <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec(),
+        ))
     }
 
     #[doc(hidden)]
@@ -240,18 +242,17 @@ impl<'msg, T> RepeatedView<'msg, T> {
         unsafe { Self::from_raw_ptr(raw) }
     }
 
-    #[cfg(pbrs_std)]
     pub fn len(self) -> usize {
-        if let Some(raw) = self.raw {
-            unsafe { (*raw).items.len() }
-        } else {
-            self.inner.len()
+        match self.0 {
+            Source::Slice(v) => v.len(),
+            #[cfg(pbrs_std)]
+            Source::Kernel(raw, _) => {
+                // SAFETY: construction ties the array to this view.
+                unsafe { (*raw).items.len() }
+            }
+            #[cfg(pbrs_std)]
+            Source::Bytes(run) => run.len(),
         }
-    }
-
-    #[cfg(not(pbrs_std))]
-    pub fn len(self) -> usize {
-        self.inner.len()
     }
 
     pub fn is_empty(self) -> bool {
@@ -262,22 +263,36 @@ impl<'msg, T> RepeatedView<'msg, T> {
     where
         T: crate::proxied::Proxied + 'static,
     {
-        #[cfg(pbrs_std)]
-        if let Some(raw) = self.raw {
-            return unsafe {
-                crate::runtime::kernel_repeated_get::<T>(raw, index, self.kernel_codec)
-            };
+        match self.0 {
+            Source::Slice(v) => v.get(index).map(crate::proxied::AsView::as_view),
+            #[cfg(pbrs_std)]
+            Source::Kernel(raw, codec) => {
+                // SAFETY: construction ties the typed array to this view.
+                unsafe { crate::runtime::kernel_repeated_get::<T>(raw, index, codec) }
+            }
+            #[cfg(pbrs_std)]
+            Source::Bytes(run) => crate::runtime::bytes_to_view::<T>(run.get(index)?),
         }
-        self.inner.get(index).map(crate::proxied::AsView::as_view)
     }
 
     #[inline]
     pub fn iter(self) -> RepeatedIter<'msg, T> {
+        #[cfg(not(pbrs_std))]
+        {
+            let Source::Slice(values) = self.0;
+            RepeatedIter(IterSource::Slice(values.iter()))
+        }
         #[cfg(pbrs_std)]
-        if let Some(raw) = self.raw {
-            // SAFETY: the view borrows this array and its payloads for 'msg.
-            let items = unsafe { &(*raw).items };
-            if let Some(run) = items.untouched() {
+        {
+            let records = match self.0 {
+                Source::Slice(v) => return RepeatedIter(IterSource::Slice(v.iter())),
+                Source::Bytes(run) => Some(run),
+                Source::Kernel(raw, _) => {
+                    // SAFETY: this view keeps the array and all its payloads live.
+                    unsafe { &(*raw).items }.untouched()
+                }
+            };
+            if let Some(run) = records {
                 if let Some((wire, width, prefix)) = run.fixed_records() {
                     return RepeatedIter(IterSource::Fixed {
                         wire,
@@ -292,22 +307,22 @@ impl<'msg, T> RepeatedView<'msg, T> {
                     });
                 }
             }
-            // Small indexed runs contain at most three values. Their
-            // ordinary indexed read needs no extra iterator state.
-            let source = IterSource::Slots {
-                raw,
-                kernel_codec: self.kernel_codec,
+            // The ordinary indexed getter also covers short runs and edited slots.
+            RepeatedIter(IterSource::Indexed {
+                view: self,
                 index: 0,
-            };
-            return RepeatedIter(source);
+            })
         }
-        RepeatedIter(IterSource::Slice(self.inner.iter()))
     }
 }
 
 impl<T: fmt::Debug> fmt::Debug for RepeatedView<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self.inner, f)
+        match self.0 {
+            Source::Slice(v) => fmt::Debug::fmt(v, f),
+            #[cfg(pbrs_std)]
+            _ => f.debug_list().finish(),
+        }
     }
 }
 
@@ -511,14 +526,17 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         T: crate::proxied::Proxied + 'static,
         for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
     {
-        #[cfg(pbrs_std)]
-        if self.raw.is_some() || src.raw.is_some() {
-            return self.copy_from_indexed(src);
-        }
+        let source = match src.0 {
+            #[cfg(pbrs_std)]
+            _ if self.raw.is_some() => return self.copy_from_indexed(src),
+            Source::Slice(v) => v,
+            #[cfg(pbrs_std)]
+            _ => return self.copy_from_indexed(src),
+        };
         if let Some(values) = self.inner.as_deref_mut() {
             values.clear();
             let owned = |v: &T| -> T { AsView::as_view(v).into_proxied(crate::internal::Private) };
-            match src.inner {
+            match source {
                 [] => {}
                 [one] => values.push(owned(one)),
                 batch => match T::COPY_REPEATED_SLICE {
@@ -569,13 +587,11 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     }
 
     pub fn as_view(&self) -> RepeatedView<'_, T> {
-        RepeatedView {
-            inner: self.inner.as_ref().map(|v| v.as_slice()).unwrap_or(&[]),
-            #[cfg(pbrs_std)]
-            raw: self.raw,
-            #[cfg(pbrs_std)]
-            kernel_codec: self.kernel_codec,
+        #[cfg(pbrs_std)]
+        if let Some(raw) = self.raw {
+            return RepeatedView(Source::Kernel(raw, self.kernel_codec));
         }
+        RepeatedView::from_slice(self.inner.as_ref().map(|v| v.as_slice()).unwrap_or(&[]))
     }
 }
 
@@ -678,9 +694,8 @@ enum IterSource<'a, T> {
         ranges: core::slice::Iter<'a, core::ops::Range<u32>>,
     },
     #[cfg(pbrs_std)]
-    Slots {
-        raw: crate::runtime::RawRepeatedField,
-        kernel_codec: Option<crate::runtime::KernelCodec<'a, T>>,
+    Indexed {
+        view: RepeatedView<'a, T>,
         index: usize,
     },
 }
@@ -709,15 +724,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
                 crate::runtime::bytes_to_view::<T>(wire.get(r.start as usize..r.end as usize)?)
             }
             #[cfg(pbrs_std)]
-            IterSource::Slots {
-                raw,
-                kernel_codec,
-                index,
-            } => {
-                // SAFETY: the source view keeps the array live for 'msg.
-                let item = unsafe {
-                    crate::runtime::kernel_repeated_get::<T>(*raw, *index, *kernel_codec)
-                }?;
+            IterSource::Indexed { view, index } => {
+                let item = view.get(*index)?;
                 *index += 1;
                 Some(item)
             }
@@ -742,7 +750,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
                     ranges.nth(n - 1)?;
                 }
                 #[cfg(pbrs_std)]
-                IterSource::Slots { index, .. } => *index = index.saturating_add(n),
+                IterSource::Indexed { index, .. } => *index = index.saturating_add(n),
             }
         }
         self.next()
@@ -765,10 +773,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
             #[cfg(pbrs_std)]
             IterSource::Ranges { ranges, .. } => ranges.len(),
             #[cfg(pbrs_std)]
-            IterSource::Slots { raw, index, .. } => {
-                // SAFETY: the source view keeps the array live for 'msg.
-                unsafe { (**raw).items.len() }.saturating_sub(*index)
-            }
+            IterSource::Indexed { view, index } => view.len().saturating_sub(*index),
         };
         (n, Some(n))
     }
@@ -794,14 +799,7 @@ impl<'a, T: crate::proxied::Proxied + 'static> IntoIterator for RepeatedMut<'a, 
     type Item = crate::proxied::View<'a, T>;
     type IntoIter = RepeatedIter<'a, T>;
     fn into_iter(self) -> Self::IntoIter {
-        RepeatedView {
-            inner: self.inner.map_or(&[] as &[T], |values| values.as_slice()),
-            #[cfg(pbrs_std)]
-            raw: self.raw,
-            #[cfg(pbrs_std)]
-            kernel_codec: self.kernel_codec,
-        }
-        .iter()
+        self.into_view().iter()
     }
 }
 
@@ -812,14 +810,7 @@ where
     type Item = crate::proxied::View<'b, T>;
     type IntoIter = RepeatedIter<'b, T>;
     fn into_iter(self) -> Self::IntoIter {
-        RepeatedView {
-            inner: self.inner.as_ref().map(|v| v.as_slice()).unwrap_or(&[]),
-            #[cfg(pbrs_std)]
-            raw: self.raw,
-            #[cfg(pbrs_std)]
-            kernel_codec: self.kernel_codec,
-        }
-        .iter()
+        self.as_view().iter()
     }
 }
 
@@ -855,13 +846,7 @@ impl<'msg, T: 'static> IntoView<'msg> for RepeatedView<'msg, T> {
     where
         'msg: 'shorter,
     {
-        RepeatedView {
-            inner: self.inner,
-            #[cfg(pbrs_std)]
-            raw: self.raw,
-            #[cfg(pbrs_std)]
-            kernel_codec: self.kernel_codec,
-        }
+        self
     }
 }
 
@@ -869,13 +854,7 @@ impl<T> SealedInternal for RepeatedMut<'_, T> {}
 impl<T: 'static> AsView for RepeatedMut<'_, T> {
     type Proxied = Repeated<T>;
     fn as_view(&self) -> RepeatedView<'_, T> {
-        RepeatedView {
-            inner: self.inner.as_ref().map(|v| v.as_slice()).unwrap_or(&[]),
-            #[cfg(pbrs_std)]
-            raw: self.raw,
-            #[cfg(pbrs_std)]
-            kernel_codec: self.kernel_codec,
-        }
+        self.as_view()
     }
 }
 impl<T: 'static> AsMut for RepeatedMut<'_, T> {
@@ -897,13 +876,11 @@ impl<'msg, T: 'static> IntoView<'msg> for RepeatedMut<'msg, T> {
     where
         'msg: 'shorter,
     {
-        RepeatedView {
-            inner: self.inner.map(|v| v.as_slice()).unwrap_or(&[]),
-            #[cfg(pbrs_std)]
-            raw: self.raw,
-            #[cfg(pbrs_std)]
-            kernel_codec: self.kernel_codec,
+        #[cfg(pbrs_std)]
+        if let Some(raw) = self.raw {
+            return RepeatedView(Source::Kernel(raw, self.kernel_codec));
         }
+        RepeatedView::from_slice(self.inner.map(|v| v.as_slice()).unwrap_or(&[]))
     }
 }
 impl<'msg, T: 'static> IntoMut<'msg> for RepeatedMut<'msg, T> {
@@ -930,8 +907,8 @@ where
 {
     #[cfg(pbrs_std)]
     fn into_proxied(self, private: crate::internal::Private) -> Repeated<T> {
-        if self.raw.is_none() {
-            return Repeated::from_vec(self.inner.to_vec());
+        if let Source::Slice(v) = self.0 {
+            return Repeated::from_vec(v.to_vec());
         }
         Repeated::from_vec(
             self.iter()
@@ -942,7 +919,8 @@ where
 
     #[cfg(not(pbrs_std))]
     fn into_proxied(self, _private: crate::internal::Private) -> Repeated<T> {
-        Repeated::from_vec(self.inner.to_vec())
+        let Source::Slice(v) = self.0;
+        Repeated::from_vec(v.to_vec())
     }
 }
 

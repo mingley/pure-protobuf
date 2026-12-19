@@ -4,6 +4,7 @@
 mod arena;
 mod array;
 mod byte_run;
+mod canonical;
 mod collection;
 mod compare;
 mod decode;
@@ -52,6 +53,8 @@ pub use mini_table::MiniTableInitPtr;
 pub use mini_table::MiniTablePtr;
 pub use mini_table::build_enum_mini_table;
 pub use mini_table::build_mini_table;
+#[cfg(feature = "rust-out-extensions")]
+pub use mini_table::build_mini_table_with_extensions;
 pub use mini_table::link_mini_table;
 pub use reflect::AssociatedMiniTable;
 pub use reflect::AssociatedMiniTableEnum;

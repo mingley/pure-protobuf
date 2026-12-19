@@ -1,0 +1,18 @@
+edition = "2023";
+package policy_test;
+option features.utf8_validation = NONE;
+
+message Host {
+  message Child { extensions 101 to 200; }
+  Child child = 1;
+  extensions 101 to 200;
+}
+
+extend Host {
+  string label = 101;
+  bytes raw = 102;
+}
+extend Host.Child {
+  repeated string tags = 101 [features.utf8_validation = VERIFY];
+  string ignored = 102;
+}

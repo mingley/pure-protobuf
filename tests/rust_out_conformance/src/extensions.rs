@@ -23,7 +23,7 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
     #[cfg(feature = "registered-extensions")]
     {
         use crate::test_messages_edition2023_rust_proto::test_all_types_edition2023::GroupLikeType;
-        let mut policies = crate::extension_registry();
+        let mut policies = protobuf::RustOutUtf8Extensions::default();
         for number in [0, 19_000, 19_999, 1 << 29] {
             assert!(policies.register::<Verified>(number).is_err());
         }
@@ -36,12 +36,15 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
         policies.register::<Unchecked>(180).unwrap();
         policies.register::<GroupLikeType>(180).unwrap();
         policies.install().unwrap();
-        assert!(crate::extension_registry().install().is_err());
+        assert!(protobuf::RustOutUtf8Extensions::default()
+            .install()
+            .is_err());
 
         let invalid = field(180, &[0xff]);
         assert!(Verified::parse(&invalid).is_err());
         assert!(Unchecked::parse(&invalid).is_err());
         assert!(Verified::parse(&group(201, &invalid)).is_err());
+        nested_extension_policy();
     }
 
     let invalid = field(133, &[0xff]);
@@ -77,4 +80,21 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
         copy.merge_from(&source);
         assert_eq!(copy.serialize().unwrap(), wire);
     }
+}
+
+#[cfg(feature = "registered-extensions")]
+fn nested_extension_policy() {
+    use crate::extension_policy::{host::Child, Host};
+    let invalid = field(101, &[0xff]);
+    assert!(Child::parse(&invalid).is_err());
+    assert!(Host::parse(&field(1, &invalid)).is_err());
+    assert_eq!(Host::parse(&invalid).unwrap().serialize().unwrap(), invalid);
+    let valid = [field(101, b""), field(101, "café".as_bytes())].concat();
+    assert_eq!(Child::parse(&valid).unwrap().serialize().unwrap(), valid);
+    assert!(Child::parse(&[valid, invalid].concat()).is_err());
+    let unchecked = field(102, &[0xff]);
+    assert_eq!(
+        Child::parse(&unchecked).unwrap().serialize().unwrap(),
+        unchecked
+    );
 }

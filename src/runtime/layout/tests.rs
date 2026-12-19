@@ -583,3 +583,83 @@ fn cloned_alias_run_stops_before_a_mixed_block() {
         );
     }
 }
+
+fn two_strings() -> MsgData {
+    MsgData {
+        slots: FieldSlots::new(2),
+        strs: StringOwners::default(),
+        unknown: UnknownFields::default(),
+        mt: MiniTablePtr::dangling(),
+    }
+}
+
+#[test]
+fn shared_windows_survive_independent_writes_and_release_on_the_last_edit() {
+    let mut encoded = vec![10, 16];
+    encoded.extend([b'a'; 16]);
+    encoded.extend([18, 0x80, 1]);
+    encoded.extend([b'b'; 128]);
+    let bytes: Arc<[u8]> = encoded.into();
+    let owner = Arc::downgrade(&bytes);
+    let mut message = two_strings();
+    for (index, value) in [&bytes[2..18], &bytes[21..]].into_iter().enumerate() {
+        let record = [&bytes[1..18], &bytes[19..]][index];
+        let slot = message.strs.window(&bytes, record, value.len()).unwrap();
+        message.assign(index, slot);
+        assert_eq!(message.string_bytes(&message.slots[index]), Some(value));
+    }
+    assert_eq!(message.indexed(bytes.as_ptr().addr(), u32::MAX), None);
+    assert_eq!(message.indexed(0, 1), None);
+    drop(bytes);
+    assert_eq!(owner.strong_count(), 1);
+    let mut copy = two_strings();
+    copy.strs = message.strs.clone();
+    copy.slots = message.slots.clone();
+    let replacement = message
+        .strs
+        .insert(0, Arc::from(&b"another long value"[..]));
+    message.assign(0, replacement);
+    assert_eq!(message.strs.len(), 2);
+    assert_eq!(
+        message.string_bytes(&message.slots[1]),
+        Some(&[b'b'; 128][..])
+    );
+    message.assign(1, FieldKind::Empty);
+    assert_eq!(owner.strong_count(), 1);
+    assert_eq!(copy.string_bytes(&copy.slots[0]), Some(&[b'a'; 16][..]));
+    copy.clear();
+    assert!(owner.upgrade().is_none());
+    assert_eq!(
+        message.string_bytes(&message.slots[0]),
+        Some(&b"another long value"[..])
+    );
+}
+
+#[test]
+fn small_surviving_value_does_not_pin_a_large_frame() {
+    let mut encoded = vec![10, 16];
+    encoded.extend([b'a'; 16]);
+    encoded.extend([18, 0x80, 32]);
+    encoded.extend([b'b'; 4096]);
+    let bytes: Arc<[u8]> = encoded.into();
+    let owner = Arc::downgrade(&bytes);
+    let mut message = two_strings();
+    let small = &bytes[2..18];
+    assert!(
+        message
+            .strs
+            .window(&bytes, &bytes[1..18], small.len())
+            .is_none()
+    );
+    let owned = message.strs.insert(0, Arc::from(small));
+    message.assign(0, owned);
+    let window = message.strs.window(&bytes, &bytes[19..], 4096).unwrap();
+    message.assign(1, window);
+    drop(bytes);
+    message.assign(1, FieldKind::Empty);
+    assert!(owner.upgrade().is_none());
+    assert_eq!(
+        message.string_bytes(&message.slots[0]),
+        Some(&[b'a'; 16][..])
+    );
+}

@@ -24,12 +24,13 @@ use super::{
     RawMap, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
 };
 
+mod maps;
 mod packed;
 mod required;
-mod strings;
+pub(super) mod strings;
 
 use packed::{append_fixed, append_packed_varints, reserve_packed};
-use required::{check_initialized, check_map_child};
+use required::check_initialized;
 use strings::{PendingRuns, decode_repeated_strings, finish_bytes};
 
 #[inline]
@@ -68,6 +69,22 @@ fn field_wire_type(ty: FieldType) -> u32 {
     }
 }
 
+pub(super) fn materialize(
+    data: *mut MsgData,
+    frame: &super::canonical::Frame,
+    arena: &Arena,
+) -> Result<(), ParseError> {
+    let mut context = DecodeContext::new(arena, false);
+    if let super::canonical::Frame::Shared { buf, .. } = frame {
+        context.frame = Some(buf);
+    }
+    // The fresh target cannot contain a map from a previous merge.
+    // Verification already established unique, contiguous map entries.
+    decode_into(data, frame.bytes(), &mut context, 0)?;
+    debug_assert!(context.maps.is_empty());
+    Ok(())
+}
+
 fn parse_into(
     data: *mut MsgData,
     buf: &[u8],
@@ -83,12 +100,7 @@ fn parse_into(
             Ok(())
         };
     }
-    let mut context = DecodeContext {
-        enforce_required,
-        arena,
-        maps: Vec::new(),
-        missing_map_required: false,
-    };
+    let mut context = DecodeContext::new(arena, enforce_required);
     let result = decode_into(data, buf, &mut context, depth);
     // Normalize partial successful entries even when a later wire field fails.
     // A subsequent merge must see the same logical map as this parse produced.
@@ -108,13 +120,24 @@ fn parse_into(
 }
 
 struct DecodeContext<'a> {
+    frame: Option<&'a std::sync::Arc<[u8]>>,
     enforce_required: bool,
     arena: &'a Arena,
     maps: Vec<RawMap>,
     missing_map_required: bool,
 }
 
-impl DecodeContext<'_> {
+impl<'a> DecodeContext<'a> {
+    fn new(arena: &'a Arena, enforce_required: bool) -> Self {
+        Self {
+            frame: None,
+            arena,
+            enforce_required,
+            maps: Vec::new(),
+            missing_map_required: false,
+        }
+    }
+
     // upb remembers a direct required-field failure after each value fragment,
     // even if a later fragment completes it or another entry replaces it.
     fn note_map_value(&mut self, table: MiniTablePtr, slots: &[FieldKind]) {
@@ -219,7 +242,8 @@ fn decode_frame(
                 && !f.is_map
                 && matches!(f.ty, FieldType::Bytes | FieldType::String)
             {
-                let verify = table.verifies_utf8(f);
+                // Text in a verified frame already passed UTF-8 validation.
+                let verify = context.frame.is_none() && table.verifies_utf8(f);
                 if f.repeated {
                     decode_repeated_strings(
                         ptr,
@@ -228,11 +252,20 @@ fn decode_frame(
                         buf,
                         pos,
                         context.arena,
-                        &mut pending,
+                        context.frame.is_none().then_some(&mut pending),
                     )?;
                 } else {
+                    let start = *pos;
                     let payload = read_string_bytes(buf, pos, verify)?;
-                    ptr.set_decoded_slot(idx, f, ptr.store_string(idx as u32, payload.into()));
+                    let value = context
+                        .frame
+                        .and_then(|bytes| {
+                            ptr.data_mut()
+                                .strs
+                                .window(bytes, &buf[start..*pos], payload.len())
+                        })
+                        .unwrap_or_else(|| ptr.store_string(idx as u32, payload.into()));
+                    ptr.set_decoded_slot(idx, f, value);
                 }
             } else {
                 decode_field(data, idx, f, buf, pos, wire, context, depth)?;
@@ -307,51 +340,9 @@ fn decode_field(
             skip_field_with_number_and_depth(buf, pos, f.number, wire, depth)?;
             return Ok(());
         }
-        // Consecutive entries share the parent slot and a single borrow.
-        // Keep successful entries even if the last field is malformed.
-        // SAFETY: parsing has exclusive access to this live message.
-        let existing = unsafe { ptr.get_map_at_index(idx as u32) };
-        let mut fresh = Vec::new();
-        // SAFETY: the map belongs to this message. Each entry's children
-        // are newly allocated and cannot recursively access the parent.
-        let mut edits = existing.map(|map| unsafe { (*map).entries.borrow_mut() });
-        let items = edits.as_deref_mut().unwrap_or(&mut fresh);
-        let start = items.len();
-        let result = (|| loop {
-            let payload = read_len_bytes(buf, pos)?;
-            let entry_depth = descend(depth)?;
-            if let Some(entry) = decode_map_entry(f.sub, payload, context, entry_depth)? {
-                items.push(entry);
-            } else {
-                // Unknown entries, including an unrecognized closed enum,
-                // remain in the parent and never overwrite valid values.
-                ptr.data_mut()
-                    .unknown
-                    .fields
-                    .push(UnknownField::LengthDelimited {
-                        number: f.number,
-                        value: payload.to_vec(),
-                    });
-            }
-            if !consume_same_tag(f.number, buf, pos) {
-                return Ok(());
-            }
-        })();
-        if items.len() != start {
-            if let Some(map) = existing {
-                if context.maps.last().copied() != Some(map) {
-                    context.maps.push(map);
-                }
-            } else {
-                let map = context
-                    .arena
-                    .alloc_map_storage(super::map::MapStorage::parsed(fresh));
-                ptr.set_decoded_slot(idx, f, FieldKind::Map(map));
-            }
-        }
-        return result;
+        return maps::decode_run(ptr, idx, f, buf, pos, context, depth);
     }
-    if f.repeated && !f.is_map {
+    if f.repeated {
         // The decoder already resolved the field's presence rules. Reuse
         // them when installing the first array, as for decoded scalars.
         let existing = unsafe { ptr.get_array_at_index(idx as u32) };
@@ -470,182 +461,6 @@ fn decode_enum(
     }
 }
 
-fn decode_map_entry(
-    sub: MiniTablePtr,
-    buf: &[u8],
-    context: &mut DecodeContext<'_>,
-    depth: u32,
-) -> Result<Option<(Vec<u8>, FieldKind)>, ParseError> {
-    if depth > crate::RECURSION_LIMIT {
-        return Err(ParseError::new("recursion limit exceeded"));
-    }
-    let table = unsafe { sub.0.as_ref() };
-    let mut key = Vec::new();
-    let key_field = table.and_then(|t| t.fields.iter().find(|f| f.number == 1));
-    let value_field = table.and_then(|t| t.fields.iter().find(|f| f.number == 2));
-    let mut val = FieldKind::Empty;
-    let mut entry_unknown = false;
-    let mut pos = 0usize;
-    while pos < buf.len() {
-        let (num, wire) = decode_tag(buf, &mut pos)?;
-        let field = match num {
-            1 => key_field,
-            2 => value_field,
-            _ => None,
-        };
-        if let Some(field) = field {
-            if wire != field_wire_type(field.ty) {
-                entry_unknown |= value_field.is_some();
-                skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
-                continue;
-            }
-        }
-        match num {
-            1 => match field.map(|f| f.ty) {
-                Some(FieldType::String) | Some(FieldType::Bytes) | None => {
-                    if wire == WIRE_LEN {
-                        let verify =
-                            field.is_some_and(|f| table.is_some_and(|t| t.verifies_utf8(f)));
-                        key = read_string_bytes(buf, &mut pos, verify)?.to_vec();
-                    } else {
-                        skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
-                    }
-                }
-                Some(FieldType::Bool) => {
-                    if wire == WIRE_VARINT {
-                        key = vec![if decode_varint(buf, &mut pos)? != 0 {
-                            1
-                        } else {
-                            0
-                        }];
-                    } else {
-                        skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
-                    }
-                }
-                Some(FieldType::Fixed32 | FieldType::SFixed32) => {
-                    key = read_fixed32(buf, &mut pos)?.to_le_bytes().to_vec();
-                }
-                Some(FieldType::Fixed64 | FieldType::SFixed64) => {
-                    key = read_fixed64(buf, &mut pos)?.to_le_bytes().to_vec();
-                }
-                Some(FieldType::SInt32) => {
-                    let v = decode_zigzag32(decode_varint(buf, &mut pos)?);
-                    key = v.to_le_bytes().to_vec();
-                }
-                Some(FieldType::SInt64) => {
-                    let v = decode_zigzag64(decode_varint(buf, &mut pos)?);
-                    key = v.to_le_bytes().to_vec();
-                }
-                Some(FieldType::Int64 | FieldType::UInt64) => {
-                    key = decode_varint(buf, &mut pos)?.to_le_bytes().to_vec();
-                }
-                Some(_) => {
-                    if wire == WIRE_VARINT {
-                        key = (decode_varint(buf, &mut pos)? as i32)
-                            .to_le_bytes()
-                            .to_vec();
-                    } else {
-                        skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
-                    }
-                }
-            },
-            2 => {
-                if let Some(f) = field {
-                    if f.ty == FieldType::Message {
-                        let payload = read_len_bytes(buf, &mut pos)?;
-                        let child_depth = descend(depth)?;
-                        let child = match val {
-                            FieldKind::Msg(child) if !child.is_null() => child,
-                            _ => context.arena.alloc_msg(f.sub),
-                        };
-                        decode_into(child, payload, context, child_depth)?;
-                        // SAFETY: child is live in this parse's arena.
-                        context.note_map_value(f.sub, unsafe { &(*child).slots });
-                        val = FieldKind::Msg(child);
-                        continue;
-                    }
-                    val = decode_one(
-                        f,
-                        buf,
-                        &mut pos,
-                        wire,
-                        context,
-                        depth,
-                        table.is_some_and(|t| t.verifies_utf8(f)),
-                    )?;
-                    if let FieldKind::I32(number) = val {
-                        entry_unknown |= !f.accepts_enum(number);
-                    }
-                } else if wire == WIRE_VARINT {
-                    val = FieldKind::I32(decode_varint(buf, &mut pos)? as i32);
-                } else {
-                    skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
-                }
-            }
-            _ => {
-                entry_unknown |= value_field.is_some();
-                skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
-            }
-        }
-    }
-    if let Some(field) =
-        value_field.filter(|f| matches!(f.ty, FieldType::Message | FieldType::Group))
-    {
-        if matches!(val, FieldKind::Empty) {
-            // An omitted value has no presence bits and consumes no wire level.
-            context.note_map_value(field.sub, &[]);
-        }
-        if entry_unknown && context.enforce_required && !context.missing_map_required {
-            // The retained-tree walk cannot see nested children of a discarded entry.
-            context.missing_map_required = check_map_child(val, field, depth).is_err();
-        }
-    }
-    if entry_unknown {
-        return Ok(None);
-    }
-    // Materialize absent values only for retained entries; supplied strings
-    // and explicit submessages already own their arena storage.
-    if let (FieldKind::Empty, Some(field)) = (val, value_field) {
-        val = match field.ty {
-            FieldType::Int32 | FieldType::SInt32 | FieldType::Enum => FieldKind::I32(0),
-            FieldType::Int64 | FieldType::SInt64 => FieldKind::I64(0),
-            FieldType::UInt32 | FieldType::Fixed32 | FieldType::SFixed32 => FieldKind::U32(0),
-            FieldType::UInt64 | FieldType::Fixed64 | FieldType::SFixed64 => FieldKind::U64(0),
-            FieldType::Float => FieldKind::F32(0.0),
-            FieldType::Double => FieldKind::F64(0.0),
-            FieldType::Bool => FieldKind::Bool(false),
-            FieldType::String | FieldType::Bytes => FieldKind::Bytes(&EMPTY_BYTES),
-            FieldType::Message | FieldType::Group => {
-                FieldKind::Msg(context.arena.alloc_msg(field.sub))
-            }
-        };
-    }
-    if key.is_empty() {
-        let key_type = key_field.map(|f| f.ty);
-        // An omitted key equals an explicitly encoded default key. Use the same
-        // canonical bytes as the map accessors and the key decoder below.
-        key = match key_type {
-            Some(FieldType::Bool) => vec![0],
-            Some(
-                FieldType::Int64
-                | FieldType::UInt64
-                | FieldType::SInt64
-                | FieldType::Fixed64
-                | FieldType::SFixed64,
-            ) => 0u64.to_le_bytes().to_vec(),
-            Some(
-                FieldType::Int32
-                | FieldType::UInt32
-                | FieldType::SInt32
-                | FieldType::Fixed32
-                | FieldType::SFixed32,
-            ) => 0u32.to_le_bytes().to_vec(),
-            _ => Vec::new(),
-        };
-    }
-    Ok(Some((key, val)))
-}
-
 #[inline(never)]
 fn read_long_string<'a>(buf: &'a [u8], pos: &mut usize) -> Result<&'a [u8], ParseError> {
     if let [lo @ 128..=255, hi @ 0..=127, ref rest @ ..] = buf[*pos..] {
@@ -745,6 +560,17 @@ impl<T> ClearAndParse for T
 where
     Self: SealedInternal + UpbGetMessagePtrMut + UpbGetArena,
 {
+    #[inline]
+    fn __parse_fresh(data: &[u8]) -> Result<Self, ParseError>
+    where
+        Self: Default,
+    {
+        let mut result = Self::default();
+        if !result.try_load_fresh(Private, data) {
+            result.merge_from_bytes(data)?;
+        }
+        Ok(result)
+    }
     fn clear_and_parse(&mut self, data: &[u8]) -> Result<(), ParseError> {
         UpbGetMessagePtrMut::reset_for_parse(self, Private);
         self.merge_from_bytes(data)

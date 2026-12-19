@@ -23,12 +23,12 @@ enum Run {
         width: u16,
         prefix: u8,
     },
-    // The three compact ranges use the same metadata space as
-    // count/width/prefix. Payload bytes retain their original offsets.
+    // A real payload starts after its tag and LEN, even if empty.
+    // A zero start marks an unused slot, leaving room for the flag.
     Short {
         wire: Arc<[u8]>,
         ranges: [Range<u8>; 3],
-        count: u8,
+        canonical: bool,
     },
     Variable(Arc<Variable>),
 }
@@ -84,12 +84,17 @@ impl ByteRun {
         })))
     }
 
-    pub(super) fn short(wire: &[u8], ranges: [Range<u8>; 3], count: usize) -> Self {
+    pub(super) fn short(
+        wire: &[u8],
+        ranges: [Range<u8>; 3],
+        count: usize,
+        canonical: bool,
+    ) -> Self {
         let end = ranges[count - 1].end as usize;
         Self(Run::Short {
             wire: Arc::from(&wire[..end]),
             ranges,
-            count: count as u8,
+            canonical,
         })
     }
     pub(super) fn variable(
@@ -138,7 +143,7 @@ impl ByteRun {
         match &self.0 {
             Run::Inline { len, width, .. } => usize::from(len / width),
             Run::Fixed { count, .. } => *count as usize,
-            Run::Short { count, .. } => usize::from(*count),
+            Run::Short { ranges, .. } => ranges.iter().filter(|range| range.start != 0).count(),
             Run::Variable(values) => values.ranges.len(),
         }
     }
@@ -172,15 +177,8 @@ impl ByteRun {
                 let start = index * width;
                 wire.get(start + usize::from(*prefix)..start + width)
             }
-            Run::Short {
-                wire,
-                ranges,
-                count,
-            } => {
-                if index >= usize::from(*count) {
-                    return None;
-                }
-                let range = &ranges[index];
+            Run::Short { wire, ranges, .. } => {
+                let range = ranges.get(index).filter(|range| range.start != 0)?;
                 wire.get(range.start as usize..range.end as usize)
             }
             Run::Variable(values) => {
@@ -190,17 +188,34 @@ impl ByteRun {
         }
     }
 
-    pub(super) fn canonical(&self, number: u32) -> Option<&[u8]> {
-        let wire: &[u8] = match &self.0 {
-            Run::Variable(v) => {
-                return (v.field.map(std::num::NonZeroU32::get) == Some(number)).then_some(&v.wire);
-            }
-            Run::Fixed { wire, .. } => wire,
+    // Fixed and short runs retain all headers. Gathered variable runs
+    // hold only payloads. Require canonical(number) before forwarding.
+    #[inline]
+    pub(super) fn storage(&self) -> &[u8] {
+        match &self.0 {
+            Run::Variable(v) => &v.wire,
+            Run::Fixed { wire, .. } | Run::Short { wire, .. } => wire,
             Run::Inline { wire, len, .. } => &wire[..usize::from(*len)],
-            _ => return None,
-        };
-        (wire.first().copied().map(u32::from) == Some((number << 3) | crate::wire::WIRE_LEN))
-            .then_some(wire)
+        }
+    }
+
+    pub(super) fn canonical(&self, number: u32) -> Option<&[u8]> {
+        match &self.0 {
+            Run::Variable(v) => {
+                (v.field.map(std::num::NonZeroU32::get) == Some(number)).then_some(&v.wire)
+            }
+            Run::Short {
+                canonical: false, ..
+            } => None,
+            _ => {
+                // An array may have been copied to a different field. The
+                // complete single-byte tag must match the destination.
+                let wire = self.storage();
+                let tag = *wire.first()?;
+                (tag < 128 && u32::from(tag) == (number << 3) | crate::wire::WIRE_LEN)
+                    .then_some(wire)
+            }
+        }
     }
 
     #[cfg(test)]
@@ -404,13 +419,52 @@ mod replay_tests {
     }
 
     #[test]
+    fn short_runs_distinguish_empty_values_from_unused_slots() {
+        for count in 1..=3 {
+            for canonical in [false, true] {
+                let mut wire = Vec::new();
+                let mut ranges = [const { 0..0 }; 3];
+                for range in &mut ranges[..count] {
+                    wire.push(10);
+                    if !canonical {
+                        wire.push(0x80);
+                    }
+                    wire.push(0);
+                    let end = wire.len() as u8;
+                    *range = end..end;
+                }
+                let run = ByteRun::short(&wire, ranges, count, canonical);
+                assert_eq!(run.len(), count);
+                assert_eq!(run.get(count - 1), Some(&[][..]));
+                assert_eq!(run.get(count), None);
+                assert_eq!(run.get(usize::MAX), None);
+                assert_eq!(run.canonical(1), canonical.then_some(wire.as_slice()));
+                assert_eq!(run.canonical(2), None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_run_can_only_be_forwarded_with_its_original_tag() {
+        let bytes = [10, 1, 1, 10, 2, 2, 3];
+        let run = ByteRun::short(&bytes, [2..3, 5..7, 0..0], 2, true);
+        assert_eq!(run.canonical(1), Some(&bytes[..]));
+        assert_eq!(run.canonical(2), None);
+
+        // The first byte alone cannot identify a multi-byte field number.
+        let bytes = [130, 2, 1, 1];
+        let run = ByteRun::short(&bytes, [3..4, 0..0, 0..0], 1, true);
+        assert_eq!(run.canonical(16), None);
+    }
+
+    #[test]
     fn materialized_indices_survive_moves_and_clone_into_distinct_owners() {
         let fixed = [10, 1, 1, 10, 1, 2, 10, 1, 3];
         let short = [10, 1, 1, 10, 2, 2, 2, 10, 0];
         let source = [
             (ByteRun::fixed(&fixed, 2, 3, 3), [&[1][..], &[2], &[3]]),
             (
-                ByteRun::short(&short, [2..3, 5..7, 9..9], 3),
+                ByteRun::short(&short, [2..3, 5..7, 9..9], 3, true),
                 [&[1][..], &[2, 2], &[]],
             ),
         ];

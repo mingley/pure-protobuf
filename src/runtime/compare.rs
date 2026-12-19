@@ -18,6 +18,14 @@ pub(super) fn equal<T: UpbGetMessagePtr>(a: &T, b: &T) -> bool {
 }
 
 fn compare<const CHECK_UNKNOWN: bool, T: UpbGetMessagePtr>(a: &T, b: &T) -> bool {
+    if let (Some((left, x)), Some((right, y))) = (a.verified(Private), b.verified(Private)) {
+        // Identical verified input under the same schema implies the same
+        // fields, including the stored bits of floating point values. The
+        // converse need not hold, e.g. for maps in different key orders.
+        if left.0 == right.0 && x == y {
+            return true;
+        }
+    }
     messages::<CHECK_UNKNOWN>(
         a.get_ptr(Private).data(),
         b.get_ptr(Private).data(),

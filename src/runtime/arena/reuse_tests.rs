@@ -46,7 +46,7 @@ fn spare_drops_payloads_before_reusing_an_empty_root() {
 }
 
 #[test]
-fn spare_excludes_observable_and_overflow_arenas() {
+fn spare_excludes_observable_arenas() {
     SPARE.with(Cell::take);
     let (arena, _) = Arena::with_message(MiniTablePtr::dangling());
     let _ = arena.alloc_array();
@@ -56,10 +56,30 @@ fn spare_excludes_observable_and_overflow_arenas() {
     assert!(SPARE.with(Cell::take).is_none());
 
     let (arena, _) = Arena::with_message(MiniTablePtr::dangling());
+    let _ = arena.alloc_array();
+    let _ = arena.alloc_map();
+    let observer = Rc::downgrade(&arena.storage());
+    drop(arena);
+    assert!(observer.upgrade().is_none());
+    assert!(SPARE.with(Cell::take).is_none());
+}
+
+#[test]
+fn spare_releases_overflow_before_reusing_the_root() {
+    SPARE.with(Cell::take);
+    let (arena, root) = Arena::with_message(MiniTablePtr::dangling());
+    let address = root.addr();
     let _ = arena.alloc_map();
     assert!(arena.storage().overflow.borrow().is_none());
     let _ = arena.alloc_map();
     assert!(arena.storage().overflow.borrow().is_some());
+    let bytes = payload(arena.alloc_msg(MiniTablePtr::dangling()));
     drop(arena);
-    assert!(SPARE.with(Cell::take).is_none());
+    assert!(bytes.upgrade().is_none());
+
+    let (arena, fresh) = Arena::with_message(MiniTablePtr::dangling());
+    assert_eq!(fresh.addr(), address);
+    assert!(arena.storage().overflow.borrow().is_none());
+    assert!(arena.storage().child.get().is_none());
+    assert!(ptr(fresh).data().strs.is_empty());
 }
