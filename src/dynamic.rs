@@ -4775,6 +4775,28 @@ mod tests {
                 file
             })
         });
+        // The same file emitted with --include_source_info. The comment
+        // belongs to the first top-level extension (path 7, 0).
+        static DOCUMENTED: LazyLock<Vec<u8>> = LazyLock::new(|| {
+            let mut location = Vec::new();
+            msg_field(&mut location, 1, &[7, 0]);
+            msg_field(&mut location, 2, &[2, 0, 20]);
+            str_field(&mut location, 3, "Label");
+            let mut info = Vec::new();
+            msg_field(&mut info, 1, &location);
+            let mut file = Vec::new();
+            msg_field(&mut file, 9, &info);
+            file.extend_from_slice(&FILES[0]);
+            file
+        });
+        static CHANGED: LazyLock<Vec<u8>> = LazyLock::new(|| {
+            let mut file = DOCUMENTED.clone();
+            var_field(&mut file, 42, 1); // Even unknown file fields matter.
+            file
+        });
+        // Another independently generated file defines A without the range.
+        const SECOND_HOST: &[u8] = b"\x0a\x07z.proto\x22\x03\x0a\x01A";
+        const OTHER_PACKAGE: &[u8] = b"\x0a\x07a.proto\x12\x01q";
         let [label, raw, alias, data, shadow] = FILES.each_ref().map(Vec::as_slice);
         let pool = load(&[label, data, label]).expect("repeated import and independent hosts");
         let a = pool.get_message("A").expect("host A");
@@ -4791,11 +4813,25 @@ mod tests {
             ("same name", &[label, alias]),
             ("same name reversed", &[alias, label]),
             ("ordinary field", &[shadow]),
+            ("second host", &[label, SECOND_HOST]),
+            ("second host reversed", &[SECOND_HOST, label]),
+            ("same filename", &[label, OTHER_PACKAGE]),
+            ("unknown field", &[label, &CHANGED]),
         ]
         .into_iter()
         .filter_map(|(case, files)| load(files).is_ok().then_some(case))
         .collect();
         assert!(accepted.is_empty(), "accepted conflicts: {accepted:?}");
+        for files in [
+            [label, DOCUMENTED.as_slice()],
+            [DOCUMENTED.as_slice(), label],
+        ] {
+            let pool = load(&files).expect("source locations do not change the schema");
+            let (host, field) = pool.get_extension("p.label").expect("extension");
+            assert_eq!(field.comments.leading(), Some("Label"));
+            assert!(DynamicMessage::parse_with(host.clone(), &invalid).is_err());
+            assert!(DynamicMessage::parse_with(host, &[0xaa, 6, 1, 0xff]).is_ok());
+        }
     }
 
     #[test]
