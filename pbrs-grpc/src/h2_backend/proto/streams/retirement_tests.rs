@@ -2242,4 +2242,119 @@ mod replace_waiter {
         streams.recv_eof(true).unwrap();
         assert_eq!(*push.unlocked.lock().unwrap(), [true]);
     }
+
+    fn request() -> client::PendingRequest<'static> {
+        client::PendingRequest::Explicit(Some(
+            Request::post("http://localhost/read").body(()).unwrap(),
+        ))
+    }
+
+    #[test]
+    fn admission_replacement_can_open_capacity_from_drop() {
+        struct OpenSlot {
+            probe: Arc<Probe>,
+            peer: std::sync::Weak<StdMutex<Streams<Body, client::Peer>>>,
+            woken: Arc<AtomicBool>,
+        }
+
+        impl std::task::Wake for OpenSlot {
+            fn wake(self: Arc<Self>) {
+                self.woken.store(true, Ordering::Release);
+            }
+        }
+
+        impl Drop for OpenSlot {
+            fn drop(&mut self) {
+                self.probe.drops.fetch_add(1, Ordering::AcqRel);
+                if (self.probe.available)() {
+                    self.probe.unlocked.fetch_add(1, Ordering::AcqRel);
+                    let mut settings = frame::Settings::default();
+                    settings.set_max_concurrent_streams(Some(1));
+                    let peer = self.peer.upgrade().unwrap();
+                    peer.lock()
+                        .unwrap()
+                        .apply_remote_settings(&settings, false)
+                        .unwrap();
+                }
+            }
+        }
+
+        let mut config = engine_config(65_535);
+        config.initial_max_send_streams = 0;
+        let mut streams = Streams::<Body, client::Peer>::new(config);
+        let peer = Arc::new(StdMutex::new(streams.clone()));
+        let probe = lock_probe(&streams);
+        let woken = Arc::new(AtomicBool::new(false));
+        let old = Waker::from(Arc::new(OpenSlot {
+            probe: probe.clone(),
+            peer: Arc::downgrade(&peer),
+            woken: woken.clone(),
+        }));
+        let mut pending = request();
+        let mut waiter = None;
+        assert!(
+            streams
+                .poll_send_request(&mut pending, true, &Context::from_waker(&old), &mut waiter)
+                .is_pending()
+        );
+        drop(old);
+        observed(&probe, 0);
+
+        // Drop can make the slot available before this poll returns Pending.
+        // The replacement must already own the registration at that point.
+        let current = Arc::new(DriverWake {
+            probe: lock_probe(&streams),
+            unlocked: StdMutex::new(Vec::new()),
+        });
+        let waker = Waker::from(current.clone());
+        let cx = Context::from_waker(&waker);
+        assert!(
+            streams
+                .poll_send_request(&mut pending, true, &cx, &mut waiter)
+                .is_pending()
+        );
+        observed(&probe, 1);
+        assert!(!woken.load(Ordering::Acquire));
+        assert_eq!(*current.unlocked.lock().unwrap(), [true]);
+
+        let Poll::Ready(Ok((send, _, _))) =
+            streams.poll_send_request(&mut pending, true, &cx, &mut waiter)
+        else {
+            panic!("replacement missed the newly available slot");
+        };
+        assert_eq!(send.stream_id(), StreamId::from(1));
+        streams.recv_eof(true).unwrap();
+        assert_eq!(*current.unlocked.lock().unwrap(), [true]);
+    }
+
+    #[test]
+    fn admission_replacement_preserves_cancellation_and_uncontended_setup() {
+        let mut config = engine_config(65_535);
+        config.initial_max_send_streams = 1;
+        let mut streams = Streams::<Body, client::Peer>::new(config);
+        let mut codec = Codec::new(Io(Arc::new(Output::default())));
+        let mut waiter = None;
+        let cx = Context::from_waker(Waker::noop());
+        let Poll::Ready(Ok((_send, _response, _))) =
+            streams.poll_send_request(&mut request(), true, &cx, &mut waiter)
+        else {
+            panic!("first request should fit");
+        };
+        assert!(waiter.is_none());
+        complete(&mut streams, &mut codec).unwrap();
+
+        let mut pending = request();
+        let current = replace(lock_probe(&streams), |cx| {
+            assert!(
+                streams
+                    .poll_send_request(&mut pending, true, cx, &mut waiter)
+                    .is_pending()
+            );
+        });
+        drop(waiter);
+        assert_eq!(Arc::strong_count(&current), 1);
+        queued_response_for_future(&mut streams);
+        streams.recv_eof(true).unwrap();
+        assert!(current.unlocked.lock().unwrap().is_empty());
+    }
 }
