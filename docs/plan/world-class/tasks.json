@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "RX-10am",
+   "title": "Retire replaced connection admission waiters after releasing both locks",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Retire replaced connection admission waiters after releasing both locks.",
+   "accept": [
+    "Use safe task replacement on a saturated connection. Keep registration atomic with the capacity check, notify only the live waiter and keep uncongested admission allocation-free."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10al"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / scans",
+   "evidence": []
+  },
+  {
    "id": "RX-10al",
    "title": "Release replaced stream task registrations outside HTTP/2 locks",
    "lane": "SV",
