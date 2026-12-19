@@ -566,6 +566,8 @@ fn bounded_offer_trace_excludes_warmup_and_preserves_rejected_calls() {
             "--max-in-flight=1",
             "--duration-secs=5",
             "--trace-offers=8",
+            "--first-response-latency",
+            "--trace-overflow",
             &format!("--output={}", report.display()),
         ]);
         assert_eq!(exit, 1, "{text}");
@@ -595,7 +597,28 @@ fn bounded_offer_trace_excludes_warmup_and_preserves_rejected_calls() {
         assert_eq!(offers.len(), 8);
         assert_eq!(offers[0]["admitted"], true);
         assert_eq!(offers[0]["permits_before"], 1);
-        assert!(offers.iter().any(|o| o["admitted"] == false));
+        let missed = offers.iter().position(|o| o["admitted"] == false).unwrap();
+        let first = &trace["first_overflow"];
+        assert_eq!(first["offer_index"], missed);
+        assert_eq!(first["offered_ns"], offers[missed]["offered_ns"]);
+        assert_eq!(first["holders"].as_array().unwrap().len(), 1);
+        let holder = &first["holders"][0];
+        let occupied = &offers[missed - 1];
+        assert_eq!(holder["offer_index"], missed - 1);
+        assert_eq!(holder["task_start_ns"], occupied["task_start_ns"]);
+        assert_eq!(holder["task_finish_ns"], occupied["task_finish_ns"]);
+        let times = [
+            "scheduled_ns",
+            "offered_ns",
+            "admitted_ns",
+            "task_start_ns",
+            "first_reply_ns",
+            "task_finish_ns",
+            "permit_released_ns",
+        ]
+        .map(|key| holder[key].as_u64().unwrap());
+        assert!(times.is_sorted());
+        assert_eq!(m["first_response_samples"], m["successful_rpcs"]);
         for (index, offer) in offers.iter().enumerate() {
             assert_eq!(offer["scheduled_ns"], index * 100_000);
             if offer["admitted"] == true {

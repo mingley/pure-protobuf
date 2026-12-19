@@ -35,13 +35,15 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
+use tokio::sync::{Semaphore, TryAcquireError};
 use tokio::task::JoinSet;
 
 use crate::report::{LatencyDistribution, RpcMetrics, SchedulingLagNanos};
 
 #[path = "load/offers.rs"]
 mod offers;
+#[path = "load/overflow.rs"]
+mod overflow;
 pub(crate) const MAX_TRACE_OFFERS: usize = 4096;
 
 // Allow an ordinary late timer wake to finish the schedule. Bound the extra
@@ -570,6 +572,7 @@ pub struct LoadGenerator {
     pub(crate) first_responses: Option<FirstResponseSamples>,
     pub(crate) warmup_rpcs: u32,
     pub(crate) trace_offers: usize,
+    pub(crate) trace_overflow: bool,
 }
 
 fn reap_finished_calls(handles: &mut JoinSet<()>) {
@@ -586,6 +589,7 @@ impl LoadGenerator {
             first_responses: None,
             warmup_rpcs: 0,
             trace_offers: 0,
+            trace_overflow: false,
         }
     }
 
@@ -643,6 +647,21 @@ impl LoadGenerator {
         let Some(samples) = self.first_responses.clone() else {
             return Ok(self.run(move || invoke(None)).await);
         };
+        if self.trace_overflow {
+            let mut trace = offers::Recorder::new(self.trace_offers, self.cfg.max_in_flight);
+            let mut capture = overflow::Capture::new(self.cfg.max_in_flight, samples);
+            let mut record = self
+                .run_open_loop(
+                    move |t, p: &overflow::Permit| invoke(Some((p.replies.clone(), t))),
+                    &|_| {},
+                    |start, due, gate| capture.admit(&mut trace, start, due, gate),
+                )
+                .await;
+            let mut trace = trace.finish(record.offered_calls);
+            trace.first_overflow = capture.finish();
+            record.offer_trace = Some(Box::new(trace));
+            return Ok(record);
+        }
         Ok(self
             .run_scheduled_with_rejections(
                 move |scheduled| invoke(Some((samples.clone(), scheduled))),
@@ -681,9 +700,11 @@ impl LoadGenerator {
             LoadDistribution::Constant if self.trace_offers > 0 => {
                 let mut trace = offers::Recorder::new(self.trace_offers, self.cfg.max_in_flight);
                 let mut record = self
-                    .run_open_loop(invoke, &on_rejection, |start, due, gate| {
-                        trace.admit(start, due, gate)
-                    })
+                    .run_open_loop(
+                        move |t, _| invoke(t),
+                        &on_rejection,
+                        |start, due, gate| trace.admit(start, due, gate),
+                    )
                     .await;
                 record.offer_trace = Some(Box::new(trace.finish(record.offered_calls)));
                 record
@@ -691,9 +712,11 @@ impl LoadGenerator {
             // Select once per run. The ordinary path has no extra clock reads,
             // semaphore queries, allocations or task state for diagnostics.
             LoadDistribution::Constant | LoadDistribution::Poisson => {
-                self.run_open_loop(invoke, &on_rejection, |_, _, gate| {
-                    (gate.clone().try_acquire_owned(), ())
-                })
+                self.run_open_loop(
+                    move |t, _| invoke(t),
+                    &on_rejection,
+                    |_, _, gate| (gate.clone().try_acquire_owned(), ()),
+                )
                 .await
             }
         }
@@ -785,22 +808,19 @@ impl LoadGenerator {
             .await
     }
 
-    async fn run_open_loop<F, Fut, R, A, S>(
+    async fn run_open_loop<F, Fut, R, A, S, P>(
         &self,
         invoke: F,
         on_rejection: &R,
         mut admit: A,
     ) -> LoadRecord
     where
-        F: Fn(Instant) -> Fut + Send + Sync + 'static + Clone,
+        F: Fn(Instant, &P) -> Fut + Send + Sync + 'static + Clone,
         Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
         R: Fn(Instant),
-        A: FnMut(
-            Instant,
-            u64,
-            &Arc<Semaphore>,
-        ) -> (Result<OwnedSemaphorePermit, TryAcquireError>, S),
+        A: FnMut(Instant, u64, &Arc<Semaphore>) -> (Result<P, TryAcquireError>, S),
         S: offers::TaskObserver + Send + 'static,
+        P: Send + 'static,
     {
         let rate = self
             .cfg
@@ -857,7 +877,7 @@ impl LoadGenerator {
                     state.dispatched_calls.fetch_add(1, Ordering::Relaxed);
                     state.active_in_flight.fetch_add(1, Ordering::SeqCst);
 
-                    let fut = invoke(t_sched);
+                    let fut = invoke(t_sched, &permit);
                     let state = state.clone();
                     let timeout = self.cfg.timeout;
 
@@ -1451,7 +1471,7 @@ mod tests {
         let mut trace = offers::Recorder::new(8, 1);
         let record = generator
             .run_open_loop(
-                |_| async { Ok(()) },
+                |_, _| async { Ok(()) },
                 &|_| {},
                 |start, due, gate| {
                     // Deliberately stall only the scheduler before the first

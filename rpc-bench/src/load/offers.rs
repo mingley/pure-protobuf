@@ -18,6 +18,8 @@ pub(crate) struct OfferTrace {
     pub(super) offers: Vec<Offer>,
     /// Includes rejections after the detailed prefix.
     pub(super) rejections: Rejections,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) first_overflow: Option<super::overflow::FirstOverflow>,
 }
 
 /// Group a failed permit check by the most recent successful one. Since
@@ -73,8 +75,9 @@ struct Observations {
 pub(super) struct Recorder {
     trace: OfferTrace,
     observations: Arc<Observations>,
-    admitted: u64,
-    last_admission: (u64, u64),
+    pub(super) admitted: u64,
+    pub(super) last_offer_ns: u64,
+    pub(super) last_admission: (u64, u64),
 }
 
 // The ordinary load path uses the zero-sized observer. Traced tasks
@@ -134,12 +137,14 @@ impl Recorder {
                 omitted: 0,
                 offers: Vec::with_capacity(limit),
                 rejections: Rejections::default(),
+                first_overflow: None,
             },
             observations: Arc::new(Observations {
                 started: AtomicU64::new(0),
                 times: (0..limit).map(|_| Times::default()).collect(),
             }),
             admitted: 0,
+            last_offer_ns: 0,
             last_admission: (0, 0),
         }
     }
@@ -160,6 +165,7 @@ impl Recorder {
         // A task can release a permit between the snapshot and the attempt.
         // Only the attempt determines admission.
         let permit = gate.clone().try_acquire_owned();
+        self.last_offer_ns = offered_ns;
         if permit.is_ok() {
             self.last_admission = (offered_ns, start.elapsed().as_nanos() as u64);
             self.admitted += 1;

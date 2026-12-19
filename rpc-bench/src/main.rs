@@ -258,6 +258,7 @@ pub struct LoadCliArgs {
     pub rpc_count: Option<u64>,
     pub warmup_rpcs: u32,
     pub trace_offers: usize,
+    pub trace_overflow: bool,
     pub duration_secs: Option<f64>,
     pub server_addr: Option<String>,
     pub output_file: Option<String>,
@@ -655,6 +656,24 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         return Err("--first-response-latency requires --shape=server_stream".into());
     }
 
+    let trace_overflow = has_flag(args, "--trace-overflow");
+    if trace_overflow {
+        if get_arg_val(args, "--trace-overflow").is_some() {
+            return Err("--trace-overflow takes no value".into());
+        }
+        if trace_offers == 0 || !first_response_latency {
+            return Err(
+                "--trace-overflow requires --trace-offers and --first-response-latency".into(),
+            );
+        }
+        if max_in_flight.is_some_and(|n| n > load::MAX_TRACE_OFFERS) {
+            return Err(format!(
+                "--trace-overflow supports at most {} in-flight calls",
+                load::MAX_TRACE_OFFERS
+            ));
+        }
+    }
+
     let window_mode = if let Some(val) =
         get_arg_val(args, "--window-mode").or_else(|| get_arg_val(args, "--native-window-mode"))
     {
@@ -728,6 +747,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         rpc_count,
         warmup_rpcs,
         trace_offers,
+        trace_overflow,
         distribution,
         rate,
         seed,
@@ -769,6 +789,7 @@ pub fn extended_usage() -> String {
            --distribution <MODE>    Load distribution: closed, constant, or poisson (default: closed)\n  \
            --rate <QPS>             Target offered rate in queries per second (for constant/poisson)\n  \
            --trace-offers <N>       Trace first N constant-rate admissions and rejections in JSON (1..=4096)\n  \
+           --trace-overflow         Capture permit holders at first rejection with --trace-offers and --first-response-latency (up to 4096 in flight)\n  \
            --seed <SEED>            Random seed for Poisson arrival schedule\n  \
            --payload-pattern <P>   zero (default) or noise; noise requires explicit sizes on both peers\n  \
            --payload-seed <SEED>   Deterministic noise seed, independent of arrival scheduling\n  \
@@ -2536,6 +2557,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
     let mut load_gen = load::LoadGenerator::new(cfg);
     load_gen.warmup_rpcs = opts.warmup_rpcs;
     load_gen.trace_offers = opts.trace_offers;
+    load_gen.trace_overflow = opts.trace_overflow;
     if opts.first_response_latency {
         load_gen.first_responses = Some(load::FirstResponseSamples::default());
     }
@@ -3520,6 +3542,25 @@ mod tests {
         }
         let mut args = load_args(&["--rate=50", "--json", "--trace-offers=1"]);
         args[1] = "load-server".into();
+        assert!(parse_load_cli_args(&args).is_err());
+    }
+
+    #[test]
+    fn overflow_requires_bounded_traced_server_streams() {
+        let mut args = load_args(&[
+            "--rate=100",
+            "--json",
+            "--trace-overflow",
+            "--shape=server_stream",
+        ]);
+        assert!(parse_load_cli_args(&args).is_err());
+        args.push("--trace-offers=1".into());
+        assert!(parse_load_cli_args(&args).is_err());
+        args.push("--first-response-latency".into());
+        args.push(format!("--max-in-flight={}", load::MAX_TRACE_OFFERS));
+        assert!(parse_load_cli_args(&args).unwrap().trace_overflow);
+        args.pop();
+        args.push(format!("--max-in-flight={}", load::MAX_TRACE_OFFERS + 1));
         assert!(parse_load_cli_args(&args).is_err());
     }
 
