@@ -1193,6 +1193,42 @@
  ],
  "tasks": [
   {
+   "id": "QG-12a",
+   "title": "Verify reset codes and retry commitment on blocked uploads",
+   "lane": "QG",
+   "milestone": "M5",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/tests/retry_safety.rs",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Verify reset codes and retry commitment on blocked uploads.",
+   "accept": [
+    "Require the exact peer reset code for incomplete uploads and ordinary headers. Preserve actionable peer errors, cancellation and deadlines. Verify one execution, no replay and released resources on unary and server streaming."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "clippy"
+   ],
+   "scoreboard": [
+    "F2"
+   ],
+   "relates": [
+    "QG-12"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "UK-07am",
    "title": "Keep a local cursor while decoding two interleaved fields",
    "lane": "UK",
