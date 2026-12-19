@@ -55,6 +55,12 @@ fn bench<T: Parse + Clone + Serialize>(
         "clone" => measure(n, || {
             black_box(&black_box(&source).clone());
         }),
+        "parse_eq" => measure(n, || {
+            assert!(equal(&parse(), black_box(&source)));
+        }),
+        "clone_eq" => measure(n, || {
+            assert!(equal(&black_box(&source).clone(), black_box(&source)));
+        }),
         "encode" => measure(n, || {
             black_box(black_box(&source).serialize().unwrap());
         }),

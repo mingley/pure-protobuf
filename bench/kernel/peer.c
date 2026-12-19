@@ -99,9 +99,10 @@ static upb_StringView encode(const upb_Message* msg, upb_Arena* arena) {
   return upb_StringView_FromDataAndSize(buf, size);
 }
 
-enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, ENCODE, FORWARD };
+enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, PARSE_EQ, CLONE_EQ,
+                 ENCODE, FORWARD };
 static const char* names[] = {"parse", "clone", "scan", "parse_scan",
-                              "clone_scan", "encode", "forward"};
+                              "clone_scan", "parse_eq", "clone_eq", "encode", "forward"};
 
 // An optimization barrier keeps the result observable before its arena dies.
 #define observe(x) __asm__ __volatile__("" : : "r"(x) : "memory")
@@ -120,12 +121,14 @@ static void batch(enum operation op, size_t n) {
       observe(out.data);
       observe(out.size);
     } else {
-      const upb_Message* msg = (op == PARSE || op == PARSE_SCAN)
+      const upb_Message* msg = (op == PARSE || op == PARSE_SCAN || op == PARSE_EQ)
                                    ? parse(arena)
                                    : upb_Message_DeepClone(source, table, arena);
       if (!msg) abort();
       if (op == PARSE_SCAN || op == CLONE_SCAN) {
         observe(scan(msg));
+      } else if (op == PARSE_EQ || op == CLONE_EQ) {
+        if (!upb_Message_IsEqual(msg, source, table, 0)) abort();
       } else {
         observe(msg);
       }
