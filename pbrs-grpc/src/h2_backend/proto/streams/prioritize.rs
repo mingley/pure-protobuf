@@ -922,7 +922,7 @@ impl Prioritize {
             counts.dec_pending_send_streams();
             let is_pending_reset = stream.is_pending_reset_expiration();
             counts.transition_after(stream, is_pending_reset);
-            counts.wake_send_capacity();
+            counts.mark_send_capacity_change();
         }
     }
 

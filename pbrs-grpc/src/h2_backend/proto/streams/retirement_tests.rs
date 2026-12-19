@@ -162,7 +162,9 @@ fn lock_probe<P: Peer>(streams: &Streams<Body, P>) -> Arc<Probe> {
         drops: AtomicUsize::new(0),
         unlocked: AtomicUsize::new(0),
         available: Box::new(move || {
-            engine.upgrade().is_some_and(|inner| available(&inner))
+            engine
+                .upgrade()
+                .is_some_and(|inner| available(&inner.state))
                 && buffer.upgrade().is_some_and(|send| available(&send.inner))
         }),
     })
@@ -1754,4 +1756,103 @@ mod stream_credit {
             streams.recv_eof(true).unwrap();
         }
     }
+}
+enum FinishStream {
+    Headers,
+    Data,
+    PeerReset,
+    LocalReset,
+    Drop,
+}
+
+fn release_admission(end: FinishStream) {
+    let mut config = engine_config(65_535);
+    config.initial_max_send_streams = 1;
+    let mut streams = Streams::<Body, client::Peer>::new(config);
+    let mut codec = Codec::new(Io(Arc::new(Output::default())));
+    let call = || {
+        Request::post("http://localhost/test.Rpc/Read")
+            .body(())
+            .unwrap()
+    };
+    let (mut first, _) = streams.send_request(call(), true, None).unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    let task = Arc::new(DriverWake {
+        probe: lock_probe(&streams),
+        unlocked: StdMutex::new(Vec::new()),
+    });
+    let waker = Waker::from(task.clone());
+    let cx = Context::from_waker(&waker);
+    let mut pending = client::PendingRequest::Explicit(Some(call()));
+    let mut waiter = None;
+    assert!(
+        streams
+            .poll_send_request(&mut pending, true, &cx, &mut waiter)
+            .is_pending()
+    );
+    let id = StreamId::from(1);
+    match end {
+        FinishStream::Headers => queued_response_for_future(&mut streams),
+        FinishStream::Data => {
+            let head = frame::Headers::new(
+                id,
+                frame::Pseudo::response(http::StatusCode::OK),
+                HeaderMap::new(),
+            );
+            streams.as_dyn().recv_headers(Box::new(head)).unwrap();
+            streams
+                .as_dyn()
+                .recv_data(frame::Data::new(id, Bytes::from_static(b"x")))
+                .unwrap();
+            assert!(task.unlocked.lock().unwrap().is_empty());
+            assert!(
+                streams
+                    .poll_send_request(&mut pending, true, &cx, &mut waiter)
+                    .is_pending()
+            );
+            let mut data = frame::Data::new(id, Bytes::from_static(b"y"));
+            data.set_end_stream(true);
+            streams.as_dyn().recv_data(data).unwrap();
+        }
+        FinishStream::PeerReset => streams
+            .as_dyn()
+            .recv_reset(frame::Reset::new(id, Reason::CANCEL))
+            .unwrap(),
+        FinishStream::LocalReset => first.send_reset(Reason::CANCEL),
+        FinishStream::Drop => drop(first),
+    }
+    complete(&mut streams, &mut codec).unwrap();
+    assert_eq!(*task.unlocked.lock().unwrap(), [true]);
+    let Poll::Ready(Ok((second, _, _))) =
+        streams.poll_send_request(&mut pending, true, &cx, &mut waiter)
+    else {
+        panic!("terminal stream did not release the slot");
+    };
+    assert_eq!(second.stream_id(), StreamId::from(3));
+    streams.recv_eof(true).unwrap();
+}
+
+#[test]
+fn admission_release_headers() {
+    release_admission(FinishStream::Headers);
+}
+
+#[test]
+fn admission_release_data() {
+    release_admission(FinishStream::Data);
+}
+
+#[test]
+fn admission_release_peer_reset() {
+    release_admission(FinishStream::PeerReset);
+}
+
+#[test]
+fn admission_release_local_reset() {
+    release_admission(FinishStream::LocalReset);
+}
+
+#[test]
+fn admission_release_drop() {
+    release_admission(FinishStream::Drop);
 }
