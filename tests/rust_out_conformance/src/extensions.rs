@@ -20,10 +20,15 @@ fn group(number: u32, payload: &[u8]) -> Vec<u8> {
 
 #[test]
 fn extension_policy_is_scoped_to_the_generated_message_and_field() {
-    #[cfg(feature = "registered-extensions")]
+    #[cfg(any(feature = "registered-extensions", feature = "embedded-extensions"))]
     {
         use crate::test_messages_edition2023_rust_proto::test_all_types_edition2023::GroupLikeType;
         let mut policies = protobuf::RustOutUtf8Extensions::default();
+        #[cfg(feature = "embedded-extensions")]
+        {
+            crate::upstream::register(&mut policies);
+            register_imported_extensions(&mut policies);
+        }
         for number in [0, 19_000, 19_999, 1 << 29] {
             assert!(policies.register::<Verified>(number).is_err());
         }
@@ -49,7 +54,10 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
 
     let invalid = field(133, &[0xff]);
     let valid = field(133, "café".as_bytes());
-    let checked = cfg!(feature = "registered-extensions");
+    let checked = cfg!(any(
+        feature = "registered-extensions",
+        feature = "embedded-extensions"
+    ));
     // The same declared string extension number verifies in Edition 2023
     // and remains permissive with the proto2-equivalent file options.
     assert_eq!(Verified::parse(&invalid).is_err(), checked);
@@ -82,7 +90,20 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
     }
 }
 
-#[cfg(feature = "registered-extensions")]
+#[cfg(feature = "embedded-extensions")]
+fn register_imported_extensions(policies: &mut protobuf::RustOutUtf8Extensions) {
+    use crate::extension_policy::{
+        __unstable::IMPORTED_EXTENSION_DESCRIPTOR_INFO as ROOT, host::Child, Host,
+    };
+    // The root imports the host. Do not pass a separate descriptor set.
+    let pool = protobuf::DescriptorPool::from_rust_out(&[&ROOT, &ROOT]).unwrap();
+    assert_eq!(policies.register_from_pool::<Host>(&pool), Ok(0));
+    assert_eq!(policies.register_from_pool::<Child>(&pool), Ok(2));
+    assert_eq!(policies.register_from_pool::<Child>(&pool), Ok(2));
+    assert!(policies.register_from_pool::<Verified>(&pool).is_err());
+}
+
+#[cfg(any(feature = "registered-extensions", feature = "embedded-extensions"))]
 fn nested_extension_policy() {
     use crate::extension_policy::{host::Child, Host};
     let invalid = field(101, &[0xff]);
@@ -96,5 +117,12 @@ fn nested_extension_policy() {
     assert_eq!(
         Child::parse(&unchecked).unwrap().serialize().unwrap(),
         unchecked
+    );
+    let imported = field(103, &[0xff]);
+    assert!(Child::parse(&imported).is_err());
+    assert!(Host::parse(&field(1, &imported)).is_err());
+    assert_eq!(
+        Host::parse(&imported).unwrap().serialize().unwrap(),
+        imported
     );
 }

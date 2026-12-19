@@ -5,8 +5,8 @@
 set -euo pipefail
 TESTEE=native
 if (( $# )); then
-  if [[ $# != 2 || $1 != --testee || ! $2 =~ ^(native|rust-out|rust-out-registered|rust-out-formats)$ ]]; then
-    echo 'usage: scripts/conformance.sh [--testee native|rust-out|rust-out-registered|rust-out-formats]' >&2
+  if [[ $# != 2 || $1 != --testee || ! $2 =~ ^(native|rust-out|rust-out-registered|rust-out-embedded|rust-out-formats)$ ]]; then
+    echo 'usage: scripts/conformance.sh [--testee native|rust-out|rust-out-registered|rust-out-embedded|rust-out-formats]' >&2
     exit 2
   fi
   TESTEE="$2"
@@ -24,6 +24,7 @@ if [[ $TESTEE != native ]]; then
   CARGO_ARGS=(--locked)
   case "$TESTEE" in
     rust-out-registered) CARGO_ARGS+=(--features registered-extensions) ;;
+    rust-out-embedded) CARGO_ARGS+=(--features embedded-extensions) ;;
     rust-out-formats) CARGO_ARGS+=(--features formats) ;;
   esac
 fi

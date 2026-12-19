@@ -279,6 +279,20 @@ pub struct MessageDescriptor {
 }
 
 impl MessageDescriptor {
+    // The resolved field includes features inherited from the extension
+    // declaration's scope, which can be in a different file from its host.
+    #[cfg(any(feature = "codegen", feature = "rust-out-extensions"))]
+    pub(crate) fn verified_string_extensions(&self) -> impl Iterator<Item = u32> + '_ {
+        self.fields
+            .values()
+            .filter(|field| {
+                field.extension_name.is_some()
+                    && field.field_type == FieldType::String
+                    && field.utf8_validate
+            })
+            .map(|field| field.number)
+    }
+
     pub fn builder(full_name: impl Into<String>) -> MessageDescriptorBuilder {
         let full_name = full_name.into();
         let name = full_name
@@ -1116,10 +1130,59 @@ impl DescriptorPool {
             inner: load_pool(slot, bytes)?,
         })
     }
+
+    /// Read the file descriptors embedded by Google's Rust generator.
+    ///
+    /// Pass the generated `__unstable::..._DESCRIPTOR_INFO` statics for the
+    /// files declaring the extensions. Their imports are included automatically.
+    /// Use a single coherent set of generated schemas. Conflicting definitions
+    /// of a file are an error. This does not populate the descriptor set cache.
+    /// See [`RustOutUtf8Extensions::register_from_pool`](crate::RustOutUtf8Extensions::register_from_pool).
+    #[cfg(feature = "rust-out-extensions")]
+    pub fn from_rust_out(
+        roots: &[&crate::runtime::__unstable::DescriptorInfo],
+    ) -> Result<Self, ParseError> {
+        let mut files = Vec::new();
+        let mut pending = roots.to_vec();
+        let mut seen = BTreeSet::new();
+        let mut definitions = BTreeMap::new();
+        while let Some(info) = pending.pop() {
+            // Identical descriptor bytes can come from independent crates
+            // with different imports. Traverse each graph node once.
+            if !seen.insert(std::ptr::from_ref(info)) {
+                continue;
+            }
+            pending.extend_from_slice(info.deps);
+            let file = parse_file(info.descriptor)?;
+            if file.name.is_empty() {
+                return Err(ParseError::new("missing generated file name"));
+            }
+            if let Some(other) = definitions.insert(file.name.clone(), info.descriptor) {
+                if other != info.descriptor {
+                    return Err(ParseError::new("conflicting generated files"));
+                }
+            } else {
+                files.push(file);
+            }
+        }
+        if files
+            .iter()
+            .flat_map(|f| &f.dependencies)
+            .any(|dep| !definitions.contains_key(dep))
+        {
+            return Err(ParseError::new("missing generated import"));
+        }
+        Ok(Self {
+            inner: Arc::new(resolve_files(files)?),
+        })
+    }
 }
 
 fn parse_pool_inner(bytes: &[u8]) -> Result<PoolInner, ParseError> {
-    let mut files = parse_file_descriptor_set(bytes)?;
+    resolve_files(parse_file_descriptor_set(bytes)?)
+}
+
+fn resolve_files(mut files: Vec<RawFile>) -> Result<PoolInner, ParseError> {
     let mut raw = RawIndex::default();
     for file in &files {
         raw.collect(file.features, &file.messages, &file.enums, &file.extensions);
@@ -4591,6 +4654,37 @@ mod tests {
     )]
 
     use super::*;
+
+    #[cfg(feature = "rust-out-extensions")]
+    #[test]
+    fn generated_descriptors_must_agree_on_imports() {
+        use crate::runtime::__unstable::DescriptorInfo;
+
+        // Identical roots built against two versions of the same dependency.
+        const ROOT: &[u8] = b"\x0a\x01r\x1a\x01d";
+        let a = DescriptorInfo {
+            descriptor: ROOT,
+            deps: &[&DescriptorInfo {
+                descriptor: b"\x0a\x01d\x12\x01a",
+                deps: &[],
+            }],
+        };
+        let b = DescriptorInfo {
+            descriptor: ROOT,
+            deps: &[&DescriptorInfo {
+                descriptor: b"\x0a\x01d\x12\x01b",
+                deps: &[],
+            }],
+        };
+        let missing = DescriptorInfo {
+            descriptor: ROOT,
+            deps: &[],
+        };
+        assert!(DescriptorPool::from_rust_out(&[&missing]).is_err());
+        assert!(DescriptorPool::from_rust_out(&[&a, &a]).is_ok());
+        assert!(DescriptorPool::from_rust_out(&[&b]).is_ok());
+        assert!(DescriptorPool::from_rust_out(&[&a, &b]).is_err());
+    }
 
     fn str_field(out: &mut Vec<u8>, number: u32, value: &str) {
         encode_len_field(out, number, value.as_bytes());

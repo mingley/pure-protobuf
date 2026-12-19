@@ -13,6 +13,8 @@ protobuf = { package = "pbrs", path = "../..", default-features = false }
 [features]
 formats = ["registered-extensions", "protobuf/json", "protobuf/text"]
 registered-extensions = ["protobuf/rust-out-extensions", "dep:protobuf"]
+# Keep the optional build dependency off. Use the runtime's embedded schemas.
+embedded-extensions = ["protobuf?/rust-out-extensions", "protobuf?/reflect"]
 
 [build-dependencies]
 protobuf = { package = "pbrs", path = "../..", default-features = false, features = ["codegen"], optional = true }

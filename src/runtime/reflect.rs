@@ -20,6 +20,11 @@ use super::{
 /// # Safety
 /// `mini_table()` must return the table rust_out linked for this type.
 pub unsafe trait AssociatedMiniTable {
+    /// Protobuf name supplied by the Rust binding preparation step.
+    /// Older and manually constructed tables have no schema identity.
+    #[doc(hidden)]
+    const PROTO_FULL_NAME: &'static str = "";
+
     fn mini_table() -> MiniTablePtr;
 }
 

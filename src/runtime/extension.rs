@@ -50,6 +50,36 @@ mod utf8 {
     }
 
     impl RustOutUtf8Extensions {
+        /// Register every verified string extension of the generated host `M`.
+        ///
+        /// Use the exact host type you parse, prepared with
+        /// `pbrs::codegen::prepare_rust_out`. The host may live in another
+        /// crate. Include every file declaring its extensions in the pool.
+        /// A missing host is an error. The return value counts matching tags,
+        /// including any already registered for this type.
+        ///
+        /// With `reflect` enabled, use [`crate::DescriptorPool::from_rust_out`]
+        /// to read the descriptors embedded in Google's bindings. A pool from
+        /// a descriptor set works too. Drop the pool after registration.
+        #[cfg(feature = "reflect")]
+        pub fn register_from_pool<M: crate::Message + AssociatedMiniTable>(
+            &mut self,
+            pool: &crate::DescriptorPool,
+        ) -> Result<usize, &'static str> {
+            if M::PROTO_FULL_NAME.is_empty() {
+                return Err("missing generated message name, run prepare_rust_out");
+            }
+            let host = pool
+                .get_message(M::PROTO_FULL_NAME)
+                .ok_or("missing extension host")?;
+            let mut count = 0;
+            for tag in host.verified_string_extensions() {
+                self.register::<M>(tag)?;
+                count += 1;
+            }
+            Ok(count)
+        }
+
         /// Mark an extension of `M` as a verified string. Use the declaring
         /// schema's UTF-8 policy and the extended message's generated type.
         /// Use the exact generated type that will be parsed. Separately

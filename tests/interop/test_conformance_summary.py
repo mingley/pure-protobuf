@@ -185,9 +185,10 @@ printf '%s\\n' "$binary" >> fixture-runs
         (crate / "src").mkdir(parents=True)
         (crate / "Cargo.toml").write_text(
             '[workspace]\n[package]\nname="conformance-rust-out"\nversion="0.0.0"\nedition="2021"\n'
-            '[features]\nregistered-extensions=[]\nformats=["registered-extensions"]\n')
+            '[features]\nregistered-extensions=[]\nembedded-extensions=[]\nformats=["registered-extensions"]\n')
         (crate / "src/main.rs").write_text(
             'fn main() { println!("{}", if cfg!(feature="formats") { "formats" } '
+            'else if cfg!(feature="embedded-extensions") { "embedded" } '
             'else if cfg!(feature="registered-extensions") { "registered" } else { "generated" }); }\n')
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=crate, env=self.env, check=True)
         self.env["CARGO_TARGET_DIR"] = str(self.root / "separate target")
@@ -195,7 +196,7 @@ printf '%s\\n' "$binary" >> fixture-runs
         self.assertEqual(json.loads(before)["testee"], "native")
         summaries = {native: before}
         for variant, marker in (("rust-out", "generated"), ("rust-out-registered", "registered"),
-                                ("rust-out-formats", "formats")):
+                                ("rust-out-embedded", "embedded"), ("rust-out-formats", "formats")):
             result = self.qualify("--testee", variant)
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             expected.extend([marker] * 3)

@@ -128,7 +128,7 @@ def main() -> int:
     parser.add_argument("edition")
     parser.add_argument("dirty", choices=("0", "1"))
     parser.add_argument(
-        "--testee", choices=("native", "rust-out", "rust-out-registered", "rust-out-formats"),
+        "--testee", choices=("native", "rust-out", "rust-out-registered", "rust-out-embedded", "rust-out-formats"),
         default="native",
     )
     args = parser.parse_args()

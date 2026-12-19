@@ -132,6 +132,22 @@ fn repeated_index<'a>(signature: &str, mut lines: impl Iterator<Item = &'a str>)
     lines.next()?.trim().parse().ok()
 }
 
+// Invert upb_generator/minitable/names.cc MangleName. A recursive component
+// may initialize several tables together. Only the returned symbol identifies
+// this type, and it is independent of Rust module paths and escaped keywords.
+fn table_name<'a>(lines: impl Iterator<Item = &'a str>) -> Option<String> {
+    lines
+        .take_while(|line| !line.trim_start().starts_with('}'))
+        .find_map(|line| {
+            let path = line
+                .trim()
+                .strip_prefix("::protobuf::__internal::runtime::MiniTableInitPtr(")?
+                .strip_suffix("_msg_init.0)")?;
+            let (_, symbol) = path.rsplit_once("::")?;
+            Some(symbol.replace("__", ".").replace("_0", "_"))
+        })
+}
+
 fn adjust_proxies(source: &str) -> String {
     use std::fmt::Write;
     let mut result = String::with_capacity(source.len());
@@ -147,6 +163,15 @@ fn adjust_proxies(source: &str) -> String {
         }
         if code.starts_with("type Msg = ") {
             insert_hooks(previous, code, &mut result);
+        }
+        if code.starts_with("fn mini_table()")
+            && previous.starts_with(
+                "unsafe impl ::protobuf::__internal::runtime::AssociatedMiniTable for ",
+            )
+        {
+            if let Some(name) = table_name(lines.clone()) {
+                let _ = writeln!(result, "  const PROTO_FULL_NAME: &'static str = {name:?};");
+            }
         }
         previous = code;
         // A reborrow lasts only as long as the receiver. IntoView consumes
@@ -206,6 +231,19 @@ fn adjust_proxies(source: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::adjust_proxies;
+
+    #[test]
+    fn identify_the_returned_table_even_when_another_message_initializes_it() {
+        let input = r#"unsafe impl ::protobuf::__internal::runtime::AssociatedMiniTable for Inner {
+  fn mini_table() -> ::protobuf::__internal::runtime::MiniTablePtr {
+    <super::Outer as ::protobuf::__internal::runtime::AssociatedMiniTable>::mini_table();
+    ::protobuf::__internal::runtime::MiniTableInitPtr(super::outer::p_0kg__Outer___0Inner_msg_init.0)
+  }
+}"#;
+        let adjusted = adjust_proxies(input);
+        assert!(adjusted.contains(r#"const PROTO_FULL_NAME: &'static str = "p_kg.Outer._Inner";"#));
+        assert_eq!(adjust_proxies(&adjusted), adjusted);
+    }
 
     #[test]
     fn verified_hooks_are_idempotent_and_do_not_rewrite_mutable_proxies() {

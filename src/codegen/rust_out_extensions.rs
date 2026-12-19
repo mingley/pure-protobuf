@@ -1,6 +1,6 @@
 //! Add schema-specific string extension checks to Google's Rust MiniTables.
 
-use crate::{DescriptorPool, FieldType};
+use crate::DescriptorPool;
 use std::collections::BTreeMap;
 use std::{io, path::Path};
 
@@ -39,18 +39,7 @@ pub fn prepare_rust_out_with_extensions(
     let mut policies = BTreeMap::new();
     for host in pool.collect_names() {
         let message = pool.get_message(&host).expect("name from pool");
-        // The field map is ordered by tag. The descriptor includes the effective
-        // UTF-8 policy from the extension declaration, even across imports.
-        let tags: Vec<_> = message
-            .fields
-            .values()
-            .filter(|field| {
-                field.extension_name.is_some()
-                    && field.field_type == FieldType::String
-                    && field.utf8_validate
-            })
-            .map(|field| field.number)
-            .collect();
+        let tags: Vec<_> = message.verified_string_extensions().collect();
         if !tags.is_empty() {
             // upb_generator/minitable/names.cc MangleName. Generated Rust
             // paths vary by protoc version, nesting and reserved names.

@@ -1,0 +1,12 @@
+edition = "2023";
+package imported_policy;
+import "extension_policy.proto";
+
+// The declaration uses the Edition 2023 default (VERIFY), while the
+// extended message's own file specifies NONE.
+extend policy_test.Host.Child {
+  string verified = 103;
+}
+extend policy_test.Host {
+  bytes opaque = 103;
+}
