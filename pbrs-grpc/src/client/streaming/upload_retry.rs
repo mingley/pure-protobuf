@@ -169,7 +169,7 @@ impl Attempt<'_> {
             send,
             rx,
             Some(pending),
-            super::UploadSignals {
+            super::CallSignals {
                 cancel: self.cancel,
                 deadline: self.deadline,
             },
@@ -178,11 +178,12 @@ impl Attempt<'_> {
             self.tap,
             self.socket,
             self.closing,
-            |batch, item, len, ready| {
+            |batch, item, hint| {
                 if !recording {
-                    return batch.encode_ready_with_len(item, len, ready);
+                    return batch.encode_measured(item, hint);
                 }
-                batch.encode_observed(item, len, ready, |wire_len, segments| {
+                let len = hint.encoded_len;
+                batch.encode_observed(item, hint, |wire_len, segments| {
                     // The pump already checked the uncompressed send charge.
                     // Never stall a first send for optional retry storage.
                     recording = replay.try_lock().ok().is_some_and(|mut guard| {
@@ -240,7 +241,7 @@ impl Attempt<'_> {
         let mut permit = BytePermit::empty();
         let mut queued = Vec::new();
         let mut queued_bytes = 0usize;
-        let signals = super::UploadSignals {
+        let signals = super::CallSignals {
             cancel: self.cancel,
             deadline: self.deadline,
         };
@@ -260,8 +261,9 @@ impl Attempt<'_> {
                 signals.check()?;
                 let charge = checked_budget_frame_len(len, self.wire.limits)?;
                 self.send_budget.acquire_into(&mut permit, charge)?;
+                let hint = signals.measure(&item, len, 1)?;
                 batch
-                    .encode_ready_with_len(item, len, 1)
+                    .encode_measured(item, hint)
                     .map_err(Status::into_application_error)?;
                 signals.check()?;
                 let frame = batch

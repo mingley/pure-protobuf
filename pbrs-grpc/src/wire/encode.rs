@@ -446,8 +446,19 @@ fn identity_frame_size(
 ///
 /// Large shared bytes fields are retained as extra segments instead of
 /// being copied (PK-11); the concatenated bytes are identical.
+#[cfg(test)]
 pub(crate) fn frame_from_msg<T: CodecMessage>(msg: &T, len: usize) -> Result<SegFrame, Status> {
-    let (prefix, need) = identity_frame_size(len, msg.shared_bytes_len(), 0)?;
+    checked_frame_from_msg(msg, len, || Ok(()))
+}
+
+fn checked_frame_from_msg<T: CodecMessage>(
+    msg: &T,
+    len: usize,
+    check: impl FnOnce() -> Result<(), Status>,
+) -> Result<SegFrame, Status> {
+    let shared = msg.shared_bytes_len();
+    check()?;
+    let (prefix, need) = identity_frame_size(len, shared, 0)?;
     let mut sink = SegSink::new();
     sink.reserve_new(need);
     write_uncompressed_prefix(&mut sink, prefix);
@@ -469,10 +480,22 @@ pub(crate) fn encode_msg<T: CodecMessage>(
     limits: MessageLimits,
     gzip_level: u32,
 ) -> Result<SegFrame, Status> {
+    encode_msg_checked(msg, codec, limits, gzip_level, || Ok(()))
+}
+
+/// A synchronous size callback may finish after the call has ended.
+pub(crate) fn encode_msg_checked<T: CodecMessage>(
+    msg: &T,
+    codec: Option<CompressionAlgorithm>,
+    limits: MessageLimits,
+    gzip_level: u32,
+    mut check: impl FnMut() -> Result<(), Status>,
+) -> Result<SegFrame, Status> {
     let len = msg.encoded_len();
+    check()?;
     limits.check_encode(len)?;
     let Some(codec) = codec else {
-        return frame_from_msg(msg, len);
+        return checked_frame_from_msg(msg, len, check);
     };
     // Compression materializes the plaintext in a contiguous allocation. A
     // u32 wire limit does not apply to plaintext, but this allocation must be
@@ -605,21 +628,46 @@ pub(crate) const CLOSED_UPLOAD_SLAB_BYTES: usize = 256 * 1024;
 /// coalescing before freezing it into `segs` and starting a fresh buffer.
 const MAX_CLOSED_UPLOAD_HEAD_BYTES: usize = 4 * 1024 * 1024;
 
-/// Append one length-prefixed message to `sink`.
-///
+/// Sizes already supplied by the codec and the current queue depth.
 #[derive(Clone, Copy)]
 pub(crate) struct FrameBatchHint {
-    pub(crate) encoded_len: Option<usize>,
-    pub(crate) ready_messages: usize,
+    pub(crate) encoded_len: usize,
+    shared: usize,
+    ready_messages: usize,
 }
 
-#[cfg(test)]
 impl FrameBatchHint {
-    pub(crate) const fn ready(ready_messages: usize) -> Self {
+    /// Query the identity codec once. Uploads can stop after this callback,
+    /// before allocating an output buffer or invoking the payload encoder.
+    pub(crate) fn measured<T: CodecMessage>(
+        item: &crate::stream::Framed<T>,
+        len: usize,
+        ready_messages: usize,
+    ) -> Self {
+        Self::new(&item.message, item.compressed, len, ready_messages)
+    }
+
+    fn new<T: CodecMessage>(
+        msg: &T,
+        compressed: bool,
+        encoded_len: usize,
+        ready_messages: usize,
+    ) -> Self {
+        let shared = if compressed {
+            0
+        } else {
+            msg.shared_bytes_len()
+        };
         Self {
-            encoded_len: None,
+            encoded_len,
+            shared,
             ready_messages,
         }
+    }
+
+    #[cfg(test)]
+    fn ready<T: CodecMessage>(msg: &T, codec: Option<CompressionAlgorithm>, count: usize) -> Self {
+        Self::new(msg, codec.is_some(), msg.encoded_len(), count)
     }
 }
 
@@ -664,8 +712,11 @@ fn append_frame_in_mode<T: CodecMessage>(
     hint: FrameBatchHint,
     closed_upload: bool,
 ) -> Result<(), Status> {
-    let len = hint.encoded_len.unwrap_or_else(|| msg.encoded_len());
-    let ready_messages = hint.ready_messages;
+    let FrameBatchHint {
+        encoded_len: len,
+        shared,
+        ready_messages,
+    } = hint;
     limits.check_encode(len)?;
     if let Some(codec) = codec {
         if len > usize::MAX >> 1 {
@@ -701,7 +752,6 @@ fn append_frame_in_mode<T: CodecMessage>(
             Ok(())
         });
     }
-    let shared = msg.shared_bytes_len();
     if closed_upload {
         let need_est = len.saturating_sub(shared).saturating_add(codec::HEADER_LEN);
         if !sink.head.is_empty()
@@ -763,7 +813,7 @@ fn append_frame<T: CodecMessage>(
         codec,
         limits,
         gzip_level,
-        FrameBatchHint::ready(4),
+        FrameBatchHint::ready(msg, codec, 4),
     )
 }
 
@@ -1260,7 +1310,7 @@ mod tests {
                     None,
                     MessageLimits::unlimited(),
                     0,
-                    FrameBatchHint::ready(1),
+                    FrameBatchHint::ready(&message, None, 1),
                 )
                 .expect("single ready frame");
                 assert_eq!(sink.head.capacity(), codec::HEADER_LEN + size);
@@ -1288,7 +1338,7 @@ mod tests {
                         None,
                         MessageLimits::unlimited(),
                         0,
-                        FrameBatchHint::ready(count - messages),
+                        FrameBatchHint::ready(&message, None, count - messages),
                     )
                     .expect("ready frame");
                     if messages == 0 {
@@ -1319,7 +1369,7 @@ mod tests {
                 None,
                 MessageLimits::unlimited().with_max_encoding(8192),
                 0,
-                FrameBatchHint::ready(sizes.len() - index),
+                FrameBatchHint::ready(&message, None, sizes.len() - index),
             );
             if size > 8192 {
                 assert_eq!(
@@ -1359,7 +1409,7 @@ mod tests {
                         compression,
                         MessageLimits::unlimited(),
                         6,
-                        FrameBatchHint::ready(ready),
+                        FrameBatchHint::ready(&message, compression, ready),
                     )
                     .expect("ready shared or compressed frame");
                     let before = before.finish();
@@ -1608,7 +1658,7 @@ mod tests {
                 None,
                 MessageLimits::unlimited(),
                 0,
-                FrameBatchHint::ready(ready),
+                FrameBatchHint::ready(&message, None, ready),
             )
             .expect("closed upload");
             let frame = sink.finish();

@@ -239,9 +239,11 @@ async fn preclosed_upload_stops_at_the_cancelling_encoder() {
 enum BatchCase {
     CancelBeforeFailure,
     ExpireInLength,
+    CancelInSharedLength,
+    ExpireInSharedLength,
     ExpireBeforeLimit,
     ExpireBeforeEncode,
-    ExpireAndFail,
+    ExpireAndFail { code: Code, rich: bool },
     SenderFailure,
     ByteLimit,
 }
@@ -266,6 +268,15 @@ fn expire() {
 }
 
 impl CodecMessage for BatchMessage {
+    fn shared_bytes_len(&self) -> usize {
+        match self.case {
+            BatchCase::CancelInSharedLength => self.handle.get().expect("armed").cancel(),
+            BatchCase::ExpireInSharedLength => expire(),
+            _ => {}
+        }
+        0
+    }
+
     fn encoded_len(&self) -> usize {
         if self.handle.get().is_some() && matches!(self.case, BatchCase::ExpireInLength) {
             expire();
@@ -280,9 +291,21 @@ impl CodecMessage for BatchMessage {
         match self.case {
             BatchCase::CancelBeforeFailure => self.handle.get().expect("armed").cancel(),
             BatchCase::ExpireBeforeLimit | BatchCase::ExpireBeforeEncode => expire(),
-            BatchCase::ExpireAndFail => {
+            BatchCase::ExpireAndFail { code, rich } => {
                 expire();
-                return Err(Status::invalid_argument("encoder failed"));
+                let mut failure = Status::from_code(code);
+                if rich {
+                    failure = Status::with_details(
+                        code,
+                        "encoder failed",
+                        Bytes::from_static(b"sentinel"),
+                    );
+                    failure
+                        .metadata_mut()
+                        .insert("x-source", "codec")
+                        .expect("metadata");
+                }
+                return Err(failure);
             }
             _ => {}
         }
@@ -295,6 +318,14 @@ impl CodecMessage for BatchMessage {
 
     fn empty() -> Self {
         unreachable!()
+    }
+}
+
+struct Cancellations(Arc<AtomicUsize>);
+
+impl pbrs_grpc::LifecycleObserver for Cancellations {
+    fn on_cancellation(&self, _: &pbrs_grpc::CancellationEvent<'_>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -321,7 +352,12 @@ async fn batch(case: BatchCase, bidi: bool, retry: bool, closed: bool) {
         retry,
     );
     let mut req = Request::new(());
-    if !matches!(case, CancelBeforeFailure | SenderFailure) {
+    let cancellations = Arc::new(AtomicUsize::new(0));
+    let channel = channel.observer(Cancellations(cancellations.clone()));
+    if !matches!(
+        case,
+        CancelBeforeFailure | CancelInSharedLength | SenderFailure
+    ) {
         req.set_timeout(Duration::from_secs(1));
     }
     let (tx, handle, call) = if bidi {
@@ -379,11 +415,29 @@ async fn batch(case: BatchCase, bidi: bool, retry: bool, closed: bool) {
         }
     }
     let code = match case {
-        CancelBeforeFailure => Code::Cancelled,
-        ExpireInLength | ExpireBeforeLimit | ExpireBeforeEncode => Code::DeadlineExceeded,
-        ExpireAndFail => {
-            assert_eq!(status.message(), "encoder failed");
-            Code::InvalidArgument
+        CancelBeforeFailure | CancelInSharedLength => Code::Cancelled,
+        ExpireInLength | ExpireInSharedLength | ExpireBeforeLimit | ExpireBeforeEncode => {
+            Code::DeadlineExceeded
+        }
+        ExpireAndFail { code, rich } => {
+            assert_eq!(
+                status.code(),
+                code,
+                "{case:?} retry={retry} closed={closed}"
+            );
+            assert_eq!(status.message(), if rich { "encoder failed" } else { "" });
+            assert_eq!(
+                status.details(),
+                if rich { b"sentinel".as_slice() } else { &[] }
+            );
+            assert_eq!(status.metadata().get("x-source"), rich.then_some("codec"));
+            assert_eq!(
+                cancellations.load(Ordering::Relaxed),
+                0,
+                "codec failure is not a timer"
+            );
+            assert_eq!(channel.retry_stats().policy_retries, 0);
+            code
         }
         SenderFailure => {
             assert_eq!(status.message(), "queued");
@@ -393,11 +447,14 @@ async fn batch(case: BatchCase, bidi: bool, retry: bool, closed: bool) {
     };
     let context = format!("{case:?} bidi={bidi} retry={retry} closed={closed}");
     assert_eq!(status.code(), code, "{context}");
-    let expected = usize::from(!matches!(case, ExpireInLength));
+    let expected = usize::from(!matches!(
+        case,
+        ExpireInLength | ExpireInSharedLength | CancelInSharedLength
+    ));
     assert_eq!(encoded.load(Ordering::Relaxed), expected, "{context}");
     assert_eq!(
         channel.byte_budget_tracker().peak_allocated(),
-        5 * expected,
+        if matches!(case, ExpireInLength) { 0 } else { 5 },
         "{context}"
     );
 }
@@ -437,13 +494,105 @@ async fn expiry_in_length_skips_payload_and_budget() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn cancel_in_the_shared_length_hint_skips_the_payload() {
+    batch_cases(&[BatchCase::CancelInSharedLength]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn expiry_in_the_shared_length_hint_skips_the_payload() {
+    batch_cases(&[BatchCase::ExpireInSharedLength]).await;
+}
+
+// The client-streaming call selects the codec failure in the same poll
+// that invoked it. A separate bidi writer can lose to the call timer.
+async fn encoder_failures(code: Code) {
+    for rich in [true, false] {
+        for closed in [false, true] {
+            for retry in [false, true] {
+                let case = BatchCase::ExpireAndFail { code, rich };
+                tokio::time::timeout(Duration::from_secs(5), batch(case, false, retry, closed))
+                    .await
+                    .expect("encoder failure and reset");
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn failed_encoder_preserves_its_own_status() {
-    for retry in [false, true] {
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            batch(BatchCase::ExpireAndFail, false, retry, false),
-        )
-        .await
-        .expect("encoder failure and reset");
+    encoder_failures(Code::InvalidArgument).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn encoder_unavailability_is_not_a_transport_loss() {
+    encoder_failures(Code::Unavailable).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn encoder_cancellation_is_not_a_transport_reset() {
+    encoder_failures(Code::Cancelled).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn encoder_deadline_is_not_the_client_timer() {
+    encoder_failures(Code::DeadlineExceeded).await;
+}
+
+async fn single_request(case: BatchCase, stream: bool, compressed: bool) {
+    use BatchCase::*;
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (channel, peer) = tokio::join!(
+        Channel::from_io(client, "localhost"),
+        h2::server::handshake(server)
+    );
+    let mut peer = peer.expect("peer");
+    let cancellations = Arc::new(AtomicUsize::new(0));
+    let channel = channel
+        .expect("channel")
+        .observer(Cancellations(cancellations.clone()));
+    let encoded = Arc::new(AtomicUsize::new(0));
+    let handle = Arc::new(OnceLock::new());
+    let mut request = Request::new(BatchMessage {
+        case,
+        encoded: encoded.clone(),
+        handle: handle.clone(),
+    });
+    request.set_compress(compressed);
+    request.set_timeout(Duration::from_secs(1));
+    let path = "/helloworld.Greeter/Send";
+    let status = if stream {
+        let call = channel.server_streaming::<_, HelloReply>(path, request);
+        assert!(handle.set(call.handle()).is_ok());
+        call.await.expect_err("cancelled server stream")
+    } else {
+        let call = channel.unary::<_, HelloReply>(path, request);
+        assert!(handle.set(call.handle()).is_ok());
+        call.await.expect_err("cancelled unary request")
+    };
+    let cancelled = matches!(case, CancelInSharedLength);
+    let code = if cancelled {
+        Code::Cancelled
+    } else {
+        Code::DeadlineExceeded
+    };
+    let context = format!("{case:?} stream={stream} compressed={compressed}");
+    assert_eq!(status.code(), code, "{context}");
+    assert_eq!(encoded.load(Ordering::Relaxed), 0, "{context}");
+    assert_eq!(cancellations.load(Ordering::Relaxed), 1, "{context}");
+    assert_eq!(channel.byte_budget_allocated(), 0);
+    assert_eq!(channel.retry_stats().policy_retries, 0);
+    tokio::select! {
+        stream = peer.accept() => unreachable!("request opened after cancellation: {stream:?}"),
+        () = tokio::time::sleep(Duration::from_millis(1)) => {}
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn sizing_stops_single_message_requests_before_encoding() {
+    for stream in [false, true] {
+        single_request(BatchCase::ExpireInLength, stream, false).await;
+        single_request(BatchCase::ExpireInLength, stream, true).await;
+        single_request(BatchCase::CancelInSharedLength, stream, false).await;
+        single_request(BatchCase::ExpireInSharedLength, stream, false).await;
     }
 }

@@ -269,6 +269,75 @@ pub(crate) fn cancel_requested(rx: &crate::rpc_cancel::RpcCancel) -> bool {
     rx.is_cancelled()
 }
 
+/// Check signals between user callbacks that can run in one poll.
+pub(super) struct CallSignals<'a> {
+    pub(super) cancel: &'a crate::rpc_cancel::RpcCancel,
+    pub(super) deadline: Option<tokio::time::Instant>,
+}
+
+impl CallSignals<'_> {
+    #[inline]
+    pub(super) fn check(&self) -> Result<(), Status> {
+        remaining_timeout(self.deadline)?;
+        if cancel_requested(self.cancel) {
+            return Err(Status::cancelled());
+        }
+        Ok(())
+    }
+
+    /// Encode once before taking a slot. A retry can reuse this frame.
+    pub(super) fn encode_request<T: crate::codec::CodecMessage>(
+        &self,
+        channel: &super::Channel,
+        path: &'static str,
+        msg: &T,
+        compress: bool,
+        wire: crate::config::Wire,
+        guard: &mut crate::telemetry::CallGuard,
+    ) -> Result<SegFrame, Status> {
+        use crate::telemetry::{CancellationReason, RejectionReason};
+
+        // The codec can return the same status as the timer or caller.
+        // Only a failed signal check should count as cancellation.
+        let mut stopped = false;
+        let mut check = || self.check().inspect_err(|_| stopped = true);
+        let result = (|| {
+            check()?;
+            let frame = crate::wire::encode::encode_msg_checked(
+                msg,
+                compress.then_some(wire.send_codec),
+                wire.limits,
+                wire.gzip_level,
+                &mut check,
+            )?;
+            check()?;
+            Ok(frame)
+        })();
+        if let Err(status) = &result {
+            if !stopped {
+                guard.reject(RejectionReason::MessageEncode, status);
+                return result;
+            }
+            if status.code() == Code::Cancelled {
+                // A pre-dispatch cancellation still owns one binary log event.
+                if let Some(tap) = channel
+                    .local
+                    .binlog
+                    .as_ref()
+                    .and_then(|b| b.start_call(path, crate::binlog::Logger::Client))
+                {
+                    self.cancel.observe_unary_cancel(&tap);
+                }
+                guard.cancel(CancellationReason::CallerCancelled);
+            } else {
+                guard.cancel(CancellationReason::DeadlineExceeded);
+            }
+            guard.finish(status);
+        }
+        result
+    }
+}
+
 pub(crate) async fn send_request_frame_in<R: Runtime>(
     send: &mut backend::SendStream,
     frame: SegFrame,
@@ -563,8 +632,9 @@ pub(crate) fn prefer_deadline_in<R: Runtime, T>(
         Err(status)
             if matches!(status.code(), Code::Unavailable | Code::Cancelled)
                 && R::now() >= at
-                // A trailer callback can run across expiry after the peer result won.
-                && !status.is_peer_error() =>
+                // A peer or a codec can finish inside a callback that spans expiry.
+                && !status.is_peer_error()
+                && !status.is_application_error() =>
         {
             Err(Status::deadline_exceeded())
         }

@@ -1,7 +1,7 @@
 //! Unary call shape.
 
 use super::call::{
-    AttemptCommitment, UploadHead, cancel_attempt, finish_attempt, first_of,
+    AttemptCommitment, CallSignals, UploadHead, cancel_attempt, finish_attempt, first_of,
     is_direct_cancellation, open, peer_rejection_with_metadata_from_head, poll_now,
     prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt, reset_send_on_cancel,
     response_commits, send_request_frame,
@@ -22,7 +22,7 @@ use crate::telemetry::{
 };
 use crate::timeout::{deadline_from, remaining_timeout};
 use crate::transport::{Reason, SendStream, h2 as backend};
-use crate::wire::{SegFrame, encode_msg, finish_unary};
+use crate::wire::{SegFrame, finish_unary};
 use http::HeaderValue;
 use std::time::Duration;
 
@@ -666,27 +666,18 @@ impl super::Channel {
                     return Err(status);
                 }
                 let deadline = deadline_from(req_timeout);
-                let _ = match remaining_timeout(deadline) {
-                    Ok(t) => t,
-                    Err(status) => {
-                        call_guard.cancel(CancellationReason::DeadlineExceeded);
-                        return Err(status);
-                    }
-                };
-                // Encode before opening so an oversize message never occupies a
-                // stream slot, and a transparent retry does not re-serialize.
-                let frame = match encode_msg(
+                let frame = CallSignals {
+                    cancel: &cancel_rx,
+                    deadline,
+                }
+                .encode_request(
+                    &channel,
+                    path,
                     &msg,
-                    compress.then_some(wire.send_codec),
-                    wire.limits,
-                    wire.gzip_level,
-                ) {
-                    Ok(f) => f,
-                    Err(status) => {
-                        call_guard.reject(RejectionReason::MessageEncode, &status);
-                        return Err(status);
-                    }
-                };
+                    compress,
+                    wire,
+                    &mut call_guard,
+                )?;
                 // The original message is no longer needed after encoding.
                 drop(msg);
                 let ua = ua.unwrap_or_else(|| channel.local.user_agent.clone());
