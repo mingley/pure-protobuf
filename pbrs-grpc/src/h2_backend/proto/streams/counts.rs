@@ -406,6 +406,12 @@ impl Counts {
         cx: &std::task::Context<'_>,
         waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
     ) {
+        // AtomicWaker::register drops a displaced task immediately. Take it
+        // first so its destructor runs after unlocking. Capacity changes use
+        // the same engine lock and cannot race the new registration.
+        if let Some(old) = waiter.as_deref().and_then(atomic_waker::AtomicWaker::take) {
+            self.wakes.enqueue(Callback::Release(old));
+        }
         let waiter =
             waiter.get_or_insert_with(|| std::sync::Arc::new(atomic_waker::AtomicWaker::new()));
         waiter.register(cx.waker());
