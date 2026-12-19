@@ -1,6 +1,7 @@
 """Verify the generated-message comparisons from the repository root."""
 import csv
 from pathlib import Path
+from statistics import median
 import subprocess
 import sys
 
@@ -40,11 +41,35 @@ def verify(folder):
     print("All 72 cases, allocation checks, repeat traversals and width controls matched.")
 
 
+def losses(folder):
+    blocks = {}
+    for suite in ("packed", "shuffled"):
+        with (folder / (suite + ".csv")).open() as stream:
+            for row in csv.DictReader(stream):
+                case = blocks.setdefault((row["case"], row["operation"]), {})
+                group = case.setdefault(row["pair"], {})
+                assert row["backend"] not in group
+                group[row["backend"]] = int(row["cpu_ns"]) / int(row["iterations"])
+    assert len(blocks) == 72 and all(len(pairs) == 8 for pairs in blocks.values())
+    for peer in ("before", "prost"):
+        columns = []
+        for operation in ("parse_owned", "read_all", "round_trip"):
+            medians = [median(row[peer] / row["pbrs"] for row in pairs.values())
+                       for (_, op), pairs in blocks.items() if op == operation]
+            assert len(medians) == 24
+            columns.append(sum(value < 1 for value in medians))
+        yield tuple(columns)
+
+
 if __name__ == "__main__":
     verify(HERE)
     verify(HERE / "tail")
     verify(HERE / "groups")
     verify(HERE / "groups" / "single")
+    verify(HERE.parent / "first")
+    verify(HERE.parent / "first" / "shared")
+    assert list(losses(HERE.parent / "first")) == [(11, 4, 13), (3, 10, 3)]
+    assert list(losses(HERE.parent / "first/shared")) == [(8, 8, 14), (3, 10, 3)]
     layout = HERE / "layout"
     assert run(HERE / "controls.py", layout) == (layout / "controls.md").read_bytes()
     with (layout / "offsets.csv").open() as stream:

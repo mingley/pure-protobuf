@@ -14,6 +14,10 @@ if [[ ${1:-} == probes ]]; then
     arm=probe
     patches="$here/../probes"
     base=af464c0e96ca2694a07047598ed11332a4ed2df5
+elif [[ ${1:-} == challenge ]]; then
+    arm=challenge
+    patches="$here/../challenge"
+    base=6d02173e8429da98837f8d8410b2c161e6b2b9ea
 fi
 exec 9>"$PBRS_BENCH_LOCK"
 flock 9
@@ -38,6 +42,16 @@ if [[ $arm == probe ]]; then
         admission_turn_repeated_overtaking_schedule --test-threads=1) 2>&1 | tee "$out/repeated.log"
     grep -q "1 passed" "$out/repeated.log"
     git -C "$out/$arm-src" apply -R "$patches/repeated.patch"
+elif [[ $arm == challenge ]]; then
+    for step in stalls overtake; do
+        git -C "$out/$arm-src" apply "$patches/$step.patch"
+        (cd "$out/$arm-src" && cargo test --locked -p pbrs-grpc --lib -- \
+            --test-threads=1) 2>&1 | tee "$out/$step.log"
+    done
+    grep -q "admission_turn_repeated_overtaking_after_driver_challenge ... ok" "$out/overtake.log"
+    for step in overtake stalls; do
+        git -C "$out/$arm-src" apply -R "$patches/$step.patch"
+    done
 fi
 git -C "$out/$arm-src" apply -R "$patches/trial.patch"
 git worktree remove "$out/$arm-src"
@@ -46,3 +60,4 @@ flock -u 9
 python3 -B "$driver/load.py" "$out/before" "$out/$arm" "$out/blocks" \
   --server-cpus "${SERVER_CPUS:-0,1}" --client-cpus "${CLIENT_CPUS:-2,3}"
 python3 -B "$driver/compare.py" "$out/blocks" "$out" | sed "s/indexed/$arm/g" | tee "$out/cases.md"
+sed -i "s/,indexed,/,$arm,/g" "$out/calls.csv"

@@ -1,0 +1,46 @@
+new 587911ffe56cede55c479a72b4674194e721932e29995bdcc49f604d38e7379c
+  initializer 0x51140 592 bytes
+    511aa mask
+    511c2 mask
+    511e5 mask
+    51201 mask
+    51205 mask
+    512fb call malloc
+    51336 call VarintU32 as pbrs::packed::PackedCodec>::decode
+  decoder 0x59440 778 bytes
+    59486 mask
+    594a2 mask
+    59529 call malloc
+    5954f mask
+    5956b mask
+    5956f mask
+    5964b call malloc
+expanded 5757bf7ed191d87214527e39dd8ad84bd87ea78355022035a6d83ae341b3dc9d
+  initializer 0x516f0 1309 bytes
+    5175b mask
+    51773 mask
+    51793 mask
+    517af mask
+    517b3 mask
+    518a9 call malloc
+    518ff mask
+    5191b mask
+    519a0 call malloc
+    519bc mask
+    519d8 mask
+    519dc mask
+    51ab1 call malloc
+cache 4302dd0dfaa4b937a540fbbf95d1337229980cb4f394033676f44d5cc0a527c6
+  shared 0x43b40 1129 bytes
+    43b5f mask
+    43b71 mask
+    43bce mask
+    43be8 mask
+    43bec mask
+    43d0a call malloc
+    43dcf call malloc
+  initializer 0x51490 188 bytes
+    514e1 call cache_short_32::<u32
+  decoder 0x58950 522 bytes
+    58a20 call malloc
+    58a5a call malloc

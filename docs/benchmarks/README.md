@@ -69,6 +69,11 @@ ascending `int64` read then lost all eight standard blocks and nine
 of 12 control blocks. The [alignment control](../evidence/scheduling-20261219/packed/starts/#instruction-alignment)
 also lost on ascending IDs and one-byte values. Both patches remain disabled.
 
+[Sharing a continuation mask](../evidence/scheduling-20261219/packed/first/)
+cut a fixed eight-value `uint32` read from 92.6 to 85.4 ns, with Prost
+at 64.0 ns. It beat Prost on sixteen shuffled values but lost ten of
+24 full-read cases. The trial stays disabled.
+
 ## Google wire kernel
 
 [Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · [Peer versions](../evidence/upload-20261219/kernel-versions.txt) · [14,000 samples](../evidence/upload-20261219/kernel.csv.gz) · [Allocation requests](../evidence/upload-20261219/kernel-alloc.csv)
@@ -155,6 +160,12 @@ edits helped nine of ten mixed records. FASTTABLE won all ten.
 matched Before at parse, mutable access and drop.
 
 [Print all 280 comparisons](running.md#inspect-the-published-data).
+
+A [separate clone study](../evidence/kernel-short-owners/) changed
+half of 1,024 distinct short values. Counting edited headers before
+copying cut clone time on glibc from 28.73 to 6.65 µs, with FASTTABLE
+at 7.35 µs. The same patch lost all eight blocks against the baseline
+after just one edit on both glibc and jemalloc. It stays disabled.
 
 ## gRPC with the same codec
 
@@ -288,6 +299,11 @@ with Tonic at 56.107 ms. It lost on median latency and throughput
 against the default. Throughput fell 23.7% without the pause. The
 same waiting request could still lose 32 stream openings in a row.
 
+[Waiting for a competing request](../evidence/scheduling-20261219/readers/challenge/)
+also allowed 32 overtakes. At 1,024 calls this version cut first-reply
+p99 from 172.201 to 97.956 ms. Tonic took 59.784 ms and won all six
+blocks. Throughput without a pause fell 9.4%. The patch stays disabled.
+
 ### Client workers
 
 With a [fixed Tonic server](../evidence/scheduling-20261219/readers/workers/)
@@ -418,6 +434,12 @@ RPCs the missed offers rose from 1,006 to 1,125 per 156,000. Native client
 to Tonic server at 6,500/s went from 27 to 537. Even the best complete
 candidate run spent 13.9% of median completion time in scheduling lag.
 Client CPU rose 46% across 15 complete pairs. This trial also stays disabled.
+
+[Pinning the dispatcher](../evidence/scheduling-20261219/dispatcher/)
+to one of two client CPUs cut native median dispatch lag from 696.5
+to 1.3 µs at 6,500/s. Client CPU per two seconds grew from 477 to
+2,411 ms. Of 108 RPC runs, three passed the peak lag check and none
+also passed the matching ready-task control. This patch stays disabled.
 
 ### Overload
 

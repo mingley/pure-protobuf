@@ -1,0 +1,225 @@
+diff --git a/pbrs-grpc/src/h2_backend/admission_tests.rs b/pbrs-grpc/src/h2_backend/admission_tests.rs
+index 9f00cafe..39a9ec2b 100644
+--- a/pbrs-grpc/src/h2_backend/admission_tests.rs
++++ b/pbrs-grpc/src/h2_backend/admission_tests.rs
+@@ -475,6 +475,118 @@ async fn admission_turn_repeated_overtaking_schedule() {
+     .await;
+ }
+
++#[tokio::test(start_paused = true)]
++async fn admission_turn_challenge_wakes_migrated_driver_during_write_stall() {
++    use std::{io, pin::Pin};
++    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
++
++    // Once armed, no socket write can complete or schedule the driver.
++    struct Stall(DuplexStream, Arc<AtomicUsize>);
++    impl AsyncRead for Stall {
++        fn poll_read(
++            mut self: Pin<&mut Self>,
++            cx: &mut Context<'_>,
++            buf: &mut ReadBuf<'_>,
++        ) -> Poll<io::Result<()>> {
++            Pin::new(&mut self.0).poll_read(cx, buf)
++        }
++    }
++    impl AsyncWrite for Stall {
++        fn poll_write(
++            mut self: Pin<&mut Self>,
++            cx: &mut Context<'_>,
++            buf: &[u8],
++        ) -> Poll<io::Result<usize>> {
++            if self.1.load(Ordering::SeqCst) != 0 {
++                self.1.fetch_add(1, Ordering::SeqCst);
++                return Poll::Pending;
++            }
++            Pin::new(&mut self.0).poll_write(cx, buf)
++        }
++        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Pin::new(&mut self.0).poll_flush(cx)
++        }
++        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Pin::new(&mut self.0).poll_shutdown(cx)
++        }
++    }
++
++    let (io, mut peer) = tokio::io::duplex(65536);
++    let stalled = Arc::new(AtomicUsize::new(0));
++    let (mut sender, mut connection): (SendRequest<Bytes>, _) = h2::client::Builder::new()
++        .initial_max_send_streams(1)
++        .handshake(Stall(io, stalled.clone()))
++        .await
++        .unwrap();
++    let task = || {
++        let count = Arc::new(AtomicUsize::new(0));
++        let waker = Waker::from(Arc::new(WakeGuard(count.clone())));
++        (count, waker)
++    };
++    let (old, old_driver) = task();
++    let (new, new_driver) = task();
++    let (calls, caller) = task();
++    let mut drive = |waker: &Waker| {
++        assert!(
++            Pin::new(&mut connection)
++                .poll(&mut Context::from_waker(waker))
++                .is_pending()
++        );
++    };
++    let first = sender
++        .send_request_when_ready(request(), true)
++        .await
++        .unwrap();
++    peer.write_all(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1])
++        .await
++        .unwrap();
++    drive(&old_driver);
++    peer.read_exact(&mut [0; 24]).await.unwrap();
++    assert_eq!(headers(&mut peer).await, 1);
++
++    let mut frozen = sender.clone();
++    let mut older = frozen.send_request_when_ready(request(), true);
++    let mut noop = Context::from_waker(Waker::noop());
++    assert!(Pin::new(&mut older).poll(&mut noop).is_pending());
++    // The peer sends a final response and a PING. Stall the ACK, then
++    // migrate the driver. There are no more peer frames or socket wakes.
++    stalled.store(1, Ordering::SeqCst);
++    peer.write_all(&[
++        0, 0, 1, 1, 5, 0, 0, 0, 1, 0x88, 0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8,
++    ])
++    .await
++    .unwrap();
++    drive(&old_driver);
++    drive(&old_driver);
++    drive(&new_driver);
++    assert!(stalled.load(Ordering::SeqCst) > 1);
++    old.store(0, Ordering::SeqCst);
++    new.store(0, Ordering::SeqCst);
++
++    // Cancel the first challenge. Reusing its registration must neither
++    // inherit eligibility nor consume the only pending driver wake.
++    let mut canceled = sender.send_request_when_ready(request(), true);
++    assert!(Pin::new(&mut canceled).poll(&mut noop).is_pending());
++    drop(canceled);
++    let mut fresh = sender.send_request_when_ready(request(), true);
++    let mut cx = Context::from_waker(&caller);
++    assert!(Pin::new(&mut fresh).poll(&mut cx).is_pending());
++    assert_eq!(old.load(Ordering::SeqCst), 0);
++    assert_eq!(new.load(Ordering::SeqCst), 1);
++    assert_eq!(calls.load(Ordering::SeqCst), 0);
++
++    drive(&new_driver);
++    assert_eq!(calls.load(Ordering::SeqCst), 1);
++    let Poll::Ready(Ok(next)) = Pin::new(&mut fresh).poll(&mut cx) else {
++        panic!("challenge needed a socket event");
++    };
++    assert_eq!(next.0.stream_id().as_u32(), 3);
++    stalled.store(0, Ordering::SeqCst);
++    drive(&new_driver);
++    assert_eq!(headers(&mut peer).await, 3);
++    drop((first, next));
++}
++
+ #[tokio::test(start_paused = true)]
+ async fn canceled_future_releases_task_waker_while_sender_remains_live() {
+     let (mut send, driver, mut peer) = connection(Some(0)).await;
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+index 0675afbb..2fbd0864 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+@@ -2508,6 +2508,97 @@ mod replace_waiter {
+         }
+     }
+
++    #[test]
++    fn admission_turn_driver_drop_can_register_a_challenge() {
++        struct OnDrop {
++            peer: std::sync::Weak<StdMutex<Streams<Body, client::Peer>>>,
++            probe: Arc<Probe>,
++            slot: Arc<StdMutex<Option<proto::Admission>>>,
++        }
++        impl std::task::Wake for OnDrop {
++            fn wake(self: Arc<Self>) {
++                panic!("migrated driver was woken");
++            }
++        }
++        impl Drop for OnDrop {
++            fn drop(&mut self) {
++                self.probe.drops.fetch_add(1, Ordering::AcqRel);
++                if (self.probe.available)() {
++                    self.probe.unlocked.fetch_add(1, Ordering::AcqRel);
++                    let peer = self.peer.upgrade().unwrap();
++                    let cx = Context::from_waker(Waker::noop());
++                    let mut slot = self.slot.lock().unwrap();
++                    assert!(
++                        peer.lock()
++                            .unwrap()
++                            .poll_send_request(&mut request(), true, &cx, &mut slot)
++                            .is_pending()
++                    );
++                }
++            }
++        }
++
++        let mut config = engine_config(65_535);
++        config.initial_max_send_streams = 1;
++        let mut streams = Streams::<Body, client::Peer>::new(config);
++        let mut codec = Codec::new(Io(Arc::new(Output::default())));
++        let (first, _) = streams
++            .send_request(
++                Request::post("http://localhost/read").body(()).unwrap(),
++                true,
++                None,
++            )
++            .unwrap();
++        complete(&mut streams, &mut codec).unwrap();
++        let mut frozen = None;
++        let cx = Context::from_waker(Waker::noop());
++        assert!(
++            streams
++                .poll_send_request(&mut request(), true, &cx, &mut frozen)
++                .is_pending()
++        );
++        queued_response_for_future(&mut streams);
++
++        // No regular writer task is available. A new driver must already
++        // own the admission registration when its predecessor is destroyed.
++        let writer = streams.inner.lock().unwrap().actions.task.take();
++        drop(writer);
++        let peer = Arc::new(StdMutex::new(streams.clone()));
++        let probe = lock_probe(&streams);
++        let slot = Arc::new(StdMutex::new(None));
++        let old = Waker::from(Arc::new(OnDrop {
++            peer: Arc::downgrade(&peer),
++            probe: probe.clone(),
++            slot: slot.clone(),
++        }));
++        assert!(streams.advance_admission_turn(&Context::from_waker(&old)));
++        drop(old);
++        observed(&probe, 0);
++
++        let current = Arc::new(DriverWake {
++            probe: probe.clone(),
++            unlocked: StdMutex::new(Vec::new()),
++        });
++        let waker = Waker::from(current.clone());
++        let driver = Context::from_waker(&waker);
++        assert!(streams.advance_admission_turn(&driver));
++        observed(&probe, 1);
++        assert_eq!(*current.unlocked.lock().unwrap(), [true]);
++        assert!(streams.advance_admission_turn(&driver));
++        let mut challenge = slot.lock().unwrap().take();
++        let Poll::Ready(Ok((send, _, _))) =
++            streams.poll_send_request(&mut request(), true, &cx, &mut challenge)
++        else {
++            panic!("reentrant challenge was not selected");
++        };
++        assert_eq!(send.stream_id(), StreamId::from(3));
++        streams.recv_eof(true).unwrap();
++        drop(waker);
++        assert_eq!(*current.unlocked.lock().unwrap(), [true]);
++        assert_eq!(Arc::strong_count(&current), 1);
++        drop(first);
++    }
++
+     #[test]
+     fn admission_replacement_can_open_capacity_from_drop() {
+         struct OpenSlot {

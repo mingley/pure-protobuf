@@ -1,0 +1,63 @@
+{
+  "runner_pin": "v35.1",
+  "runner_sha": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+  "git_commit": "8870837931a878284d1ab2841428380d1353ee5d",
+  "dirty_source": false,
+  "timestamp": "2026-12-19T23:36:14Z",
+  "maximum_edition": "2023",
+  "test_counts": {
+    "required_run_1": 2835,
+    "required_run_2": 2835,
+    "recommended": 2835,
+    "required_text_run_1": 0,
+    "required_text_run_2": 0,
+    "recommended_text": 0,
+    "total_failures": 0
+  },
+  "runs": {
+    "required_run_1": {
+      "status": "failed",
+      "successes": 2835,
+      "text_successes": 0,
+      "skipped": 2796,
+      "text_skipped": 909,
+      "expected_failures": 0,
+      "text_expected_failures": 0,
+      "unexpected_failures": 0,
+      "text_unexpected_failures": 0,
+      "error": "binary_json_suite: PASSED, 2835/5631 successes, 2796 skipped, 0 expected failures, 0 unexpected failures. text_suite: PASSED, 0/909 successes, 909 skipped, 0 expected failures, 0 unexpected failures"
+    },
+    "required_run_2": {
+      "status": "failed",
+      "successes": 2835,
+      "text_successes": 0,
+      "skipped": 2796,
+      "text_skipped": 909,
+      "expected_failures": 0,
+      "text_expected_failures": 0,
+      "unexpected_failures": 0,
+      "text_unexpected_failures": 0,
+      "error": "binary_json_suite: PASSED, 2835/5631 successes, 2796 skipped, 0 expected failures, 0 unexpected failures. text_suite: PASSED, 0/909 successes, 909 skipped, 0 expected failures, 0 unexpected failures"
+    },
+    "recommended": {
+      "status": "failed",
+      "successes": 2835,
+      "text_successes": 0,
+      "skipped": 2796,
+      "text_skipped": 909,
+      "expected_failures": 0,
+      "text_expected_failures": 0,
+      "unexpected_failures": 0,
+      "text_unexpected_failures": 0,
+      "error": "binary_json_suite: PASSED, 2835/5631 successes, 2796 skipped, 0 expected failures, 0 unexpected failures. text_suite: PASSED, 0/909 successes, 909 skipped, 0 expected failures, 0 unexpected failures"
+    }
+  },
+  "validation_errors": [
+    "required_run_1: binary_json_suite: PASSED, 2835/5631 successes, 2796 skipped, 0 expected failures, 0 unexpected failures. text_suite: PASSED, 0/909 successes, 909 skipped, 0 expected failures, 0 unexpected failures",
+    "required_run_2: binary_json_suite: PASSED, 2835/5631 successes, 2796 skipped, 0 expected failures, 0 unexpected failures. text_suite: PASSED, 0/909 successes, 909 skipped, 0 expected failures, 0 unexpected failures",
+    "recommended: binary_json_suite: PASSED, 2835/5631 successes, 2796 skipped, 0 expected failures, 0 unexpected failures. text_suite: PASSED, 0/909 successes, 909 skipped, 0 expected failures, 0 unexpected failures"
+  ],
+  "overall_status": "failed",
+  "overall_passed": false,
+  "testee": "rust-out-embedded"
+}

@@ -67,7 +67,10 @@ type names, including a message and enum sharing one name. Repeated
 named imports may differ only in top-level source information.
 The [registration check](extensions/registry/) at e4d70c62 also rejects
 conflicting UTF-8 policies from separate pools passed to the same builder.
-A consistently stale schema can still go undetected.
+At 88708379 the builder also rejects a declaration that contradicts
+a [compiled verification requirement](extensions/compiled/). It
+cannot detect all stale schemas. A compiled table records no explicit
+negative decision.
 
 The [five v35.1 reports](extensions/imports/) reproduce the previous
 counts and outcomes in each pass. Native and formats passed 6,540 each.
@@ -211,10 +214,18 @@ include a waker clone that opens capacity before the poll returns.
 See [fixed-peer load](admission-queue/indexed/RESULTS.md) for the
 distinction between time in registration and RPC latency.
 
+[Repeated fields after edits](../kernel-short-owners/) compare clones
+with one, half or all slots changed. [Cornflakes](https://doi.org/10.1145/3600006.3613137)
+measures when managing references across NIC transfers costs more than
+copying. For in-memory arrays the relevant costs are different. The
+experiments count surviving payload bytes, index ranges and replaced
+headers, then measure the cost of deciding whether to copy.
+
 The [uint32 trials](packed/starts/) cut full-read time on 256 shuffled
 values by about two thirds. [Combining one-byte runs](packed/starts/groups/)
 also helped on uniform input. Every version still lost the ascending
-int64 control.
+int64 control. The [short-read comparison](packed/first/) checks
+whether the first allocation and decoder can share one mask.
 
 [Reader scheduling](readers/) at 9561e101 gives ready tasks a chance
 to drain small replies as the default framing budget falls. Its
@@ -222,7 +233,9 @@ to drain small replies as the default framing budget falls. Its
 request from the first capacity check to its stream ID and first reply.
 The trace code stays out of both the library and the scored binaries.
 [Wider wakeups](readers/probes/) limit driver polls before a broadcast.
-The same blocked caller can still be passed on every cycle.
+The [last-slot experiment](readers/challenge/) waits for a competing
+request before waking the driver. The same blocked caller can still
+be passed on every cycle.
 [Worker counts](readers/workers/) isolate eight uploads against a
 Tonic server, including a repeat of the identical client binary.
 
@@ -421,6 +434,10 @@ checkout with `--build-profile debug --duration 60`, using a fresh
 output directory each time. The 24-hour campaign remains open.
 
 ## Scheduled load and test coverage
+
+The [CPU placement trial](dispatcher/) checks the first poll and the
+matching ready-task workload against the same lag limit. A separate
+idle clock loop measures delays without an executor.
 
 The [independent dispatcher](pacing/) accounts for 546,000 scheduled
 offers including ready tasks and slow replies. It remains disabled.

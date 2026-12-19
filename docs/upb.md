@@ -183,9 +183,12 @@ all hosts before writing. `register_from_pool` checks the selected host
 before adding any of its tags. The pool can be dropped after registration.
 When two pools specify different UTF-8 policies for the same generated
 host and tag, the second registration fails. An absent declaration
-keeps the previous policy. This [check](evidence/scheduling-20261219/extensions/registry/)
-only compares registrations in the same builder. It cannot identify
-a stale schema supplied on its own or compare with a build-time policy.
+keeps the previous policy. This [comparison](evidence/scheduling-20261219/extensions/registry/)
+covers pools registered in one builder. A pool also cannot disable a
+[compiled check](evidence/scheduling-20261219/extensions/compiled/).
+Generated tables store only verified extension numbers. They cannot
+tell a missing declaration from one that explicitly allows invalid
+UTF-8, so a stale pool could still add an unintended check.
 
 With only the runtime feature, use
 [`registry.register::<Host>(number)?`](../src/runtime/extension.rs) for

@@ -1,0 +1,195 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 82610052..bc88dd13 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -295,10 +295,20 @@ macro_rules! varint_codec {
+             fn validate(buf: &[u8]) -> Result<(), ParseError> {
+                 crate::wire::validate_varints(buf)
+             }
++            #[inline]
+             fn decode(buf: &[u8], out: &mut Vec<$elem>) -> Result<(), ParseError> {
+                 // Keep short runs inlinable by handling large fields separately.
+                 let mut i = 0;
+                 if buf.len() >= 16 {
++                    if (Self::REUSE_CANONICAL_INT32 || Self::REUSE_CANONICAL_UINT32)
++                        && buf.len() <= 64 && out.is_empty() && out.capacity() != 0
++                    {
++                        let mask = crate::wire::short_continuations(buf);
++                        let count = buf.len() - mask.count_ones() as usize;
++                        if crate::wire::decode_short_mixed_32(buf, mask, count, out, |$raw| $from) {
++                            return Ok(());
++                        }
++                    }
+                     i = bulk_decode_varints(buf, 0, out, |$raw| $from)?;
+                 }
+                 $(else if buf.len() >= 8 {
+diff --git a/src/wire.rs b/src/wire.rs
+index 4350575f..7bb58d7e 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -483,15 +483,69 @@ fn cont_mask32(buf: &[u8]) -> u32 {
+     u32::from(low) | (u32::from(high) << (buf.len() - 16))
+ }
+
++// The reservation and the checked decoder use the same continuation
++// mask. Keep its construction inline so a first read can reuse it.
++#[inline(always)]
++pub(crate) fn short_continuations(buf: &[u8]) -> u64 {
++    debug_assert!((16..=64).contains(&buf.len()));
++    if buf.len() <= 32 {
++        return u64::from(cont_mask32(buf));
++    }
++    // Both halves are in bounds. Each overlapping byte contributes
++    // the same bit in the two masks.
++    let low = cont_mask32(&buf[..32]);
++    let high = cont_mask32(&buf[buf.len() - 32..]);
++    u64::from(low) | (u64::from(high) << (buf.len() - 32))
++}
++
++/// Decode one mixed run into existing storage. This is also reachable
++/// through a raw codec, so check overflow and termination before writing.
++/// The regular decoder retains partial output on errors and handles growth.
++#[inline(never)]
++pub(crate) fn decode_short_mixed_32<T>(
++    buf: &[u8],
++    mask: u64,
++    count: usize,
++    out: &mut Vec<T>,
++    conv: impl Fn(u64) -> T,
++) -> bool {
++    let n = buf.len();
++    let mut starts = !(mask << 1) & (u64::MAX >> (64 - n));
++    // Leave uniform runs and one/two-byte mixtures on the grouped path.
++    if starts & !mask == 0 || mask & (mask >> 1) == 0 {
++        return false;
++    }
++    if count > out.capacity() - out.len()
++        || buf[n - 1] >= 128
++        || validate_tenths(buf, mask).is_err()
++    {
++        return false;
++    }
++    out.extend((0..count).map(|_| {
++        let start = starts.trailing_zeros() as usize;
++        starts &= starts - 1;
++        // Shift the last word instead of loading across the input end.
++        let at = start.min(n - 8);
++        let word = u64::from_le_bytes(*buf[at..].first_chunk::<8>().unwrap()) >> (8 * (start - at));
++        // Keep only bits below the first terminator. Even a ten-byte
++        // encoding needs just its first five groups for the low 32 bits.
++        let stop = !word & 0x8080_8080_8080_8080;
++        let lane = word & stop.wrapping_sub(1);
++        conv(packed_value::<8>(&lane.to_le_bytes()))
++    }));
++    true
++}
++
+ /// A validated varint ends at every clear continuation bit. Count
+ /// complete values once before allocating. Keep room for appends without
+ /// rounding a large run just above a power of two to nearly twice its size.
++#[inline]
+ pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
+     if buf.len() < 16 {
+         return 0;
+     }
+-    let count = if buf.len() <= 32 {
+-        buf.len() - cont_mask32(buf).count_ones() as usize
++    let count = if buf.len() <= 64 {
++        buf.len() - short_continuations(buf).count_ones() as usize
+     } else {
+         count_varints(buf)
+     };
+@@ -501,6 +555,7 @@ pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
+     count.next_power_of_two().min(count + count.div_ceil(8))
+ }
+
++#[inline(never)]
+ fn count_varints(buf: &[u8]) -> usize {
+     // Eight independent byte counters can safely sum 255 words at once.
+     let mut count = 0usize;
+@@ -1816,6 +1871,38 @@ mod tests {
+             "{} values {data:?}",
+             core::any::type_name::<C>()
+         );
++        if (C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32)
++            && (16..=64).contains(&data.len())
++        {
++            // The public decoder can receive unvalidated data in a vector
++            // with exactly enough room for the valid prefix.
++            let mut reserved = Vec::with_capacity(expect.len().max(4));
++            let capacity = reserved.capacity();
++            assert_eq!(C::decode(data, &mut reserved).is_ok(), ok);
++            assert_eq!(reserved, expect, "reserved {data:?}");
++            assert_eq!(reserved.capacity(), capacity);
++        }
++    }
++
++    #[test]
++    fn short_reserved_32_bit_runs_match_scalar_across_overlapping_masks() {
++        let step = if cfg!(miri) { 13 } else { 1 };
++        for len in [
++            15, 16, 17, 23, 31, 32, 33, 39, 40, 47, 48, 49, 55, 63, 64, 65,
++        ] {
++            for width in 3..=10 {
++                for start in (0..=len - width).step_by(step) {
++                    let mut bytes = [0x7f; 65];
++                    let end = start + width - 1;
++                    bytes[start..end].fill(0xff);
++                    // Complete, overflow or leave the last value unfinished.
++                    for last in [0, 1, 2, 0x7f, 0x80] {
++                        bytes[end] = last;
++                        check_one_varint_input(&bytes[..len]);
++                    }
++                }
++            }
++        }
+     }
+
+     #[test]
+diff --git a/tests/repeated_storage.rs b/tests/repeated_storage.rs
+index 0e0022c7..0bb4730c 100644
+--- a/tests/repeated_storage.rs
++++ b/tests/repeated_storage.rs
+@@ -1385,6 +1385,42 @@ fn mixed_packed_reads_allocate_the_decoded_run_once() -> Result<(), pbrs::ParseE
+     Ok(())
+ }
+
++#[test]
++fn short_packed_reads_keep_the_cached_vector_through_edits() -> Result<(), pbrs::ParseError> {
++    use pbrs::rt::{PackedCodec, PackedU32, VarintU32};
++
++    // At each length, the bounded lazy cache leaves one or two slots
++    // available. Direct decoding into a fresh vector can grow further.
++    for (count, slots) in [(5, 6), (9, 11), (15, 16)] {
++        let values = [u32::MAX, u32::MAX, 1 << 21, 1, 1].repeat(3);
++        let mut wire = Vec::new();
++        VarintU32::encode(&values[..count], &mut wire);
++        let mut direct = Vec::new();
++        VarintU32::decode(&wire, &mut direct)?;
++        assert_eq!(direct, &values[..count]);
++        assert_eq!(direct.capacity(), count.next_power_of_two());
++
++        let mut field = PackedU32::new();
++        field.append_bytes(&wire)?;
++        let (decoded, calls, bytes) = measure_storage(|| black_box(&field).as_view());
++        assert_eq!((calls, bytes), (1, slots * size_of::<u32>()));
++        assert!(decoded.iter().eq(direct.iter().copied()));
++        assert_eq!(field.packed_bytes(), Some(wire.as_slice()));
++        let ((), calls) = measure(|| {
++            for _ in 0..8 {
++                assert!(black_box(&field).iter().eq(&direct));
++            }
++            for _ in count..slots {
++                field.push(99);
++            }
++        });
++        assert_eq!(calls, 0);
++        direct.resize(slots, 99);
++        assert!(field.iter().eq(&direct));
++    }
++    Ok(())
++}
++
+ #[test]
+ fn single_byte_packed_values_read_without_extra_storage() {
+     use pbrs::rt::{

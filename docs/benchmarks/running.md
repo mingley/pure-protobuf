@@ -96,6 +96,10 @@ Every shuffled sample cycles through 128 deterministic permutations of
 one set of values. Compare builds within a case. Cycling through messages
 also changes the input footprint.
 
+The [short packed read trial](../evidence/scheduling-20261219/packed/first/#checks-and-reproduction)
+includes width and repeat-read controls. The [clone trial](../evidence/kernel-short-owners/)
+uses the same generated inputs with two allocators and a direct C comparison.
+
 ## gRPC
 
 For the current [client reader comparison](../evidence/scheduling-20261219/readers/),
@@ -111,6 +115,10 @@ The [worker study](../evidence/scheduling-20261219/readers/workers/#replay)
 reuses those builds with a fixed Tonic server. The separate
 [admission trial](../evidence/scheduling-20261219/readers/probes/#replay)
 rebuilds a disabled patch and runs a deterministic overtake test.
+Pass `challenge` to the [same script](../evidence/scheduling-20261219/readers/ordered/replay.sh)
+to reproduce the [last-slot trial](../evidence/scheduling-20261219/readers/challenge/).
+The [dispatcher replay](../evidence/scheduling-20261219/dispatcher/#verification-and-replay)
+runs constant arrivals, ready tasks and a single-threaded clock control.
 
 ### Earlier transport runs
 

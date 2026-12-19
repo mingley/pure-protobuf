@@ -20,6 +20,7 @@ SINGLE = "5d12167184171a111e77c948b207bbd46537c9e3"
 BANDS = "33911a8284fb4f13cbba8cd050867b488ac0d873"
 PRE = "f47e63c3aa079dd40aa2d5027a315faba742595c"
 NEW = "9561e10120e3a81f6d4b37bf705421830df9aaa3"
+CHALLENGE_BASE = "6d02173e8429da98837f8d8410b2c161e6b2b9ea"
 REVISIONS = {"before": TESTS, "first": FIRST, "single": SINGLE, "bands": BANDS,
              "pre": PRE, "candidate": NEW}
 KEYS = ["two_reply_burst_" + name for name in (
@@ -81,7 +82,7 @@ def check_load(folder, revision, baseline=OLD, label="candidate"):
     with gzip.open(peer / "reports.jsonl.gz") as stream:
         identity = json.loads(next(stream))["identity"]
     assert [identity["before"], identity["indexed"]] == [sha for sha, _ in arms]
-    if label in ("ordered", "probe"):
+    if label in ("ordered", "probe", "challenge"):
         return
     trace = folder / "trace"
     with gzip.open(trace / "reports.jsonl.gz") as stream:
@@ -181,9 +182,9 @@ def main():
     with (SCRIPT / "allocations.csv").open() as stream:
         reference = [x for x in csv.DictReader(stream) if x["arm"] == "reuse"]
     assert len(reference) == 49
-    for folder, label in (("ordered", "ordered"), ("probes", "probe")):
+    for folder, label in (("ordered", "ordered"), ("probes", "probe"), ("challenge", "challenge")):
         trial = ROOT / folder
-        check_load(trial, "trial.patch", NEW, label)
+        check_load(trial, "trial.patch", CHALLENGE_BASE if label == "challenge" else NEW, label)
         with (trial / "allocations.csv").open() as stream:
             costs = list(csv.DictReader(stream))
         assert len(costs) == 2 * len(reference)
@@ -198,6 +199,13 @@ def main():
     assert "1119 passed; 0 failed" in gzip.decompress((trial / "tests.log.gz").read_bytes()).decode()
     assert "admission_turn_repeated_overtaking_schedule ... ok" in (trial / "repeated.log").read_text()
     print("The wider probes and repeated overtakes matched.")
+    for name, count in (("tests", 1120), ("stalls", 1122), ("overtake", 1123)):
+        path = ROOT / "challenge" / f"{name}.log.gz"
+        run = gzip.decompress(path.read_bytes()).decode()
+        assert f"{count} passed; 0 failed" in run
+        assert run.count(" ... ok\n") == count
+    assert "admission_turn_repeated_overtaking_after_driver_challenge ... ok" in run
+    print("The challenge, stalled driver and second overtaking schedule matched.")
     probe = ROOT / "overtakes"
     subprocess.run([sys.executable, "-B", probe / "admission_trace.py", "--self-test"], check=True)
     output = subprocess.check_output([sys.executable, "-B", probe / "summary.py",

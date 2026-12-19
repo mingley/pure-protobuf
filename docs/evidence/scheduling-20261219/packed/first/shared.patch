@@ -1,0 +1,229 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index bc88dd13..3eaff02a 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -74,8 +74,19 @@ pub trait PackedCodec: Sized {
+     /// assert_eq!(ids, [42, 1, 128]);
+     /// # Ok::<(), pbrs::ParseError>(())
+     /// ```
+     fn decode(buf: &[u8], out: &mut Vec<Self::Elem>) -> Result<(), ParseError>;
++
++    /// Decode for the first cached read. Preserve the ordinary decoder's
++    /// output and error behavior, including for an unvalidated payload.
++    #[doc(hidden)]
++    fn decode_cached(buf: &[u8], out: &mut Vec<Self::Elem>) -> Result<(), ParseError> {
++        if out.capacity() == 0 && can_reuse_varints::<Self>() && !Self::REUSE_CANONICAL_BOOL {
++            *out = Vec::with_capacity(crate::wire::decoded_capacity(buf));
++        }
++        Self::decode(buf, out)
++    }
++
+     fn encode(elems: &[Self::Elem], out: &mut Vec<u8>);
+ }
+
+ /// Byte length of a fixed-width packed run, fail-closed on overflow
+@@ -267,9 +278,9 @@ fn reserve_packed_u32(elems: &[u32], out: &mut Vec<u8>) {
+
+ macro_rules! varint_codec {
+     ($name:ident, $elem:ty, |$raw:ident| $from:expr_2021, $to:expr_2021, $reuse:ident
+         $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
+-        $(, reserve_short = $reserve_short:ident)?
++        $(, reserve_short = $reserve_short:ident)? $(, cache = $cache:path)?
+     ) => {
+         #[derive(Clone, Copy, Debug)]
+         pub enum $name {}
+         impl PackedCodec for $name {
+@@ -294,22 +305,12 @@ macro_rules! varint_codec {
+             }
+             fn validate(buf: &[u8]) -> Result<(), ParseError> {
+                 crate::wire::validate_varints(buf)
+             }
+-            #[inline]
+             fn decode(buf: &[u8], out: &mut Vec<$elem>) -> Result<(), ParseError> {
+                 // Keep short runs inlinable by handling large fields separately.
+                 let mut i = 0;
+                 if buf.len() >= 16 {
+-                    if (Self::REUSE_CANONICAL_INT32 || Self::REUSE_CANONICAL_UINT32)
+-                        && buf.len() <= 64 && out.is_empty() && out.capacity() != 0
+-                    {
+-                        let mask = crate::wire::short_continuations(buf);
+-                        let count = buf.len() - mask.count_ones() as usize;
+-                        if crate::wire::decode_short_mixed_32(buf, mask, count, out, |$raw| $from) {
+-                            return Ok(());
+-                        }
+-                    }
+                     i = bulk_decode_varints(buf, 0, out, |$raw| $from)?;
+                 }
+                 $(else if buf.len() >= 8 {
+                     i = $short(buf, out);
+@@ -322,8 +323,16 @@ macro_rules! varint_codec {
+                     out.push($from);
+                 }
+                 Ok(())
+             }
++            $(
++                fn decode_cached(buf: &[u8], out: &mut Vec<$elem>) -> Result<(), ParseError> {
++                    if out.capacity() == 0 && $cache(buf, out, |$raw| $from) {
++                        return Ok(());
++                    }
++                    Self::decode(buf, out)
++                }
++            )?
+             fn encode(elems: &[$elem], out: &mut Vec<u8>) {
+                 $(let elems = $prefix(elems, out);)?
+                 $($reserve(elems, out);)?
+                 for e in elems {
+@@ -340,18 +349,20 @@ varint_codec!(
+     |v| v as i32,
+     |e: i32| e as u64,
+     REUSE_CANONICAL_INT32,
+     prefix = encode_i32_prefix,
+-    short = decode_short_i32
++    short = decode_short_i32,
++    cache = crate::wire::cache_short_32
+ );
+ varint_codec!(
+     VarintU32,
+     u32,
+     |v| v as u32,
+     |e: u32| e as u64,
+     REUSE_CANONICAL_UINT32,
+     reserve = reserve_packed_u32,
+-    reserve_short = reserve_short_u32
++    reserve_short = reserve_short_u32,
++    cache = crate::wire::cache_short_32
+ );
+ varint_codec!(
+     VarintI64,
+     i64,
+@@ -1089,12 +1100,9 @@ impl<C: PackedCodec> PackedInner<C> {
+         }
+         self.decoded.get_or_init(|| {
+             let mut out = Vec::new();
+             if let Some(buf) = wire {
+-                if can_reuse_varints::<C>() && !C::REUSE_CANONICAL_BOOL {
+-                    out = Vec::with_capacity(crate::wire::decoded_capacity(buf));
+-                }
+-                let _ = C::decode(buf, &mut out);
++                let _ = C::decode_cached(buf, &mut out);
+             }
+             out
+         })
+     }
+diff --git a/src/wire.rs b/src/wire.rs
+index 7bb58d7e..01b41a91 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -482,46 +482,37 @@ fn cont_mask32(buf: &[u8]) -> u32 {
+     let high = cont_mask16(buf.last_chunk::<16>().unwrap());
+     u32::from(low) | (u32::from(high) << (buf.len() - 16))
+ }
+
+-// The reservation and the checked decoder use the same continuation
+-// mask. Keep its construction inline so a first read can reuse it.
+-#[inline(always)]
+-pub(crate) fn short_continuations(buf: &[u8]) -> u64 {
+-    debug_assert!((16..=64).contains(&buf.len()));
+-    if buf.len() <= 32 {
+-        return u64::from(cont_mask32(buf));
+-    }
+-    // Both halves are in bounds. Each overlapping byte contributes
+-    // the same bit in the two masks.
+-    let low = cont_mask32(&buf[..32]);
+-    let high = cont_mask32(&buf[buf.len() - 32..]);
+-    u64::from(low) | (u64::from(high) << (buf.len() - 32))
+-}
+-
+-/// Decode one mixed run into existing storage. This is also reachable
+-/// through a raw codec, so check overflow and termination before writing.
+-/// The regular decoder retains partial output on errors and handles growth.
++/// Prepare a fresh 32-bit cache. Use a single mask for a short run's
++/// reservation and decoding. Return false to finish with the ordinary
++/// decoder, including on malformed input to preserve its valid prefix.
+ #[inline(never)]
+-pub(crate) fn decode_short_mixed_32<T>(
+-    buf: &[u8],
+-    mask: u64,
+-    count: usize,
+-    out: &mut Vec<T>,
+-    conv: impl Fn(u64) -> T,
+-) -> bool {
++pub(crate) fn cache_short_32<T>(buf: &[u8], out: &mut Vec<T>, conv: impl Fn(u64) -> T) -> bool {
++    debug_assert_eq!(out.capacity(), 0);
+     let n = buf.len();
++    if !(16..=64).contains(&n) {
++        *out = Vec::with_capacity(decoded_capacity(buf));
++        return false;
++    }
++    let mask = if n <= 32 {
++        u64::from(cont_mask32(buf))
++    } else {
++        // Overlapping bytes contribute the same bit in both masks.
++        let low = cont_mask32(&buf[..32]);
++        let high = cont_mask32(&buf[n - 32..]);
++        u64::from(low) | (u64::from(high) << (n - 32))
++    };
++    if buf[n - 1] >= 128 || validate_tenths(buf, mask).is_err() {
++        return false;
++    }
++    let count = n - mask.count_ones() as usize;
++    *out = Vec::with_capacity(value_capacity(count));
+     let mut starts = !(mask << 1) & (u64::MAX >> (64 - n));
+     // Leave uniform runs and one/two-byte mixtures on the grouped path.
+     if starts & !mask == 0 || mask & (mask >> 1) == 0 {
+         return false;
+     }
+-    if count > out.capacity() - out.len()
+-        || buf[n - 1] >= 128
+-        || validate_tenths(buf, mask).is_err()
+-    {
+-        return false;
+-    }
+     out.extend((0..count).map(|_| {
+         let start = starts.trailing_zeros() as usize;
+         starts &= starts - 1;
+         // Shift the last word instead of loading across the input end.
+@@ -538,25 +529,27 @@ pub(crate) fn decode_short_mixed_32<T>(
+
+ /// A validated varint ends at every clear continuation bit. Count
+ /// complete values once before allocating. Keep room for appends without
+ /// rounding a large run just above a power of two to nearly twice its size.
+-#[inline]
+ pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
+     if buf.len() < 16 {
+         return 0;
+     }
+-    let count = if buf.len() <= 64 {
+-        buf.len() - short_continuations(buf).count_ones() as usize
++    let count = if buf.len() <= 32 {
++        buf.len() - cont_mask32(buf).count_ones() as usize
+     } else {
+         count_varints(buf)
+     };
++    value_capacity(count)
++}
++
++fn value_capacity(count: usize) -> usize {
+     // Match Vec's minimum for four- and eight-byte scalars. Bound the
+     // extra capacity by one eighth of the run, including a partial group.
+     let count = count.max(4);
+     count.next_power_of_two().min(count + count.div_ceil(8))
+ }
+
+-#[inline(never)]
+ fn count_varints(buf: &[u8]) -> usize {
+     // Eight independent byte counters can safely sum 255 words at once.
+     let mut count = 0usize;
+     for block in buf.chunks(8 * 255) {
+@@ -1880,8 +1873,11 @@ mod tests {
+             let capacity = reserved.capacity();
+             assert_eq!(C::decode(data, &mut reserved).is_ok(), ok);
+             assert_eq!(reserved, expect, "reserved {data:?}");
+             assert_eq!(reserved.capacity(), capacity);
++            let mut cache = Vec::new();
++            assert_eq!(C::decode_cached(data, &mut cache).is_ok(), ok);
++            assert_eq!(cache, expect, "cached {data:?}");
+         }
+     }
+
+     #[test]

@@ -1,0 +1,457 @@
+diff --git a/rpc-bench/src/fairness.rs b/rpc-bench/src/fairness.rs
+index afed566c..c75d54b7 100644
+--- a/rpc-bench/src/fairness.rs
++++ b/rpc-bench/src/fairness.rs
+@@ -1313,6 +1313,7 @@ mod tests {
+             duration: Duration::from_secs(1),
+             first_unoffered_ns: None,
+             offer_trace: None,
++            dispatch: None,
+             status_errors: BTreeMap::from([
+                 ("RESOURCE_EXHAUSTED".into(), 1),
+                 ("QUEUE_OVERFLOW".into(), 1),
+diff --git a/rpc-bench/src/load.rs b/rpc-bench/src/load.rs
+index 0d58dc6a..4c22398f 100644
+--- a/rpc-bench/src/load.rs
++++ b/rpc-bench/src/load.rs
+@@ -40,6 +40,8 @@ use tokio::task::JoinSet;
+
+ use crate::report::{LatencyDistribution, RpcMetrics, SchedulingLagNanos};
+
++#[path = "load/dispatch.rs"]
++mod dispatch;
+ #[path = "load/offers.rs"]
+ mod offers;
+ #[path = "load/overflow.rs"]
+@@ -320,6 +322,7 @@ pub struct LoadRecord {
+     pub(crate) first_unoffered_ns: Option<u64>,
+     /// Optional prefix of the constant-rate schedule, excluded from comparison metrics.
+     pub(crate) offer_trace: Option<Box<offers::OfferTrace>>,
++    pub(crate) dispatch: Option<dispatch::Report>,
+     /// Breakdown of error status codes.
+     pub status_errors: BTreeMap<String, u64>,
+ }
+@@ -573,6 +576,7 @@ pub struct LoadGenerator {
+     pub(crate) warmup_rpcs: u32,
+     pub(crate) trace_offers: usize,
+     pub(crate) trace_overflow: bool,
++    dispatch: Option<dispatch::Report>,
+ }
+
+ fn reap_finished_calls(handles: &mut JoinSet<()>) {
+@@ -590,6 +594,7 @@ impl LoadGenerator {
+             warmup_rpcs: 0,
+             trace_offers: 0,
+             trace_overflow: false,
++            dispatch: None,
+         }
+     }
+
+@@ -829,6 +834,7 @@ impl LoadGenerator {
+         assert!(rate > 0.0, "rate_qps must be strictly positive");
+         let period = ((1_000_000_000.0 / rate).round() as u64).max(1);
+         let mut rng = SeededRng::new(self.cfg.seed);
++        let mut dispatch = self.dispatch.clone();
+         let state = Arc::new(GeneratorState::new(self.cfg.collect_samples));
+         let semaphore = Arc::new(Semaphore::new(self.cfg.max_in_flight));
+         let mut handles = JoinSet::new();
+@@ -858,11 +864,16 @@ impl LoadGenerator {
+
+             reap_finished_calls(&mut handles);
+             let t_sched = start_time + offset;
+-            let now = Instant::now();
+-            if t_sched > now {
+-                tokio::time::sleep(t_sched - now).await;
++            if dispatch.is_some() {
++                dispatch::wait(t_sched).await;
++            } else {
++                let now = Instant::now();
++                if t_sched > now {
++                    tokio::time::sleep(t_sched - now).await;
++                }
+             }
+-            if Instant::now() >= end_time {
++            let before_admission = Instant::now();
++            if before_admission >= end_time {
+                 if late_offers == MAX_LATE_OFFERS {
+                     first_unoffered_ns = Some(due);
+                     break;
+@@ -870,6 +881,9 @@ impl LoadGenerator {
+                 late_offers += 1;
+             }
+
++            if let Some(report) = &mut dispatch {
++                report.observe(before_admission - t_sched, period);
++            }
+             state.offered_calls.fetch_add(1, Ordering::Relaxed);
+             let (permit, observer) = admit(start_time, due, &semaphore);
+             match permit {
+@@ -881,7 +895,7 @@ impl LoadGenerator {
+                     let state = state.clone();
+                     let timeout = self.cfg.timeout;
+
+-                    handles.spawn(async move {
++                    let task = async move {
+                         let _permit = permit;
+                         let t_actual = state.record_scheduling_lag(t_sched, &observer);
+                         let (res, timed_out) = if let Some(t) = timeout {
+@@ -896,7 +910,12 @@ impl LoadGenerator {
+                         state.record_call_outcome(
+                             t_sched, t_actual, res, timed_out, timeout, observer,
+                         );
+-                    });
++                    };
++                    if let Some(report) = &mut dispatch {
++                        report.start(&mut handles, task);
++                    } else {
++                        handles.spawn(task);
++                    }
+                 }
+                 Err(_) => {
+                     // Queue overflow! Do not spawn unbounded tasks
+@@ -913,6 +932,7 @@ impl LoadGenerator {
+             .drain_and_finalize(state, start_time, &mut handles)
+             .await;
+         record.first_unoffered_ns = first_unoffered_ns;
++        record.dispatch = dispatch;
+         record
+     }
+
+@@ -980,6 +1000,7 @@ impl LoadGenerator {
+             duration,
+             first_unoffered_ns: None,
+             offer_trace: None,
++            dispatch: None,
+             status_errors: state.status_errors.lock().unwrap().clone(),
+         }
+     }
+diff --git a/rpc-bench/src/load/dispatch.rs b/rpc-bench/src/load/dispatch.rs
+new file mode 100644
+index 00000000..d46d41e8
+--- /dev/null
++++ b/rpc-bench/src/load/dispatch.rs
+@@ -0,0 +1,270 @@
++//! RX-10ba experiment. Keep the CLI root on its own CPU for constant-rate
++//! dispatch. The single Tokio worker owns I/O and all subsequent polls.
++
++use super::{LoadDistribution, LoadGenerator};
++use futures_util::FutureExt;
++use std::time::{Duration, Instant};
++use tokio::runtime::{Handle, RuntimeFlavor};
++use tokio::task::JoinSet;
++
++#[derive(Debug, Clone, Default, serde::Serialize)]
++pub(crate) struct Report {
++    cpu: u32,
++    worker_cpu: u32,
++    first_polls: u64,
++    pending_handoffs: u64,
++    max_before_admission_ns: u64,
++    late_by_period: u64,
++}
++
++fn thread_placement() -> Result<(u32, u32), String> {
++    let status = std::fs::read_to_string("/proc/thread-self/status")
++        .map_err(|e| format!("cannot verify dispatch placement: {e}"))?;
++    let number = |key: &str| {
++        status
++            .lines()
++            .find_map(|line| line.strip_prefix(key))
++            .and_then(|value| value.trim().parse::<u32>().ok())
++            .ok_or_else(|| format!("expected one integer for {key} in thread status"))
++    };
++    Ok((number("Pid:")?, number("Cpus_allowed_list:")?))
++}
++
++impl LoadGenerator {
++    pub(crate) async fn configure_dispatch(&mut self) -> Result<(), String> {
++        let Some(value) = std::env::var_os("PBRS_BENCH_DISPATCH_CPU") else {
++            return Ok(());
++        };
++        let cpu = value
++            .to_str()
++            .and_then(|s| s.parse::<u32>().ok())
++            .ok_or("invalid PBRS_BENCH_DISPATCH_CPU")?;
++        let runtime = Handle::current();
++        if !cfg!(target_os = "linux")
++            || self.cfg.distribution != LoadDistribution::Constant
++            || !self
++                .cfg
++                .rate_qps
++                .is_some_and(|r| (1_000.0..=25_000.0).contains(&r))
++            || runtime.runtime_flavor() != RuntimeFlavor::MultiThread
++            || runtime.metrics().num_workers() != 1
++        {
++            return Err(
++                "dedicated dispatch requires Linux, constant 1000–25000/s and one worker".into(),
++            );
++        }
++
++        // Start with taskset -c WORKER. Rebind only the process leader after
++        // runtime construction. Check both live masks before starting the run.
++        let (tid, worker_cpu) = thread_placement()?;
++        if tid != std::process::id() || cpu == worker_cpu {
++            return Err("dispatch requires the main thread and a separate CPU".into());
++        }
++        let result = std::process::Command::new("taskset")
++            .args(["-pc", &cpu.to_string(), &tid.to_string()])
++            .output()
++            .map_err(|e| format!("cannot run taskset: {e}"))?;
++        if !result.status.success() || thread_placement()? != (tid, cpu) {
++            return Err(format!(
++                "cannot pin dispatcher to CPU {cpu}: {}",
++                String::from_utf8_lossy(&result.stderr)
++            ));
++        }
++        let (worker, actual) = tokio::spawn(async { thread_placement() })
++            .await
++            .map_err(|e| e.to_string())??;
++        if worker == tid || actual != worker_cpu {
++            return Err("worker did not retain the original CPU".into());
++        }
++        self.dispatch = Some(Report {
++            cpu,
++            worker_cpu,
++            ..Report::default()
++        });
++        Ok(())
++    }
++}
++
++pub(super) async fn wait(due: Instant) {
++    // Yield between offers even when late, so cancellation remains observable.
++    // Each spin covers at most one period (<= 1 ms). Never reset the schedule.
++    tokio::task::yield_now().await;
++    while Instant::now() < due {
++        std::hint::spin_loop();
++    }
++}
++
++impl Report {
++    pub(super) fn observe(&mut self, lag: Duration, period_ns: u64) {
++        let ns = lag.as_nanos().min(u64::MAX as u128) as u64;
++        self.max_before_admission_ns = self.max_before_admission_ns.max(ns);
++        self.late_by_period += u64::from(ns >= period_ns);
++    }
++
++    pub(super) fn start(
++        &mut self,
++        tasks: &mut JoinSet<()>,
++        task: impl Future<Output = ()> + Send + 'static,
++    ) {
++        let mut task = Box::pin(task);
++        self.first_polls += 1;
++        if task.as_mut().now_or_never().is_none() {
++            // Poll the same timeout and RPC again unconditionally. A wake
++            // racing the handoff may have used the first poll's no-op waker.
++            tasks.spawn(task);
++            self.pending_handoffs += 1;
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::load::{LoadConfig, offers::Outcome};
++    use std::sync::Arc;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    use std::task::Poll;
++    use std::thread;
++    use tokio::sync::{Notify, oneshot};
++
++    // Test scheduling without altering the test runner's affinity.
++    fn paced(count: u64) -> LoadGenerator {
++        let mut generator = LoadGenerator::new(LoadConfig::open_constant(
++            6500.0,
++            Duration::from_nanos(153_846 * count),
++        ));
++        generator.dispatch = Some(Report::default());
++        generator
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
++    async fn delayed_construction_and_remaining_offers_keep_their_original_times() {
++        let mut generator = paced(5);
++        generator.trace_offers = 5;
++        let first = Arc::new(AtomicBool::new(true));
++        let root = thread::current().id();
++        let record = generator
++            .run(move || {
++                if first.swap(false, Ordering::Relaxed) {
++                    thread::sleep(Duration::from_millis(2));
++                }
++                async move {
++                    assert_eq!(thread::current().id(), root);
++                    Ok(())
++                }
++            })
++            .await;
++        record.require_success().unwrap();
++        let report = record.dispatch.unwrap();
++        assert_eq!((report.first_polls, report.pending_handoffs), (5, 0));
++        assert!(report.late_by_period >= 4);
++        assert!(record.scheduling_lags_nanos[0] >= 2_000_000);
++        for (i, offer) in record.offer_trace.unwrap().offers.iter().enumerate() {
++            assert_eq!(offer.scheduled_ns, i as u64 * 153_846);
++            assert!(offer.scheduled_ns <= offer.offered_ns);
++            let start = offer.task_start_ns.unwrap();
++            assert!(offer.offered_ns <= start && start <= offer.task_finish_ns.unwrap());
++            assert_eq!(start - offer.scheduled_ns, record.scheduling_lags_nanos[i]);
++            assert_eq!(offer.outcome, Outcome::Success);
++        }
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
++    async fn wake_in_first_poll_transfers_the_same_future_to_the_worker() {
++        let root = thread::current().id();
++        let record = paced(8)
++            .run(move || {
++                let mut first = true;
++                std::future::poll_fn(move |cx| {
++                    if std::mem::take(&mut first) {
++                        assert_eq!(thread::current().id(), root);
++                        cx.waker().wake_by_ref();
++                        Poll::Pending
++                    } else {
++                        assert_ne!(thread::current().id(), root);
++                        Poll::Ready(Ok(()))
++                    }
++                })
++            })
++            .await;
++        record.require_success().unwrap();
++        let report = record.dispatch.unwrap();
++        assert_eq!((report.first_polls, report.pending_handoffs), (8, 8));
++        assert_eq!(record.scheduling_lags_nanos.len(), 8);
++        assert_eq!(record.e2e_latencies_nanos.len(), 8);
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
++    async fn pending_task_times_out_once() {
++        let mut generator = paced(1);
++        generator.cfg.timeout = Some(Duration::from_millis(2));
++        let record = generator.run(std::future::pending).await;
++        assert_eq!(record.dispatch.unwrap().pending_handoffs, 1);
++        assert_eq!(record.timed_out_calls, 1);
++        assert_eq!(record.completed_calls, 1);
++        assert_eq!(record.status_errors["DEADLINE_EXCEEDED"], 1);
++        assert_eq!(record.service_latencies_nanos, [2_000_000]);
++        assert_eq!(
++            record.e2e_latencies_nanos[0],
++            2_000_000 + record.scheduling_lags_nanos[0]
++        );
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
++    async fn stalled_child_holds_permit_until_drain_and_is_joined() {
++        let mut generator = paced(4);
++        generator.cfg.max_in_flight = 1;
++        generator.cfg.timeout = None;
++        generator.cfg.drain_timeout = Duration::ZERO;
++        let (hold, mut released) = oneshot::channel::<()>();
++        let hold = Arc::new(hold);
++        let record = generator
++            .run(move || {
++                let hold = hold.clone();
++                async move {
++                    let _guard = hold;
++                    std::future::pending().await
++                }
++            })
++            .await;
++        assert_eq!(
++            released.try_recv(),
++            Err(oneshot::error::TryRecvError::Closed)
++        );
++        assert_eq!(record.offered_calls, 4);
++        assert_eq!(record.scheduling_lags_nanos.len(), 4);
++        assert_eq!(record.unfinished_calls, 1);
++        assert_eq!(record.rejected_calls, 3);
++        assert_eq!(record.status_errors["QUEUE_OVERFLOW"], 3);
++        assert_eq!(record.dispatch.unwrap().first_polls, 1);
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
++    async fn dropping_generator_stops_offers_and_aborts_children() {
++        let mut generator = paced(1);
++        generator.cfg.duration = Duration::from_secs(30);
++        generator.cfg.timeout = None;
++        let (hold, released) = oneshot::channel::<()>();
++        let hold = Arc::new(hold);
++        let started = Arc::new(Notify::new());
++        let signal = started.clone();
++        tokio::select! {
++            _ = generator.run(move || {
++                let signal = signal.clone();
++                let hold = hold.clone();
++                async move {
++                    let _guard = hold;
++                    signal.notify_one();
++                    std::future::pending().await
++                }
++            }) => panic!("generator did not yield between offers"),
++            () = started.notified() => (),
++        }
++        assert!(
++            tokio::time::timeout(Duration::from_secs(3), released)
++                .await
++                .unwrap()
++                .is_err()
++        );
++    }
++}
+diff --git a/rpc-bench/src/load_control.rs b/rpc-bench/src/load_control.rs
+index 71e93e9d..e05d0473 100644
+--- a/rpc-bench/src/load_control.rs
++++ b/rpc-bench/src/load_control.rs
+@@ -48,13 +48,13 @@ pub(super) fn schedule(args: &[String], opts: &super::LoadCliArgs) -> Result<Loa
+ }
+
+ pub(super) async fn run(cfg: LoadConfig) -> Result<(), String> {
+-    let record = LoadGenerator::new(cfg.clone())
+-        .run(|| std::future::ready(Ok(())))
+-        .await;
++    let mut generator = LoadGenerator::new(cfg.clone());
++    generator.configure_dispatch().await?;
++    let record = generator.run(|| std::future::ready(Ok(()))).await;
+
+     // The control is deliberately not an RpcMetrics record. No requests were
+     // sent. Preserve observed counts even when the requested run fell short.
+-    let report = serde_json::json!({
++    let mut report = serde_json::json!({
+         "kind": "generator_control",
+         "distribution": cfg.distribution.to_string(),
+         "rate": cfg.rate_qps,
+@@ -72,6 +72,9 @@ pub(super) async fn run(cfg: LoadConfig) -> Result<(), String> {
+         "first_unoffered_ns": record.first_unoffered_ns,
+         "scheduling_lag_nanos": record.scheduling_lag_summary(),
+     });
++    if let Some(dispatch) = &record.dispatch {
++        report["dispatch"] = serde_json::json!(dispatch);
++    }
+     println!("{report}");
+     super::require_load_success(&record, cfg.max_calls)
+ }
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index f85c1dcc..55332508 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -2558,6 +2558,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
+     load_gen.warmup_rpcs = opts.warmup_rpcs;
+     load_gen.trace_offers = opts.trace_offers;
+     load_gen.trace_overflow = opts.trace_overflow;
++    load_gen.configure_dispatch().await?;
+     if opts.first_response_latency {
+         load_gen.first_responses = Some(load::FirstResponseSamples::default());
+     }
+@@ -2759,6 +2760,9 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
+             }),
+         );
+     }
++    if let Some(dispatch) = &record.dispatch {
++        workload.insert("dispatch".into(), serde_json::json!(dispatch));
++    }
+     if let Some(trace) = &record.offer_trace {
+         workload.insert("offer_trace".into(), serde_json::json!(trace));
+     }

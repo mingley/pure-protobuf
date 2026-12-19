@@ -1,0 +1,19 @@
+d1d0bc41cf82fab039bc59b215d34059906402ca
+libprotoc 35.1
+
+running 1 test
+test extensions::extension_policy_is_scoped_to_the_generated_message_and_field ... FAILED
+
+failures:
+
+---- extensions::extension_policy_is_scoped_to_the_generated_message_and_field stdout ----
+
+thread 'extensions::extension_policy_is_scoped_to_the_generated_message_and_field' (3174589) panicked at src/extensions.rs:151:9:
+assertion failed: policies.register_from_pool::<Child>(&stale).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    extensions::extension_policy_is_scoped_to_the_generated_message_and_field
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s

@@ -1,0 +1,13 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index bc88dd13..be6c5e0a 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -295,7 +295,7 @@ macro_rules! varint_codec {
+             fn validate(buf: &[u8]) -> Result<(), ParseError> {
+                 crate::wire::validate_varints(buf)
+             }
+-            #[inline]
++            #[inline(always)]
+             fn decode(buf: &[u8], out: &mut Vec<$elem>) -> Result<(), ParseError> {
+                 // Keep short runs inlinable by handling large fields separately.
+                 let mut i = 0;

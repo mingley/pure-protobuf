@@ -6,6 +6,8 @@ Shared Linux x86-64 host · AMD EPYC 9V74 · Rust 1.100.0 · dev-loop
 
 One blocked caller lost **32 consecutive openings** to younger requests
 even though it ran on every cycle. Keep this version disabled.
+The [last-slot follow-up](../challenge/) changes which driver poll
+can release that preference.
 
 ## Why it failed
 

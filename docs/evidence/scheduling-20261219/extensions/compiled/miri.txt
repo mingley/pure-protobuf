@@ -1,0 +1,9 @@
+8870837931a878284d1ab2841428380d1353ee5d
+libprotoc 35.1
+rustc 1.103.0-nightly (f80689d74 2026-12-18)
+MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-strict-provenance"
+
+running 1 test
+test extensions::extension_policy_is_scoped_to_the_generated_message_and_field ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 4.57s
