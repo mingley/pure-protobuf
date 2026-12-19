@@ -163,10 +163,8 @@ async fn cancellation_stops_encoding_even_with_ready_input() {
     }
 }
 
-async fn preclosed_cancel(bidi: bool, retry: bool, cancel_in_len: bool) {
-    let (channel, driver) = connect().await;
-    let channel = channel.stream_buffer(4).byte_budget(64);
-    let channel = if retry {
+fn with_policy(channel: Channel, retry: bool) -> Channel {
+    if retry {
         channel
             .service_config(
                 r#"{"methodConfig":[{
@@ -177,7 +175,12 @@ async fn preclosed_cancel(bidi: bool, retry: bool, cancel_in_len: bool) {
             .expect("upload retry policy")
     } else {
         channel
-    };
+    }
+}
+
+async fn preclosed_cancel(bidi: bool, retry: bool, cancel_in_len: bool) {
+    let (channel, driver) = connect().await;
+    let channel = with_policy(channel.stream_buffer(4).byte_budget(64), retry);
     let count = Arc::new(AtomicUsize::new(0));
     let cancel = Arc::new(OnceLock::new());
     let msg = Refill {
@@ -229,5 +232,218 @@ async fn preclosed_upload_stops_at_the_cancelling_encoder() {
                 .expect("cancelled upload should stop");
             }
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum BatchCase {
+    CancelBeforeFailure,
+    ExpireInLength,
+    ExpireBeforeLimit,
+    ExpireBeforeEncode,
+    ExpireAndFail,
+    SenderFailure,
+    ByteLimit,
+}
+
+#[derive(Clone)]
+struct BatchMessage {
+    case: BatchCase,
+    handle: Arc<OnceLock<CallHandle>>,
+    encoded: Arc<AtomicUsize>,
+}
+
+// Advance the paused clock synchronously. Neither the call nor the writer
+// can poll its deadline timer between this callback and the next message.
+fn expire() {
+    let elapsed = Duration::from_secs(1);
+    let before = tokio::time::Instant::now();
+    let mut advance = pin!(tokio::time::advance(elapsed));
+    let _advanced = advance
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()));
+    assert_eq!(tokio::time::Instant::now(), before + elapsed);
+}
+
+impl CodecMessage for BatchMessage {
+    fn encoded_len(&self) -> usize {
+        if self.handle.get().is_some() && matches!(self.case, BatchCase::ExpireInLength) {
+            expire();
+        }
+        0
+    }
+
+    fn encode_payload<W: pbrs::WireOut>(&self, _: &mut W) -> Result<(), Status> {
+        if self.encoded.fetch_add(1, Ordering::Relaxed) != 0 {
+            return Ok(());
+        }
+        match self.case {
+            BatchCase::CancelBeforeFailure => self.handle.get().expect("armed").cancel(),
+            BatchCase::ExpireBeforeLimit | BatchCase::ExpireBeforeEncode => expire(),
+            BatchCase::ExpireAndFail => {
+                expire();
+                return Err(Status::invalid_argument("encoder failed"));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn decode_payload(_: Bytes) -> Result<Self, Status> {
+        unreachable!()
+    }
+
+    fn empty() -> Self {
+        unreachable!()
+    }
+}
+
+async fn batch(case: BatchCase, bidi: bool, retry: bool, closed: bool) {
+    use BatchCase::*;
+    use futures_util::{TryFutureExt, future::Either};
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (channel, peer) = tokio::join!(
+        Channel::from_io(client, "localhost"),
+        h2::server::handshake(server)
+    );
+    let mut peer = peer.expect("peer");
+    // An empty message occupies exactly five bytes until the batch flushes.
+    let budget = if matches!(case, ByteLimit | ExpireBeforeLimit) {
+        5
+    } else {
+        10
+    };
+    let channel = with_policy(
+        channel
+            .expect("channel")
+            .stream_buffer(2)
+            .byte_budget(budget),
+        retry,
+    );
+    let mut req = Request::new(());
+    if !matches!(case, CancelBeforeFailure | SenderFailure) {
+        req.set_timeout(Duration::from_secs(1));
+    }
+    let (tx, handle, call) = if bidi {
+        let (tx, call) =
+            channel.bidi::<BatchMessage, HelloReply>("/helloworld.Greeter/StreamHello", req);
+        (tx, call.handle(), Either::Left(call.map_ok(drop)))
+    } else {
+        let (tx, call) = channel
+            .client_streaming::<BatchMessage, HelloReply>("/helloworld.Greeter/ClientHello", req);
+        (tx, call.handle(), Either::Right(call.map_ok(drop)))
+    };
+    let mut call = pin!(call);
+    let open = if closed {
+        None
+    } else {
+        // Ensure the peer has seen HEADERS so the reset is observable.
+        tokio::select! {
+            stream = peer.accept() => Some(stream.expect("request").expect("stream")),
+            outcome = &mut call => unreachable!("call ended before upload: {outcome:?}"),
+        }
+    };
+    let encoded = Arc::new(AtomicUsize::new(0));
+    let armed = Arc::new(OnceLock::new());
+    let item = BatchMessage {
+        case,
+        handle: armed.clone(),
+        encoded: encoded.clone(),
+    };
+    // Fill the two free slots in one turn of the current-thread runtime.
+    // In particular, a bidi writer must see both items when it wakes.
+    tokio::task::unconstrained(async {
+        tx.send(item.clone()).await.expect("first");
+        if matches!(case, CancelBeforeFailure | SenderFailure) {
+            tx.clone().fail(Status::invalid_argument("queued")).await;
+        } else {
+            tx.send(item).await.expect("second");
+        }
+    })
+    .await;
+    if closed {
+        tx.close();
+    }
+    assert!(armed.set(handle).is_ok());
+    let status = call.await.expect_err("upload must stop");
+    assert_eq!(channel.byte_budget_allocated(), 0);
+    assert_eq!(channel.byte_budget_tracker().active_byte_permit_tokens(), 0);
+    if let Some((mut request, _response)) = open {
+        tokio::select! {
+            chunk = request.body_mut().data() => {
+                let reset = chunk.expect("reset before EOF").expect_err("unexpected request DATA");
+                assert!(reset.is_remote() && reset.is_reset());
+                assert_eq!(reset.reason(), Some(h2::Reason::CANCEL));
+            }
+            next = peer.accept() => unreachable!("unexpected retry or closed connection: {next:?}"),
+        }
+    }
+    let code = match case {
+        CancelBeforeFailure => Code::Cancelled,
+        ExpireInLength | ExpireBeforeLimit | ExpireBeforeEncode => Code::DeadlineExceeded,
+        ExpireAndFail => {
+            assert_eq!(status.message(), "encoder failed");
+            Code::InvalidArgument
+        }
+        SenderFailure => {
+            assert_eq!(status.message(), "queued");
+            Code::InvalidArgument
+        }
+        ByteLimit => Code::ResourceExhausted,
+    };
+    let context = format!("{case:?} bidi={bidi} retry={retry} closed={closed}");
+    assert_eq!(status.code(), code, "{context}");
+    let expected = usize::from(!matches!(case, ExpireInLength));
+    assert_eq!(encoded.load(Ordering::Relaxed), expected, "{context}");
+    assert_eq!(
+        channel.byte_budget_tracker().peak_allocated(),
+        5 * expected,
+        "{context}"
+    );
+}
+
+async fn batch_cases(cases: &[BatchCase]) {
+    for &case in cases {
+        for closed in [false, true] {
+            for retry in [false, true] {
+                for bidi in [false, true] {
+                    tokio::time::timeout(Duration::from_secs(5), batch(case, bidi, retry, closed))
+                        .await
+                        .expect("upload and reset");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_precedes_an_unreached_sender_failure() {
+    batch_cases(&[BatchCase::SenderFailure, BatchCase::CancelBeforeFailure]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn deadline_precedes_the_next_byte_charge() {
+    batch_cases(&[BatchCase::ByteLimit, BatchCase::ExpireBeforeLimit]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn deadline_stops_the_next_encode() {
+    batch_cases(&[BatchCase::ExpireBeforeEncode]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn expiry_in_length_skips_payload_and_budget() {
+    batch_cases(&[BatchCase::ExpireInLength]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_encoder_preserves_its_own_status() {
+    for retry in [false, true] {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            batch(BatchCase::ExpireAndFail, false, retry, false),
+        )
+        .await
+        .expect("encoder failure and reset");
     }
 }
