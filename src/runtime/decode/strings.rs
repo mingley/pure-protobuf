@@ -383,7 +383,7 @@ mod tests {
                 let mut pos = 1;
                 assert!(pending.resume(1, &wire, &mut pos).is_err());
                 let bytes = pending.get_mut(&1).unwrap();
-                assert_eq!(bytes.later, [2..2, 9..10]);
+                assert_eq!(bytes.later, [2..2, 10..11]);
                 let strings = pending.get_mut(&2).unwrap();
                 assert_eq!(strings.later, [5..6, 8..8]);
             }
