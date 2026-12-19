@@ -760,6 +760,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reader_turn_does_not_block_shutdown() {
+        let (io, _peer) = tokio::io::duplex(256);
+        let mut conn: Connection<_, client::Peer> = Connection::new(
+            Codec::new(io),
+            Config {
+                next_stream_id: 1.into(),
+                initial_max_send_streams: 0,
+                max_send_buffer_size: 0,
+                reset_stream_duration: Duration::ZERO,
+                reset_stream_max: 0,
+                remote_reset_stream_max: 0,
+                local_error_reset_streams_max: None,
+                settings: frame::Settings::default(),
+                data_frame_budget: DEFAULT_DATA_FRAME_BUDGET,
+                default_small_data_reserve: true,
+            },
+        );
+        // A yield need not complete on its second poll. An idle close must
+        // still reach its queued GOAWAY on the next pass through poll2.
+        conn.readers.task = Some(ReusableBoxFuture::new(std::future::pending()));
+        conn.readers.pending = true;
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(conn.poll2(&mut cx).is_pending());
+        conn.go_away_from_user(Reason::NO_ERROR);
+        assert!(matches!(conn.poll2(&mut cx), Poll::Ready(Ok(()))));
+        assert!(conn.inner.go_away.should_close_now());
+    }
+
+    #[test]
     fn reader_turn_resumes_on_another_driver_and_can_be_canceled() {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
