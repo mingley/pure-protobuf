@@ -712,7 +712,13 @@ fn append_frame_in_mode<T: CodecMessage>(
             sink.freeze_head();
         }
         let (prefix, need) = identity_frame_size(len, shared, sink.head.len())?;
-        if sink.head.capacity() == 0 && ready_messages > 1 && need < CLOSED_UPLOAD_SLAB_BYTES {
+        // The first shared field freezes this head. Spare capacity would
+        // stay attached to the prefix instead of serving later messages.
+        if sink.head.capacity() == 0
+            && shared == 0
+            && ready_messages > 1
+            && need < CLOSED_UPLOAD_SLAB_BYTES
+        {
             sink.reserve_new(
                 need.saturating_mul(ready_messages)
                     .min(CLOSED_UPLOAD_SLAB_BYTES),
@@ -1584,6 +1590,34 @@ mod tests {
         assert!(after.shared_segments - before.shared_segments >= 1);
         assert!(after.shared_bytes - before.shared_bytes >= ONE_MIB as u64);
         assert!(after.encode_bytes - before.encode_bytes < 100_000);
+    }
+
+    #[test]
+    fn closed_upload_reserves_only_one_prefix_before_a_shared_field() {
+        let mut message = Payload::new();
+        message.set_body(vec![42; pbrs::rt::SHARED_SEND_THRESHOLD]);
+        let expected = frame_from_msg(&message, message.encoded_len())
+            .expect("reference frame")
+            .concat();
+        for ready in [1, 16, 128, usize::MAX] {
+            let mut sink = SegSink::new();
+            append_frame_closed_upload(
+                &mut sink,
+                &mut EncodeScratch::new(),
+                &message,
+                None,
+                MessageLimits::unlimited(),
+                0,
+                FrameBatchHint::ready(ready),
+            )
+            .expect("closed upload");
+            let frame = sink.finish();
+            assert_eq!(frame.concat(), expected);
+            assert_eq!(frame.seg_count(), 2);
+            assert_eq!(frame.rest[0].as_ptr(), message.body().as_ptr());
+            let prefix = frame.first.try_into_mut().expect("owned prefix");
+            assert_eq!(prefix.capacity(), prefix.len(), "ready={ready}");
+        }
     }
 
     #[test]
