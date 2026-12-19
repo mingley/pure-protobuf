@@ -171,17 +171,23 @@ fn adjust_proxies(source: &str) -> String {
             result.push_str(&line.replace(".ptr().get_string_at_index(", ".get_string_at_index("));
         } else if matches!(block, Block::Owner) {
             if code.starts_with("self.inner.ptr().has_field_at_index(") {
-                result.push_str(&line.replace(".ptr().has_field_at_index(", ".has_field_at_index("));
+                result
+                    .push_str(&line.replace(".ptr().has_field_at_index(", ".has_field_at_index("));
             } else if code.starts_with("self.inner.ptr().clear_field_at_index(") {
                 result.push_str(&line.replace(".ptr()", ".ptr_mut()"));
             } else if code.starts_with("self.inner.ptr().get_message_at_index(") {
                 result.push_str(&line.replace(".ptr().get_message_at_index(", ".child_view("));
-            } else if code == ".map(|ptr| unsafe { ::protobuf::__internal::runtime::MessageViewInner::wrap(ptr).into() })" {
+            } else if code
+                == ".map(|ptr| unsafe { ::protobuf::__internal::runtime::MessageViewInner::wrap(ptr).into() })"
+            {
                 result.push_str("        .map(::std::convert::Into::into)\n");
             } else {
                 result.push_str(line);
                 if let Some(index) = repeated_index(code, lines.clone()) {
-                    let _ = writeln!(result, "    if let ::std::option::Option::Some(view) = self.inner.repeated_bytes({index}) {{ return view; }}");
+                    let _ = writeln!(
+                        result,
+                        "    if let ::std::option::Option::Some(view) = self.inner.repeated_bytes({index}) {{ return view; }}"
+                    );
                 }
             }
         } else {
