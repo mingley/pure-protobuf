@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generator_commit": "8c5b24b9e8fbef8f21f4a599945e01022748b0c5",
+  "generator_commit": "0b930eae39faa0af05d383338d8803de2e54eac7",
   "historical_manifest_sha256": "cda3ffe24ebd3441f2f10c7b2877836b3e6bdfc1cd1e7ad5f6a038ae09d1a74a",
   "input_sha256": {
     "build.rs": "7827535180c24d698b6787c0ac047cd5da69ff03a58046a3fc2e0a8098086a23",
@@ -9,13 +9,13 @@
   },
   "generated_sha256": {
     "mod.rs": "dba4bed3cf74468883760ed426a51ad83a44fd7976965f4fe2e9e9a26f14e712",
-    "ordered.rs": "a0d4e630ec6da4c4f057d342f5edd56edd3f9c3199d5065c475dcf37ede98079",
+    "ordered.rs": "f7cd663a90bef22ffd6e7a57542d35e0e9ee5bd5b389f1639317685d94182917",
     "required.rs": "3cf9ec2378d1aededc46e7f4d748e0e9da3083e5224264c83e6444d5d34e4759"
   },
   "source_review": {
-    "previous_generator_commit": "02bdb9dc225729ac5deb47cb9ce645f902c709a7",
+    "previous_generator_commit": "8c5b24b9e8fbef8f21f4a599945e01022748b0c5",
     "previous_outputs_reproduced": true,
-    "change": "Only generated child setters in ordered.rs and required.rs changed. They now call set_owned(v) in place of assigning LazyMsg::from_owned(v). The module index, input schemas, historical 05a3 baseline and frozen parent are unchanged. All 24 runtime groups passed.",
+    "change": "In ordered.rs six singular fields now use one Wire::child_window for validation and storage. Existing children still merge in place. The generated map operations, required.rs and mod.rs are unchanged.",
     "tools": {
       "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
       "protoc": "libprotoc 35.1",
