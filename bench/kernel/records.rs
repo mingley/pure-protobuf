@@ -27,6 +27,23 @@ schema!(grpc, "src/proto/grpc/testing");
 #[cfg(feature = "count")]
 mod count;
 
+// Preallocate the owner vector so its capacity stays outside each delta.
+// Keep independent parses live together, then materialize those same owners.
+#[cfg(all(feature = "count", feature = "native"))]
+fn held<T>(n: usize, parse: impl Fn() -> T, take_mut: fn(&mut T)) {
+    let mut values = Vec::with_capacity(n);
+    let start = count::live_bytes();
+    values.extend((0..n).map(|_| parse()));
+    let parsed = count::live_bytes() - start;
+    for value in &mut values {
+        take_mut(value);
+    }
+    let mutable = count::live_bytes() - start;
+    values.clear();
+    let dropped = count::live_bytes() - start;
+    println!("{} {parsed} {mutable} {dropped}", size_of::<T>());
+}
+
 fn bench<T: Parse + Clone + Serialize>(
     op: &str,
     wire: &[u8],
@@ -57,6 +74,10 @@ fn bench<T: Parse + Clone + Serialize>(
             }
             assert_eq!(read(value), read(&tree));
         }
+    }
+    #[cfg(all(feature = "count", feature = "native"))]
+    if op == "hold" {
+        return held(n, parse, take_mut);
     }
     let source = match op {
         "parse_eq" | "clone_eq" | "clone_tree" | "encode_tree" => mutable(parse()),
