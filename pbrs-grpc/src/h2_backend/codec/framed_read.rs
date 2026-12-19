@@ -32,6 +32,7 @@ pub struct FramedRead<T> {
     // An oversized allocation can later hold many small frames. Keep its
     // history until the exhausted buffer rolls over.
     oversized: bool,
+    discard_on_idle: bool,
 
     // hpack decoder state
     hpack: hpack::Decoder,
@@ -79,6 +80,7 @@ impl<T> FramedRead<T> {
             buf: BytesMut::with_capacity(INITIAL_READ_BUFFER_CAPACITY),
             terminated: false,
             oversized: false,
+            discard_on_idle: false,
             hpack: hpack::Decoder::new(DEFAULT_SETTINGS_HEADER_TABLE_SIZE),
             max_header_list_size,
             max_continuation_frames,
@@ -499,6 +501,9 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
             } else {
                 self.poll_exhausted(cx)
             };
+            // Record the window before splitting out frames. A held payload
+            // can hide the consumed prefix from try_reclaim at the next idle.
+            self.discard_on_idle |= self.buf.capacity() > IDLE_READ_BUFFER_LIMIT;
             if read.is_pending() && self.oversized && self.buf.len() < HEAD_LEN {
                 self.reclaim_idle_buffer();
             }
@@ -513,9 +518,10 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
         // A consumed prefix can hide most of the allocation. Probe one
         // byte past the limit before deciding whether to keep the buffer.
         let room = IDLE_READ_BUFFER_LIMIT - self.buf.len();
-        if self.buf.try_reclaim(room + 1) {
+        if self.discard_on_idle || self.buf.try_reclaim(room + 1) {
             self.buf = BytesMut::from(&self.buf[..]);
             self.oversized = false;
+            self.discard_on_idle = false;
         } else {
             // Restore the full window at offset zero when possible. A short
             // tail can otherwise double the allocation on the next upload.
@@ -535,6 +541,7 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
             // the next poll could otherwise pin a multi-MiB idle buffer.
             self.buf.reserve(1);
             self.oversized = self.buf.capacity() > INITIAL_READ_BUFFER_CAPACITY;
+            self.discard_on_idle = false;
             return poll_read_buf(Pin::new(&mut self.inner), cx, &mut self.buf);
         }
         // Enough space for small control or DATA frames without allocating
@@ -981,7 +988,13 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWrite};
 
         let normal = super::IDLE_READ_BUFFER_LIMIT;
-        for (size, tail) in [(normal, 9), (normal * 2, 9), (normal * 2, normal)] {
+        for (size, tail, hold) in [
+            (normal, 9, false),
+            (normal * 2, 9, false),
+            (normal * 2, normal, false),
+            (normal, 512 * 1024, true),
+            (normal + 1, 512 * 1024, true),
+        ] {
             for split in 0..super::HEAD_LEN {
                 let ack = settings_ack();
                 let mut input = data_frame(size);
@@ -997,14 +1010,25 @@ mod tests {
                     other => panic!("expected a frame, got {other:?}"),
                 };
                 assert_eq!(next(&mut reader, &mut cx).len(), size);
-                assert_eq!(next(&mut reader, &mut cx).len(), tail);
+                let later = next(&mut reader, &mut cx);
+                assert_eq!(later.len(), tail);
+                assert_eq!(later.as_ptr(), start);
+                let held = hold.then_some(later);
                 assert!(reader.poll_frame(&mut cx).is_pending());
                 assert_eq!(reader.buf.as_ref(), &ack[..split]);
+                if let Some(held) = held {
+                    assert_eq!(held.as_ref(), data_frame(tail));
+                    // Dropping a frame cannot wake the idle reader.
+                    drop(held);
+                    if size == normal {
+                        assert!(reader.buf.try_reclaim(normal - split));
+                    }
+                }
                 if size == normal {
                     assert_eq!(reader.buf.as_ptr(), start);
                     assert_eq!(reader.buf.capacity(), normal);
                 } else {
-                    assert!(!reader.buf.try_reclaim(normal + 1));
+                    assert!(!reader.buf.try_reclaim(normal + 1 - split));
                 }
                 assert!(matches!(
                     Pin::new(&mut tx).poll_write(&mut cx, &ack[split..]),
