@@ -146,6 +146,11 @@ earlier run case for case. The native, Go and Tonic peers passed 146
 cases and reported 34 unsupported. Go and native clients each completed
 seven retry calls in nine attempts.
 
+With five more integration binaries, [f48a6104](https://github.com/mingley/pure-protobuf/commit/f48a610468c35c455a6eaf699aec782c2b3a378d)
+passed 1,518 tests with the same two campaigns ignored. The [full
+interop replay](merged-interop.csv) preserved all 180 outcomes and the
+seven calls in nine attempts for each retry client.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
   --test regress_metadata --test interop_assertions --test server_stream_reset \
@@ -153,7 +158,8 @@ cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_uplo
   --test streaming_final_status --test server_terminal_accounting --test resource_qualification \
   --test policy_retry --test retry_deadline_boundary --test closed_upload --test closed_upload_response \
   --test early_upload_response --test prequeued_request_failure --test retry_safety --test pump_panic \
-  --test binlog_stream_sender \
+  --test binlog_stream_sender --test binlog --test deadline_admission --test hedge_binlog_order \
+  --test framing_overflow --test server_deadline_extended \
   -- --test-threads=1
 cargo clippy --locked -p pbrs-grpc --all-features --lib --tests -- -D warnings
 bash scripts/grpc-interop.sh
