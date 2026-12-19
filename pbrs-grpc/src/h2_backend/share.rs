@@ -1,6 +1,6 @@
 use crate::h2_backend::codec::UserError;
 use crate::h2_backend::frame::Reason;
-use crate::h2_backend::proto::{self, WindowSize};
+use crate::h2_backend::proto;
 
 use bytes::{Buf, Bytes};
 use http::HeaderMap;
@@ -283,8 +283,7 @@ impl<B: Buf> SendStream<B> {
     /// See [Flow control](struct.SendStream.html#flow-control) for an overview
     /// of how send flow control works.
     pub fn reserve_capacity(&mut self, capacity: usize) {
-        // TODO: Check for overflow
-        self.inner.reserve_capacity(capacity as WindowSize)
+        self.inner.reserve_capacity(capacity)
     }
 
     /// Returns the stream's current send capacity.

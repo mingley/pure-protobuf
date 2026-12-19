@@ -169,7 +169,10 @@ impl Prioritize {
             flow,
             last_opened_id: StreamId::ZERO,
             in_flight_data_frame: InFlightData::Nothing,
-            max_buffer_size: config.local_max_buffer_size,
+            // Each admitted write must fit the DATA size check below.
+            // One window of queued bytes plus one window of newly
+            // requested credit also fits the u32 reservation counter.
+            max_buffer_size: config.local_max_buffer_size.min(MAX_WINDOW_SIZE as usize),
             buffer_idle,
         }
     }

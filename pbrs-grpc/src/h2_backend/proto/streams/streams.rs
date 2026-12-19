@@ -2330,7 +2330,8 @@ impl<B> StreamRef<B> {
     }
 
     /// Request capacity to send data
-    pub fn reserve_capacity(&mut self, capacity: WindowSize) {
+    pub fn reserve_capacity(&mut self, capacity: usize) {
+        let capacity = capacity.min(proto::MAX_WINDOW_SIZE as usize) as WindowSize;
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;
 
@@ -2380,8 +2381,8 @@ impl<B> StreamRef<B> {
         if stream.buffered_send_data <= limit - len {
             return Poll::Ready(Ok(true));
         }
-        // Both HTTP/2 builders cap the buffer at u32::MAX. Record only
-        // the needed queue space, without reserving connection credit.
+        // The queue limit fits one window. Record only the needed
+        // queue space, without reserving connection credit.
         stream.wait_send_room(cx, len as WindowSize);
         Poll::Pending
     }
