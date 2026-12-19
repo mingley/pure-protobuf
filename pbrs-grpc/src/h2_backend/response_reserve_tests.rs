@@ -42,13 +42,17 @@ async fn read_frame(io: &mut DuplexStream) -> Frame {
     .expect("fixture frame timed out")
 }
 
-async fn write_frame(io: &mut DuplexStream, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
+fn append_frame(frame: &mut Vec<u8>, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
     let len = u32::try_from(payload.len()).unwrap();
-    let mut frame = Vec::with_capacity(9 + payload.len());
     frame.extend_from_slice(&len.to_be_bytes()[1..]);
     frame.extend_from_slice(&[kind, flags]);
     frame.extend_from_slice(&stream.to_be_bytes());
     frame.extend_from_slice(payload);
+}
+
+async fn write_frame(io: &mut DuplexStream, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
+    let mut frame = Vec::with_capacity(9 + payload.len());
+    append_frame(&mut frame, kind, flags, stream, payload);
     io.write_all(&frame).await.unwrap();
 }
 
@@ -308,11 +312,24 @@ async fn only_one_reserved_frame_per_stream() {
 
 // One uncompressed StreamingOutputCallResponse with a 64-byte Payload.body.
 // Each second DATA costs 256 - 73 = 183 while the first is still queued.
+fn small_reply() -> [u8; 73] {
+    let mut reply = [0; 73];
+    reply[..9].copy_from_slice(&[0, 0, 0, 0, 68, 10, 66, 18, 64]);
+    reply
+}
+
+async fn read_both_replies(body: &mut h2::RecvStream) {
+    let reply = small_reply();
+    for _ in 0..2 {
+        assert_eq!(body.data().await.unwrap().unwrap().as_ref(), &reply);
+    }
+    assert_eq!(body.trailers().await.unwrap().unwrap()["grpc-status"], "0");
+}
+
 async fn two_reply_burst(read_one: bool) {
     let (mut peer, mut opened, driver) =
         setup_reserve(crate::DEFAULT_DATA_FRAME_BUDGET, 256, true).await;
-    let mut reply = [0; 73];
-    reply[..9].copy_from_slice(&[0, 0, 0, 0, 68, 10, 66, 18, 64]);
+    let reply = small_reply();
     for id in (1..512).step_by(2) {
         write_frame(&mut peer, 1, 4, id, &[0x88]).await;
         write_frame(&mut peer, 0, 0, id, &reply).await;
@@ -329,10 +346,7 @@ async fn two_reply_burst(read_one: bool) {
     if read_one {
         let (response, _send) = opened.swap_remove(0);
         let mut body = response.await.unwrap().into_body();
-        for _ in 0..2 {
-            assert_eq!(body.data().await.unwrap().unwrap().as_ref(), &reply);
-        }
-        assert_eq!(body.trailers().await.unwrap().unwrap()["grpc-status"], "0");
+        read_both_replies(&mut body).await;
         write_frame(&mut peer, 0, 0, next, &reply).await;
         ping_ack(&mut peer).await;
         next += 2;
@@ -357,6 +371,81 @@ async fn two_reply_burst_reading_one_allows_exactly_one_more() {
     tokio::time::timeout(WAIT, two_reply_burst(true))
         .await
         .unwrap();
+}
+
+async fn register_reader(body: &mut h2::RecvStream) {
+    std::future::poll_fn(|cx| {
+        assert!(body.poll_data(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+}
+
+async fn active_reader_burst(independent_tasks: bool) {
+    tokio::time::timeout(WAIT, async {
+        let (mut peer, opened, driver) =
+            setup_reserve(crate::DEFAULT_DATA_FRAME_BUDGET, 256, true).await;
+        let reply = small_reply();
+        let mut frames = Vec::new();
+        for id in (1..512).step_by(2) {
+            write_frame(&mut peer, 1, 4, id, &[0x88]).await;
+            append_frame(&mut frames, 0, 0, id, &reply);
+        }
+        ping_ack(&mut peer).await;
+        for id in (1..512).step_by(2) {
+            append_frame(&mut frames, 0, 0, id, &reply);
+            append_frame(&mut frames, 1, 5, id, TRAILER);
+        }
+        assert!(frames.len() < 65536);
+        let mut readers = tokio::task::JoinSet::new();
+        let mut bodies = Vec::with_capacity(opened.len());
+        for (response, _send) in opened {
+            let mut body = response.await.unwrap().into_body();
+            if independent_tasks {
+                // The reader's own task must be registered before the burst.
+                let (armed, registered) = tokio::sync::oneshot::channel();
+                readers.spawn(async move {
+                    register_reader(&mut body).await;
+                    armed.send(()).unwrap();
+                    read_both_replies(&mut body).await;
+                    body
+                });
+                registered.await.unwrap();
+            } else {
+                register_reader(&mut body).await;
+                bodies.push(body);
+            }
+        }
+        peer.write_all(&frames).await.unwrap();
+        for body in &mut bodies {
+            read_both_replies(body).await;
+        }
+        while let Some(reader) = readers.join_next().await {
+            bodies.push(reader.unwrap());
+        }
+        assert_eq!(bodies.len(), 256);
+        // Keep the handles alive through the PING to exclude idle GOAWAY.
+        ping_ack(&mut peer).await;
+        drop(bodies);
+        driver.abort();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn two_reply_burst_all_readers_already_waiting() {
+    active_reader_burst(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn two_reply_burst_independent_readers_current_thread() {
+    active_reader_burst(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_reply_burst_independent_readers_two_workers() {
+    active_reader_burst(true).await;
 }
 
 #[tokio::test]
