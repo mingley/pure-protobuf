@@ -123,7 +123,7 @@ deployment:
 | Connections and RPCs | 4 concurrent connections; 1 RPC across this listener; 4 HTTP/2 streams per connection | 1 pooled connection; 4 concurrent RPCs |
 | Byte charges and messages | 64 KiB shared byte-charge limit; 1 KiB inbound/outbound uncompressed message caps | 1 KiB inbound/outbound uncompressed message caps |
 | Flow control and metadata | 64 KiB connection / 32 KiB stream windows; 32 KiB send buffer; 4 KiB header list; 1 KiB HPACK table | Same windows, send buffer, header list and HPACK table |
-| Application streams | At most 4 upload/bidi names, 128 bytes each; 3 download replies, channel capacity 2 | 2-message sender buffer; reads terminate at the declared counts and final status |
+| Application streams | At most 4 upload/bidi names, 128 bytes each; 3 download replies, channel capacity 2 | 1-message sender buffer. Poll the call while sending and read through final status |
 | Handshake and RPC | 2 s per TLS/HTTP2 handshake stage; server RPC cap 6 s | 3 s whole dial; 5 s default RPC cap; explicit 1–2 s call timeouts |
 | Lifecycle | 10 s idle connection limit; 250 ms in-flight drain grace | No wait-for-ready queue; failures are explicit |
 

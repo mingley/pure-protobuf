@@ -4,7 +4,9 @@
 //! does not embed, write to disk, print, or generate private keys. It is not a
 //! production identity or authorization policy.
 
-use crate::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest, bounded_name};
+use crate::{
+    Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest, bounded_name, send_names,
+};
 use pbrs_grpc::health::{
     HealthCheckRequest, HealthClient, HealthReporter, ServingStatus, service as health_service,
 };
@@ -46,7 +48,7 @@ fn client_config() -> ChannelConfig {
     ChannelConfig::new()
         .connections(1)
         .max_concurrent_rpcs(4)
-        .stream_buffer(2)
+        .stream_buffer(1)
         .initial_connection_window_size(64 * 1024)
         .initial_stream_window_size(32 * 1024)
         .max_send_buffer_size(32 * 1024)
@@ -461,15 +463,8 @@ pub async fn run_local_fixture_demo(
     let mut upload_request = Request::new(());
     upload_request.set_timeout(Duration::from_secs(2));
     let (sender, upload) = client.client_hello(upload_request);
-    let send = async {
-        sender.send(hello("ada")).await?;
-        sender.send(hello("grace")).await?;
-        sender.close();
-        Ok::<(), Status>(())
-    };
-    let (sent, response) = tokio::join!(send, upload);
-    sent?;
-    let upload_reply = text_of(response?.get_ref())?;
+    let (response, ()) = tokio::try_join!(upload, send_names(sender, ["ada", "grace"]))?;
+    let upload_reply = text_of(response.get_ref())?;
     if upload_reply != "hello ada, grace" {
         return Err(Status::internal("unexpected TLS upload reply"));
     }
@@ -488,10 +483,8 @@ pub async fn run_local_fixture_demo(
     let mut bidi_request = Request::new(());
     bidi_request.set_timeout(Duration::from_secs(2));
     let (sender, bidi) = client.stream_hello(bidi_request);
-    sender.send(hello("ada")).await?;
-    sender.send(hello("grace")).await?;
-    sender.close();
-    let bidi_replies = read_replies(bidi.await?.into_inner(), MAX_STREAM_MESSAGES).await?;
+    let receive = async { read_replies(bidi.await?.into_inner(), MAX_STREAM_MESSAGES).await };
+    let (bidi_replies, ()) = tokio::try_join!(receive, send_names(sender, ["ada", "grace"]))?;
     if bidi_replies != ["hello ada", "hello grace"] {
         return Err(Status::internal("unexpected TLS bidi replies"));
     }
