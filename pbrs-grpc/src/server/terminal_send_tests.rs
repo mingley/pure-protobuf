@@ -9,7 +9,7 @@
 )]
 
 use super::{CancelFlag, ResponseWriter};
-use crate::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Logger, Sink};
+use crate::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Logger, Sink, VecSink};
 use crate::channelz::Registry;
 use crate::compression::CompressionAlgorithm;
 use crate::config::Wire;
@@ -18,7 +18,7 @@ use crate::request::Response;
 use crate::server::rpc::{end_call, start_call};
 use crate::status::{Code, Status};
 use crate::stream::Streaming;
-use crate::telemetry::{CallLabels, LifecycleObserver};
+use crate::telemetry::{CallLabels, CancellationEvent, CancellationReason, LifecycleObserver};
 use crate::transport::{ServerConnection, h2 as backend};
 use bytes::Bytes;
 use std::io;
@@ -430,6 +430,15 @@ struct WriterPollProbe {
     pending: std::sync::atomic::AtomicBool,
 }
 
+#[derive(Default)]
+struct CancelObserver(Mutex<Vec<CancellationReason>>);
+
+impl LifecycleObserver for CancelObserver {
+    fn on_cancellation(&self, event: &CancellationEvent<'_>) {
+        self.0.lock().expect("cancellations").push(event.reason);
+    }
+}
+
 async fn ownership_flush_case(reset: bool) {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -512,6 +521,12 @@ async fn ownership_flush_case(reset: bool) {
     };
     let probe = Arc::new(WriterPollProbe::default());
     let writer_probe = probe.clone();
+    let observer = Arc::new(CancelObserver::default());
+    let captured = observer.clone();
+    let sink = Arc::new(VecSink::new());
+    let tap = BinaryLogger::new(BinaryLogFilter::parse("*").expect("filter"), sink.clone())
+        .start_call("/test.Service/Stream", Logger::Server)
+        .expect("call log");
     let mut writer = AbortOnDrop(tokio::spawn(async move {
         let labels = CallLabels::UNLABELED_SERVER;
         let budget = ByteBudgetTracker::unlimited();
@@ -522,8 +537,8 @@ async fn ownership_flush_case(reset: bool) {
             prefer_gzip: false,
             negotiated: Some(CompressionAlgorithm::Gzip),
             budget,
-            observer: None,
-            binlog: None,
+            observer: Some(observer),
+            binlog: Some(tap),
             channelz_socket: None,
             call: flag,
             #[cfg(feature = "grpc-web")]
@@ -606,6 +621,7 @@ async fn ownership_flush_case(reset: bool) {
             .expect("writer timeout")
             .expect("writer task");
         assert_eq!(returned.code(), Code::Unavailable);
+        assert_eq!(returned.message(), "transport closed during stream");
         let (drop_phase, closed) = tokio::time::timeout(WAIT, drop_rx.recv())
             .await
             .expect("cause drop timeout")
@@ -686,6 +702,19 @@ async fn ownership_flush_case(reset: bool) {
         ),
         "cause destructor runs exactly once"
     );
+    let terminal: Vec<_> = sink
+        .records()
+        .into_iter()
+        .map(|record| record.entry.event)
+        .filter(|event| matches!(event, EventType::Cancel | EventType::ServerTrailer))
+        .collect();
+    let expected = if reset {
+        (vec![CancellationReason::PeerReset], vec![EventType::Cancel])
+    } else {
+        (vec![], vec![EventType::ServerTrailer])
+    };
+    let cancellations = captured.0.lock().expect("cancellations").clone();
+    assert_eq!((cancellations, terminal), expected);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

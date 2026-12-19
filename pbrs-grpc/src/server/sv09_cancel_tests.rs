@@ -174,6 +174,13 @@ async fn check_pending_reply(content_type: &'static str, payload: &'static [u8])
     impl Service for Hold {
         const NAME: &'static str = "test.Hold";
         async fn call(&self, rpc: Rpc) {
+            if rpc.method() == "Unary" {
+                return rpc
+                    .unary(|_: Request<HelloRequest>| async {
+                        Ok::<_, Status>(Response::new(HelloReply::new()))
+                    })
+                    .await;
+            }
             rpc.server_streaming(|_: Request<HelloRequest>| async {
                 let (tx, stream) = Streaming::channel(1);
                 tx.send(HelloReply::new()).await?;
@@ -188,9 +195,11 @@ async fn check_pending_reply(content_type: &'static str, payload: &'static [u8])
         Reset(h2::Reason),
         Expire,
         Fail,
+        BlockedUnary,
+        NoBuffer,
     }
     use CancellationReason::{DeadlineExceeded, PeerReset};
-    use Trigger::{Expire, Fail, Reset};
+    use Trigger::{BlockedUnary, Expire, Fail, NoBuffer, Reset};
     for (trigger, expected, code) in [
         (Reset(h2::Reason::CANCEL), Some(PeerReset), Code::Cancelled),
         (
@@ -200,6 +209,8 @@ async fn check_pending_reply(content_type: &'static str, payload: &'static [u8])
         ),
         (Expire, Some(DeadlineExceeded), Code::DeadlineExceeded),
         (Fail, None, Code::Cancelled),
+        (BlockedUnary, Some(PeerReset), Code::Cancelled),
+        (NoBuffer, None, Code::Unavailable),
     ] {
         tokio::time::timeout(Duration::from_secs(5), async {
             let (log, mut events) = unbounded_channel();
@@ -208,14 +219,27 @@ async fn check_pending_reply(content_type: &'static str, payload: &'static [u8])
             let sink = Arc::new(VecSink::new());
             let logger =
                 BinaryLogger::new(BinaryLogFilter::parse("*").expect("filter"), sink.clone());
-            let server = Server::new(Hold(tx))
+            let mut server = Server::new(Hold(tx))
                 .observer(Observe(log))
                 .binary_logger(logger);
+            let unary = matches!(trigger, BlockedUnary);
+            let mut client = h2::client::Builder::new();
+            if unary {
+                client.initial_window_size(1);
+                server = server.config(crate::ServerConfig::new().max_send_buffer_size(1));
+            } else if matches!(trigger, NoBuffer) {
+                server = server.config(crate::ServerConfig::new().max_send_buffer_size(0));
+            }
             let server = tokio::spawn(server.serve_connection(io));
-            let (client, connection) = h2::client::handshake(peer).await.expect("handshake");
+            let (client, connection) = client.handshake(peer).await.expect("handshake");
             let connection = tokio::spawn(connection);
             let mut client = client.ready().await.expect("ready");
-            let request = http::Request::post("http://localhost/test.Hold/Read")
+            let path = if unary {
+                "http://localhost/test.Hold/Unary"
+            } else {
+                "http://localhost/test.Hold/Read"
+            };
+            let request = http::Request::post(path)
                 .header("content-type", content_type)
                 .header("te", "trailers")
                 .header("grpc-timeout", "1S")
@@ -224,9 +248,23 @@ async fn check_pending_reply(content_type: &'static str, payload: &'static [u8])
             let (response, mut send) = client.send_request(request, false).expect("open");
             send.send_data(bytes::Bytes::from_static(payload), true)
                 .expect("empty request");
-            let mut body = response.await.expect("headers").into_body();
-            body.data().await.expect("first reply").expect("DATA");
-            let tx = producers.recv().await.expect("live producer");
+            // Keep the response alive through accounting. A local queue
+            // rejection can end the call before any DATA reaches the peer.
+            let _body = if matches!(trigger, NoBuffer) {
+                None
+            } else {
+                let mut body = response.await.expect("headers").into_body();
+                let data = body.data().await.expect("first reply").expect("DATA");
+                if unary {
+                    assert_eq!(data.len(), 1, "withhold all further credit");
+                }
+                Some(body)
+            };
+            let tx = if unary {
+                None
+            } else {
+                Some(producers.recv().await.expect("live producer"))
+            };
 
             match trigger {
                 Reset(reason) => send.send_reset(reason),
@@ -234,9 +272,18 @@ async fn check_pending_reply(content_type: &'static str, payload: &'static [u8])
                     tokio::time::advance(Duration::from_secs(1)).await;
                     send.send_reset(h2::Reason::CANCEL);
                 }
-                Fail => tx.clone().fail(Status::cancelled()).await,
+                Fail => {
+                    tx.clone()
+                        .expect("live producer")
+                        .fail(Status::cancelled())
+                        .await
+                }
+                BlockedUnary => send.send_reset(h2::Reason::CANCEL),
+                NoBuffer => {}
             }
-            tx.closed().await;
+            if let Some(tx) = tx {
+                tx.closed().await;
+            }
             if let Some(reason) = expected {
                 assert_eq!(events.recv().await, Some(Event::Cancel(reason)));
             }
@@ -248,14 +295,12 @@ async fn check_pending_reply(content_type: &'static str, payload: &'static [u8])
                 .map(|record| record.entry.event)
                 .filter(|event| matches!(event, EventType::Cancel | EventType::ServerTrailer))
                 .collect();
-            assert_eq!(
-                terminal,
-                [if expected == Some(PeerReset) {
-                    EventType::Cancel
-                } else {
-                    EventType::ServerTrailer
-                }]
-            );
+            let expected_terminal = match trigger {
+                NoBuffer => vec![],
+                Reset(_) | BlockedUnary => vec![EventType::Cancel],
+                Expire | Fail => vec![EventType::ServerTrailer],
+            };
+            assert_eq!(terminal, expected_terminal);
             server.abort();
             connection.abort();
         })

@@ -10,7 +10,7 @@ use crate::metadata::Metadata;
 use crate::request::{Request, Response};
 use crate::status::{Code, Status};
 use crate::stream::Streaming;
-use crate::telemetry::{CallLabels, CancellationEvent, LifecycleObserver};
+use crate::telemetry::{CallLabels, CancellationEvent, CancellationReason, LifecycleObserver};
 use crate::transport::{SendResponse, SendStream, h2 as backend};
 use crate::wire::encode::checked_budget_frame_len;
 use crate::wire::{
@@ -374,6 +374,24 @@ pub(super) struct ResponseWriter {
 }
 
 impl ResponseWriter {
+    // A writer can observe the reset before the deadline owner gets a turn.
+    // Keep its provenance separate from the status of the failed operation.
+    fn report_reset(&self, labels: &CallLabels<'_>, reason: Option<CancellationReason>) {
+        let Some(reason) = reason else { return };
+        self.call.signal();
+        if self.call.deadline.record_cancellation() {
+            if let Some(observer) = &self.observer {
+                observer.on_cancellation(&CancellationEvent {
+                    call: *labels,
+                    reason,
+                });
+            }
+            if let Some(tap) = &self.binlog {
+                tap.log_cancel();
+            }
+        }
+    }
+
     /// Rejected by the handler or interceptor before response headers.
     pub(super) fn reject(&self, respond: &mut backend::SendResponse, status: &Status) {
         #[cfg(feature = "grpc-web")]
@@ -480,6 +498,8 @@ impl ResponseWriter {
                 )
                 .await
                 {
+                    drop(permit);
+                    self.report_reset(labels, data_reset(&status));
                     return status;
                 }
                 self.call.deadline.web_frame_finished();
@@ -497,6 +517,8 @@ impl ResponseWriter {
                 }
             };
             if let Err(status) = written {
+                drop(permit);
+                self.report_reset(labels, data_reset(&status));
                 return status;
             }
             drop(permit);
@@ -543,23 +565,11 @@ impl ResponseWriter {
             let mut status = match drained {
                 Ok(()) => Status::ok(),
                 Err(DrainError::Reset(error)) => {
-                    // The writer observed the reset before the outer deadline
-                    // owner could. Record it before reporting call completion.
-                    self.call.signal();
-                    if self.call.deadline.record_cancellation() {
-                        if let Some(observer) = &self.observer {
-                            observer.on_cancellation(&CancellationEvent {
-                                call: *labels,
-                                reason: reset_reason(&error),
-                            });
-                        }
-                        if let Some(tap) = &self.binlog {
-                            tap.log_cancel();
-                        }
-                    }
+                    self.report_reset(labels, Some(reset_reason(&error)));
                     return Status::from_h2_send(error);
                 }
-                Err(DrainError::Transport) => {
+                Err(DrainError::Transport(reason)) => {
+                    self.report_reset(labels, reason);
                     return Status::unavailable("transport closed during stream");
                 }
                 Err(DrainError::Producer(status)) => status,
@@ -685,7 +695,7 @@ impl ResponseWriter {
             call.deadline.web_frame_started();
             crate::web::send_frame(send, web, text, frame, wire.send_buffer)
                 .await
-                .map_err(|_| DrainError::Transport)?;
+                .map_err(|status| DrainError::Transport(data_reset(&status)))?;
             call.deadline.web_frame_finished();
             drop(permit);
         }
@@ -869,10 +879,17 @@ async fn receive_batch<T>(
 enum DrainError {
     /// The producer was interrupted by a stream or connection reset.
     Reset(backend::Error),
-    /// The wire is gone, so no status can be delivered.
-    Transport,
+    /// A DATA write failed. Local buffer errors have no cancellation cause.
+    Transport(Option<CancellationReason>),
     /// The handler ended the stream with a status.
     Producer(Status),
+}
+
+// Only the typed cause of a wire write proves cancellation. A local buffer
+// rejection or producer status can have the same code as a peer reset.
+fn data_reset(status: &Status) -> Option<CancellationReason> {
+    let error = std::error::Error::source(status)?.downcast_ref::<backend::Error>()?;
+    (error.is_reset() || error.is_io() || error.is_go_away()).then(|| reset_reason(error))
 }
 
 /// A burst owns its budget until all queued messages have reached HTTP/2.
@@ -893,7 +910,7 @@ impl ResponseBatch<'_> {
         self.frames
             .flush(send, false)
             .await
-            .map_err(|_| DrainError::Transport)?;
+            .map_err(|status| DrainError::Transport(data_reset(&status)))?;
         if self.web {
             self.call.deadline.web_frame_finished();
         }
@@ -918,7 +935,7 @@ async fn wait_for_output(
     before_commit(call).await;
     poll_fn(|cx| send.poll_send_drained(cx))
         .await
-        .map_err(|_| DrainError::Transport)?;
+        .map_err(|error| DrainError::Transport(Some(reset_reason(&error))))?;
     before_commit(call).await;
     Ok(())
 }
