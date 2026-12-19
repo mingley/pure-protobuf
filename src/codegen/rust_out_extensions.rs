@@ -1,13 +1,16 @@
 //! Add schema-specific string extension checks to Google's Rust MiniTables.
 
 use crate::DescriptorPool;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::{io, path::Path};
+
+const BUILD: &str = "::protobuf::__internal::runtime::build_mini_table(";
+const CHECKED: &str = "::protobuf::__internal::runtime::build_mini_table_with_extensions(";
 
 struct Policy {
     host: String,
     tags: Vec<u32>,
-    applied: bool,
+    found: bool,
 }
 
 /// Prepare Google Rust bindings and validate their UTF-8 string extensions.
@@ -16,8 +19,9 @@ struct Policy {
 /// descriptor set with `--descriptor_set_out` and `--include_imports` from
 /// the same inputs as `--rust_out`, including the extension declarations.
 /// Pass a dedicated output directory containing bindings for every message
-/// that owns a verified string extension in the pool. A missing host is an
-/// error. For hosts in other crates, use `RustOutUtf8Extensions` instead.
+/// that owns a verified string extension in the pool. Each host must occur
+/// exactly once. Missing or ambiguous hosts are rejected before any files
+/// are rewritten. For hosts in other crates, use `RustOutUtf8Extensions` instead.
 ///
 /// Enable `rust-out-extensions` on the runtime. Only the build dependency
 /// needs `codegen`. The generated tables borrow static field numbers. Valid
@@ -49,25 +53,91 @@ pub fn prepare_rust_out_with_extensions(
                 Policy {
                     host,
                     tags,
-                    applied: false,
+                    found: false,
                 },
             );
         }
     }
-    super::rust_out::prepare(dir.as_ref(), &mut |source| bind(source, &mut policies))?;
-    if let Some(policy) = policies.values().find(|p| !p.applied) {
+    // Check the whole output tree before changing even the first proxy.
+    // A second walk keeps memory proportional to the largest binding file.
+    super::rust_out::visit(dir.as_ref(), &mut |path, source| {
+        validate(path, source, &mut policies)
+    })?;
+    if let Some(policy) = policies.values().find(|p| !p.found) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("missing generated MiniTable for {}", policy.host),
         ));
     }
+    super::rust_out::prepare(dir.as_ref(), &mut |source| bind(source, &policies))
+}
+
+fn assignment(line: &str) -> Option<&str> {
+    let path = line.trim_end().strip_suffix("_msg_init.0 =")?;
+    path.rsplit_once("::").map(|(_, symbol)| symbol)
+}
+
+fn descriptor<'a>(symbol: &str, code: &'a str) -> io::Result<&'a str> {
+    code.strip_prefix(BUILD)
+        .or_else(|| {
+            code.strip_prefix(CHECKED)?
+                .strip_prefix("&[")?
+                .split_once("], ")
+                .map(|(_, rest)| rest)
+        })
+        .filter(|rest| rest.starts_with('"') && rest.trim_end().ends_with("\");"))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unexpected MiniTable constructor for {symbol}"),
+            )
+        })
+}
+
+fn validate(path: &Path, source: &str, policies: &mut BTreeMap<String, Policy>) -> io::Result<()> {
+    // protoc 35/36 emit a static and one assignment per message. Recursive
+    // groups can initialize a child before declaring it. Match within the
+    // file, regardless of its module name or where a build put the bindings.
+    let mut declarations = BTreeSet::new();
+    let conflict = |symbol: &str| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "duplicate or unmatched MiniTable {symbol} in {}",
+                path.display()
+            ),
+        )
+    };
+    for symbol in source.lines().filter_map(|line| {
+        line.trim_start()
+            .strip_prefix("pub(crate) static mut ")?
+            .split_once("_msg_init:")
+            .map(|(symbol, _)| symbol)
+    }) {
+        if policies.contains_key(symbol) && !declarations.insert(symbol) {
+            return Err(conflict(symbol));
+        }
+    }
+    let mut lines = source.lines().peekable();
+    while let Some(symbol) = lines.find_map(assignment) {
+        let code = lines.peek().copied().unwrap_or_default().trim_start();
+        if let Some(policy) = policies.get_mut(symbol) {
+            if policy.found || !declarations.remove(symbol) {
+                return Err(conflict(symbol));
+            }
+            policy.found = true;
+        } else if !code.starts_with(CHECKED) {
+            continue;
+        }
+        descriptor(symbol, code)?;
+    }
+    if let Some(symbol) = declarations.first() {
+        return Err(conflict(symbol));
+    }
     Ok(())
 }
 
-fn bind(source: &mut String, policies: &mut BTreeMap<String, Policy>) -> io::Result<()> {
-    const BUILD: &str = "::protobuf::__internal::runtime::build_mini_table(";
-    const CHECKED: &str = "::protobuf::__internal::runtime::build_mini_table_with_extensions(";
-
+fn bind(source: &mut String, policies: &BTreeMap<String, Policy>) -> io::Result<()> {
     // Protoc 35 and 36 assign to the generated symbol on one line, then
     // call the constructor on the next. Retain the descriptor verbatim.
     if policies.is_empty() && !source.contains(CHECKED) {
@@ -78,26 +148,13 @@ fn bind(source: &mut String, policies: &mut BTreeMap<String, Policy>) -> io::Res
     for line in source.split_inclusive('\n') {
         if let Some(symbol) = target.take() {
             let code = line.trim_start();
-            let policy = policies.get_mut(symbol);
+            let policy = policies.get(symbol);
             if policy.is_some() || code.starts_with(CHECKED) {
-                let descriptor = code
-                    .strip_prefix(BUILD)
-                    .or_else(|| {
-                        code.strip_prefix(CHECKED)?
-                            .split_once("], ")
-                            .map(|(_, rest)| rest)
-                    })
-                    .ok_or_else(|| {
-                        io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            format!("unexpected MiniTable constructor for {symbol}"),
-                        )
-                    })?;
+                let descriptor = descriptor(symbol, code)?;
                 output.push_str(line.strip_suffix(code).unwrap_or_default());
                 if let Some(policy) = policy {
                     output.push_str(CHECKED);
                     output.push_str(&format!("&{:?}, ", policy.tags));
-                    policy.applied = true;
                 } else {
                     output.push_str(BUILD);
                 }
@@ -105,10 +162,7 @@ fn bind(source: &mut String, policies: &mut BTreeMap<String, Policy>) -> io::Res
                 continue;
             }
         }
-        target = line
-            .trim_end()
-            .strip_suffix("_msg_init.0 =")
-            .and_then(|prefix| prefix.rsplit_once("::").map(|(_, symbol)| symbol));
+        target = assignment(line);
         output.push_str(line);
     }
     *source = output;
@@ -118,6 +172,97 @@ fn bind(source: &mut String, policies: &mut BTreeMap<String, Policy>) -> io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor, Presence};
+    use std::fs;
+
+    // A recursive group's initializer can precede a nested type's declaration.
+    const HEADER: &str = r#"const _: () = ::protobuf::__internal::assert_compatible_gencode_version("4.35.1-release");
+"#;
+    const INIT: &str = r#"    super::outer::p__Outer__Foo_msg_init.0 =
+        ::protobuf::__internal::runtime::build_mini_table("$P");
+"#;
+    const DECL: &str = r#"pub(crate) static mut p__Outer__Foo_msg_init: ::protobuf::__internal::runtime::MiniTableInitPtr =
+    ::protobuf::__internal::runtime::MiniTableInitPtr(::protobuf::__internal::runtime::MiniTablePtr::dangling());
+"#;
+
+    fn schema(hosts: &[&str]) -> DescriptorPool {
+        let mut pool = DescriptorPool::new();
+        for host in hosts {
+            let mut field = FieldDescriptor::new(
+                "label",
+                103,
+                FieldType::String,
+                Cardinality::Optional,
+                Presence::Explicit,
+            );
+            field.extendee = Some(host.to_string());
+            field.extension_name = Some(format!("{host}.label"));
+            let mut message = MessageDescriptor::builder(*host).field(field).build();
+            message.file_name = "api/source.proto".into();
+            pool.register_message(message);
+        }
+        pool
+    }
+
+    fn scratch(name: &str) -> io::Result<std::path::PathBuf> {
+        let root = std::env::temp_dir().join(format!("pbrs-{name}-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        Ok(root)
+    }
+
+    #[test]
+    fn missing_host_leaves_existing_files_untouched() -> io::Result<()> {
+        let root = scratch("missing-host")?;
+        let source = [HEADER, INIT, DECL].concat();
+        let file = root.join("host.u.pb.rs");
+        fs::write(&file, &source)?;
+        let result = prepare_rust_out_with_extensions(&root, &schema(&["p.Outer.Foo", "p.Bar"]));
+        let after = fs::read_to_string(file)?;
+        fs::remove_dir_all(root)?;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(after, source);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_host_in_another_module_is_ambiguous() -> io::Result<()> {
+        let root = scratch("duplicate-host")?;
+        let source = [HEADER, INIT, DECL].concat();
+        let a = root.join("a.u.pb.rs");
+        let b = root.join("nested/reorganized/b.u.pb.rs");
+        fs::create_dir_all(b.parent().expect("nested module"))?;
+        fs::write(&a, &source)?;
+        fs::write(&b, &source)?;
+        let pool = schema(&["p.Outer.Foo"]);
+        let result = prepare_rust_out_with_extensions(&root, &pool);
+        let after = [fs::read_to_string(&a)?, fs::read_to_string(&b)?];
+        fs::remove_file(&a)?;
+        prepare_rust_out_with_extensions(&root, &pool)?;
+        let once = fs::read_to_string(&b)?;
+        prepare_rust_out_with_extensions(&root, &pool)?;
+        let twice = fs::read_to_string(&b)?;
+        fs::remove_dir_all(root)?;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(after.iter().all(|text| text == &source));
+        assert!(once.contains("build_mini_table_with_extensions(&[103]"));
+        assert_eq!(twice, once);
+        Ok(())
+    }
+
+    #[test]
+    fn a_declaration_in_another_file_cannot_identify_the_host() -> io::Result<()> {
+        let root = scratch("split-host")?;
+        let a = root.join("a.u.pb.rs");
+        let b = root.join("b.u.pb.rs");
+        fs::write(&a, [HEADER, INIT].concat())?;
+        fs::write(&b, [HEADER, DECL].concat())?;
+        let result = prepare_rust_out_with_extensions(&root, &schema(&["p.Outer.Foo"]));
+        let after = fs::read_to_string(a)?;
+        fs::remove_dir_all(root)?;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(after, [HEADER, INIT].concat());
+        Ok(())
+    }
 
     #[test]
     fn repeated_preparation_replaces_only_the_extension_list() -> io::Result<()> {
@@ -125,28 +270,22 @@ mod tests {
             "  super::p__Foo_msg_init.0 =\n",
             "    ::protobuf::__internal::runtime::build_mini_table(\"$P\");\n"
         );
-        let mut policies = BTreeMap::from([(
+        let policies = BTreeMap::from([(
             "p__Foo".to_owned(),
             Policy {
                 host: "p.Foo".to_owned(),
                 tags: vec![7, 103],
-                applied: false,
+                found: false,
             },
         )]);
         let mut source = input.to_owned();
-        bind(&mut source, &mut policies)?;
+        bind(&mut source, &policies)?;
         assert!(source.contains("(&[7, 103], \"$P\")"));
         let once = source.clone();
-        bind(&mut source, &mut policies)?;
+        bind(&mut source, &policies)?;
         assert_eq!(source, once);
-        assert!(
-            bind(
-                &mut input.replace("build_mini_table", "unknown"),
-                &mut policies
-            )
-            .is_err()
-        );
-        bind(&mut source, &mut BTreeMap::new())?;
+        assert!(bind(&mut input.replace("build_mini_table", "unknown"), &policies).is_err());
+        bind(&mut source, &BTreeMap::new())?;
         assert_eq!(source, input);
         Ok(())
     }

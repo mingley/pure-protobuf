@@ -27,11 +27,25 @@ pub(super) fn prepare(
     dir: &Path,
     customize: &mut impl FnMut(&mut String) -> io::Result<()>,
 ) -> io::Result<()> {
+    visit(dir, &mut |path, source| {
+        let mut adjusted = adjust_proxies(source);
+        customize(&mut adjusted)?;
+        if adjusted != source {
+            fs::write(path, adjusted)?;
+        }
+        Ok(())
+    })
+}
+
+pub(super) fn visit(
+    dir: &Path,
+    process: &mut impl FnMut(&Path, &str) -> io::Result<()>,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            prepare(&entry.path(), customize)?;
+            visit(&entry.path(), process)?;
         } else if kind.is_file() && entry.file_name().to_string_lossy().ends_with(".u.pb.rs") {
             let path = entry.path();
             let source = fs::read_to_string(&path)?;
@@ -41,11 +55,7 @@ pub(super) fn prepare(
                     format!("expected protoc Rust output in {}", path.display()),
                 ));
             }
-            let mut adjusted = adjust_proxies(&source);
-            customize(&mut adjusted)?;
-            if adjusted != source {
-                fs::write(path, adjusted)?;
-            }
+            process(&path, &source)?;
         }
     }
     Ok(())
