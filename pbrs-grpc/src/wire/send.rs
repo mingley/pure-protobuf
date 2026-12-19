@@ -371,34 +371,11 @@ pub(crate) fn send_ok_headers(
     send_codec: Option<CompressionAlgorithm>,
     accept_gzip: bool,
 ) -> Result<backend::SendStream, Status> {
-    // Default responses repeat the same two headers. Clone that block
-    // instead of hashing the names again.
+    // The HTTP/2 frame identifies the entire block. A cold encoder builds
+    // its fields and a warm encoder can write the saved bytes directly.
     if md.is_empty() && send_codec.is_none() && accept_gzip {
-        if crate::h2_backend::header_pool::is_parked(crate::h2_backend::header_pool::Slot::Response)
-        {
-            return respond
-                .send_stock_response(false)
-                .map_err(|e| Status::internal(e.to_string()));
-        }
-        let mut res = crate::h2_backend::server::copy_stock_ok_response();
-        // A parked stock response is replayed from the encoder cache. The
-        // frame does not need its own copy of the map.
-        if !crate::h2_backend::header_pool::is_parked(
-            crate::h2_backend::header_pool::Slot::Response,
-        ) {
-            crate::h2_backend::header_pool::replace_map(
-                res.headers_mut(),
-                crate::h2_backend::header_pool::take(
-                    crate::h2_backend::header_pool::Slot::Response,
-                    || crate::wire::headers::standard_response_headers().clone(),
-                ),
-            );
-        }
-        crate::h2_backend::header_pool::mark_next_stock(
-            crate::h2_backend::header_pool::STOCK_RESPONSE,
-        );
         return respond
-            .send_response(res, false)
+            .send_stock_response(false)
             .map_err(|e| Status::internal(e.to_string()));
     }
     let mut res = Response::new(());

@@ -2312,8 +2312,7 @@ impl<B> StreamRef<B> {
 
     /// Send the stock HTTP 200 without copying an `http::Response`.
     ///
-    /// The parked response path only needs `:status` and the saved header
-    /// block. Moving a response into this call copied that head twice.
+    /// The encoder can reconstruct the fields from the frame marker alone.
     pub fn send_stock_response(&mut self, end_of_stream: bool) -> Result<(), UserError> {
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;

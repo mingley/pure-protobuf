@@ -455,17 +455,6 @@ fn standard_request_headers() -> &'static HeaderMap {
     })
 }
 
-/// `content-type` and `grpc-accept-encoding` for an uncompressed response.
-pub(crate) fn standard_response_headers() -> &'static HeaderMap {
-    static HEADERS: OnceLock<HeaderMap> = OnceLock::new();
-    HEADERS.get_or_init(|| {
-        let mut headers = HeaderMap::with_capacity(2);
-        headers.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
-        headers.insert(GRPC_ACCEPT_ENCODING, IDENTITY_GZIP_DEFLATE);
-        headers
-    })
-}
-
 /// Content-coding token in `grpc-encoding`: trim whitespace and a trailing
 /// `;parameter`. Case is kept.
 pub(crate) fn encoding_token(value: &str) -> &str {

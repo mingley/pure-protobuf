@@ -2959,6 +2959,7 @@ mod test {
                 StandardMap::Response => {
                     assert_eq!(decoded.len(), 2);
                     assert_eq!(decoded[header::CONTENT_TYPE], "application/grpc");
+                    assert_eq!(decoded[GRPC_ACCEPT_NAME].as_bytes(), ACCEPT_VALUE);
                 }
                 _ => {
                     assert_eq!(decoded.len(), 1);

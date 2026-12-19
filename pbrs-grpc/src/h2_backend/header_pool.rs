@@ -342,7 +342,6 @@ pub(crate) fn replace_map(dst: &mut HeaderMap, src: HeaderMap) {
 }
 
 pub(crate) const STOCK_REQUEST: u8 = 1;
-pub(crate) const STOCK_RESPONSE: u8 = 2;
 
 thread_local! {
     static PENDING_STOCK: Cell<u8> = const { Cell::new(0) };
@@ -364,10 +363,6 @@ pub(crate) fn promote_pending_stock() {
     if kind != 0 {
         NEXT_STOCK.set(kind);
     }
-}
-
-pub(crate) fn mark_next_stock(kind: u8) {
-    NEXT_STOCK.set(kind);
 }
 
 /// `true` once, when the pending send was marked `kind`.

@@ -1742,12 +1742,6 @@ impl Peer {
         // `:status` is the only pseudo-header. Writing it into the allocation
         // skips the 160-byte `Pseudo::response` temporary.
         let mut frame = frame::Headers::response_boxed(id, status, headers);
-        if crate::h2_backend::header_pool::take_next_stock(
-            crate::h2_backend::header_pool::STOCK_RESPONSE,
-        ) {
-            frame.preset_stock_response();
-        }
-
         if end_of_stream {
             frame.set_end_stream()
         }
@@ -1888,24 +1882,6 @@ static LEAKED_AUTHORITY: std::sync::OnceLock<&'static str> = std::sync::OnceLock
 
 /// Path text leaked for the plain HTTP stock request.
 static LEAKED_PATH: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-
-/// Empty HTTP 200. Stock responses copy this instead of building it.
-static OK_RESPONSE: std::sync::OnceLock<http::Response<()>> = std::sync::OnceLock::new();
-
-#[allow(
-    unsafe_code,
-    reason = "a stock OK response holds an empty map and no extensions"
-)]
-pub(crate) fn copy_stock_ok_response() -> http::Response<()> {
-    let proto = OK_RESPONSE.get_or_init(|| {
-        let mut res = http::Response::new(());
-        *res.status_mut() = http::StatusCode::OK;
-        res
-    });
-    // SAFETY: status and version are `Copy`. The header map is empty and
-    // extensions are absent, so a bitwise copy does not alias a heap buffer.
-    unsafe { std::ptr::read(proto) }
-}
 
 /// The accept poll maps this head immediately. Keeping the copy out of line
 /// wrote it into a return slot and then copied it again.
