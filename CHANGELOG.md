@@ -44,6 +44,17 @@
 
 ### pbrs-grpc
 
+- Default fixed HTTP/2 receive credit is now 8 MiB per stream and
+  16 MiB per connection. One unread stream leaves room for another.
+  Use `DEFAULT_STREAM_WINDOW_SIZE` for the new default or set
+  `initial_stream_window_size(DEFAULT_WINDOW_SIZE)` to keep 16 MiB per
+  stream. Adaptive mode keeps its own settings.
+- Limit concurrent connection attempts per pool slot. Keep health,
+  load reports and retirement timers tied to the selected connection.
+  [Channel behavior](docs/decisions/channel-architecture.md)
+- Batch ready server responses and send final trailers alongside DATA
+  when possible. Client and server share HTTP/2 settings and clamp
+  configured window and frame sizes to the supported range.
 - Preserve the HPACK never-indexed flag when an earlier call used the
   same header value without marking it sensitive. Sensitive literals
   bypass the encoder cache.

@@ -66,7 +66,7 @@ one extra slot per eight values, rounded up, capped at the next power of two.
 admission, deadlines and the lifetime of queued data.
 
 - **Client.** A [generated stub](../src/codegen/native_stubs.rs) calls a
-  `Channel`. Its [pool](../pbrs-grpc/src/client/pool.rs) manages connections.
+  `Channel`. Its [pool](decisions/channel-architecture.md) routes attempts and manages connections.
   An [attempt](../pbrs-grpc/src/client/call.rs) tracks whether the request
   may have run on the peer. An ambiguous disconnect after sending data
   cannot justify a [transparent retry](retry-contract.md).
