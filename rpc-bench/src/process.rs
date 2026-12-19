@@ -33,7 +33,7 @@ use crate::report::{
     REPORT_SCHEMA_VERSION, RpcMetrics, ScenarioInfo, StartEndConditions, ToolPins, TransportMode,
     detect_git_commit, format_rfc3339,
 };
-use crate::tonic_gen;
+use crate::{REPLY_QUEUE_DEPTH, payload, tonic_gen};
 
 use pbrs_grpc::{
     DEFAULT_MAX_CONCURRENT_STREAMS, DEFAULT_MAX_FRAME_SIZE, DEFAULT_MAX_HEADER_LIST_SIZE,
@@ -173,6 +173,35 @@ pub enum ProcessRole {
 /// Tonic TestService implementation mirroring the kernel InteropTestService.
 pub struct TonicInterop;
 
+impl TonicInterop {
+    fn response(size: i32) -> Result<tonic_gen::Payload, Status> {
+        let mut out = tonic_gen::Payload::new();
+        out.set_body(
+            payload::response_body(size.max(0) as usize).map_err(Status::invalid_argument)?,
+        );
+        Ok(out)
+    }
+
+    fn plan(req: tonic_gen::StreamingOutputCallRequest) -> Result<Vec<i32>, Status> {
+        payload::validate_request(req.payload().body()).map_err(Status::invalid_argument)?;
+        Ok(req.response_parameters().iter().map(|p| p.size()).collect())
+    }
+
+    async fn emit(
+        tx: &tokio::sync::mpsc::Sender<Result<tonic_gen::StreamingOutputCallResponse, Status>>,
+        sizes: Vec<i32>,
+    ) -> Result<bool, Status> {
+        for size in sizes {
+            let mut msg = tonic_gen::StreamingOutputCallResponse::new();
+            msg.set_payload(Self::response(size)?);
+            if tx.send(Ok(msg)).await.is_err() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
 impl tonic_gen::TestService for TonicInterop {
     async fn empty_call(
         &self,
@@ -185,11 +214,10 @@ impl tonic_gen::TestService for TonicInterop {
         &self,
         req: Request<tonic_gen::SimpleRequest>,
     ) -> Result<Response<tonic_gen::SimpleResponse>, Status> {
-        let n = req.into_inner().response_size();
+        let req = req.into_inner();
+        payload::validate_request(req.payload().body()).map_err(Status::invalid_argument)?;
         let mut resp = tonic_gen::SimpleResponse::new();
-        let mut p = tonic_gen::Payload::new();
-        p.set_body(vec![0u8; usize::try_from(n.max(0)).unwrap_or(0)]);
-        resp.set_payload(p);
+        resp.set_payload(Self::response(req.response_size())?);
         Ok(Response::new(resp))
     }
 
@@ -208,22 +236,11 @@ impl tonic_gen::TestService for TonicInterop {
         &self,
         req: Request<tonic_gen::StreamingOutputCallRequest>,
     ) -> Result<Response<Self::StreamingOutputCallStream>, Status> {
-        let sizes: Vec<i32> = req
-            .into_inner()
-            .response_parameters()
-            .iter()
-            .map(|p| p.size())
-            .collect();
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let sizes = Self::plan(req.into_inner())?;
+        let (tx, rx) = tokio::sync::mpsc::channel(REPLY_QUEUE_DEPTH);
         tokio::spawn(async move {
-            for size in sizes {
-                let mut msg = tonic_gen::StreamingOutputCallResponse::new();
-                let mut p = tonic_gen::Payload::new();
-                p.set_body(vec![0u8; usize::try_from(size.max(0)).unwrap_or(0)]);
-                msg.set_payload(p);
-                if tx.send(Ok(msg)).await.is_err() {
-                    break;
-                }
+            if let Err(status) = Self::emit(&tx, sizes).await {
+                let _ = tx.send(Err(status)).await;
             }
         });
         Ok(Response::new(tokio_stream::wrappers::ReceiverStream::new(
@@ -238,8 +255,8 @@ impl tonic_gen::TestService for TonicInterop {
         let mut inbound = req.into_inner();
         let mut total: i32 = 0;
         while let Some(item) = inbound.message().await? {
-            let n = i32::try_from(item.payload().body().len()).unwrap_or(i32::MAX);
-            total = total.saturating_add(n);
+            total = payload::add_upload(total, item.payload().body())
+                .map_err(Status::invalid_argument)?;
         }
         let mut msg = tonic_gen::StreamingInputCallResponse::new();
         msg.set_aggregated_payload_size(total);
@@ -255,26 +272,19 @@ impl tonic_gen::TestService for TonicInterop {
         req: Request<tonic::Streaming<tonic_gen::StreamingOutputCallRequest>>,
     ) -> Result<Response<Self::FullDuplexCallStream>, Status> {
         let mut inbound = req.into_inner();
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let (tx, rx) = tokio::sync::mpsc::channel(REPLY_QUEUE_DEPTH);
         tokio::spawn(async move {
-            loop {
-                match inbound.message().await {
-                    Ok(Some(msg)) => {
-                        let sizes: Vec<i32> =
-                            msg.response_parameters().iter().map(|p| p.size()).collect();
-                        for size in sizes {
-                            let mut out = tonic_gen::StreamingOutputCallResponse::new();
-                            let mut payload = tonic_gen::Payload::new();
-                            payload.set_body(vec![0u8; usize::try_from(size.max(0)).unwrap_or(0)]);
-                            out.set_payload(payload);
-                            if tx.send(Ok(out)).await.is_err() {
-                                return;
-                            }
-                        }
+            let result = async {
+                while let Some(req) = inbound.message().await? {
+                    if !Self::emit(&tx, Self::plan(req)?).await? {
+                        break;
                     }
-                    Ok(None) => return,
-                    Err(_) => return,
                 }
+                Ok::<_, Status>(())
+            }
+            .await;
+            if let Err(status) = result {
+                let _ = tx.send(Err(status)).await;
             }
         });
         Ok(Response::new(tokio_stream::wrappers::ReceiverStream::new(
@@ -438,7 +448,7 @@ pub fn ping_pong_tonic_req() -> tonic_gen::StreamingOutputCallRequest {
 pub fn upload_kernel_req(size: i32) -> StreamingInputCallRequest {
     let mut m = StreamingInputCallRequest::new();
     let mut p = Payload::new();
-    p.set_body(vec![0u8; size as usize]);
+    p.set_body(payload::request_body(size as usize));
     m.set_payload(p);
     m
 }
@@ -446,7 +456,7 @@ pub fn upload_kernel_req(size: i32) -> StreamingInputCallRequest {
 pub fn upload_tonic_req(size: i32) -> tonic_gen::StreamingInputCallRequest {
     let mut m = tonic_gen::StreamingInputCallRequest::new();
     let mut p = tonic_gen::Payload::new();
-    p.set_body(vec![0u8; size as usize]);
+    p.set_body(payload::request_body(size as usize));
     m.set_payload(p);
     m
 }

@@ -73,6 +73,7 @@ pub mod prost_gen {
     include!(concat!(env!("OUT_DIR"), "/grpc.testing.rs"));
 }
 
+mod native_pbrs;
 pub mod native_prost;
 pub mod payload;
 
@@ -650,12 +651,8 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
     };
 
     let first_response_latency = has_flag(args, "--first-response-latency");
-    if first_response_latency
-        && (shape != Some(LoadShape::ServerStream) || codec != Some(LoadCodec::Prost))
-    {
-        return Err(
-            "--first-response-latency requires --shape=server_stream and --codec=prost".into(),
-        );
+    if first_response_latency && shape != Some(LoadShape::ServerStream) {
+        return Err("--first-response-latency requires --shape=server_stream".into());
     }
 
     let window_mode = if let Some(val) =
@@ -717,8 +714,8 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
     };
 
     if payload_pattern == payload::Pattern::Noise {
-        if codec != Some(LoadCodec::Prost) || benchmark_service {
-            return Err("noise payloads currently require --codec=prost and TestService".into());
+        if benchmark_service {
+            return Err("noise payloads require TestService".into());
         }
         if req_bytes.is_none() || resp_bytes.is_none() {
             return Err(
@@ -773,7 +770,7 @@ pub fn extended_usage() -> String {
            --rate <QPS>             Target offered rate in queries per second (for constant/poisson)\n  \
            --trace-offers <N>       Trace first N constant-rate admissions and rejections in JSON (1..=4096)\n  \
            --seed <SEED>            Random seed for Poisson arrival schedule\n  \
-           --payload-pattern <P>   zero (default) or noise; noise requires Prost and explicit sizes on both peers\n  \
+           --payload-pattern <P>   zero (default) or noise; noise requires explicit sizes on both peers\n  \
            --payload-seed <SEED>   Deterministic noise seed, independent of arrival scheduling\n  \
            --max-in-flight <CAP>    Maximum in-flight calls before queue overflow (default: 1000)\n  \
            --duration-secs <SECS>   Schedule arrivals before SECS. Throughput includes late offers and drain.\n  \
@@ -783,7 +780,7 @@ pub fn extended_usage() -> String {
            --resp-bytes <N>         Unary response bytes, or bytes per streaming message (default: 0; 1024 with --benchmark-service)\n  \
            --reply-gap-ms <MS>      load-server --codec=prost: delay between streaming replies (0..=1000, default: 0)\n  \
            --response-channel-depth <N>  load-server --codec=prost: buffered server-stream replies (1..=64, default: 8)\n  \
-           --first-response-latency Report time from scheduled start to first valid decoded reply (Prost server_stream)\n  \
+           --first-response-latency Report time from scheduled start to first valid decoded reply (server_stream)\n  \
            --stream-msgs <N>        Messages per streaming RPC (default: 2000 server_stream, 256 bidi)\n  \
            --transport <MODE>       Load client transport: native or tonic (default: native)\n  \
            --warmup-rpcs <N>       Run N verified sequential RPCs before starting the load schedule (0..=10000, default: 0)\n  \
@@ -874,11 +871,21 @@ fn report_load_tls(role: &str, info: &pbrs_grpc::TlsHandshakeInfo) {
     );
 }
 
+fn validate_pbrs_response(body: &[u8], expected: usize) -> Result<(), load::RpcCallError> {
+    if body.len() != expected {
+        return Err(load::RpcCallError::Other(format!(
+            "response size mismatch: got {}, want {expected}",
+            body.len()
+        )));
+    }
+    payload::validate_response(body).map_err(load::RpcCallError::Other)
+}
+
 fn unary_request(req_bytes: usize, resp_bytes: usize) -> pbrs_grpc::SimpleRequest {
     let mut req = pbrs_grpc::SimpleRequest::new();
     if req_bytes > 0 {
         let mut payload = pbrs_grpc::Payload::new();
-        payload.set_body(vec![0u8; req_bytes]);
+        payload.set_body(payload::request_body(req_bytes));
         req.set_payload(payload);
     }
     req.set_response_size(resp_bytes as i32);
@@ -889,7 +896,7 @@ fn unary_tonic_request(req_bytes: usize, resp_bytes: usize) -> tonic_gen::Simple
     let mut req = tonic_gen::SimpleRequest::new();
     if req_bytes > 0 {
         let mut payload = tonic_gen::Payload::new();
-        payload.set_body(vec![0u8; req_bytes]);
+        payload.set_body(payload::request_body(req_bytes));
         req.set_payload(payload);
     }
     req.set_response_size(resp_bytes as i32);
@@ -903,7 +910,7 @@ fn bidi_request(req_bytes: usize, resp_bytes: usize) -> pbrs_grpc::StreamingOutp
     req.response_parameters_mut().push(p);
     if req_bytes > 0 {
         let mut payload = pbrs_grpc::Payload::new();
-        payload.set_body(vec![0u8; req_bytes]);
+        payload.set_body(payload::request_body(req_bytes));
         req.set_payload(payload);
     }
     req
@@ -919,7 +926,7 @@ fn bidi_tonic_request(
     req.response_parameters_mut().push(p);
     if req_bytes > 0 {
         let mut payload = tonic_gen::Payload::new();
-        payload.set_body(vec![0u8; req_bytes]);
+        payload.set_body(payload::request_body(req_bytes));
         req.set_payload(payload);
     }
     req
@@ -1119,13 +1126,7 @@ async fn run_load_native(
                             .await
                             .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                             .verify_load_compression(gzip)?;
-                        let got = resp.into_inner().payload().body().len();
-                        if got != resp_bytes {
-                            return Err(load::RpcCallError::Other(format!(
-                                "response size mismatch: got {got}, want {resp_bytes}"
-                            )));
-                        }
-                        Ok(())
+                        validate_pbrs_response(resp.into_inner().payload().body(), resp_bytes)
                     }
                 })
                 .await
@@ -1135,11 +1136,11 @@ async fn run_load_native(
             let mut template = process::stream_kernel_req(stream_msgs as i32, resp_bytes as i32);
             if req_bytes > 0 {
                 let mut payload = pbrs_grpc::Payload::new();
-                payload.set_body(vec![0u8; req_bytes]);
+                payload.set_body(payload::request_body(req_bytes));
                 template.set_payload(payload);
             }
             load_gen
-                .run_load(move || {
+                .run_server_stream(move |mut first_response| {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -1155,11 +1156,12 @@ async fn run_load_native(
                             .await
                             .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                         {
-                            if msg.payload().body().len() != resp_bytes {
-                                return Err(load::RpcCallError::Other(format!(
-                                    "stream msg {n} size mismatch: got {}, want {resp_bytes}",
-                                    msg.payload().body().len()
-                                )));
+                            let first_latency = first_response
+                                .take()
+                                .map(|(samples, start)| (samples, start.elapsed()));
+                            validate_pbrs_response(msg.payload().body(), resp_bytes)?;
+                            if let Some((samples, elapsed)) = first_latency {
+                                samples.record(elapsed);
                             }
                             n += 1;
                         }
@@ -1262,11 +1264,7 @@ async fn run_load_native(
                                     .await
                                     .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                                 {
-                                    if reply.payload().body().len() != resp_bytes {
-                                        return Err(load::RpcCallError::Other(
-                                            "pipeline response size mismatch".into(),
-                                        ));
-                                    }
+                                    validate_pbrs_response(reply.payload().body(), resp_bytes)?;
                                     received += 1;
                                 }
                                 if received != stream_msgs {
@@ -1298,12 +1296,7 @@ async fn run_load_native(
                                         "bidi stream ended early at pair {i}"
                                     ))
                                 })?;
-                            if reply.payload().body().len() != resp_bytes {
-                                return Err(load::RpcCallError::Other(format!(
-                                    "bidi pair {i} size mismatch: got {}, want {resp_bytes}",
-                                    reply.payload().body().len()
-                                )));
-                            }
+                            validate_pbrs_response(reply.payload().body(), resp_bytes)?;
                         }
                         tx.close();
                         if inbound
@@ -1324,7 +1317,8 @@ async fn run_load_native(
     }
 }
 
-const DEFAULT_RESPONSE_CHANNEL_DEPTH: Option<usize> = Some(8);
+const REPLY_QUEUE_DEPTH: usize = 8;
+const DEFAULT_RESPONSE_CHANNEL_DEPTH: Option<usize> = Some(REPLY_QUEUE_DEPTH);
 
 /// TC-24: prost-codec tonic TestService, mirroring `process::TonicInterop`
 /// (pbrs codec) method for method so the only delta under test is the codec.
@@ -1698,27 +1692,31 @@ async fn load_tonic_channel(
         _ => return Err("TLS requires both CA and server name".into()),
     };
     let scheme = if tls.is_some() { "https" } else { "http" };
-    let mut endpoints = Vec::with_capacity(connections);
-    for _ in 0..connections {
-        let mut endpoint = process::fair_tonic_endpoint(format!("{scheme}://{addr}"))?;
-        if let Some(config) = &tls {
-            endpoint = endpoint
-                .tls_config(config.clone())
-                .map_err(|e| format!("tonic client TLS: {e}"))?;
-        }
-        endpoints.push(endpoint);
+    let mut endpoint = process::fair_tonic_endpoint(format!("{scheme}://{addr}"))?;
+    if let Some(config) = tls {
+        endpoint = endpoint
+            .tls_config(config)
+            .map_err(|e| format!("tonic client TLS: {e}"))?;
     }
-    if connections <= 1 {
-        endpoints
-            .pop()
-            .ok_or("at least one connection required")?
+    match connections {
+        0 => Err("at least one connection required".into()),
+        1 => endpoint
             .connect()
             .await
-            .map_err(|e| format!("tonic connect to {addr}: {e}"))
-    } else {
-        Ok(tonic::transport::Channel::balance_list(
-            endpoints.into_iter(),
-        ))
+            .map_err(|e| format!("tonic connect to {addr}: {e}")),
+        _ => {
+            use tonic::transport::channel::Change;
+
+            // balance_list keys by URI, so repeated destinations replace each
+            // other. Give each connection to the same server its own key.
+            let (channel, updates) = tonic::transport::Channel::balance_channel(connections);
+            for slot in 0..connections {
+                updates
+                    .try_send(Change::Insert(slot, endpoint.clone()))
+                    .map_err(|e| format!("register tonic connection {slot}: {e}"))?;
+            }
+            Ok(channel)
+        }
     }
 }
 
@@ -1789,7 +1787,9 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
         .await
         .map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
-    let depth = if opts.codec == Some(LoadCodec::Prost) {
+    let depth = if opts.codec == Some(LoadCodec::Prost)
+        || opts.payload_pattern == payload::Pattern::Noise
+    {
         match opts.response_channel_depth {
             Some(n) => format!(" response_channel_depth={n}"),
             None => " direct_replies=true".to_owned(),
@@ -1803,10 +1803,11 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
         format!(" reply_gap_ms={}", opts.reply_gap.as_millis())
     };
     println!(
-        "READY port={} addr={} transport={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}{depth}",
+        "READY port={} addr={} transport={} codec={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}{depth}",
         addr.port(),
         addr,
         transport,
+        opts.codec.unwrap_or(LoadCodec::Pbrs),
         if opts.gzip { "gzip" } else { "identity" },
         opts.payload_pattern,
         opts.payload_seed,
@@ -1822,6 +1823,8 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
         LoadTransport::Native => {
             let router = if opts.codec == Some(LoadCodec::Prost) {
                 native_prost::router(opts.reply_gap, opts.response_channel_depth)
+            } else if opts.payload_pattern == payload::Pattern::Noise {
+                native_pbrs::router()
             } else {
                 create_dual_server(opts.max_message_size)
             }
@@ -1918,13 +1921,7 @@ async fn run_load_tonic(
                             .await
                             .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                             .verify_load_compression(gzip)?;
-                        let got = resp.into_inner().payload().body().len();
-                        if got != resp_bytes {
-                            return Err(load::RpcCallError::Other(format!(
-                                "response size mismatch: got {got}, want {resp_bytes}"
-                            )));
-                        }
-                        Ok(())
+                        validate_pbrs_response(resp.into_inner().payload().body(), resp_bytes)
                     }
                 })
                 .await
@@ -1934,11 +1931,11 @@ async fn run_load_tonic(
             let mut template = process::stream_tonic_req(stream_msgs as i32, resp_bytes as i32);
             if req_bytes > 0 {
                 let mut payload = tonic_gen::Payload::new();
-                payload.set_body(vec![0u8; req_bytes]);
+                payload.set_body(payload::request_body(req_bytes));
                 template.set_payload(payload);
             }
             load_gen
-                .run_load(move || {
+                .run_server_stream(move |mut first_response| {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -1955,11 +1952,12 @@ async fn run_load_tonic(
                             .await
                             .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                         {
-                            if msg.payload().body().len() != resp_bytes {
-                                return Err(load::RpcCallError::Other(format!(
-                                    "stream msg {n} size mismatch: got {}, want {resp_bytes}",
-                                    msg.payload().body().len()
-                                )));
+                            let first_latency = first_response
+                                .take()
+                                .map(|(samples, start)| (samples, start.elapsed()));
+                            validate_pbrs_response(msg.payload().body(), resp_bytes)?;
+                            if let Some((samples, elapsed)) = first_latency {
+                                samples.record(elapsed);
                             }
                             n += 1;
                         }
@@ -2070,11 +2068,7 @@ async fn run_load_tonic(
                                     .await
                                     .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                                 {
-                                    if reply.payload().body().len() != resp_bytes {
-                                        return Err(load::RpcCallError::Other(
-                                            "pipeline response size mismatch".into(),
-                                        ));
-                                    }
+                                    validate_pbrs_response(reply.payload().body(), resp_bytes)?;
                                     received += 1;
                                 }
                                 if received != stream_msgs {
@@ -2106,12 +2100,7 @@ async fn run_load_tonic(
                                         "bidi stream ended early at pair {i}"
                                     ))
                                 })?;
-                            if reply.payload().body().len() != resp_bytes {
-                                return Err(load::RpcCallError::Other(format!(
-                                    "bidi pair {i} size mismatch: got {}, want {resp_bytes}",
-                                    reply.payload().body().len()
-                                )));
-                            }
+                            validate_pbrs_response(reply.payload().body(), resp_bytes)?;
                         }
                         drop(tx);
                         if inbound
@@ -2603,6 +2592,8 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
             tokio::spawn(async move {
                 let router = if codec == LoadCodec::Prost {
                     native_prost::router(Duration::ZERO, DEFAULT_RESPONSE_CHANNEL_DEPTH)
+                } else if opts.payload_pattern == payload::Pattern::Noise {
+                    native_pbrs::router()
                 } else {
                     create_dual_server(max_message_size)
                 };
@@ -3589,10 +3580,9 @@ mod tests {
     }
 
     #[test]
-    fn first_response_latency_requires_matched_prost_server_streaming() {
+    fn first_response_latency_requires_server_streaming() {
         for args in [
             vec!["--first-response-latency"],
-            vec!["--first-response-latency", "--shape=server_stream"],
             vec!["--first-response-latency", "--codec=prost", "--shape=bidi"],
         ] {
             assert!(parse_load_cli_args(&load_args(&args)).is_err());
@@ -3600,6 +3590,19 @@ mod tests {
         let defaults =
             parse_load_cli_args(&load_args(&["--codec=prost", "--shape=server_stream"])).unwrap();
         assert!(!defaults.first_response_latency);
+        for codec in ["--codec=pbrs", "--codec=prost"] {
+            let opts = parse_load_cli_args(&load_args(&[
+                "--first-response-latency",
+                "--shape=server_stream",
+                codec,
+                "--payload-pattern=noise",
+                "--req-bytes=123",
+                "--resp-bytes=456",
+            ]))
+            .unwrap();
+            assert!(opts.first_response_latency);
+            assert_eq!(opts.payload_pattern, payload::Pattern::Noise);
+        }
     }
 
     #[tokio::test]
@@ -3921,7 +3924,6 @@ mod tests {
                 "--payload-pattern=noise",
                 "--codec=pbrs",
                 "--req-bytes=1024",
-                "--resp-bytes=1024",
             ],
             vec![
                 "--payload-pattern=noise",
@@ -4162,6 +4164,44 @@ mod tests {
             }
             server.abort();
             let _ = server.await;
+        }
+    }
+
+    #[tokio::test]
+    async fn tonic_load_pool_keeps_one_connection_per_slot() {
+        for slots in [1, 4] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (incoming, stats) = process::NodelayIncoming::new(listener);
+            let service = prost_gen::test_service_server::TestServiceServer::new(ProstInterop {
+                reply_gap: Duration::ZERO,
+                response_channel_depth: DEFAULT_RESPONSE_CHANNEL_DEPTH,
+            });
+            let server = tokio::spawn(
+                process::fair_tonic_server()
+                    .add_service(service)
+                    .serve_with_incoming(incoming),
+            );
+            let result = tokio::time::timeout(Duration::from_secs(5), async {
+                let channel = load_tonic_channel(addr, slots, None, None).await.unwrap();
+                let mut client = prost_load_client(channel, None);
+                let reply = client
+                    .unary_call(unary_prost_request(16, 32))
+                    .await
+                    .unwrap();
+                assert_eq!(prost_payload_len(&reply.into_inner().payload), 32);
+                // The balancer connects lazily. The first reply can precede
+                // the server accepting the other connections.
+                while stats.accepted() < slots as u64 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await;
+            server.abort();
+            let _ = server.await;
+            assert_eq!(stats.accepted(), slots as u64);
+            assert!(stats.clean());
+            result.expect("tonic load pool timed out");
         }
     }
 

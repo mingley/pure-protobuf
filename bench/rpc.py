@@ -27,6 +27,13 @@ def volume(cell):
     return max(6 * cell["in_flight"], min(16_384, by_size, by_count))
 
 
+def latency_sample(metrics, name, count):
+    latency = metrics.get(f"{name}_latency_nanos")
+    if not latency or latency["histogram"]["total_count"] != count:
+        raise ValueError(f"incomplete {name} latency sample")
+    return latency
+
+
 def measure(run, args, directory, client, server, cell):
     n = args.calls or volume(cell)
     if args.allocations:
@@ -44,16 +51,17 @@ def measure(run, args, directory, client, server, cell):
             totals[count] = report["allocation_totals"]
             continue
         metrics = report["metrics"]
-        latency = metrics["e2e_latency_nanos"]
+        latency = latency_sample(metrics, "e2e", count)
         result = dict(rpc_s=metrics["throughput_qps"], p50_ns=latency["p50_nanos"],
                       p99_ns=latency["p99_nanos"],
                       server_cpu_s=report["server_cpu_during_client_seconds"],
                       client_cpu_s=report["client_lifetime_cpu_seconds"])
         if cell["first_response"]:
-            if metrics["first_response_samples"] != count:
+            if metrics.get("first_response_samples") != count:
                 raise ValueError(f"{path}: incomplete first response sample")
-            result["first_p50_ns"] = metrics["first_response_latency_nanos"]["p50_nanos"]
-            result["first_p99_ns"] = metrics["first_response_latency_nanos"]["p99_nanos"]
+            first = latency_sample(metrics, "first_response", count)
+            result["first_p50_ns"] = first["p50_nanos"]
+            result["first_p99_ns"] = first["p99_nanos"]
         return dict(calls=count, **result)
     # Subtract startup and connection setup separately for each endpoint.
     return dict(calls=n, **{
@@ -78,12 +86,18 @@ def main():
     parser.add_argument("--before", type=Path, help="add a previous native build as client and server")
     parser.add_argument("--allocations", action="store_true", help="use allocation-counts builds")
     parser.add_argument("--native-codec", default="prost", choices=["prost", "pbrs"])
+    parser.add_argument("--tonic-codec", default="prost", choices=["prost", "pbrs"])
     parser.add_argument("--calls", type=int, help="calls per timing block")
     parser.add_argument("--blocks", type=int)
+    parser.add_argument("--warmup-rpcs", type=int, default=0,
+                        help="untimed calls before each sample, included in endpoint CPU")
+    parser.add_argument("--cpus", nargs=2, metavar=("A", "B"),
+                        help="two disjoint CPU lists, e.g. 0,1 2,3. Swap after each pair of blocks")
     parser.add_argument("--workers", type=int, default=2, help="Tokio threads per endpoint")
     parser.add_argument("--bytes", type=int, default=1024, help="requested payload size")
     parser.add_argument("--in-flight", type=int, default=8)
     parser.add_argument("--connections", type=int, default=1)
+    parser.add_argument("--noise", action="store_true", help="verify deterministic payload bytes on both peers")
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--gzip", action="store_true")
     selector = parser.add_mutually_exclusive_group()
@@ -99,14 +113,25 @@ def main():
         args.blocks = 2 if args.allocations else 6
     if min(args.workers, args.blocks, args.in_flight, args.connections) < 1 or args.bytes < 0:
         parser.error("counts must be positive and --bytes must be nonnegative")
+    if not 0 <= args.warmup_rpcs <= 10_000:
+        parser.error("--warmup-rpcs requires a count in 0..10000")
+    if args.direct_replies and "pbrs" in (args.native_codec, args.tonic_codec):
+        parser.error("--direct-replies requires Prost on both endpoints")
+    if args.cpus:
+        try:
+            a, b = ([int(cpu) for cpu in group.split(",")] for group in args.cpus)
+        except ValueError:
+            parser.error("--cpus needs two comma-separated lists of CPU numbers")
+        if len(a) != len(b) or len(set(a + b)) != len(a + b) or min(a + b) < 0:
+            parser.error("--cpus needs two equal-sized lists of distinct nonnegative CPUs")
     if args.first_response or args.direct_replies:
-        if args.native_codec != "prost" or args.shape not in (None, "server_stream") or args.replies == 1:
-            parser.error("direct and first-response runs require server streaming with Prost")
+        if args.shape not in (None, "server_stream") or args.replies == 1:
+            parser.error("direct and first-response runs require server streaming")
         if args.allocations and args.first_response:
             parser.error("use a timing run for --first-response")
 
     current = args.binary.resolve(strict=True)
-    peers = {"native": ("native", args.native_codec, current), "tonic": ("tonic", "prost", current)}
+    peers = {"native": ("native", args.native_codec, current), "tonic": ("tonic", args.tonic_codec, current)}
     if args.before:
         peers["before"] = ("native", args.native_codec, args.before.resolve(strict=True))
     pairs = list(itertools.product(peers, repeat=2))
@@ -130,8 +155,12 @@ def main():
                     cell = dict(shape=shape, stream_messages=n, payload_bytes=args.bytes,
                                 in_flight=args.in_flight, connections=args.connections,
                                 compression="gzip" if args.gzip else "identity", tls=args.tls,
-                                workers=args.workers, direct_replies=args.direct_replies,
+                                workers=args.workers, noise=args.noise, warmup_rpcs=args.warmup_rpcs,
+                                direct_replies=args.direct_replies,
                                 first_response=args.first_response, repeat=block)
+                    if args.cpus:
+                        side = (block // 2) % 2
+                        cell.update(server_cpus=args.cpus[side], client_cpus=args.cpus[1 - side])
                     result = measure(run, args, directory, cb, sb, dict(cell, pair=(ct, cc, st, sc)))
                     row = dict(client=client, client_codec=cc, server=server, server_codec=sc, **cell, **result)
                     if writer is None:

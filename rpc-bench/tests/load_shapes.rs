@@ -433,6 +433,66 @@ fn load_native_prost_and_pipelined_cells() {
 }
 
 #[test]
+fn pbrs_noise_checks_both_directions_and_only_records_valid_first_replies() {
+    // Upload has only a count in its response. An empty request on the
+    // download isolates client-side validation of the first reply.
+    for (shape, size) in [("client_stream", 37), ("server_stream", 0)] {
+        let req = format!("--req-bytes={size}");
+        let fixture = [
+            "--codec=pbrs",
+            "--payload-pattern=noise",
+            &req,
+            "--resp-bytes=83",
+        ];
+        for peer in ["native", "tonic"] {
+            let mut server = StopServer(
+                Command::new(env!("CARGO_BIN_EXE_rpc-bench"))
+                    .args(["load-server", "--payload-seed=7"])
+                    .args(fixture)
+                    .arg(format!("--transport={peer}"))
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .expect("start pbrs noise server"),
+            );
+            let port = read_ready_port(&mut server.0);
+            for client in ["native", "tonic"] {
+                for seed in [7, 8] {
+                    let addr = format!("--server_addr=127.0.0.1:{port}");
+                    let transport = format!("--transport={client}");
+                    let pattern = format!("--payload-seed={seed}");
+                    let call = format!("--shape={shape}");
+                    let mut args = fixture.to_vec();
+                    args.extend([
+                        &addr,
+                        &transport,
+                        &pattern,
+                        &call,
+                        "--stream-msgs=3",
+                        "--rpc-count=1",
+                    ]);
+                    if shape == "server_stream" {
+                        args.push("--first-response-latency");
+                    }
+                    let (code, text) = run_load(&args);
+                    let valid = seed == 7;
+                    assert_eq!(code, if valid { 0 } else { 1 }, "{args:?}: {text}");
+                    assert_eq!(
+                        counters(&text),
+                        if valid { (1, 0, 0, 0) } else { (0, 1, 0, 0) },
+                        "{text}"
+                    );
+                    assert_eq!(
+                        text.contains("first_response_latency_nanos: samples=1"),
+                        valid && shape == "server_stream",
+                        "{text}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn open_loop_counts_arrivals_by_due_time() {
     for transport in ["--transport=native", "--transport=tonic"] {
         for (distribution, rate, duration, expected) in [

@@ -16,6 +16,7 @@ import time
 import types
 
 ROOT = Path(__file__).resolve().parents[1]
+NOISE_SEED = 20261026
 PROFILES = [("native", "pbrs"), ("native", "prost"), ("tonic", "pbrs"), ("tonic", "prost")]
 PAIRS = [(*client, *server) for client, server in itertools.product(PROFILES, repeat=2)]
 SHAPES = ["unary", "server_stream", "client_stream", "bidi", "bidi_pipelined"]
@@ -227,21 +228,48 @@ def stop(process):
             process.wait(timeout=2)
 
 
+def server_ready(line, direct_replies):
+    fields = dict(word.split("=", 1) for word in line.split()[1:] if "=" in word)
+    if not fields.get("addr"):
+        raise ValueError("missing server address in READY")
+    if direct_replies and fields.get("direct_replies") != "true":
+        raise ValueError("server did not confirm direct replies")
+    return fields
+
+
+def validate_noise(request, response, ready, metrics):
+    expected = dict(payload_pattern="noise", payload_seed=NOISE_SEED, payload_validation="full-body",
+                    payload_request_bytes=request, payload_response_bytes=response)
+    if any(ready.get(k) != str(v) for k, v in expected.items()):
+        raise ValueError("server noise fixture mismatch")
+    if any(metrics.get(k) != v for k, v in expected.items()):
+        raise ValueError("client noise fixture mismatch")
+
+
 def run_cell(args, cell, directory, *, server_binary=None):
     directory.mkdir()
     client_transport, client_codec, server_transport, server_codec = cell["pair"]
     server_cmd = [str(server_binary or args.binary), "load-server", "--port=0",
                   f"--transport={server_transport}", f"--codec={server_codec}",
                   f"--compression={cell['compression']}"]
+    request = cell.get("request_bytes", cell["payload_bytes"])
+    response = cell.get("response_bytes", cell["payload_bytes"])
+    sizes = [f"--req-bytes={request}", f"--resp-bytes={response}"]
     client_cmd = [str(args.binary), "load", f"--transport={client_transport}",
                   f"--codec={client_codec}", f"--shape={cell['shape']}",
-                  f"--req-bytes={cell.get('request_bytes', cell['payload_bytes'])}",
-                  f"--resp-bytes={cell.get('response_bytes', cell['payload_bytes'])}",
+                  *sizes,
                   f"--stream-msgs={cell.get('stream_messages', 4)}",
                   f"--connections={cell.get('connections', 1)}",
                   f"--max-in-flight={cell.get('in_flight', 1)}",
                   f"--duration-secs={args.duration}", f"--compression={cell['compression']}",
                   f"--output={directory / 'metrics.json'}"]
+    if cell.get("noise"):
+        fixture = ["--payload-pattern=noise", f"--payload-seed={NOISE_SEED}"]
+        server_cmd += [*sizes, *fixture]
+        client_cmd += fixture
+    warmup = cell.get("warmup_rpcs", 0)
+    if warmup:
+        client_cmd.append(f"--warmup-rpcs={warmup}")
     if cell.get("direct_replies"):
         server_cmd.append("--direct-replies")
     if cell.get("first_response"):
@@ -252,6 +280,9 @@ def run_cell(args, cell, directory, *, server_binary=None):
         client_cmd += [f"--tls-ca={data / 'ca.crt'}", "--tls-server-name=localhost"]
     if getattr(args, "rpc_count", None) is not None:
         client_cmd.append(f"--rpc-count={args.rpc_count}")
+    if "server_cpus" in cell:
+        server_cmd = ["taskset", "-c", cell["server_cpus"], *server_cmd]
+        client_cmd = ["taskset", "-c", cell["client_cpus"], *client_cmd]
     if getattr(args, "callgrind", None) is not None:
         prefix = [str(args.callgrind), "--tool=callgrind", "--quiet"]
         server_cmd = [*prefix, f"--callgrind-out-file={directory / 'server.callgrind'}", *server_cmd]
@@ -281,8 +312,8 @@ def run_cell(args, cell, directory, *, server_binary=None):
                     raise RuntimeError("server exited before READY")
                 for line in (directory / "server.stdout").read_text().splitlines():
                     if line.startswith("READY "):
-                        address = next(word.split("=", 1)[1] for word in line.split()
-                                       if word.startswith("addr="))
+                        ready = server_ready(line, cell.get("direct_replies"))
+                        address = ready["addr"]
                 time.sleep(0.01)
             if address is None:
                 raise TimeoutError("server readiness timeout")
@@ -312,6 +343,10 @@ def run_cell(args, cell, directory, *, server_binary=None):
             metrics = json.loads((directory / "metrics.json").read_text())
             report["metrics"] = metrics
             validate_metrics(metrics)
+            if metrics.get("warmup_successful_rpcs", 0) != warmup:
+                raise ValueError("warmup count mismatch")
+            if cell.get("noise"):
+                validate_noise(request, response, ready, metrics)
             if report["client_exit_code"] != 0 or report["server_exit_before_teardown"] is not None:
                 raise RuntimeError("benchmark endpoint failed")
             if getattr(args, "rpc_count", None) is not None and metrics["successful_rpcs"] != args.rpc_count:

@@ -1,4 +1,4 @@
-//! Deterministic payload fixtures for matched Prost transport comparisons.
+//! Deterministic payload fixtures for matched transport comparisons.
 //!
 //! Noise is prepared before serving or measuring. Per-message work clones the
 //! same byte vectors and compares complete bodies on both transports. Zero mode
@@ -120,6 +120,11 @@ pub fn validate_request(body: &[u8]) -> Result<(), String> {
     FIXTURES
         .get()
         .map_or(Ok(()), |fixtures| fixtures.validate_request(body))
+}
+
+pub(crate) fn add_upload(total: i32, body: &[u8]) -> Result<i32, String> {
+    validate_request(body)?;
+    Ok(total.saturating_add(i32::try_from(body.len()).unwrap_or(i32::MAX)))
 }
 
 pub fn validate_response(body: &[u8]) -> Result<(), String> {

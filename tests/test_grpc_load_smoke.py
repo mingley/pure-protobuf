@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -25,6 +26,40 @@ class AccountingTests(unittest.TestCase):
                         "successful_rpcs": 7, "failed_rpcs": 0, "timeouts": 0,
                         "queue_overflows": 0, "unstarted_rpcs": 0, "unfinished_rpcs": 0,
                         "status_errors": {}}
+
+    def test_noise_requires_matching_full_body_checks_on_both_endpoints(self):
+        metrics = dict(payload_pattern="noise", payload_seed=SMOKE.NOISE_SEED, payload_validation="full-body",
+                       payload_request_bytes=123, payload_response_bytes=456)
+        ready = {k: str(v) for k, v in metrics.items()}
+        SMOKE.validate_noise(123, 456, ready, metrics)
+        for key in metrics:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "server noise"):
+                SMOKE.validate_noise(123, 456, {**ready, key: "wrong"}, metrics)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "client noise"):
+                SMOKE.validate_noise(123, 456, ready, {**metrics, key: None})
+
+    def test_legacy_server_cannot_silently_ignore_direct_replies(self):
+        queued = "READY addr=127.0.0.1:1 response_channel_depth=8"
+        self.assertEqual(SMOKE.server_ready(queued, False)["addr"], "127.0.0.1:1")
+        with self.assertRaisesRegex(ValueError, "direct replies"):
+            SMOKE.server_ready(queued, True)
+        self.assertIn("addr", SMOKE.server_ready("READY addr=127.0.0.1:1 direct_replies=true", True))
+
+    def test_load_commands_match_bodies_and_use_disjoint_cpus(self):
+        cell = dict(pair=("native", "prost", "tonic", "prost"), compression="identity", tls=False,
+                    shape="unary", payload_bytes=0, request_bytes=123, response_bytes=456, noise=True,
+                    server_cpus="0,1", client_cpus="2,3", warmup_rpcs=7)
+        args = SimpleNamespace(binary="rpc-bench", duration=1)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                SMOKE.subprocess, "Popen", side_effect=RuntimeError("skip launch")):
+            report = SMOKE.run_cell(args, cell, Path(tmp) / "cell")
+        for role in ("server", "client"):
+            command = report["commands"][role]
+            self.assertEqual(command[:3], ["taskset", "-c", cell[role + "_cpus"]])
+            self.assertEqual(command.count("--warmup-rpcs=7"), int(role == "client"))
+            for flag in ("--req-bytes=123", "--resp-bytes=456", "--payload-pattern=noise",
+                         f"--payload-seed={SMOKE.NOISE_SEED}"):
+                self.assertEqual(command.count(flag), 1)
 
     def test_complete_success(self):
         SMOKE.validate_metrics(self.metrics)
