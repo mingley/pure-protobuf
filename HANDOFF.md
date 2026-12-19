@@ -1,5 +1,7 @@
 # Runtime and gRPC handoff · December 19, 2026
 
+This handoff describes [`b9cba930c`](https://github.com/mingley/pure-protobuf/commit/b9cba930c76e5b804f35cc17a978ac4ef580233e). See the [current comparison](docs/benchmarks/README.md) for subsequent results.
+
 The work from `ca3153873` through `c9fd3ea92` and the integrated source at
 `c39a8b47b` is in the history of `main`. If you have edits based on the old
 revision, open a separate checkout to compare them safely.
@@ -55,10 +57,12 @@ client reassembly copies from 76,948,656 to 1,114,253 bytes. With 128 KiB
 replies, the counts were 120,986,875 and 1,179,720 bytes. Scheduling affects
 the counts. Throughput and latency remain unmeasured for this change.
 
-Run the following in a clean checkout. The replay uses the full benchmark
+Use a separate checkout at the handoff revision for the original experiment. The replay uses the full benchmark
 driver and writes `copies.csv` and per-process logs into a new directory.
 
 ```sh
+git worktree add --detach ../pbrs-replay b9cba930c
+cd ../pbrs-replay
 evidence=docs/evidence/handoff-20261219
 git apply "$evidence/send-room.patch"
 cargo build --locked --release --manifest-path rpc-bench/Cargo.toml \

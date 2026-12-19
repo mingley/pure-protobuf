@@ -44,17 +44,17 @@ package and protocol checks. [Release workflow](RELEASE.md)
 
 ### Protobuf compatibility
 
-On December 19, Google's v35.1 runner covered schemas through Edition 2023
-on [native pbrs](https://github.com/mingley/pure-protobuf/commit/2b9af70cb630f925724a23338a299650792cabd7)
-and the [Google Rust kernel](https://github.com/mingley/pure-protobuf/commit/e987eb51b87e89e34b3ab24f406a4c728de8e7e6).
-Each row links to the runner summary.
+Google's v35.1 runner covered schemas through Edition 2023 on
+[`4da1f5eab`](https://github.com/mingley/pure-protobuf/commit/4da1f5eab50027fc93687a4a5e9d0fd184c554a7)
+on December 19, 2026. Each row links to the runner summary. The binary-only
+profiles skip JSON and text, so both fail the full-suite requirement.
 
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
-| [Native pbrs](evidence/handoff-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
-| [Google Rust, binary only](evidence/handoff-20261219/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
-| [Google Rust, registered string extensions](evidence/handoff-20261219/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
-| [Google Rust, formats adapter](evidence/handoff-20261219/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
+| [Native pbrs](evidence/recovered-comparison-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
+| [Google Rust, binary only](evidence/recovered-comparison-20261219/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
+| [Google Rust, registered string extensions](evidence/recovered-comparison-20261219/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| [Google Rust, formats adapter](evidence/recovered-comparison-20261219/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
 
 The [shared consumer suite](codegen-compatibility.md#local-execution)
 covers 239 tests across 21 upstream suites and 15 local recursion tests.
