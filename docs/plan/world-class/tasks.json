@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "QG-06b",
+   "title": "Compare slow-reader recovery at the same deadline in debug and release",
+   "lane": "QG",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/resource-budgets.md",
+    "pbrs-grpc/tests/resource_qualification.rs"
+   ],
+   "write": [
+    "scripts/current-h2-soak.py",
+    "tests/test_current_h2_soak.py",
+    "docs/evidence/upload-20261219/",
+    "docs/resource-budgets.md"
+   ],
+   "deliverable": "Record the selected build profile, commands and checksums, retaining failed diagnostics.",
+   "accept": [
+    "Keep the 300 ms deadline, exact delivery, cancellation and overload checks in both builds. Keep the 24-hour qualification open."
+   ],
+   "checks": [
+    "native-rpc",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D5",
+    "D7"
+   ],
+   "relates": [
+    "QG-06a"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / resources",
+   "evidence": []
+  },
+  {
    "id": "SV-09s",
    "title": "Report cancellation when a DATA send fails",
    "lane": "SV",
