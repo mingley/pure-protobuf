@@ -1,0 +1,120 @@
+diff --git a/src/wire.rs b/src/wire.rs
+index 4350575f7f4a6bde22ce0ca1bb494636d325dad8..cf085a3d72c6875ff8fc899941efd289ec76d5e6 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -521,8 +521,8 @@ fn count_varints(buf: &[u8]) -> usize {
+     count
+ }
+
+-/// Reconstruct one complete varint after its length and range are known.
+-/// Each fixed length lets the compiler unroll the payload shifts.
++/// Pack a fixed number of payload groups. The ten-byte form can also
++/// read across a terminator when the caller masks off the following groups.
+ #[inline]
+ fn packed_value<const N: usize>(chunk: &[u8]) -> u64 {
+     const { assert!(N >= 1 && N <= 10) };
+@@ -587,6 +587,54 @@ fn extend_run<const WIDTH: usize, T>(
+     len
+ }
+
++// Decode complete mixed values across up to four masks. The last
++// nine bytes are lookahead, so even a singleton in the last lane can
++// read ten bytes. Mask away all bits following its terminator.
++#[inline(never)]
++fn extend_mixed<T>(
++    block: &[u8],
++    first: u16,
++    out: &mut Vec<T>,
++    conv: &impl Fn(u64) -> T,
++) -> Result<usize, ParseError> {
++    const PAYLOAD_MASKS: [u64; 11] = {
++        let mut masks = [u64::MAX; 11];
++        let mut width = 0;
++        while width < 10 {
++            masks[width] = (1u64 << (7 * width)) - 1;
++            width += 1;
++        }
++        masks
++    };
++    let mut ends = u64::from(!first);
++    for offset in [16, 32, 48] {
++        if block.len() < offset + 16 + 9 {
++            break;
++        }
++        let chunk = block[offset..].first_chunk::<16>().unwrap();
++        let mask = cont_mask16(chunk);
++        // When the upper half has no adjacent continuations, leave
++        // the window for the one- and two-byte decoders.
++        if mask & (mask >> 1) & 0xff00 == 0 {
++            break;
++        }
++        ends |= u64::from(!mask) << offset;
++    }
++    let mut start = 0;
++    while ends != 0 {
++        let end = ends.trailing_zeros() as usize + 1;
++        let width = end - start;
++        if width > 10 || (width == 10 && block[end - 1] > 1) {
++            return Err(ParseError::new("varint overflow"));
++        }
++        let payload = packed_value::<10>(&block[start..]);
++        out.push(conv(payload & PAYLOAD_MASKS[width]));
++        start = end;
++        ends &= ends - 1;
++    }
++    Ok(start)
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+ /// Reject overflow before pushing the value, preserving the partial
+@@ -701,6 +749,12 @@ where
+             i += start;
+             continue;
+         }
++        // Leave a short prefix before a run of singletons on its
++        // regular path. The first mask always contains a terminator.
++        if runs == 0 && n - i >= 32 + 9 {
++            i += extend_mixed(&buf[i..], mask, out, &conv)?;
++            continue;
++        }
+         let mut start = 0usize;
+         while ends != 0 {
+             let end = ends.trailing_zeros() as usize + 1;
+@@ -2249,6 +2303,36 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn mixed_windows_retain_every_payload_bit_and_reject_bad_tenths() {
++        // Position a value of each possible width at every offset. An
++        // alternating prefix keeps mixed widths on both sides of a block
++        // boundary. The suffix supplies nonzero bits that must be masked.
++        let step = if cfg!(miri) { 17 } else { 1 };
++        for start in (0..80).step_by(step) {
++            for width in 1..=10 {
++                let mut bytes = Vec::new();
++                for i in 0..start {
++                    bytes.push(if i + 1 == start || i % 5 == 2 || i % 5 == 4 {
++                        0
++                    } else {
++                        0x80
++                    });
++                }
++                bytes.extend(core::iter::repeat_n(0xff, width - 1));
++                bytes.push(if width == 10 { 1 } else { 0x7f });
++                bytes.extend([0xff, 0x7f, 0x80, 0x80, 0x7f].repeat(16));
++                check_one_varint_input(&bytes);
++                if width == 10 {
++                    bytes[start + 9] = 2;
++                    check_one_varint_input(&bytes);
++                    bytes[start + 9] = 0x80;
++                    check_one_varint_input(&bytes);
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn mixed_varints_stop_at_invalid_values_and_keep_long_single_byte_runs() {
+         let mut bytes = [0u8; 18];
