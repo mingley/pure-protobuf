@@ -24,15 +24,16 @@ or Google's [C++ or Lite kernels](https://protobuf.dev/reference/rust/rust-desig
 
 ## Prepare Google-generated bindings
 
-**Build change for the experimental kernel.** After `protoc --rust_out`
-with protoc 35 or 36, call `pbrs::codegen::prepare_rust_out` on a dedicated
-output directory. Native generation and Google's own runtime need no changes.
+With protoc 35 or 36, generate Rust bindings and a descriptor set in
+the same invocation. Pass every file declaring an extension as an input.
+The build helper uses those declarations to check verified string extensions
+without shipping a descriptor pool in the application.
 
 For a checkout next to your project, use the same revision for both dependencies.
 
 ```toml
 [dependencies]
-pbrs = { path = "../pure-protobuf", default-features = false }
+pbrs = { path = "../pure-protobuf", default-features = false, features = ["rust-out-extensions"] }
 
 [build-dependencies]
 pbrs = { path = "../pure-protobuf", default-features = false, features = ["codegen"] }
@@ -41,18 +42,22 @@ pbrs = { path = "../pure-protobuf", default-features = false, features = ["codeg
 For [person.proto](../proto/person.proto), put this in `build.rs`.
 
 ```rust
-fn main() -> std::io::Result<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=proto/person.proto");
     let out_dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("google");
     std::fs::create_dir_all(&out_dir)?;
+    let schema = out_dir.join("schema.pb");
     let status = std::process::Command::new("protoc")
         .args(["-I", "proto", "--rust_out"])
         .arg(&out_dir)
         .arg("--rust_opt=experimental-codegen=enabled,kernel=upb")
+        .args(["--include_imports", "--descriptor_set_out"])
+        .arg(&schema)
         .arg("proto/person.proto")
         .status()?;
     assert!(status.success(), "protoc failed");
-    pbrs::codegen::prepare_rust_out(&out_dir)?;
+    let pool = pbrs::DescriptorPool::from_file_descriptor_set(&std::fs::read(schema)?)?;
+    pbrs::codegen::prepare_rust_out_with_extensions(&out_dir, &pool)?;
     Ok(())
 }
 ```
@@ -63,6 +68,10 @@ Include the prepared output in `src/lib.rs`.
 extern crate pbrs as protobuf;
 include!(concat!(env!("OUT_DIR"), "/google/generated.rs"));
 ```
+
+Use a dedicated output directory. For schemas without string extensions,
+you can omit the runtime feature and descriptor set and call
+`pbrs::codegen::prepare_rust_out(&out_dir)?`. This leaves extensions opaque.
 
 [Preparation](../src/codegen/rust_out.rs) updates only `*.u.pb.rs` files
 recursively and is safe to repeat. It ties mutable reborrows to the receiver
@@ -89,10 +98,15 @@ with all 5,631 binary/JSON and 909 text cases passing each time.
 | `rust-out-formats` | 6,540 passed | 6,540 passed | Pass |
 
 See the [runner summaries](status.md#protobuf-compatibility) for each build.
-The upstream runner accepts both required runs of the unmodified
-`conformance_rust.rs`. Registering string extensions fixes the recommended
-failure. The registered build uses a descriptor set at build time. The
-embedded build reads the generated descriptors at startup.
+The stock `rust-out` control runs Google's `conformance_rust.rs` without
+extension metadata. It passes the upstream required checks and accepts
+invalid UTF-8 in a recommended string-extension case. The
+[registered build](../tests/rust_out_conformance/build.rs) collects each
+module's descriptor during Rust generation and combines the files once for
+build-time registration. The [descriptor check](evidence/scheduling-20261219/extensions/replay.sh)
+compares the [combined bytes](evidence/scheduling-20261219/extensions/results.csv)
+with a single protoc run over all inputs. The embedded build reads the
+generated descriptors at startup. Both reject the invalid bytes.
 Only the [formats adapter](../tests/rust_out_conformance/src/formats.rs)
 adds JSON and text to that path. Its separate request loop keeps Google's
 binary handler and converts between generated types and `DynamicMessage`
@@ -133,26 +147,14 @@ A string extension can look like unknown bytes to the parser. For example,
 [conformance suite](#protobuf-conformance-by-rust-backend). [C upb](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-google-conformance-20261207/controls.csv) also needs an extension
 registry to reject it.
 
-Enable `rust-out-extensions` on the runtime. To derive checks at build
-time, also pass `--include_imports`, `--descriptor_set_out` and
-`out_dir.join("schema.pb")` to protoc. Include the files declaring your extensions.
-In [the build script above](#prepare-google-generated-bindings), replace
-the preparation call with this block.
-
-```rust
-let schema = std::fs::read(out_dir.join("schema.pb"))?;
-let pool = pbrs::DescriptorPool::from_file_descriptor_set(&schema)
-    .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-pbrs::codegen::prepare_rust_out_with_extensions(&out_dir, &pool)?;
-```
-
-The [build helper](../src/codegen/rust_out_extensions.rs) embeds the
-verified field numbers on each generated message, including nested types.
-The application needs no descriptor pool. Keep exactly one generated copy
-of each extended type in the output tree. [Validation](evidence/scheduling-20261219/hosts.py)
-rejects duplicate or missing hosts before writing files. Generate the
-descriptor set and Rust sources from the same inputs. A stale copy can have
-the same generated symbol.
+The [build script above](#prepare-google-generated-bindings) embeds verified
+field numbers on each generated message, including nested types. Each host
+that needs these checks must appear exactly once in the output tree.
+The [helper](../src/codegen/rust_out_extensions.rs) checks for missing or
+ambiguous hosts before rewriting bindings.
+The application needs no descriptor pool. [Validation](evidence/scheduling-20261219/hosts.py)
+cannot distinguish a stale host with the same generated symbol. Generate
+the descriptor set and Rust bindings together.
 
 For hosts in another crate, enable `reflect` and `rust-out-extensions`.
 Prepare each host with `prepare_rust_out`. Pass the embedded descriptors

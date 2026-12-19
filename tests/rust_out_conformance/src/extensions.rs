@@ -19,6 +19,36 @@ fn group(number: u32, payload: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "inspect the synchronous build outputs"
+)]
+fn descriptor_sets_are_only_emitted_for_build_time_registration() -> std::io::Result<()> {
+    let out = std::path::Path::new(env!("OUT_DIR"));
+    let mapping = include_str!(concat!(env!("OUT_DIR"), "/crate_mapping.txt"));
+    let registered = cfg!(feature = "registered-extensions");
+    let mut merged = Vec::new();
+    // Each mapping entry names a module, its input count (one) and the input.
+    for module in mapping.lines().step_by(3) {
+        let module = module.strip_prefix("crate::").unwrap();
+        let file = out.join("bindings").join(module).join("schema.fds");
+        assert_eq!(file.is_file(), registered, "{module}");
+        if registered {
+            let schema = std::fs::read(file)?;
+            assert!(!schema.is_empty(), "{module}");
+            merged.extend(schema);
+        }
+    }
+    let file = out.join("schemas.fds");
+    assert_eq!(file.is_file(), registered);
+    if registered {
+        assert!(!merged.is_empty());
+        assert_eq!(merged, std::fs::read(file)?);
+    }
+    Ok(())
+}
+
+#[test]
 fn extension_policy_is_scoped_to_the_generated_message_and_field() {
     #[cfg(any(feature = "registered-extensions", feature = "embedded-extensions"))]
     {

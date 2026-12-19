@@ -1,0 +1,5 @@
+mode,tests_passed,modules,module_descriptors,fixture_calls,combined_bytes,combined_sha256
+rust-out,2,14,0,0,0,-
+rust-out-registered,2,14,14,1,76214,af9efa3e8c874de3b6acc3a92b758c38b65f868df746244d12ab72ba78adc38c
+rust-out-embedded,2,14,0,1,0,-
+rust-out-formats,3,14,14,1,76214,af9efa3e8c874de3b6acc3a92b758c38b65f868df746244d12ab72ba78adc38c
