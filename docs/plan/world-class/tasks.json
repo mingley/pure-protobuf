@@ -1225,9 +1225,12 @@
    "relates": [
     "SB-27v"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "0b9edd8c · python3 -B -m unittest tests.test_bench_rpc tests.test_grpc_load_smoke passed 46 tests. The original reporter accepted a 486-row matrix with one changed client worker count. The updated reporter rejected it. Both six-block codec results matched the published reports after --check-runs. Verified the launch environment, counters and outputs across all 336 client control runs.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ac",
@@ -1264,9 +1267,13 @@
    "relates": [
     "RX-10z"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "f00c1419 and fa3a8e87 · Follow docs/benchmarks/running.md with 94a5e8b8 as the fixed server and 41c2c2a1 as the second client. All 6,094,848 calls completed across 336 runs. User and system time matched procfs within one tick and the cgroup recorded no new throttling.",
+    "Unary lost 10.0% in twelve blocks with two workers per peer. Identical clients differed by a median 30.4%. With one client worker unary gained 92.8% on the new client but 128 replies lost 20.0%. Keep the runtime settings. See docs/evidence/upload-20261219/cpu for both builds, worker counts, switch counts and all paired comparisons.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "QG-12a",

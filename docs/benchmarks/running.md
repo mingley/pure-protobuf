@@ -15,6 +15,8 @@ Omit `--cases` to count wins by operation. Each ratio uses matched blocks.
 data=docs/evidence/upload-20261219
 python3 bench/tables.py kernel "$data/kernel.csv.gz" --cases
 python3 "$data/report.py" "$data/scheduled.csv" "$data/factorial.csv"
+python3 -B "$data/cpu/report.py" "$data/cpu/control.csv"
+python3 -B "$data/cpu/report.py" "$data/cpu/workers.csv" --vary-client-workers
 for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed/$suite.csv" --blocks 8 --cases
 done
@@ -115,6 +117,10 @@ done
 drivers=docs/evidence/kernel-rpc-20261219
 python3 "$drivers/factorial.py" "$run/before-rpc" "$run/current-rpc" "$run/factorial" --cpus 1,2 3,4
 python3 "$data/report.py" "$run/factorial/samples.csv"
+python3 -B "$data/cpu/repeat.py" "$run/before-rpc" "$run/current-rpc" "$run/control"
+python3 -B "$data/cpu/report.py" "$run/control/samples.csv"
+python3 -B "$data/cpu/repeat.py" "$run/before-rpc" "$run/current-rpc" "$run/workers" --vary-client-workers
+python3 -B "$data/cpu/report.py" "$run/workers/samples.csv" --vary-client-workers
 build_rpc "$scheduled" scheduled-rpc
 python3 "$drivers/admission.py" "$run/scheduled-rpc" "$run/admission" \
   --server "$run/before-rpc" --trace-overflow --cpus 1,2 3,4 --blocks 6
@@ -122,6 +128,10 @@ python3 "$data/holders.py" "$run/admission"
 python3 "$data/scheduled.py" "$run/before-rpc" "$run/scheduled-rpc" "$run/untraced" --cpus 1,2 3,4
 python3 "$data/report.py" "$run/untraced/scheduled.csv"
 ```
+
+The [client CPU controls](../evidence/upload-20261219/cpu) use a fixed
+94a5e8b8 server and Linux cgroup v2 CPU counters. Pass two disjoint pairs
+with `--cpus` if CPUs 1 through 4 are unavailable.
 
 The traced runs keep both servers at 94a5e8b8 and include two slow
 controls with a 10 ms gap between replies. The untraced driver freezes

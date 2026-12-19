@@ -4,9 +4,10 @@
 
 These are local development measurements on a shared Linux x86-64 host
 with four CPUs of quota. Timed runs were serialized with builds excluded.
-The RPC comparisons use two workers per endpoint, separate processes,
-one connection, identity compression and 1 KiB payloads. CPU masks swap
-between 1–2 and 3–4. All CPU times include warmup.
+The RPC comparisons use separate processes, one connection, identity
+compression and 1 KiB payloads. Both endpoints use two workers except
+in the [client worker experiment](cpu). CPU masks swap between 1–2
+and 3–4. All CPU times include warmup.
 
 ## Reproduce the comparisons
 

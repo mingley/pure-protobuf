@@ -217,6 +217,20 @@ The [stream lock trials](../evidence/upload-20261219/README.md#http2-stream-lock
 include a server with unchanged gRPC source whose rate moved by 18.9%. These shared-host
 results cannot identify the cost of an individual change.
 
+### Client workers
+
+With a [fixed previous server](../evidence/upload-20261219/cpu),
+the measured client lost 10.0% on unary in a separate 12-block
+repeat. Even runs of the same binary differed by a median 30.4%.
+
+Another eight blocks varied only the client's worker count within
+each release. With one worker instead of two, the measured client's
+unary rate rose 92.8% and client CPU fell 65.3%. The rate rose 58.6%
+for eight uploads and 21.6% for ping-pong, but fell 20.0% for 128
+replies, 6.2% for 128 uploads and 5.5% for pipelining. Both releases
+showed the same directions. The standard comparisons keep two workers
+per endpoint.
+
 ### Longer streams
 
 These earlier checks compare [707e2940](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
