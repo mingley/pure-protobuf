@@ -534,6 +534,53 @@ async fn buffered_data_wakes_when_only_local_room_returns() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn buffered_data_wakes_a_room_waiter_after_unlock() {
+    let mut peer = Peer::with_send_buffer(3, 8).await;
+    // Reenter tries to finish this already committed sibling. It must be
+    // able to lock the connection before the wake callback returns.
+    let (sibling, mut respond) = peer.open().await;
+    let observed = Arc::new(AtomicU8::new(0));
+    let waker = Waker::from(Arc::new(Reenter {
+        owner: Mutex::new(respond.deadline_response()),
+        observed: Arc::clone(&observed),
+    }));
+    drop(respond.send_response(headers(Some("0")), true).unwrap());
+    assert!(bounded(sibling).await.unwrap().body().is_end_stream());
+
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    send.try_send_data(Bytes::from_static(b"abcdefgh"), false)
+        .unwrap()
+        .unwrap();
+    // The first three bytes free local room and exhaust peer credit.
+    let mut body;
+    {
+        let mut waiting = std::pin::pin!(send.wait_send_room(3));
+        assert!(
+            waiting
+                .as_mut()
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        body = bounded(response).await.unwrap().into_body();
+        let first = bounded(body.data()).await.unwrap().unwrap();
+        assert_eq!(first.as_ref(), b"abc");
+        assert_eq!(observed.load(Ordering::Acquire), 1);
+        assert!(bounded(waiting).await.unwrap());
+        body.flow_control().release_capacity(first.len()).unwrap();
+    }
+    send.send_data(Bytes::new(), true).unwrap();
+    let mut tail = Vec::new();
+    while let Some(data) = bounded(body.data()).await {
+        let data = data.unwrap();
+        tail.extend_from_slice(&data);
+        body.flow_control().release_capacity(data.len()).unwrap();
+    }
+    assert_eq!(tail, b"defgh");
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn buffered_data_large_wait_wakes_once_on_one_byte_windows() {
     struct Counter(AtomicU8);
     impl Wake for Counter {
