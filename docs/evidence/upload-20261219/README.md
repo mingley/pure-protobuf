@@ -52,3 +52,16 @@ the repository root with release binaries built as in [the gRPC replay](../../be
 Apply each experimental patch separately to 94a5e8b8 with `git apply`.
 For the control, set the driver's `WORK` list to `[("client_stream", 8, 32768)]`.
 Recompute the deltas with `python3 report.py anchor.csv spin.csv` here.
+
+[Syscall counts](traced.csv) include every thread and all futex operations
+from process start through teardown. In four blocks of 2,048 ping-pongs,
+the median number of futex calls per RPC fell from 8.50 to 6.09 on the
+client and from 6.61 to 5.43 on the server. Both dropped in every block.
+For short uploads the counts fell in three client blocks and two server
+blocks. This check includes unrelated locks. Tracing changes scheduling
+and provides no timing evidence.
+
+```sh
+data=docs/evidence/upload-20261219
+python3 "$data/futex.py" "$run/before-rpc" "$run/spin-rpc" "$run/traced"
+```
