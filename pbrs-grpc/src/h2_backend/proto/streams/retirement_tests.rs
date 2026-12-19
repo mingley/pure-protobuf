@@ -308,6 +308,37 @@ fn rejected_virtual_oversize_keeps_size_error_precedence_without_allocating_its_
 }
 
 #[test]
+fn oversized_write_returns_for_chunking_and_leaves_room_for_a_reservation() {
+    let mut config = engine_config(65_535);
+    config.local_max_buffer_size = u32::MAX as usize;
+    let mut streams = Streams::<Body, client::Peer>::new(config);
+    let request = Request::builder()
+        .uri("http://localhost/large-write")
+        .body(())
+        .unwrap();
+    let (mut send, _) = streams.send_request(request, false, None).unwrap();
+    let limit = proto::MAX_WINDOW_SIZE;
+    // Only the lengths are large. Never poll the codec for this virtual body.
+    let mut body = Body {
+        bytes: Bytes::from_static(b"x"),
+        remaining_override: Some(limit as usize + 1),
+        ..Body::default()
+    };
+    body = send.try_send_data(body, true).unwrap_err();
+    assert_eq!(body.remaining(), limit as usize + 1);
+    body.remaining_override = Some(limit as usize);
+    assert!(matches!(send.try_send_data(body, false), Ok(Ok(()))));
+    send.reserve_capacity(usize::MAX);
+    {
+        let mut inner = streams.inner.lock().unwrap();
+        let stream = inner.store.resolve(send.opaque.key);
+        assert_eq!(stream.buffered_send_data, limit as usize);
+        assert_eq!(stream.requested_send_capacity, 2 * limit);
+    }
+    streams.recv_eof(true).unwrap();
+}
+
+#[test]
 fn rejected_full_try_returns_original_payload_without_dropping_it() {
     let (mut streams, mut send, probe, mut codec, _) = setup(65_535);
     complete(&mut streams, &mut codec).unwrap();

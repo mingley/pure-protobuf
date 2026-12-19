@@ -1167,6 +1167,8 @@ impl super::Channel {
 
     /// Set the HTTP/2 send buffer threshold in bytes for future streams.
     ///
+    /// Existing connections retain their queue limit. See
+    /// [`ChannelConfig::max_send_buffer_size`] for the effective cap.
     /// [`Self::stream_buffer_size`] reports the separate queue capacity in messages.
     #[must_use]
     pub fn max_send_buffer_size(self, bytes: usize) -> Self {

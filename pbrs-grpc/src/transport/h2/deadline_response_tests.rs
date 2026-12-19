@@ -542,15 +542,16 @@ async fn buffered_data_large_wait_wakes_once_on_one_byte_windows() {
         }
     }
 
-    let limit = u32::MAX as usize;
-    let mut peer = Peer::with_send_buffer(1, limit).await;
+    let limit = crate::bdp::MAX_WINDOW_SIZE as usize;
+    let mut peer = Peer::with_send_buffer(1, u32::MAX as usize).await;
     let (response, mut respond) = peer.open().await;
     let mut send = respond.send_response(headers(None), false).unwrap();
+    assert!(!bounded(send.wait_send_room(limit + 1)).await.unwrap());
     send.try_send_data(Bytes::from_static(b"abcde"), false)
         .unwrap()
         .unwrap();
-    // Check an otherwise overflowing queued + requested sum without
-    // allocating a multi-gigabyte payload. Room returns after three bytes.
+    // The effective limit is one maximum window. A write two bytes
+    // below that limit fits once three of the five queued bytes drain.
     let counter = Arc::new(Counter(AtomicU8::new(0)));
     let waker = Waker::from(Arc::clone(&counter));
     let mut body;

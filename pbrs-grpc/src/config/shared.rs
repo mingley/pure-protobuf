@@ -110,8 +110,9 @@ both! {
 
     /// Set the HTTP/2 send buffer cap per stream. Default 1 MiB.
     ///
-    /// Values above `u32::MAX` become `u32::MAX`. Writes wait when full. Account
-    /// for the number of active streams when budgeting process memory.
+    /// The configured value is capped at `u32::MAX`. The transport queues
+    /// at most `2^31 - 1` bytes per stream and splits larger writes. Writes
+    /// wait when full. Account for all active streams when budgeting memory.
     #[must_use]
     pub fn max_send_buffer_size(mut self, bytes: usize) -> Self {
         self.http2.max_send_buffer_size = bytes.min(u32::MAX as usize);
