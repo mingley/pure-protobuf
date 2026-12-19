@@ -2969,12 +2969,17 @@ fn file_name_matches(wanted: &str, file_name: &str) -> bool {
 
 fn parse_file_descriptor_set(bytes: &[u8]) -> Result<Vec<RawFile>, ParseError> {
     let mut files = Vec::new();
+    // Concatenated descriptor sets can include the same import more than
+    // once. Resolve its declarations once, as with embedded descriptors.
+    let mut seen = BTreeSet::new();
     let mut pos = 0;
     while pos < bytes.len() {
         let (n, w) = decode_tag(bytes, &mut pos)?;
         if n == 1 && w == WIRE_LEN {
             let payload = read_len_bytes(bytes, &mut pos)?;
-            files.push(parse_file(payload)?);
+            if seen.insert(payload) {
+                files.push(parse_file(payload)?);
+            }
         } else {
             wire::skip_field(bytes, &mut pos, w)?;
         }
@@ -4471,12 +4476,19 @@ fn resolve_pool(
                 } else {
                     ext.file_name.clone()
                 };
-                ext_index.insert(
-                    ext.full_ext_name.clone(),
-                    (extendee.clone(), fd.number, file),
-                );
+                let binding = (extendee, fd.number, file);
+                if ext_index
+                    .insert(ext.full_ext_name.clone(), binding)
+                    .is_some()
+                {
+                    return Err(ParseError::new("duplicate extension name"));
+                }
             }
-            desc.fields.insert(fd.number, fd);
+            // A conflicting extension must never change the wire type or
+            // UTF-8 policy of another extension or an ordinary field.
+            if desc.fields.insert(fd.number, fd).is_some() {
+                return Err(ParseError::new("duplicate extension number"));
+            }
         }
     }
     // A poolless reader follows the parent's shallow map-entry descriptor.
@@ -4654,6 +4666,7 @@ mod tests {
     )]
 
     use super::*;
+    use std::sync::LazyLock;
 
     #[cfg(feature = "rust-out-extensions")]
     #[test]
@@ -4697,6 +4710,111 @@ mod tests {
 
     fn msg_field(out: &mut Vec<u8>, number: u32, blob: &[u8]) {
         encode_len_field(out, number, blob);
+    }
+
+    // Two hosts with an ordinary bytes field and the same extension range.
+    static EXTENSION_HOSTS: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        let mut file = Vec::new();
+        str_field(&mut file, 1, "hosts.proto");
+        for name in ["A", "B"] {
+            let mut host = Vec::new();
+            str_field(&mut host, 1, name);
+            let mut field = Vec::new();
+            str_field(&mut field, 1, "id");
+            var_field(&mut field, 3, 1);
+            var_field(&mut field, 4, 1);
+            var_field(&mut field, 5, FieldType::Bytes as u64);
+            msg_field(&mut host, 2, &field);
+            msg_field(&mut host, 5, &[8, 100, 16, 110]); // [100, 110)
+            msg_field(&mut file, 4, &host);
+        }
+        file
+    });
+
+    fn check_extension_conflicts(
+        load: impl Fn(&[&'static [u8]]) -> Result<DescriptorPool, ParseError>,
+    ) {
+        // Independently generated files can disagree on the meaning of a tag.
+        static FILES: LazyLock<[Vec<u8>; 5]> = LazyLock::new(|| {
+            [
+                ("a.proto", ".A", "label", 100, FieldType::String),
+                ("b.proto", ".A", "raw", 100, FieldType::Bytes),
+                ("c.proto", ".B", "label", 101, FieldType::String),
+                ("d.proto", ".B", "data", 100, FieldType::Bytes),
+                ("e.proto", ".A", "shadow", 1, FieldType::String),
+            ]
+            .map(|(filename, host, name, tag, ty)| {
+                let mut field = Vec::new();
+                str_field(&mut field, 1, name);
+                str_field(&mut field, 2, host);
+                var_field(&mut field, 3, tag);
+                var_field(&mut field, 4, 1);
+                var_field(&mut field, 5, ty as u64);
+                let mut file = Vec::new();
+                str_field(&mut file, 1, filename);
+                str_field(&mut file, 2, "p");
+                str_field(&mut file, 3, "hosts.proto");
+                msg_field(&mut file, 7, &field);
+                str_field(&mut file, 12, "editions");
+                var_field(&mut file, 14, 1000);
+                file
+            })
+        });
+        let [label, raw, alias, data, shadow] = FILES.each_ref().map(Vec::as_slice);
+        let pool = load(&[label, data, label]).expect("repeated import and independent hosts");
+        let a = pool.get_message("A").expect("host A");
+        let b = pool.get_message("B").expect("host B");
+        let invalid = [0xa2, 6, 1, 0xff]; // tag 100
+        assert!(DynamicMessage::parse_with(a.clone(), &invalid).is_err());
+        assert!(DynamicMessage::parse_with(b, &invalid).is_ok());
+        assert!(DynamicMessage::parse_with(a, &[0xaa, 6, 1, 0xff]).is_ok()); // unknown 101
+        assert!(load(&[raw]).is_ok());
+        assert!(load(&[alias]).is_ok());
+        let accepted: Vec<_> = [
+            ("same tag", &[label, raw][..]),
+            ("same tag reversed", &[raw, label]),
+            ("same name", &[label, alias]),
+            ("same name reversed", &[alias, label]),
+            ("ordinary field", &[shadow]),
+        ]
+        .into_iter()
+        .filter_map(|(case, files)| load(files).is_ok().then_some(case))
+        .collect();
+        assert!(accepted.is_empty(), "accepted conflicts: {accepted:?}");
+    }
+
+    #[test]
+    fn descriptor_set_extension_conflicts() {
+        check_extension_conflicts(|files| {
+            let mut fds = Vec::new();
+            for file in files {
+                msg_field(&mut fds, 1, &EXTENSION_HOSTS);
+                msg_field(&mut fds, 1, file);
+            }
+            DescriptorPool::from_file_descriptor_set(&fds)
+        });
+    }
+
+    #[cfg(feature = "rust-out-extensions")]
+    #[test]
+    fn embedded_extension_conflicts() {
+        use crate::runtime::__unstable::DescriptorInfo;
+
+        static HOSTS: LazyLock<DescriptorInfo> = LazyLock::new(|| DescriptorInfo {
+            descriptor: &EXTENSION_HOSTS,
+            deps: &[],
+        });
+        static DEPS: LazyLock<[&DescriptorInfo; 1]> = LazyLock::new(|| [&HOSTS]);
+        check_extension_conflicts(|files| {
+            let roots: Vec<_> = files
+                .iter()
+                .map(|descriptor| DescriptorInfo {
+                    descriptor,
+                    deps: DEPS.as_slice(),
+                })
+                .collect();
+            DescriptorPool::from_rust_out(&roots.iter().collect::<Vec<_>>())
+        });
     }
 
     /// Minimal `FileDescriptorSet` with one file, one message, one enum, and
