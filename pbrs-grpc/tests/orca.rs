@@ -330,6 +330,69 @@ async fn oob_unimplemented_backends_stay_even() {
 }
 
 #[tokio::test]
+async fn cancelled_oob_retries_immediately_only_after_a_report() {
+    use pbrs_grpc::orca::{OpenRcaService, OpenRcaServiceServer, OrcaLoadReportRequest};
+    use pbrs_grpc::{StreamSender, Streaming};
+    use tokio::sync::mpsc;
+
+    struct Watch(mpsc::UnboundedSender<StreamSender<OrcaLoadReport>>);
+    impl OpenRcaService for Watch {
+        async fn stream_core_metrics(
+            &self,
+            _: Request<OrcaLoadReportRequest>,
+        ) -> Result<Response<Streaming<OrcaLoadReport>>, Status> {
+            let (tx, stream) = Streaming::channel(2);
+            self.0.send(tx).unwrap();
+            Ok(Response::new(stream))
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, mut opened) = mpsc::unbounded_channel();
+    let router = Router::new()
+        .add_service(GreeterServer::new(Tagged {
+            tag: "A",
+            unaries: Arc::default(),
+        }))
+        .add_service(OpenRcaServiceServer::new(Watch(tx)));
+    let _server = ServerGuard(tokio::spawn(async move {
+        router.serve_listener(listener).await.ok();
+    }));
+    let channel = wrr_channel(vec![addr], WRR_OOB_DOC, "cancelled.invalid").await;
+    let client = GreeterClient::new(channel);
+    assert_eq!(unary_tag(&client).await, "A:ada");
+    let first = tokio::time::timeout(Duration::from_secs(5), opened.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Keep the task runnable so Tokio cannot advance the retry clock.
+    tokio::time::pause();
+    first.send(OrcaLoadReport::new()).await.unwrap();
+    first.fail(Status::cancelled()).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while opened.is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected immediate retry"
+        );
+        tokio::task::yield_now().await;
+    }
+    let second = opened.try_recv().unwrap();
+
+    // A stream with no report must back off even with no more user RPCs.
+    tokio::time::resume();
+    let start = tokio::time::Instant::now();
+    second.fail(Status::cancelled()).await;
+    let _third = tokio::time::timeout(Duration::from_secs(5), opened.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(start.elapsed() >= Duration::from_millis(800));
+}
+
+#[tokio::test]
 async fn unimplemented_oob_stays_disabled_until_transport_replacement() {
     use pbrs_grpc::orca::{OpenRcaService, OpenRcaServiceServer, OrcaLoadReportRequest};
 

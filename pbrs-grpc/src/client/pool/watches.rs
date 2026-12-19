@@ -64,24 +64,39 @@ struct HealthWatch {
     frame: crate::wire::SegFrame,
     target: HealthTarget,
     stop: watch::Receiver<bool>,
-    backoff_rounds: u32,
+    empty_attempts: u32,
     reported: Option<HealthSignal>,
 }
 
-/// How one Watch call ended.
+/// A17 and A51 retry every status except UNIMPLEMENTED, including
+/// CANCELLED from the peer. Only local retirement ends a live watch.
 enum WatchEnd {
-    /// Backend has no health service: report healthy once, stop.
+    /// Backend does not implement the service on this transport.
     Disabled,
-    /// Subchannel drained or shut down: clear the record, stop.
+    /// The local connection or membership retired.
     Stopped,
-    /// Retryable end: report unhealthy, back off, retry.
+    /// The peer ended the stream.
     Retry,
+}
+
+/// Count consecutive attempts without a message. Any report resets
+/// the count to zero, so the next attempt starts immediately.
+async fn begin_watch_attempt(empty_attempts: &mut u32) {
+    if let Some(round) = empty_attempts.checked_sub(1) {
+        tokio::time::sleep(transient_backoff(round)).await;
+    }
+    *empty_attempts = empty_attempts.saturating_add(1);
 }
 
 impl HealthWatch {
     async fn run(mut self) {
         loop {
-            match self.once().await {
+            let result = tokio::select! {
+                biased;
+                _ = self.stop.changed() => WatchEnd::Stopped,
+                () = begin_watch_attempt(&mut self.empty_attempts) => self.once().await,
+            };
+            match result {
                 WatchEnd::Disabled => {
                     // A17: report once for this Watch, without recording the
                     // service name, peer status text or connection target.
@@ -110,15 +125,6 @@ impl HealthWatch {
                         return;
                     }
                     self.report(HealthSignal::Unhealthy).await;
-                    let delay = transient_backoff(self.backoff_rounds);
-                    self.backoff_rounds = self.backoff_rounds.saturating_add(1);
-                    tokio::select! {
-                        () = tokio::time::sleep(delay) => {}
-                        _ = self.stop.changed() => {
-                            self.target.gone(&self.stop).await;
-                            return;
-                        }
-                    }
                 }
             }
         }
@@ -167,7 +173,6 @@ impl HealthWatch {
         let response = match response {
             Ok(response) => response,
             Err(status) if disables_health_check(&status) => return WatchEnd::Disabled,
-            Err(status) if status.code() == Code::Cancelled => return WatchEnd::Stopped,
             Err(_) => return WatchEnd::Retry,
         };
         let mut stream = response.into_inner();
@@ -179,7 +184,7 @@ impl HealthWatch {
                     match message {
                         Ok(Some(body)) => {
                             // Any message resets the retry backoff.
-                            self.backoff_rounds = 0;
+                            self.empty_attempts = 0;
                             self.report(signal_for(body.status())).await;
                         }
                         // A clean end is unexpected (Watch is
@@ -187,9 +192,6 @@ impl HealthWatch {
                         Ok(None) => return WatchEnd::Retry,
                         Err(status) if disables_health_check(&status) => {
                             return WatchEnd::Disabled;
-                        }
-                        Err(status) if status.code() == Code::Cancelled => {
-                            return WatchEnd::Stopped;
                         }
                         Err(_) => return WatchEnd::Retry,
                     }
@@ -224,17 +226,7 @@ struct OobWatch {
     https: bool,
     wire: crate::config::Wire,
     frame: crate::wire::SegFrame,
-    backoff_rounds: u32,
-}
-
-/// How one OOB call ended.
-enum OobEnd {
-    /// Backend has no OOB service on this transport.
-    Disabled,
-    /// Subchannel drained or shut down: release the slot, stop.
-    Stopped,
-    /// Retryable end: back off, retry.
-    Retry,
+    empty_attempts: u32,
 }
 
 impl OobWatch {
@@ -251,21 +243,19 @@ impl OobWatch {
 
     async fn pump(&mut self, slot: &crate::lb::OobLease) {
         loop {
+            begin_watch_attempt(&mut self.empty_attempts).await;
             match self.once(slot).await {
-                OobEnd::Stopped => return,
-                OobEnd::Disabled => {
+                WatchEnd::Stopped => return,
+                WatchEnd::Disabled => {
                     slot.disable(self.generation);
                     return;
                 }
-                OobEnd::Retry => {}
+                WatchEnd::Retry => {}
             }
-            let delay = transient_backoff(self.backoff_rounds);
-            self.backoff_rounds = self.backoff_rounds.saturating_add(1);
-            tokio::time::sleep(delay).await;
         }
     }
 
-    async fn once(&mut self, slot: &crate::lb::OobLease) -> OobEnd {
+    async fn once(&mut self, slot: &crate::lb::OobLease) -> WatchEnd {
         let md = Metadata::new();
         let routing = crate::client::channel::DirectRouting {
             authority: &self.authority,
@@ -293,24 +283,22 @@ impl OobWatch {
         .await;
         let response = match response {
             Ok(response) => response,
-            Err(status) if status.code() == Code::Unimplemented => return OobEnd::Disabled,
-            Err(status) if status.code() == Code::Cancelled => return OobEnd::Stopped,
-            Err(_) => return OobEnd::Retry,
+            Err(status) if status.code() == Code::Unimplemented => return WatchEnd::Disabled,
+            Err(_) => return WatchEnd::Retry,
         };
         let mut stream = response.into_inner();
         loop {
             match stream.message().await {
                 Ok(Some(report)) => {
-                    self.backoff_rounds = 0;
+                    self.empty_attempts = 0;
                     if !slot.publish(&report).await {
-                        return OobEnd::Stopped;
+                        return WatchEnd::Stopped;
                     }
                 }
                 // A clean end is unexpected for a continuous stream.
-                Ok(None) => return OobEnd::Retry,
-                Err(status) if status.code() == Code::Unimplemented => return OobEnd::Disabled,
-                Err(status) if status.code() == Code::Cancelled => return OobEnd::Stopped,
-                Err(_) => return OobEnd::Retry,
+                Ok(None) => return WatchEnd::Retry,
+                Err(status) if status.code() == Code::Unimplemented => return WatchEnd::Disabled,
+                Err(_) => return WatchEnd::Retry,
             }
         }
     }
@@ -356,7 +344,7 @@ pub(super) fn spawn_oob_watch(
         https: inner.tls.is_some(),
         wire,
         frame,
-        backoff_rounds: 0,
+        empty_attempts: 0,
     };
     drop(tokio::spawn(pump.run(slot, stop)));
 }
@@ -477,7 +465,7 @@ pub(super) fn spawn_health_watch(
         frame,
         target,
         stop,
-        backoff_rounds: 0,
+        empty_attempts: 0,
         reported: None,
     };
     drop(tokio::spawn(watch.run()));

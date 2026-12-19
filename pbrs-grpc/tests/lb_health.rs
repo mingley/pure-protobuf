@@ -353,6 +353,42 @@ async fn pick_first_disables_unimplemented_watch_until_redial() {
 }
 
 #[tokio::test]
+async fn cancelled_watch_never_admits_an_unchecked_backend() {
+    use pbrs_grpc::health::{Health, HealthCheckRequest, HealthCheckResponse, HealthServer};
+
+    struct CancelledWatch;
+    impl Health for CancelledWatch {
+        async fn watch(
+            &self,
+            _: Request<HealthCheckRequest>,
+        ) -> Result<Response<pbrs_grpc::Streaming<HealthCheckResponse>>, Status> {
+            Err(Status::cancelled())
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let unaries = Arc::new(AtomicUsize::new(0));
+    let router = Router::new()
+        .add_service(GreeterServer::new(Tagged {
+            tag: "unchecked",
+            unaries: unaries.clone(),
+        }))
+        .add_service(HealthServer::new(CancelledWatch));
+    let _server = ServerGuard(tokio::spawn(async move {
+        router.serve_listener(listener).await.ok();
+    }));
+    let channel = health_channel(vec![addr], RR_HEALTH_DOC, "cancelled.invalid").await;
+    let client = GreeterClient::new(channel);
+    let error = client
+        .say_hello(Request::new(req("ada")))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), pbrs_grpc::Code::Unavailable);
+    assert_eq!(unaries.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn backend_without_health_service_stays_healthy() {
     // Exercise both ways of opting into Watch with one scoped subscriber.
     let errors = Arc::new(AtomicUsize::new(0));
