@@ -169,7 +169,10 @@ impl Attempt<'_> {
             send,
             rx,
             Some(pending),
-            self.cancel,
+            super::UploadSignals {
+                cancel: self.cancel,
+                deadline: self.deadline,
+            },
             self.wire,
             self.send_budget,
             self.tap,

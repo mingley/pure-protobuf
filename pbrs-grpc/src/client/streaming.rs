@@ -402,7 +402,10 @@ where
                 send.stream_mut(),
                 rx,
                 None,
-                &cancel_rx,
+                UploadSignals {
+                    cancel: &cancel_rx,
+                    deadline,
+                },
                 wire,
                 &budget,
                 tap,
@@ -561,7 +564,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
     send: &mut backend::SendStream,
     mut source: impl std::borrow::BorrowMut<Streaming<T>>,
     mut pending: Option<&mut Vec<crate::stream::Item<T>>>,
-    cancel_rx: &crate::rpc_cancel::RpcCancel,
+    signals: UploadSignals<'_>,
     wire: Wire,
     budget: &ByteBudgetTracker,
     tap: Option<&CallLogger>,
@@ -586,7 +589,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
             tokio::task::yield_now().await;
             remaining = OutBatch::BURST;
         }
-        if cancel_rx.is_cancelled() {
+        if signals.check().is_err() {
             return PumpEnd::cancel(send);
         }
         // A retry can leave a partial burst in the handoff. Finish it first.
@@ -595,6 +598,9 @@ async fn pump_outbound_budget<T: CodecMessage>(
             // including sends blocked on HTTP/2 flow control.
             let taken = rx.recv_many(&mut items, remaining).await;
             if taken == 0 {
+                if signals.check().is_err() {
+                    return PumpEnd::cancel(send);
+                }
                 return match half_close_upload(send, tap, closing) {
                     Ok(()) => PumpEnd::HalfClosed,
                     Err(_) => PumpEnd::Reset,
@@ -615,12 +621,13 @@ async fn pump_outbound_budget<T: CodecMessage>(
             // Validate before waiting on the last compressed frame. A sender
             // failure must not wait for the peer to grant more credit.
             while let Some(Ok(item)) = ready.items.as_slice().first() {
-                // Encoding runs application code and can itself cancel the call.
-                if cancel_rx.is_cancelled() {
+                // Length and payload callbacks can cancel the call or consume
+                // its remaining time without yielding to the outer select.
+                if signals.check().is_err() {
                     return PumpEnd::cancel(send);
                 }
                 let encoded_len = item.message.encoded_len();
-                if cancel_rx.is_cancelled() {
+                if signals.check().is_err() {
                     return PumpEnd::cancel(send);
                 }
                 let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
@@ -654,7 +661,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 // Flush between queued messages. If the last one fills the
                 // batch, the final flush below can also send END_STREAM.
                 if ready_messages > 1 && batch.is_full() {
-                    if cancel_rx.is_cancelled() {
+                    if signals.check().is_err() {
                         return PumpEnd::cancel(send);
                     }
                     if batch.flush(send, false).await.is_err() {
@@ -664,13 +671,15 @@ async fn pump_outbound_budget<T: CodecMessage>(
                     batch_permit = crate::limits::BytePermit::empty();
                 }
             }
+            // A queued failure belongs to the next item. Check the
+            // preceding successful encode before selecting that failure.
+            if signals.check().is_err() {
+                return PumpEnd::cancel(send);
+            }
             if let Some(Err(error)) = ready.items.next() {
                 return PumpEnd::Failed(upload_failure_status(*error, tap, true));
             }
             drop(ready);
-            if cancel_rx.is_cancelled() {
-                return PumpEnd::cancel(send);
-            }
             if remaining == 0 || batch.is_full() || rx.producer_finished() {
                 break;
             }
@@ -758,8 +767,8 @@ struct EncodedUpload {
     permit: BytePermit,
 }
 
-// A closed upload can finish in one poll. User codecs and logging callbacks
-// can cancel the call, or run past a deadline, without returning to select!.
+// Shared by closed, live and replayed uploads. The outer select only
+// observes cancellation and deadline changes between polls.
 struct UploadSignals<'a> {
     cancel: &'a crate::rpc_cancel::RpcCancel,
     deadline: Option<tokio::time::Instant>,
@@ -1372,7 +1381,10 @@ where
                                 send.stream_mut(),
                                 rx,
                                 None,
-                                &cancel_rx,
+                                UploadSignals {
+                                    cancel: &cancel_rx,
+                                    deadline,
+                                },
                                 wire,
                                 &budget,
                                 tap.as_ref(),
