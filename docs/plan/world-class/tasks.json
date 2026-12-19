@@ -1193,6 +1193,326 @@
  ],
  "tasks": [
   {
+   "id": "PK-14ad",
+   "title": "Test alternatives to repeated packed scalar allocation",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/wire.rs",
+    "src/packed.rs",
+    "src/runtime/",
+    "tests/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test alternatives to repeated packed scalar allocation.",
+   "accept": [
+    "Include short packed reads, shuffled and fixed distributions and shared buffers."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ac"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed",
+   "evidence": []
+  },
+  {
+   "id": "UK-13b",
+   "title": "Reduce storage costs of building editable messages",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "bench/kernel/tests/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reduce storage costs of building editable messages.",
+   "accept": [
+    "Check all ten mixed records against FASTTABLE, including clone and encode and retained memory."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-13a"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
+   "id": "UK-07al",
+   "title": "Avoid repeated dispatch in UTF-8 scans",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/string.rs",
+    "src/repeated.rs",
+    "src/runtime/layout/owned.rs",
+    "bench/kernel/tests/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Avoid repeated dispatch in UTF-8 scans.",
+   "accept": [
+    "Check labels and empty fields against short byte, parse, clone and encode controls."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07aj"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / scans",
+   "evidence": []
+  },
+  {
+   "id": "UK-12c",
+   "title": "Derive string extension registration for imported hosts",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/",
+    "tests/",
+    "scripts/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Derive string extension registration for imported hosts.",
+   "accept": [
+    "Use generated host identity. Check extension collisions and retain the unregistered control."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12b"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / extensions",
+   "evidence": []
+  },
+  {
+   "id": "CL-09r",
+   "title": "Identify active calls at the first missed scheduled offer",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "rpc-bench/",
+    "scripts/grpc-load-smoke.py",
+    "tests/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Identify active calls at the first missed scheduled offer.",
+   "accept": [
+    "Account for permit timing, first response and completion. Bound observer storage and separate traced measurements."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09q"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / admission",
+   "evidence": []
+  },
+  {
+   "id": "RX-10z",
+   "title": "Repeat the short upload comparison with fixed peers",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "README.md",
+    "docs/benchmarks/",
+    "docs/benchmarks.md",
+    "bench/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Repeat the short upload comparison with fixed peers.",
+   "accept": [
+    "Report paired CPU, rate changes, loss counts and timing limitations for each case."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10w"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
+   "id": "RX-10y",
+   "title": "Check stream lock contention on short uploads",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "pbrs-grpc/tests/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check stream lock contention on short uploads.",
+   "accept": [
+    "Change one endpoint at a time. Check lock handoff and longer streams."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10w"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / uploads",
+   "evidence": []
+  },
+  {
+   "id": "SV-09q",
+   "title": "Measure redundant polling after the final streaming reply",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/",
+    "pbrs-grpc/tests/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Measure redundant polling after the final streaming reply.",
+   "accept": [
+    "Cover terminal errors, resets, and late permits. Retain long stream and ping-pong controls."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09h"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / server",
+   "evidence": []
+  },
+  {
    "id": "PK-14ac",
    "title": "Shorten full reads of mixed-width packed integers",
    "lane": "PK",
