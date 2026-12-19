@@ -109,6 +109,30 @@ python3 bench/tables.py rpc "$run/eof/samples.csv" --blocks 6 --check-runs
 python3 "$data/report.py" "$data/eof.csv"
 ```
 
+### Live allocations
+
+The [owner test](held.py) holds the same batch through parsing and
+mutable access. Both builds first parse and serialize the fixtures.
+That warmup leaves a spare arena on the thread. The vector of owners
+is preallocated before the first sample. Each owner takes another
+64 bytes in the vector.
+
+[All 40 samples](held.csv) agreed across two process launches each.
+These are net live Rust heap bytes at [e5a0efe0](https://github.com/mingley/pure-protobuf/commit/e5a0efe0f3e77486c0b5c766d2d209f3beda98ac)
+and 94a5e8b8. Each of the five tiny messages gave the same result.
+Every delta returned to zero after dropping the messages. These
+measurements exclude allocator overhead, resident pages and C arenas.
+
+| Fixture | One parsed | One mutable | 128 parsed | 128 mutable |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny, each | 0 | 0 | 0 | 36,576 |
+| GoogleMessage1 proto2 | 528 | 1,776 | 67,584 | 263,904 |
+| GoogleMessage1 proto3 | 512 | 1,760 | 65,536 | 261,856 |
+| GoogleMessage2 | 928 | 4,344 | 118,784 | 592,608 |
+| gRPC request | 176 | 1,551 | 22,528 | 235,104 |
+| gRPC response | 120 | 216 | 15,360 | 64,224 |
+
+
 ## Waking the HTTP/2 driver
 
 The connection waker can run code that acquires the stream and send
