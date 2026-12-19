@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "UK-12g",
+   "title": "Validate verified string extension tags against host ranges before registration",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "src/codegen/rust_out_extensions.rs",
+    "src/runtime/extension.rs",
+    "tests/rust_out_conformance/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Validate verified string extension tags against host ranges before registration.",
+   "accept": [
+    "Check both descriptor sources before writing or registering any entries. Exercise exclusive range ends and gaps, illegal numbers, non-verifying fields and unknown bytes. Preserve manual registration."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12f"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / extensions4",
+   "evidence": []
+  },
+  {
    "id": "UK-07as",
    "title": "Borrow small verified repeated strings during materialization",
    "lane": "UK",
