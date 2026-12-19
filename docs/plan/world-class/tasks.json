@@ -1193,6 +1193,45 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ac",
+   "title": "Separate client CPU variation from revision effects on unchanged endpoints",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "scripts/grpc-load-smoke.py",
+    "tests/test_grpc_load_smoke.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate client CPU variation from revision effects on unchanged endpoints.",
+   "accept": [
+    "Record voluntary and involuntary switches, client user and system CPU, throttling, successful calls and rates. Repeat both original clients against a fixed native server with identical-binary controls. Compare unary, short uploads and pipelined traffic. Explain losses, control noise and remaining attribution."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10z"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "QG-12a",
    "title": "Reconcile retry and serving checks with documented behavior",
    "lane": "QG",
