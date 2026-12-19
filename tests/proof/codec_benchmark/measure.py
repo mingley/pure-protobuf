@@ -29,6 +29,13 @@ PACKED_CASES = {
     **{f"packed_{kind}_{n}": 50_000 if n == 256 else 100_000
        for kind in ("int32", "uint32", "bool") for n in (1, 8, 256)},
 }
+SHUFFLED_CASES = {
+    f"shuffled_{kind}_{n}": 49_152 if n == 256 else 98_304
+    for kind, sizes in [
+        ("int32", (8, 16, 256)), ("uint32", (8, 16, 256)),
+        ("wide", (8, 256)), ("uint64", (256,)), ("sint32", (256,)), ("sint64", (256,)),
+    ] for n in sizes
+}
 SHORT_CASES = {
     **CASES,
     **{f"name_{n}": 100_000 for n in (3, 23, 24, 26, 27, 30, 31, 80)},
@@ -86,6 +93,10 @@ def main():
         help="compare packed integers and bools at different lengths, including parse plus re-encode",
     )
     suite.add_argument(
+        "--shuffled", action="store_const", dest="cases", const=SHUFFLED_CASES,
+        help="cycle through 128 permutations of each packed integer input",
+    )
+    suite.add_argument(
         "--short", action="store_const", dest="cases", const=SHORT_CASES,
         help="compare small strings, bytes and nested messages alongside the larger controls",
     )
@@ -99,6 +110,7 @@ def main():
     parser.add_argument("--seed", type=int, default=271027)
     args = parser.parse_args()
     cases = args.cases or CASES
+    inputs = 128 if cases is SHUFFLED_CASES else 1
     ops = (*OPS, "round_trip") if args.cases else OPS
     if args.pairs < 5 or args.samples < 1:
         parser.error("at least five pairs and one sample are required")
@@ -120,6 +132,7 @@ def main():
         "pairs": args.pairs,
         "samples_per_process": args.samples,
         "cases": cases,
+        "inputs_per_case": inputs,
         "operations": list(ops),
         "cpu": core,
         "allowed_cpus_before_pin": allowed,
@@ -166,6 +179,9 @@ def main():
                 raise RuntimeError(f"probe failed: {command}: {proc.stderr}")
             value = json.loads(proc.stdout)
             assert value["semantic_prechecks"] and not value["allocation_instrumentation"]
+            assert value.get("input_count", 1) == inputs
+            assert len(value["samples"]) == args.samples
+            assert all(s["iterations"] == cases[entry["case"]] for s in value["samples"])
             fingerprint = (value["wire_bytes"], value["wire_fnv1a64"], value["checksum"])
             assert fixtures.setdefault(entry["case"], fingerprint) == fingerprint
             record["result"] = value
@@ -177,11 +193,14 @@ def main():
     for case in cases:
         for op in ops:
             for backend, (codec, _, binary) in builds.items():
-                command = [str(binary), case, codec, op, "1000", "1"]
+                iterations = 1024 if cases is SHUFFLED_CASES else 1000
+                command = [str(binary), case, codec, op, str(iterations), "1"]
                 proc = run_binary(command)
                 assert proc.returncode == 0, (command, proc.stderr)
                 result = json.loads(proc.stdout)
                 assert result["semantic_prechecks"] and result["allocation_instrumentation"]
+                assert result.get("input_count", 1) == inputs
+                assert len(result["samples"]) == 1 and result["samples"][0]["iterations"] == iterations
                 assert fixtures[case] == (result["wire_bytes"], result["wire_fnv1a64"], result["checksum"])
                 allocation_records.append({"case": case, "operation": op, "backend": backend, "command": command, "returncode": proc.returncode, "result": result})
     (args.output / "allocations.json").write_text(json.dumps(allocation_records, indent=2) + "\n")

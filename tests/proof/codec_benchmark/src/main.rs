@@ -213,6 +213,16 @@ fn packed_values<T: Copy>(case: &str, block: [T; 8]) -> Vec<T> {
         .collect()
 }
 
+// Deterministic Fisher–Yates shuffles retain the original width histogram.
+fn shuffle<T>(values: &mut [T], state: &mut u64) {
+    for i in (1..values.len()).rev() {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        values.swap(i, (*state % (i as u64 + 1)) as usize);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     assert_eq!(args.len(), 6, "CASE BACKEND OP ITERATIONS SAMPLES");
@@ -229,8 +239,33 @@ fn main() {
     ));
     macro_rules! measure {
         ($p:ty, $r:ty, $fixture:expr, $tp:expr, $tr:expr) => {
-            run::<$p, $r, _, _>(case, backend, op, iters, samples, $fixture, $tp, $tr)
+            run::<$p, $r, _, _, 0>(case, backend, op, iters, samples, $fixture, $tp, $tr, [])
         };
+    }
+    macro_rules! packed {
+        ($p:ty, $r:ty, $fixture:expr, $tp:expr, $tr:expr) => {{
+            let reference = $fixture;
+            if case.starts_with("shuffled_") {
+                let mut seed = 0x6a09_e667_f3bc_c909;
+                let inputs = std::array::from_fn(|_| {
+                    let mut fixture = reference.clone();
+                    shuffle(&mut fixture.values, &mut seed);
+                    let wire = fixture.encode_to_vec();
+                    let native = <$p>::parse(&wire).unwrap();
+                    let peer = <$r>::decode(wire.as_slice()).unwrap();
+                    assert_eq!(native.serialize().unwrap(), wire);
+                    assert_eq!(peer.encode_to_vec(), wire);
+                    assert!(native.values().iter().eq(fixture.values.iter().copied()));
+                    assert_eq!(peer, fixture);
+                    wire
+                });
+                run::<$p, $r, _, _, 128>(
+                    case, backend, op, iters, samples, reference, $tp, $tr, inputs,
+                )
+            } else {
+                measure!($p, $r, reference, $tp, $tr)
+            }
+        }};
     }
     match case.as_str() {
         "empty" => measure!(p::Empty, r::Empty, r::Empty {}, |_| 0, |_| 0),
@@ -293,7 +328,7 @@ fn main() {
             |m: &p::Ids| m.ids().iter().map(|v| v as u64).sum(),
             |m: &r::Ids| m.ids.iter().map(|&v| v as u64).sum()
         ),
-        "packed_uint64_256" => measure!(
+        "packed_uint64_256" | "shuffled_uint64_256" => packed!(
             p::packed::Counters,
             r::packed::Counters,
             r::packed::Counters {
@@ -302,7 +337,19 @@ fn main() {
             |m: &p::packed::Counters| m.values().iter().sum(),
             |m: &r::packed::Counters| m.values.iter().sum()
         ),
-        "packed_sint32_256" => measure!(
+        "shuffled_wide_8" | "shuffled_wide_256" => packed!(
+            p::packed::Counters,
+            r::packed::Counters,
+            r::packed::Counters {
+                values: packed_values(
+                    case,
+                    [1, 128, 1 << 14, 1 << 28, 1 << 35, 1 << 42, 1 << 49, 1 << 56]
+                )
+            },
+            |m: &p::packed::Counters| m.values().iter().sum(),
+            |m: &r::packed::Counters| m.values.iter().sum()
+        ),
+        "packed_sint32_256" | "shuffled_sint32_256" => packed!(
             p::packed::Deltas32,
             r::packed::Deltas32,
             r::packed::Deltas32 {
@@ -311,7 +358,7 @@ fn main() {
             |m: &p::packed::Deltas32| m.values().iter().sum::<i32>() as u64,
             |m: &r::packed::Deltas32| m.values.iter().sum::<i32>() as u64
         ),
-        "packed_sint64_256" => measure!(
+        "packed_sint64_256" | "shuffled_sint64_256" => packed!(
             p::packed::Deltas64,
             r::packed::Deltas64,
             r::packed::Deltas64 {
@@ -320,7 +367,8 @@ fn main() {
             |m: &p::packed::Deltas64| m.values().iter().sum::<i64>() as u64,
             |m: &r::packed::Deltas64| m.values.iter().sum::<i64>() as u64
         ),
-        "packed_int32_1" | "packed_int32_8" | "packed_int32_256" => measure!(
+        "packed_int32_1" | "packed_int32_8" | "packed_int32_256" | "shuffled_int32_8"
+        | "shuffled_int32_16" | "shuffled_int32_256" => packed!(
             p::packed::Signed32,
             r::packed::Signed32,
             r::packed::Signed32 {
@@ -329,7 +377,12 @@ fn main() {
             |m: &p::packed::Signed32| m.values().iter().map(i64::from).sum::<i64>() as u64,
             |m: &r::packed::Signed32| m.values.iter().copied().map(i64::from).sum::<i64>() as u64
         ),
-        "packed_uint32_1" | "packed_uint32_8" | "packed_uint32_256" => measure!(
+        "packed_uint32_1"
+        | "packed_uint32_8"
+        | "packed_uint32_256"
+        | "shuffled_uint32_8"
+        | "shuffled_uint32_16"
+        | "shuffled_uint32_256" => packed!(
             p::packed::Counters32,
             r::packed::Counters32,
             r::packed::Counters32 {
@@ -425,7 +478,7 @@ fn main() {
         _ => panic!("unknown case {case}"),
     }
 }
-fn run<P, R, TP, TR>(
+fn run<P, R, TP, TR, const N: usize>(
     case: &str,
     backend: &str,
     op: &str,
@@ -434,6 +487,7 @@ fn run<P, R, TP, TR>(
     reference: R,
     tp: TP,
     tr: TR,
+    inputs: [Vec<u8>; N],
 ) where
     P: Parse + Serialize,
     R: Message + Default + PartialEq + std::fmt::Debug,
@@ -460,7 +514,13 @@ fn run<P, R, TP, TR>(
     );
     let checksum = tp(&p);
     assert_eq!(checksum, tr(&r), "byte-exhaustive populated-field checksum");
-    let execute = || {
+    // N is constant. Fixed fixtures have no input selection in the timed loop.
+    let execute = |index: u64| {
+        let wire = if N == 0 {
+            &wire
+        } else {
+            &inputs[index as usize % N]
+        };
         if backend == "pbrs" {
             let m = P::parse(black_box(wire.as_slice())).unwrap();
             if op == "read_all" {
@@ -479,8 +539,8 @@ fn run<P, R, TP, TR>(
             black_box(m);
         }
     };
-    for _ in 0..(iters / 10).max(1) {
-        execute();
+    for index in 0..(iters / 10).max(1) {
+        execute(index);
     }
     let mut results = Vec::with_capacity(samples);
     for _ in 0..samples {
@@ -488,8 +548,8 @@ fn run<P, R, TP, TR>(
         count::start();
         let cpu_start = cpu_ns();
         let wall_start = std::time::Instant::now();
-        for _ in 0..iters {
-            execute();
+        for index in 0..iters {
+            execute(index);
         }
         let wall_ns = wall_start.elapsed().as_nanos();
         let cpu_elapsed = cpu_ns() - cpu_start;
@@ -502,11 +562,17 @@ fn run<P, R, TP, TR>(
             "allocation_calls": allocations, "requested_bytes": requested_bytes}),
         );
     }
+    assert!(inputs.iter().all(|input| input.len() == wire.len()));
+    let digest = if N == 0 {
+        hash(&wire)
+    } else {
+        hash(&inputs.concat())
+    };
     println!(
         "{}",
         serde_json::json!({"schema": "codec-proof/1", "case": case, "backend": backend,
         "operation": op, "input": "borrowed byte slice, each result owned and dropped", "wire_bytes": wire.len(),
-        "wire_fnv1a64": hash(&wire), "checksum": checksum, "semantic_prechecks": true,
+        "wire_fnv1a64": digest, "input_count": N.max(1), "checksum": checksum, "semantic_prechecks": true,
         "message_storage": if cfg!(feature = "owned-messages") { "owned" } else { "lazy" },
         "allocation_instrumentation": cfg!(feature = "allocations"), "samples": results})
     );
