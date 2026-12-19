@@ -175,6 +175,13 @@ reported a test-only warning about a no-op waker. At 56993b3e the test
 counts wakes and verifies single delivery. All 1,094 library tests and
 strict all-feature Clippy for the library and tests passed.
 
+At [a15805d2](https://github.com/mingley/pure-protobuf/commit/a15805d2709e9b12c51eb2d12f354a8d02e2d813)
+the same 27 binaries passed 1,526 tests. The two campaign tests still
+require separate drivers. [All 180 results](candidate-interop.csv) and
+both retry counts matched. Another 458 tests covered pbrs, repeated
+storage and the Google-compatible kernel with `rust-out-extensions`.
+Strict Clippy passed for both libraries and all gRPC tests.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
   --test regress_metadata --test interop_assertions --test server_stream_reset \

@@ -70,7 +70,7 @@ See exclusions below.
 
 ### gRPC interoperability
 
-The [native endpoints](https://github.com/mingley/pure-protobuf/commit/445189af47e142f94c22d4ab99df0e0ca28bec60)
+The [native endpoints](https://github.com/mingley/pure-protobuf/commit/a15805d2709e9b12c51eb2d12f354a8d02e2d813)
 passed 18 native and 28 cross-language cases on each of plaintext and TLS
 with the [pinned Go peer](../tests/interop/README.md). Eight compression
 cases were unsupported with Go in each matrix. Compression ran between
@@ -81,7 +81,7 @@ completed seven calls in nine attempts with each client on Go 1.25.3.
 The [Tonic 0.14.6 matrix](../scripts/grpc-interop-tonic.sh) passed 54 cases
 over plaintext with Prost and pbrs messages. The 18 unsupported cases cover
 per-message compression and midstream cancellation initiated by a Tonic
-client. [All 180 outcomes](evidence/scheduling-20261219/current-interop.csv) use debug
+client. [All 180 outcomes](evidence/scheduling-20261219/candidate-interop.csv) use debug
 native endpoints against the pinned Go and release Tonic peers. These
 runs measured compatibility only.
 
