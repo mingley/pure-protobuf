@@ -45,10 +45,10 @@ package and protocol checks. [Release workflow](RELEASE.md)
 ### Protobuf compatibility
 
 On December 19, 2026 Google's v35.1 runner tested schemas through Edition 2023
-with the [native runtime](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
-and the [Google kernel](https://github.com/mingley/pure-protobuf/commit/8f51a5d4c3ad061fe711199973c7bf81b60507b6)
-at the linked revisions. Both binary-only profiles skip JSON and text
-and fail the complete-suite check.
+at [8d143e42](https://github.com/mingley/pure-protobuf/commit/8d143e42eecc06889c7a6dbcf983b0f4760135c4).
+All three binary-only profiles skip JSON and text and fail the complete-suite
+check. The [cross-crate test](evidence/upload-20261219/imported.sh) also
+checks that a registration affects only its generated host type.
 
 The [extension comparisons](evidence/kernel-rpc-20261219/extensions/results.csv)
 also cover 54 JSON and text cases checked against Google C++. These
@@ -56,10 +56,11 @@ use known descriptors. Unregistered wire extensions remain unknown fields.
 
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
-| [Native pbrs](evidence/kernel-rpc-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
-| [Google Rust, binary only](evidence/kernel-rpc-20261219/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
-| [Google Rust, registered string extensions](evidence/kernel-rpc-20261219/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
-| [Google Rust, formats adapter](evidence/kernel-rpc-20261219/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
+| [Native pbrs](evidence/upload-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
+| [Google Rust, binary only](evidence/upload-20261219/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
+| [Google Rust, registered string extensions](evidence/upload-20261219/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| [Google Rust, embedded descriptors](evidence/upload-20261219/rust-out-embedded.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| [Google Rust, formats adapter](evidence/upload-20261219/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
 
 The [shared consumer suite](codegen-compatibility.md#local-execution)
 covers 239 tests across 21 upstream suites and 15 local recursion tests.
