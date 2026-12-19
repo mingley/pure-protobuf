@@ -656,23 +656,6 @@ where
             i += singles;
             continue;
         }
-        // With no adjacent continuations every complete value has one
-        // or two bytes. Use the distance between its first and last
-        // bytes (zero or one) to select the second group of seven bits.
-        // An unfinished value at byte 15 stays in the next window.
-        if mask & (mask >> 1) == 0 {
-            let mut ends = !mask;
-            let mut start = 0usize;
-            while ends != 0 {
-                let end = ends.trailing_zeros() as usize;
-                let high = u64::from(chunk[end]) * (end - start) as u64;
-                out.push(conv(u64::from(chunk[start] & 0x7f) | (high << 7)));
-                start = end + 1;
-                ends &= ends - 1;
-            }
-            i += start;
-            continue;
-        }
         // Skip group dispatch unless every common bit continues.
         // Three- and five-byte groups leave the last byte unused.
         const THREE: u16 = 0x36db;
@@ -701,6 +684,22 @@ where
         let runs = pairs & (pairs >> 2) & (ends >> 4);
         if runs != 0 {
             ends &= (2u16 << runs.trailing_zeros()) - 1;
+        }
+        // With no adjacent continuations every complete value has one
+        // or two bytes. Use the distance between its first and last
+        // bytes (zero or one) to select the second group of seven bits.
+        // An unfinished value at byte 15 stays in the next window.
+        if mask & (mask >> 1) == 0 {
+            let mut start = 0usize;
+            while ends != 0 {
+                let end = ends.trailing_zeros() as usize;
+                let high = u64::from(chunk[end]) * (end - start) as u64;
+                out.push(conv(u64::from(chunk[start] & 0x7f) | (high << 7)));
+                start = end + 1;
+                ends &= ends - 1;
+            }
+            i += start;
+            continue;
         }
         let mut start = 0usize;
         while ends != 0 {
@@ -2247,6 +2246,48 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn mixed_varints_stop_at_invalid_values_and_keep_long_single_byte_runs() {
+        let mut bytes = [0u8; 18];
+        bytes[..2].copy_from_slice(&[0x80, 1]);
+        let mut values = vec![42];
+        // Leave all 16 singletons for the bulk append instead of growing
+        // the output one item at a time and leaving a scalar tail.
+        assert_eq!(
+            bulk_decode_varints(&bytes, 0, &mut values, |v| v).unwrap(),
+            bytes.len()
+        );
+        assert_eq!(&values[..2], &[42, 128]);
+        assert_eq!(&values[2..], &[0; 16]);
+
+        use crate::packed::{PackedCodec, VarintU64};
+        let mut malformed = vec![0x80, 1];
+        malformed.extend([0; 13]);
+        malformed.extend([0x80; 9]);
+        malformed.push(2);
+        let mut prefix = vec![42];
+        assert!(VarintU64::decode(&malformed, &mut prefix).is_err());
+        assert_eq!(prefix, values[..15]);
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn mixed_varint_windows_match_the_reference_for_every_short_width_mask() {
+        for mask in 0..=u16::MAX {
+            if mask & (mask >> 1) != 0 {
+                continue;
+            }
+            let mut bytes = [0u8; 18];
+            for (i, byte) in bytes[1..17].iter_mut().enumerate() {
+                *byte = ((i * 31) as u8 & 127) | (((mask >> i) as u8 & 1) << 7);
+            }
+            // Try an unterminated final value and its completed form.
+            check_one_varint_input(&bytes[1..17]);
+            bytes[17] = 127;
+            check_one_varint_input(&bytes[1..]);
         }
     }
 
