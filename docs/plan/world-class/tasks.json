@@ -1193,6 +1193,46 @@
  ],
  "tasks": [
   {
+   "id": "UK-07ap",
+   "title": "Drop a panicking byte owner before returning an owned copy",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/string.rs",
+    "src/runtime/layout/tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Drop a panicking byte owner before returning an owned copy.",
+   "accept": [
+    "Prove the allocation leak on an unmodified baseline with Miri and repeat on the fix. Preserve the original panic, retained aliases, plain bytes, inline and empty values, and compare the successful copy path."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ao"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / mutable",
+   "evidence": []
+  },
+  {
    "id": "CL-09t",
    "title": "Reduce direct connection pool selection overhead",
    "lane": "CL",
