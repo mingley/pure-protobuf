@@ -158,3 +158,32 @@ python3 bench/tables.py kernel "$data/kernel-first.csv.gz" --cases
 python3 "$data/report.py" "$data/wake.csv"
 bash "$data/imported.sh"
 ```
+
+## Active calls when the first offer fails
+
+At 6,500 offers/s the [client](https://github.com/mingley/pure-protobuf/commit/8d143e42eecc06889c7a6dbcf983b0f4760135c4)
+traced six blocks against a fixed 94a5e8b8 server. Each trial offered
+10,240 requests for four replies, with 128 available permits. All
+endpoints used Prost. The tracer records the first 32 offers and
+[every rejection](admission.csv). At the first rejection in each run,
+it follows all [128 permit holders](holders.csv) through release.
+
+| Client → server | Rejected | Runs with a rejection | Before task start | Started, no first reply | After first reply |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pbrs → pbrs | 402 | 1/6 | 128 | 0 | 0 |
+| pbrs → Tonic | 1,449 | 5/6 | 330 | 310 | 0 |
+| Tonic → pbrs | 369 | 1/6 | 4 | 124 | 0 |
+| Tonic → Tonic | 1,578 | 3/6 | 92 | 292 | 0 |
+| pbrs → Tonic, 10 ms gaps | 4,462 | 1/1 | 0 | 0 | 128 |
+| Tonic → Tonic, 10 ms gaps | 4,546 | 1/1 | 0 | 0 | 128 |
+
+The last three columns count permit holders once per affected run.
+No holder finished before the failed check or changed stages during
+that check. Starting a task precedes polling its RPC future. The trace
+does not identify whether a call had sent its request yet.
+
+The four ordinary pairings lost 3,798 of 245,760 offers. Even the
+scheduler with an immediately ready task lost 1,374 of 61,440. All 256
+holders in the deliberately delayed controls had seen a reply. Tracing
+adds synchronization, so use these timelines only for diagnosis. See
+[the replay](../../benchmarks/running.md#grpc) for the untraced controls.
