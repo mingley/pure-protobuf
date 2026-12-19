@@ -35,6 +35,8 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--server", type=Path, help="hold this server binary fixed")
+    parser.add_argument("--trace-overflow", action="store_true",
+                        help="retain active calls at the first rejected offer")
     parser.add_argument("--cpus", nargs=2, default=["1,2", "3,4"])
     parser.add_argument("--blocks", type=int, default=2, choices=(2, 4, 6))
     args = parser.parse_args()
@@ -42,7 +44,8 @@ def main():
     binary, server = args.binary.resolve(strict=True), (args.server or args.binary).resolve(strict=True)
     out = args.output.resolve()
     out.mkdir(parents=True)
-    options = SimpleNamespace(binary=flagged(out / "trace", binary, "--trace-offers=32"),
+    flags = "--trace-offers=32" + (" --trace-overflow" if args.trace_overflow else "")
+    options = SimpleNamespace(binary=flagged(out / "trace", binary, flags),
                               rpc_count=COUNT, duration=60, allocation_counts=False)
     slow = flagged(out / "slow", server, "--reply-gap-ms=10")
     peers = ("native", "tonic")
