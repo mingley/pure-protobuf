@@ -25,15 +25,21 @@ struct Refill {
     tx: Option<StreamSender<Self>>,
     count: Arc<AtomicUsize>,
     cancel: Arc<OnceLock<CallHandle>>,
+    cancel_in_len: bool,
 }
 
 impl CodecMessage for Refill {
     fn encoded_len(&self) -> usize {
+        if self.cancel_in_len {
+            if let Some(handle) = self.cancel.get() {
+                handle.cancel();
+            }
+        }
         0
     }
     fn encode_payload<W: pbrs::WireOut>(&self, _: &mut W) -> Result<(), Status> {
         let done = self.count.fetch_add(1, Ordering::Relaxed) + 1;
-        if done == 1 {
+        if done == 1 && !self.cancel_in_len {
             if let Some(handle) = self.cancel.get() {
                 handle.cancel();
             }
@@ -56,7 +62,7 @@ impl CodecMessage for Refill {
     }
 }
 
-async fn probe(direct: bool, cancel_on_first: bool) {
+async fn connect() -> (Channel, tokio::task::JoinHandle<()>) {
     let (client, server) = tokio::io::duplex(64 * 1024);
     let driver = tokio::spawn(async move {
         let mut conn = h2::server::handshake(server).await.expect("handshake");
@@ -67,12 +73,18 @@ async fn probe(direct: bool, cancel_on_first: bool) {
     let channel = Channel::from_io(client, "localhost")
         .await
         .expect("channel");
+    (channel, driver)
+}
+
+async fn probe(direct: bool, cancel_on_first: bool) {
+    let (channel, driver) = connect().await;
     let count = Arc::new(AtomicUsize::new(0));
     let cancel = Arc::new(OnceLock::new());
     let mut msg = Refill {
         tx: None,
         count: count.clone(),
         cancel: cancel.clone(),
+        cancel_in_len: false,
     };
     let path = "/helloworld.Greeter/ClientHello";
     let call = if direct {
@@ -133,5 +145,74 @@ async fn cancellation_stops_encoding_even_with_ready_input() {
         tokio::time::timeout(Duration::from_secs(5), probe(direct, true))
             .await
             .expect("cancelled upload should stop");
+    }
+}
+
+async fn preclosed_cancel(bidi: bool, retry: bool, cancel_in_len: bool) {
+    let (channel, driver) = connect().await;
+    let channel = channel.stream_buffer(4).byte_budget(64);
+    let channel = if retry {
+        channel
+            .service_config(
+                r#"{"methodConfig":[{
+                    "name":[{"service":"helloworld.Greeter"}],
+                    "retryPolicy":{"maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
+                    "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}]}"#,
+            )
+            .expect("upload retry policy")
+    } else {
+        channel
+    };
+    let count = Arc::new(AtomicUsize::new(0));
+    let cancel = Arc::new(OnceLock::new());
+    let msg = Refill {
+        tx: None,
+        count: count.clone(),
+        cancel: cancel.clone(),
+        cancel_in_len,
+    };
+    let close = |tx: StreamSender<Refill>, handle| async move {
+        for _ in 0..4 {
+            tx.send(msg.clone()).await.expect("queue request");
+        }
+        tx.close();
+        assert!(cancel.set(handle).is_ok());
+    };
+    let status = if bidi {
+        let (tx, call) =
+            channel.bidi::<Refill, HelloReply>("/helloworld.Greeter/StreamHello", Request::new(()));
+        close(tx, call.handle()).await;
+        call.await.expect_err("cancelled bidi upload")
+    } else {
+        let (tx, call) = channel.client_streaming::<Refill, HelloReply>(
+            "/helloworld.Greeter/ClientHello",
+            Request::new(()),
+        );
+        close(tx, call.handle()).await;
+        call.await.expect_err("cancelled client upload")
+    };
+    driver.abort();
+    assert_eq!(status.code(), Code::Cancelled);
+    assert_eq!(channel.byte_budget_allocated(), 0);
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        usize::from(!cancel_in_len),
+        "bidi={bidi}, retry={retry}, cancel_in_len={cancel_in_len}"
+    );
+}
+
+#[tokio::test]
+async fn preclosed_upload_stops_at_the_cancelling_encoder() {
+    for bidi in [false, true] {
+        for retry in [false, true] {
+            for cancel_in_len in [false, true] {
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    preclosed_cancel(bidi, retry, cancel_in_len),
+                )
+                .await
+                .expect("cancelled upload should stop");
+            }
+        }
     }
 }

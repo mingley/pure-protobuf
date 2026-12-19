@@ -237,7 +237,12 @@ impl Attempt<'_> {
         let mut permit = BytePermit::empty();
         let mut queued = Vec::new();
         let mut queued_bytes = 0usize;
+        let signals = super::UploadSignals {
+            cancel: self.cancel,
+            deadline: self.deadline,
+        };
         loop {
+            signals.check()?;
             let (frame, last) = if let Some(sending) = frames.as_mut() {
                 let Some(stored) = sending.next() else {
                     break;
@@ -249,11 +254,13 @@ impl Attempt<'_> {
                 let Some(item) = original.next() else { break };
                 let item = item.map_err(|error| upload_failure_status(*error, self.tap, false))?;
                 let len = item.message.encoded_len();
+                signals.check()?;
                 let charge = checked_budget_frame_len(len, self.wire.limits)?;
                 self.send_budget.acquire_into(&mut permit, charge)?;
                 batch
                     .encode_ready_with_len(item, len, 1)
                     .map_err(Status::into_application_error)?;
+                signals.check()?;
                 let frame = batch
                     .take_frame()
                     .ok_or_else(|| Status::internal("missing upload frame"))?;
@@ -286,6 +293,7 @@ impl Attempt<'_> {
                     && queued_bytes >= crate::wire::encode::STREAM_BATCH_BYTES)
             {
                 for frame in queued.drain(..) {
+                    signals.check()?;
                     if let Err(status) =
                         crate::wire::send::send_frame(send, frame, false, self.wire.send_buffer)
                             .await

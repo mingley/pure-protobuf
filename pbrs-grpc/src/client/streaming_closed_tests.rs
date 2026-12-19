@@ -1,7 +1,8 @@
 //! Unit coverage for closed producer transport failures and budget ownership.
 
 use super::{
-    ClosedUpload, closed_upload_transport_failure, prefer_closed_deadline, write_closed_upload,
+    ClosedUpload, UploadSignals, closed_upload_transport_failure, prefer_closed_deadline,
+    write_closed_upload,
 };
 use crate::config::Wire;
 use crate::hello::HelloRequest;
@@ -48,8 +49,18 @@ async fn closed_upload_checks_the_call_limit_after_validation() {
             .expect("client handshake");
         let (_response, mut send) = open_upload(&mut sender);
         let budget = ByteBudgetTracker::with_limit(5);
-        let result =
-            write_closed_upload(&mut send, items, upload_wire(limit), &budget, &None, None);
+        let result = write_closed_upload(
+            &mut send,
+            items,
+            upload_wire(limit),
+            &budget,
+            &None,
+            None,
+            UploadSignals {
+                cancel: &RpcCancel::new(),
+                deadline: None,
+            },
+        );
         match expected {
             Some(code) => assert!(matches!(result, Err(status) if status.code() == code)),
             None => assert!(matches!(result, Ok(ClosedUpload::Sent))),
@@ -85,9 +96,18 @@ async fn closed_upload_keeps_the_oversized_segment_and_suffix_until_half_close()
         expected.extend_from_slice(&[0; 5]);
         let items = vec![Ok(Framed::new(first)), Ok(Framed::new(Payload::new()))];
         let budget = ByteBudgetTracker::with_limit(expected.len());
-        let Ok(ClosedUpload::Rest(rest)) =
-            write_closed_upload(&mut send, items, wire, &budget, &None, None)
-        else {
+        let Ok(ClosedUpload::Rest(rest)) = write_closed_upload(
+            &mut send,
+            items,
+            wire,
+            &budget,
+            &None,
+            None,
+            UploadSignals {
+                cancel: &RpcCancel::new(),
+                deadline: None,
+            },
+        ) else {
             panic!("only the prefix fits the call limit");
         };
         let [payload, last] = rest.segments.as_slice() else {
@@ -159,7 +179,16 @@ async fn closed_upload_preserves_reset_reason_and_budget() {
                     Vec::new()
                 };
                 let outcome = write_closed_upload::<HelloRequest>(
-                    &mut send, items, wire, &budget, &None, None,
+                    &mut send,
+                    items,
+                    wire,
+                    &budget,
+                    &None,
+                    None,
+                    UploadSignals {
+                        cancel: &RpcCancel::new(),
+                        deadline: None,
+                    },
                 );
                 if reason == h2::Reason::NO_ERROR {
                     assert!(matches!(outcome, Ok(ClosedUpload::PeerFinished)));

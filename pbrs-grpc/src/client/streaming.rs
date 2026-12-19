@@ -748,6 +748,24 @@ struct EncodedUpload {
     permit: BytePermit,
 }
 
+// A closed upload can finish in one poll. User codecs and logging callbacks
+// can cancel the call, or run past a deadline, without returning to select!.
+struct UploadSignals<'a> {
+    cancel: &'a crate::rpc_cancel::RpcCancel,
+    deadline: Option<tokio::time::Instant>,
+}
+
+impl UploadSignals<'_> {
+    #[inline]
+    fn check(&self) -> Result<(), Status> {
+        remaining_timeout(self.deadline)?;
+        if cancel_requested(self.cancel) {
+            return Err(Status::cancelled());
+        }
+        Ok(())
+    }
+}
+
 /// Encode a closed request stream and queue it without waiting for window.
 ///
 /// `Err` resets `send`. [`ClosedUpload::Rest`] means at least one segment did
@@ -759,6 +777,7 @@ fn write_closed_upload<T: CodecMessage>(
     budget: &ByteBudgetTracker,
     tap: &Option<CallLogger>,
     socket: Option<crate::channelz::SocketId>,
+    signals: UploadSignals<'_>,
 ) -> Result<ClosedUpload, Status> {
     let channelz_entry = socket.and_then(crate::channelz::socket_entry);
     let mut batch = OutBatch::new_closed_upload(wire);
@@ -771,8 +790,10 @@ fn write_closed_upload<T: CodecMessage>(
         send.send_reset(Reason::CANCEL);
         status
     };
+    let check = |send: &mut backend::SendStream| signals.check().map_err(|error| fail(send, error));
     let mut ready = items.into_iter();
     while let Some(item) = ready.next() {
+        check(send)?;
         let ready_messages = ready.len() + 1;
         let item = match item {
             Ok(item) => item,
@@ -782,6 +803,7 @@ fn write_closed_upload<T: CodecMessage>(
             }
         };
         let encoded_len = item.message.encoded_len();
+        check(send)?;
         let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
             Ok(len) => len,
             Err(status) => return Err(fail(send, status)),
@@ -813,6 +835,7 @@ fn write_closed_upload<T: CodecMessage>(
     drop(batch);
     let mut remaining = queued.into_iter().chain(last.into_segments()).enumerate();
     while let Some((sent_segments, seg)) = remaining.next() {
+        check(send)?;
         // A per-call limit can be smaller than the connection's queue.
         // Leave oversized segments intact for the flow-controlled writer.
         let sent = if seg.len() > wire.send_buffer {
@@ -867,14 +890,11 @@ fn closed_upload_transport_failure(
     // Like the biased streaming selects, an already-ready local signal wins
     // before a queued response. Do not reselect cancellation after a peer
     // result has won this synchronous poll.
-    let direct = if remaining_timeout(deadline).is_err() {
-        Some(Status::deadline_exceeded())
-    } else if cancel_requested(cancel_rx) {
-        Some(Status::cancelled())
-    } else {
-        None
+    let signals = UploadSignals {
+        cancel: cancel_rx,
+        deadline,
     };
-    if let Some(direct) = direct {
+    if let Err(direct) = signals.check() {
         send.send_reset(Reason::CANCEL);
         drop(permit);
         return prefer_closed_deadline(direct, deadline);
@@ -2262,6 +2282,10 @@ impl super::Channel {
                                 &budget,
                                 &tap,
                                 channelz_socket,
+                                UploadSignals {
+                                    cancel: &cancel_rx,
+                                    deadline,
+                                },
                             ) {
                                 Ok(ClosedUpload::Sent | ClosedUpload::PeerFinished) => {
                                     await_closed_client_response(
@@ -2650,6 +2674,10 @@ impl super::Channel {
                         &budget,
                         &tap,
                         channelz_socket,
+                        UploadSignals {
+                            cancel: &cancel_rx,
+                            deadline,
+                        },
                     ) {
                         Ok(ClosedUpload::Sent | ClosedUpload::PeerFinished)
                             if deadline.is_none() =>
