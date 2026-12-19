@@ -1,0 +1,62 @@
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -288,16 +288,23 @@
+     // payload. Copy the complete set into the same indexed layout as a
+     // variable-length parse. Fall back on any non-byte or null slot.
+     pub(super) fn from_headers(source: &[FieldKind]) -> Option<Self> {
++        Self::from_slots(source, None)
++    }
++
++    // Flatten edited bytes into an untagged run. The original slots stay
++    // borrowed until the copy finishes, including both index resolutions.
++    fn from_slots(source: &[FieldKind], parsed: Option<&Self>) -> Option<Self> {
+         if source.len() > u32::MAX as usize {
+             return None;
+         }
+-        let values = source.iter().map(|slot| {
+-            let FieldKind::Bytes(p) = slot else {
+-                return None;
+-            };
+-            // SAFETY: the borrowed source array retains every non-null
+-            // header until cloning has completed.
+-            unsafe { p.as_ref() }
++        let values = source.iter().map(|slot| match slot {
++            FieldKind::Bytes(p) => {
++                // SAFETY: the borrowed array retains each non-null header
++                // until the owned payload copy has completed.
++                unsafe { p.as_ref() }.map(Vec::as_slice)
++            }
++            FieldKind::ByteIndex { owner, index } => parsed?.indexed(*owner, *index),
++            _ => None,
+         });
+         let total = values
+             .clone()
+@@ -305,7 +312,7 @@
+         if total == 0 {
+             return Some(vec![FieldKind::Bytes(&super::arena::EMPTY_BYTES); source.len()].into());
+         }
+-        if total > u32::MAX as usize {
++        if total > u32::MAX as usize || total > isize::MAX as usize {
+             return None;
+         }
+         let mut wire = Vec::with_capacity(total);
+@@ -358,10 +365,15 @@
+         }
+         let source_slots = self.slots();
+         let source = source_slots.borrow();
+-        if matches!(source.first(), Some(FieldKind::Bytes(_))) {
+-            if let Some(copy) = Self::from_headers(&source) {
+-                return copy;
+-            }
++        let compact = match (&self.0, source.first()) {
++            (Storage::Parsed { .. }, Some(FieldKind::Bytes(_) | FieldKind::ByteIndex { .. })) => {
++                Self::from_slots(&source, Some(self))
++            }
++            (_, Some(FieldKind::Bytes(_))) => Self::from_headers(&source),
++            _ => None,
++        };
++        if let Some(copy) = compact {
++            return copy;
+         }
+         let mut items = copy_slots(&source);
+         if let Storage::Parsed { run, .. } = &self.0 {
