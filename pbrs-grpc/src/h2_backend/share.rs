@@ -390,6 +390,11 @@ impl<B: Buf> SendStream<B> {
         self.inner.poll_reset(cx, proto::PollReset::Streaming)
     }
 
+    /// Retain the origin of a reset while waiting for streaming output.
+    pub(crate) fn poll_reset_cause(&mut self, cx: &mut Context) -> Poll<crate::h2_backend::Error> {
+        self.inner.poll_reset_cause(cx)
+    }
+
     pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
         self.inner.tcp_peer()
     }

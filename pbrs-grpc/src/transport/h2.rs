@@ -393,6 +393,10 @@ impl Buf for DataBuf {
 }
 
 impl SendStream {
+    pub(crate) fn poll_reset_cause(&mut self, cx: &mut Context<'_>) -> Poll<Error> {
+        self.0.poll_reset_cause(cx).map(Error)
+    }
+
     pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
         self.0.tcp_peer()
     }
@@ -471,6 +475,7 @@ impl super::SendStream for SendStream {
         self.0.send_reset(reason.0);
     }
 
+    #[cfg(any(test, feature = "tower"))]
     fn poll_reset(&mut self, cx: &mut Context<'_>) -> Poll<Result<Reason, Error>> {
         self.0.poll_reset(cx).map_ok(Reason).map_err(Error)
     }
@@ -1437,6 +1442,30 @@ mod reset_cause_tests {
             "connection closure preserves its I/O cause: {cause:?}"
         );
         assert!(!cause.is_remote());
+    }
+
+    #[tokio::test]
+    async fn pending_writer_preserves_local_reset_and_disconnect_causes() {
+        for local_reset in [true, false] {
+            let mut peer = Peer::new().await;
+            let mut send = peer
+                .respond
+                .send_response(http::Response::new(()), false)
+                .unwrap();
+            if local_reset {
+                send.send_reset(super::Reason::CANCEL);
+            } else {
+                peer.client.abort();
+            }
+            let cause = bounded(poll_fn(|cx| send.poll_reset_cause(cx))).await;
+            assert!(!cause.is_remote());
+            if local_reset {
+                assert!(cause.is_reset());
+                assert_eq!(cause.reason(), Some(super::Reason::CANCEL));
+            } else {
+                assert!(cause.is_io());
+            }
+        }
     }
 
     #[tokio::test]

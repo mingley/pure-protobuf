@@ -208,6 +208,14 @@ pub(crate) async fn before_commit(call: &CancelFlag) {
     }
 }
 
+pub(super) fn reset_reason(error: &crate::transport::Error) -> CancellationReason {
+    if error.is_reset() && error.is_remote() {
+        CancellationReason::PeerReset
+    } else {
+        CancellationReason::TransportReset
+    }
+}
+
 impl Drop for Owner {
     fn drop(&mut self) {
         self.cancel.flag().deadline.close();
@@ -323,12 +331,7 @@ pub(crate) fn serve<R: Runtime, D: Dispatch>(
                 if let Some(response) = owner.response.as_mut() {
                     if let Poll::Ready(reset) = response.poll_reset_cause(cx) {
                         flag.signal();
-                        let reason = if reset.is_reset() && reset.is_remote() {
-                            CancellationReason::PeerReset
-                        } else {
-                            CancellationReason::TransportReset
-                        };
-                        return Poll::Ready(Some(reason));
+                        return Poll::Ready(Some(reset_reason(&reset)));
                     }
                 }
                 Poll::Pending

@@ -126,3 +126,140 @@ async fn panicking_poll_cancels_before_dropping_the_writer() {
         [("panic", false), ("drop", true)]
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn pending_reply_distinguishes_remote_resets_deadlines_and_producer_status() {
+    let formats: &[(&str, &[u8])] = &[
+        ("application/grpc", &[0; 5]),
+        #[cfg(feature = "grpc-web")]
+        ("application/grpc-web", &[0; 5]),
+        #[cfg(feature = "grpc-web")]
+        ("application/grpc-web-text", b"AAAAAAA="),
+    ];
+    for &(content_type, request) in formats {
+        check_pending_reply(content_type, request).await;
+    }
+}
+
+async fn check_pending_reply(content_type: &'static str, payload: &'static [u8]) {
+    use crate::binlog::{BinaryLogFilter, BinaryLogger, EventType, VecSink};
+    use crate::telemetry::{CallLabels, CancellationEvent, CancellationReason, LifecycleObserver};
+    use crate::{
+        Code, HelloReply, HelloRequest, Request, Response, Rpc, Server, Service, Status,
+        StreamSender, Streaming,
+    };
+    use std::time::Duration;
+    use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+
+    #[derive(Debug, PartialEq)]
+    enum Event {
+        Cancel(CancellationReason),
+        End(Code),
+    }
+
+    struct Observe(UnboundedSender<Event>);
+    impl LifecycleObserver for Observe {
+        fn on_cancellation(&self, event: &CancellationEvent<'_>) {
+            self.0
+                .send(Event::Cancel(event.reason))
+                .expect("cancel log");
+        }
+
+        fn on_server_call_end(&self, _: &CallLabels<'_>, status: &Status, _: Duration) {
+            self.0.send(Event::End(status.code())).expect("end log");
+        }
+    }
+
+    struct Hold(UnboundedSender<StreamSender<HelloReply>>);
+    impl Service for Hold {
+        const NAME: &'static str = "test.Hold";
+        async fn call(&self, rpc: Rpc) {
+            rpc.server_streaming(|_: Request<HelloRequest>| async {
+                let (tx, stream) = Streaming::channel(1);
+                tx.send(HelloReply::new()).await?;
+                self.0.send(tx).expect("producer handle");
+                Ok::<_, Status>(Response::new(stream))
+            })
+            .await;
+        }
+    }
+
+    enum Trigger {
+        Reset(h2::Reason),
+        Expire,
+        Fail,
+    }
+    use CancellationReason::{DeadlineExceeded, PeerReset};
+    use Trigger::{Expire, Fail, Reset};
+    for (trigger, expected, code) in [
+        (Reset(h2::Reason::CANCEL), Some(PeerReset), Code::Cancelled),
+        (
+            Reset(h2::Reason::PROTOCOL_ERROR),
+            Some(PeerReset),
+            Code::Internal,
+        ),
+        (Expire, Some(DeadlineExceeded), Code::DeadlineExceeded),
+        (Fail, None, Code::Cancelled),
+    ] {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let (log, mut events) = unbounded_channel();
+            let (tx, mut producers) = unbounded_channel();
+            let (peer, io) = tokio::io::duplex(8192);
+            let sink = Arc::new(VecSink::new());
+            let logger =
+                BinaryLogger::new(BinaryLogFilter::parse("*").expect("filter"), sink.clone());
+            let server = Server::new(Hold(tx))
+                .observer(Observe(log))
+                .binary_logger(logger);
+            let server = tokio::spawn(server.serve_connection(io));
+            let (client, connection) = h2::client::handshake(peer).await.expect("handshake");
+            let connection = tokio::spawn(connection);
+            let mut client = client.ready().await.expect("ready");
+            let request = http::Request::post("http://localhost/test.Hold/Read")
+                .header("content-type", content_type)
+                .header("te", "trailers")
+                .header("grpc-timeout", "1S")
+                .body(())
+                .expect("request");
+            let (response, mut send) = client.send_request(request, false).expect("open");
+            send.send_data(bytes::Bytes::from_static(payload), true)
+                .expect("empty request");
+            let mut body = response.await.expect("headers").into_body();
+            body.data().await.expect("first reply").expect("DATA");
+            let tx = producers.recv().await.expect("live producer");
+
+            match trigger {
+                Reset(reason) => send.send_reset(reason),
+                Expire => {
+                    tokio::time::advance(Duration::from_secs(1)).await;
+                    send.send_reset(h2::Reason::CANCEL);
+                }
+                Fail => tx.clone().fail(Status::cancelled()).await,
+            }
+            tx.closed().await;
+            if let Some(reason) = expected {
+                assert_eq!(events.recv().await, Some(Event::Cancel(reason)));
+            }
+            assert_eq!(events.recv().await, Some(Event::End(code)));
+            assert!(events.try_recv().is_err());
+            let terminal: Vec<_> = sink
+                .records()
+                .into_iter()
+                .map(|record| record.entry.event)
+                .filter(|event| matches!(event, EventType::Cancel | EventType::ServerTrailer))
+                .collect();
+            assert_eq!(
+                terminal,
+                [if expected == Some(PeerReset) {
+                    EventType::Cancel
+                } else {
+                    EventType::ServerTrailer
+                }]
+            );
+            server.abort();
+            connection.abort();
+        })
+        .await
+        .expect("stream must terminate");
+    }
+}

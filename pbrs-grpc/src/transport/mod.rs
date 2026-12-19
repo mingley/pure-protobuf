@@ -36,6 +36,7 @@ pub(crate) trait SendStream {
     /// Abort the stream with RST_STREAM. Idempotent; never fails.
     fn send_reset(&mut self, reason: Reason);
     /// Poll for a reset sent by the peer.
+    #[cfg(any(test, feature = "tower"))]
     fn poll_reset(&mut self, cx: &mut Context<'_>) -> Poll<Result<Reason, Error>>;
     /// Wait for queued, in-flight and retiring DATA to drain.
     /// A reset or transport error takes precedence over an empty queue.

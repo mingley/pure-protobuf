@@ -1,6 +1,6 @@
 //! Response draining: handler race, cancel guards, and wire writers.
 
-use super::deadline::before_commit;
+use super::deadline::{before_commit, reset_reason};
 use crate::codec::CodecMessage;
 use crate::compression::CompressionAlgorithm;
 use crate::config::Wire;
@@ -10,7 +10,7 @@ use crate::metadata::Metadata;
 use crate::request::{Request, Response};
 use crate::status::{Code, Status};
 use crate::stream::Streaming;
-use crate::telemetry::{CallLabels, LifecycleObserver};
+use crate::telemetry::{CallLabels, CancellationEvent, LifecycleObserver};
 use crate::transport::{SendResponse, SendStream, h2 as backend};
 use crate::wire::encode::checked_budget_frame_len;
 use crate::wire::{
@@ -542,6 +542,23 @@ impl ResponseWriter {
                 .await;
             let mut status = match drained {
                 Ok(()) => Status::ok(),
+                Err(DrainError::Reset(error)) => {
+                    // The writer observed the reset before the outer deadline
+                    // owner could. Record it before reporting call completion.
+                    self.call.signal();
+                    if self.call.deadline.record_cancellation() {
+                        if let Some(observer) = &self.observer {
+                            observer.on_cancellation(&CancellationEvent {
+                                call: *labels,
+                                reason: reset_reason(&error),
+                            });
+                        }
+                        if let Some(tap) = &self.binlog {
+                            tap.log_cancel();
+                        }
+                    }
+                    return Status::from_h2_send(error);
+                }
                 Err(DrainError::Transport) => {
                     return Status::unavailable("transport closed during stream");
                 }
@@ -638,9 +655,8 @@ impl ResponseWriter {
             before_commit(call).await;
             let item = tokio::select! {
                 biased;
-                reset = poll_fn(|cx| send.poll_reset(cx)) => {
-                    drop(reset);
-                    return Err(DrainError::Transport);
+                error = poll_fn(|cx| send.poll_reset_cause(cx)) => {
+                    return Err(DrainError::Reset(error));
                 }
                 item = stream.next_framed() => item,
             };
@@ -843,7 +859,7 @@ async fn receive_batch<T>(
 ) -> Result<usize, DrainError> {
     tokio::select! {
         biased;
-        _ = poll_fn(|cx| send.poll_reset(cx)) => Err(DrainError::Transport),
+        error = poll_fn(|cx| send.poll_reset_cause(cx)) => Err(DrainError::Reset(error)),
         n = stream.recv_many(items, limit) => Ok(n),
         () = std::future::ready(()), if !wait => Ok(0),
     }
@@ -851,6 +867,8 @@ async fn receive_batch<T>(
 
 /// Why a stream stopped before its clean end.
 enum DrainError {
+    /// The producer was interrupted by a stream or connection reset.
+    Reset(backend::Error),
     /// The wire is gone, so no status can be delivered.
     Transport,
     /// The handler ended the stream with a status.
