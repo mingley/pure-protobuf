@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "RX-10al",
+   "title": "Release replaced stream task registrations outside HTTP/2 locks",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Release replaced stream task registrations outside HTTP/2 locks.",
+   "accept": [
+    "Repoll a parked reader with a different task. Check replacement drop with a safe callback, valid delivery to the new reader and no repeated cloning on equivalent wakers."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10ak"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / scans",
+   "evidence": []
+  },
+  {
    "id": "PK-14af",
    "title": "Read short generated packed integers without materializing a vector",
    "lane": "PK",
