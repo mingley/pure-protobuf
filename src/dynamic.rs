@@ -2969,12 +2969,17 @@ fn file_name_matches(wanted: &str, file_name: &str) -> bool {
 
 fn parse_file_descriptor_set(bytes: &[u8]) -> Result<Vec<RawFile>, ParseError> {
     let mut files = Vec::new();
+    // Concatenated descriptor sets can include the same import more than
+    // once. Resolve its declarations once, as with embedded descriptors.
+    let mut seen = BTreeSet::new();
     let mut pos = 0;
     while pos < bytes.len() {
         let (n, w) = decode_tag(bytes, &mut pos)?;
         if n == 1 && w == WIRE_LEN {
             let payload = read_len_bytes(bytes, &mut pos)?;
-            files.push(parse_file(payload)?);
+            if seen.insert(payload) {
+                files.push(parse_file(payload)?);
+            }
         } else {
             wire::skip_field(bytes, &mut pos, w)?;
         }
@@ -4471,12 +4476,19 @@ fn resolve_pool(
                 } else {
                     ext.file_name.clone()
                 };
-                ext_index.insert(
-                    ext.full_ext_name.clone(),
-                    (extendee.clone(), fd.number, file),
-                );
+                let binding = (extendee, fd.number, file);
+                if ext_index
+                    .insert(ext.full_ext_name.clone(), binding)
+                    .is_some()
+                {
+                    return Err(ParseError::new("duplicate extension name"));
+                }
             }
-            desc.fields.insert(fd.number, fd);
+            // A conflicting extension must never change the wire type or
+            // UTF-8 policy of another extension or an ordinary field.
+            if desc.fields.insert(fd.number, fd).is_some() {
+                return Err(ParseError::new("duplicate extension number"));
+            }
         }
     }
     // A poolless reader follows the parent's shallow map-entry descriptor.
