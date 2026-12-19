@@ -138,9 +138,36 @@ fn register_imported_extensions(policies: &mut protobuf::RustOutUtf8Extensions) 
     imported.utf8_validate = true;
     stale.register_message(host);
     assert!(policies.register_from_pool::<Host>(&stale).is_err());
+    // A second library knows only the opaque tag 103. Even with the
+    // correct range, a conflicting pool must not turn tag 103 into text
+    // or publish its earlier verified tag 101 before discovering the error.
+    let mut partial = pool.clone();
+    let mut bytes = (*pool.get_message("policy_test.Host").unwrap()).clone();
+    bytes.fields.remove(&101);
+    partial.register_message(bytes);
+    let mut valid_range = (*stale.get_message("policy_test.Host").unwrap()).clone();
+    valid_range.extension_ranges = vec![(101, 201)];
+    stale.register_message(valid_range);
+    type Alias = Host;
+    assert_eq!(policies.register_from_pool::<Host>(&partial), Ok(0));
+    assert!(policies.register_from_pool::<Alias>(&stale).is_err());
+    assert_eq!(policies.register_from_pool::<Host>(&pool), Ok(0));
+    assert!(policies.register::<Host>(101).is_err()); // Unchecked string.
+    assert!(policies.register::<Host>(103).is_err()); // Bytes.
+
+    // Check the reverse order and manual registration. An absent declaration
+    // in a partial pool is not a conflict, and an identical policy is valid.
+    let mut reverse = protobuf::RustOutUtf8Extensions::default();
+    assert_eq!(reverse.register_from_pool::<Host>(&stale), Ok(2));
+    assert!(reverse.register_from_pool::<Host>(&partial).is_err());
+    assert_eq!(reverse.register_from_pool::<Host>(&stale), Ok(2));
+    let mut manual = protobuf::RustOutUtf8Extensions::default();
+    manual.register::<Alias>(101).unwrap();
+    assert_eq!(manual.register_from_pool::<Host>(&partial), Ok(0));
+    assert!(manual.register_from_pool::<Host>(&pool).is_err());
+
     // After installation nested_extension_policy checks that both 101 and
     // 103 still carry opaque bytes on Host, and verifies both on Child.
-    assert_eq!(policies.register_from_pool::<Host>(&pool), Ok(0));
     assert_eq!(policies.register_from_pool::<Child>(&pool), Ok(2));
     assert_eq!(policies.register_from_pool::<Child>(&pool), Ok(2));
     assert!(policies.register_from_pool::<Verified>(&pool).is_err());
@@ -163,6 +190,10 @@ fn nested_extension_policy() {
     );
     let imported = field(103, &[0xff]);
     assert!(Child::parse(&imported).is_err());
+    let valid = field(103, "café".as_bytes());
+    assert_eq!(Child::parse(&valid).unwrap().serialize().unwrap(), valid);
+    let unknown = field(104, &[0xff]);
+    assert_eq!(Child::parse(&unknown).unwrap().serialize().unwrap(), unknown);
     assert!(Host::parse(&field(1, &imported)).is_err());
     assert_eq!(
         Host::parse(&imported).unwrap().serialize().unwrap(),
