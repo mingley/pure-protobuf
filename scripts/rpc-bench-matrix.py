@@ -730,7 +730,7 @@ MATCHING_CONFIGURATION = {
     # (see rpc-bench/peers/*.json); they are recorded, never assumed equal.
     "compression": "none",
     "cores": "matched pinned cores per stage; effective quota recorded in cpu_constraints",
-    "http2_windows": "16 MiB stream/connection windows on native and tonic-pbrs; go/cpp peer defaults",
+    "http2_windows": "8 MiB stream and 16 MiB connection windows on native and tonic-pbrs. Go and C++ use peer defaults.",
     "message_limits": "4 MiB worker body cap; receiving-peer protobuf overhead counted",
     "deadlines": "5 s worker call deadline; soak per-iteration ceiling 5000 ms",
     "handler_work": "identical TestService/BenchmarkService procedures and validation on every peer",

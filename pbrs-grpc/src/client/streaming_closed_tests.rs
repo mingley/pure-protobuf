@@ -10,7 +10,7 @@ use crate::limits::{ByteBudgetTracker, MessageLimits};
 use crate::rpc_cancel::RpcCancel;
 use crate::status::{Code, Status};
 use crate::stream::Framed;
-use crate::transport::{ClientBuilder, SendRequest, SendStream, h2 as backend};
+use crate::transport::{SendRequest, SendStream, h2 as backend};
 use std::time::Duration;
 
 #[tokio::test]

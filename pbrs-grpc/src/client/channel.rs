@@ -617,8 +617,13 @@ impl RequestRouting for DirectRouting<'_> {
 ///
 /// Generated clients take a channel in their constructor. For a handwritten
 /// [`crate::Service`], use [`Self::unary`], [`Self::server_streaming`],
-/// [`Self::client_streaming`] or [`Self::bidi`] with the full method path.
-/// Set message and concurrency budgets before sharing the handle.
+/// [`Self::client_streaming`] or [`Self::bidi`]. Each takes a full method path
+/// such as `/helloworld.Greeter/SayHello`.
+///
+/// All four call shapes work over cleartext HTTP/2, TLS, mutual TLS, Unix
+/// sockets and [`Self::from_io`]. Set [message limits](Self::message_limits)
+/// and [concurrency limits](ChannelConfig::max_concurrent_rpcs) before
+/// sharing the handle.
 #[derive(Clone)]
 pub struct Channel {
     pub(crate) inner: Arc<ChannelInner>,
@@ -687,14 +692,11 @@ impl super::Channel {
         pool::connect_inner(target.into(), config, None).await
     }
 
-    /// Shorthand for [`Self::connect_with`] with `connections` connections.
+    /// Open a cleartext pool with [`ChannelConfig::connections`].
     ///
-    /// One connection means one `h2` driver task, so concurrent small RPCs
-    /// serialize behind a single core's framing work. Pooling is the fix.
-    /// Applies to every call shape.
-    /// TLS (including mTLS) pooling is [`Self::connect_tls_with`] plus
-    /// [`ChannelConfig::connections`]; Unix is [`Self::connect_unix_with`].
-    /// [`Self::from_io`] cannot pool.
+    /// Each connection has its own HTTP/2 driver task. For TLS or Unix
+    /// sockets, pass the pool configuration to [`Self::connect_tls_with`]
+    /// or [`Self::connect_unix_with`]. [`Self::from_io`] uses a single connection.
     pub async fn connect_pool(
         target: impl Into<Target>,
         connections: usize,
@@ -711,9 +713,8 @@ impl super::Channel {
         Self::connect_tls_with(target, ChannelConfig::default(), tls).await
     }
 
-    /// Dial `target` over TLS with `config`. Applies to every call shape.
-    /// [`ChannelConfig::connections`] opens that many TLS sockets (including
-    /// mTLS); all of them must succeed. [`Self::from_io`] cannot pool.
+    /// Dial `target` over TLS using `config`. Every configured
+    /// [connection](ChannelConfig::connections) must succeed.
     pub async fn connect_tls_with(
         target: impl Into<Target>,
         config: ChannelConfig,
@@ -731,8 +732,7 @@ impl super::Channel {
         Self::connect_lazy_with(target, ChannelConfig::default())
     }
 
-    /// [`Self::connect_lazy`] with `config`. Each slot dials when an RPC first
-    /// lands on it, not all at once. Applies to every call shape.
+    /// [`Self::connect_lazy`] with `config`. Each pool slot connects on its first RPC.
     pub fn connect_lazy_with(
         target: impl Into<Target>,
         config: ChannelConfig,
@@ -740,12 +740,12 @@ impl super::Channel {
         pool::connect_lazy_inner(target.into(), config, None)
     }
 
-    /// [`Self::connect_lazy`] over TLS. Applies to every call shape.
+    /// [`Self::connect_lazy`] over TLS.
     pub fn connect_tls_lazy(target: impl Into<Target>, tls: ClientTls) -> Result<Self, Status> {
         Self::connect_tls_lazy_with(target, ChannelConfig::default(), tls)
     }
 
-    /// [`Self::connect_lazy_with`] over TLS. Applies to every call shape.
+    /// [`Self::connect_lazy_with`] over TLS.
     pub fn connect_tls_lazy_with(
         target: impl Into<Target>,
         config: ChannelConfig,
@@ -754,19 +754,16 @@ impl super::Channel {
         pool::connect_lazy_inner(target.into(), config, Some(tls))
     }
 
-    /// Dial a Unix domain socket with default configuration.
-    ///
-    /// h2c only; TLS over a Unix socket is not supported. `:authority` is
-    /// `localhost`. `path` is a filesystem path, not a `unix://` URI.
-    /// Applies to every call shape.
+    /// Dial a Unix domain socket over cleartext HTTP/2 with `:authority`
+    /// set to `localhost`. Pass a filesystem path. TLS and `unix://` URIs
+    /// are unsupported by this constructor.
     #[cfg(unix)]
     pub async fn connect_unix(path: impl AsRef<Path>) -> Result<Self, Status> {
         Self::connect_unix_with(path, ChannelConfig::default()).await
     }
 
-    /// [`Self::connect_unix`] with `config`. Applies to every call shape.
-    /// [`ChannelConfig::connections`] opens that many Unix sockets; all of
-    /// them must succeed. [`Self::from_io`] cannot pool.
+    /// [`Self::connect_unix`] with `config`. Every configured
+    /// [connection](ChannelConfig::connections) must succeed.
     #[cfg(unix)]
     pub async fn connect_unix_with(
         path: impl AsRef<Path>,
@@ -775,14 +772,13 @@ impl super::Channel {
         pool::connect_unix_inner(path.as_ref(), config).await
     }
 
-    /// [`Self::connect_unix`] that dials on the first RPC instead of now.
-    /// Applies to every call shape.
+    /// Connect to a [Unix domain socket](Self::connect_unix) on the first RPC.
     #[cfg(unix)]
     pub fn connect_unix_lazy(path: impl AsRef<Path>) -> Result<Self, Status> {
         Self::connect_unix_lazy_with(path, ChannelConfig::default())
     }
 
-    /// [`Self::connect_unix_lazy`] with `config`. Applies to every call shape.
+    /// [`Self::connect_unix_lazy`] with `config`.
     #[cfg(unix)]
     pub fn connect_unix_lazy_with(
         path: impl AsRef<Path>,
@@ -802,26 +798,23 @@ impl super::Channel {
         ))
     }
 
-    /// Connect to a resolver target URI: `dns:///`, `passthrough:`,
-    /// `ipv4:`, `ipv6:`, `unix:`, or `unix-abstract:`.
+    /// Resolve a `dns:///`, `passthrough:`, `ipv4:`, `ipv6:`, `unix:` or
+    /// `unix-abstract:` target. For a plain `host:port`, use [`Self::connect`].
     ///
-    /// The initial lookup runs now, so an unresolvable target fails here;
-    /// sockets stay lazy and each dial reads the current snapshot without
-    /// awaiting. To survive an invalid first DNS service config, opt into
-    /// [`ResolverConfig::with_dns_service_config_recovery`](crate::resolver::ResolverConfig::with_dns_service_config_recovery).
-    /// The default behavior returns [`InvalidArgument`](crate::Code::InvalidArgument).
-    /// `dns:` needs
-    /// explicit bounds via
-    /// [`ResolverConfig::with_dns`](crate::resolver::ResolverConfig::with_dns);
-    /// the static schemes use
-    /// [`ResolverConfig::static_only`](crate::resolver::ResolverConfig::static_only).
-    /// Plain `host:port` is not a URI: it stays on [`Self::connect`].
-    /// Applies to every call shape.
+    /// The initial lookup runs immediately. Sockets open on demand using
+    /// the current address snapshot. Configure explicit DNS bounds with
+    /// [`ResolverConfig::with_dns`](crate::resolver::ResolverConfig::with_dns)
+    /// or use [`ResolverConfig::static_only`](crate::resolver::ResolverConfig::static_only)
+    /// for static schemes.
+    ///
+    /// An invalid initial DNS service config returns
+    /// [`InvalidArgument`](crate::Code::InvalidArgument) unless you enable
+    /// [recovery](crate::resolver::ResolverConfig::with_dns_service_config_recovery).
     pub async fn connect_uri(uri: &str, resolver: ResolverConfig) -> Result<Self, Status> {
         Self::connect_uri_with(uri, ChannelConfig::default(), resolver).await
     }
 
-    /// [`Self::connect_uri`] with `config`. Applies to every call shape.
+    /// [`Self::connect_uri`] with `config`.
     pub async fn connect_uri_with(
         uri: &str,
         config: ChannelConfig,
@@ -830,10 +823,9 @@ impl super::Channel {
         pool::connect_uri_inner(uri, config, None, resolver).await
     }
 
-    /// [`Self::connect_uri`] over TLS. The configured [`ClientTls`]
-    /// server name verifies every resolved address; a resolved IP never
-    /// becomes the SNI name. Rejects `unix:`/`unix-abstract:` targets.
-    /// Applies to every call shape.
+    /// [`Self::connect_uri`] over TLS. The configured [`ClientTls`] server name
+    /// applies to every resolved address. A resolved IP never replaces the
+    /// SNI name. Unix targets are rejected.
     pub async fn connect_tls_uri(
         uri: &str,
         tls: ClientTls,
@@ -842,7 +834,7 @@ impl super::Channel {
         Self::connect_tls_uri_with(uri, ChannelConfig::default(), tls, resolver).await
     }
 
-    /// [`Self::connect_tls_uri`] with `config`. Applies to every call shape.
+    /// [`Self::connect_tls_uri`] with `config`.
     pub async fn connect_tls_uri_with(
         uri: &str,
         config: ChannelConfig,
@@ -902,7 +894,7 @@ impl super::Channel {
         }))
     }
 
-    /// [`Self::from_io`] with `config`. Applies to every call shape.
+    /// [`Self::from_io`] with `config`.
     /// [`ChannelConfig::connections`] is forced to 1: one duplex is one
     /// HTTP/2 connection.
     pub async fn from_io_with<IO>(
@@ -1047,18 +1039,16 @@ impl super::Channel {
         self.inner.connected()
     }
 
-    /// Cap inbound messages at `limit` bytes. Default 4 MiB.
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::from_io`].
+    /// Cap both the received gRPC payload and the uncompressed message at
+    /// `limit` bytes. The default is 4 MiB. See [`Self::message_limits`].
     #[must_use]
     pub fn max_decoding_message_size(self, limit: usize) -> Self {
         let config = Arc::new(self.local.config.max_decoding_message_size(limit));
         self.with_local(|local| local.config = config)
     }
 
-    /// Cap outbound messages at `limit` bytes. Default unlimited.
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::from_io`].
+    /// Cap the uncompressed outbound message at `limit` bytes.
+    /// Unlimited by default. See [`Self::message_limits`].
     #[must_use]
     pub fn max_encoding_message_size(self, limit: usize) -> Self {
         let config = Arc::new(self.local.config.max_encoding_message_size(limit));
@@ -1091,7 +1081,8 @@ impl super::Channel {
         self.with_local(|local| local.config = config)
     }
 
-    /// Set the compression effort for outbound gzip. The default is 1.
+    /// Set the [gzip and deflate effort](ChannelConfig::gzip_compression_level).
+    /// The default is 1.
     #[must_use]
     pub fn gzip_compression_level(self, level: u32) -> Self {
         let config = Arc::new(self.local.config.gzip_compression_level(level));
@@ -1105,25 +1096,20 @@ impl super::Channel {
         self.with_local(|local| local.config = config)
     }
 
-    /// Default per-RPC deadline when the request omits one. Applies to every
-    /// call shape, including over TLS, mTLS, Unix, and [`Self::from_io`].
-    /// See [`ChannelConfig::timeout`].
+    /// Set the default [RPC timeout](ChannelConfig::timeout) for this handle.
     ///
-    /// A request that already called [`crate::Request::set_timeout`] is left
-    /// alone. Interceptors run after this fill and can still set or
-    /// [`crate::Outgoing::clear_timeout`].
+    /// Request and [method](Self::service_config) timeouts take precedence.
+    /// Interceptors run last and can [clear the timeout](crate::Outgoing::clear_timeout).
     #[must_use]
     pub fn timeout(self, timeout: Duration) -> Self {
         let config = Arc::new(self.local.config.timeout(timeout));
         self.with_local(|local| local.config = config)
     }
 
-    /// Wait for a connection instead of failing fast. See
-    /// [`ChannelConfig::wait_for_ready`]. Applies to every call shape.
+    /// Wait for a connection by default. See [`ChannelConfig::wait_for_ready`].
     ///
-    /// A request that already called [`crate::Request::set_wait_for_ready`]
-    /// is left alone. Interceptors run after this fill and can still set
-    /// or clear it.
+    /// An explicit [`crate::Request::set_wait_for_ready`] takes precedence.
+    /// Interceptors run last and can change or clear this setting.
     #[must_use]
     pub fn wait_for_ready(self) -> Self {
         let config = Arc::new(self.local.config.wait_for_ready(true));
@@ -1148,7 +1134,7 @@ impl super::Channel {
         self.local.config.compresses_outbound()
     }
 
-    /// Compression effort for outbound gzip.
+    /// Compression effort for outbound gzip and deflate.
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
         self.local.config.gzip_level()
@@ -1160,13 +1146,9 @@ impl super::Channel {
         self.local.config.accepts_compressed()
     }
 
-    /// How many messages sit between a client-streaming caller and the wire.
-    /// See [`ChannelConfig::stream_buffer`].
-    ///
-    /// Applies to client-streaming and bidi request streams opened from this
-    /// clone. Unary and server-streaming have no request stream to queue.
-    /// Overlay: does not change already-open streams or how a dead slot is
-    /// redialed.
+    /// Set the [outbound queue capacity](ChannelConfig::stream_buffer) for
+    /// future client-streaming and bidirectional calls on this handle.
+    /// Existing streams and connection settings stay unchanged.
     #[must_use]
     pub fn stream_buffer(self, messages: usize) -> Self {
         let config = Arc::new(self.local.config.stream_buffer(messages));

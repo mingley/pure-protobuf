@@ -437,7 +437,7 @@ mod tests {
         reason = "bounded ownership and pool regression witnesses"
     )]
     use super::*;
-    use crate::transport::{ServerBuilder as _, ServerConnection as _};
+    use crate::transport::ServerConnection as _;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Wake, Waker};
     use std::time::Duration;

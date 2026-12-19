@@ -998,8 +998,7 @@ mod tests {
     use crate::status::{Code, Status, TransportEvidence};
     use crate::transport::h2 as backend;
     use crate::transport::{
-        ClientBuilder, Reason, RecvStream, SendRequest, SendResponse, SendStream, ServerBuilder,
-        ServerConnection,
+        Reason, RecvStream, SendRequest, SendResponse, SendStream, ServerConnection,
     };
     use std::time::Duration;
 

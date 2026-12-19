@@ -19,7 +19,7 @@ use crate::server::rpc::{end_call, start_call};
 use crate::status::{Code, Status};
 use crate::stream::Streaming;
 use crate::telemetry::{CallLabels, LifecycleObserver};
-use crate::transport::{ServerBuilder, ServerConnection, h2 as backend};
+use crate::transport::{ServerConnection, h2 as backend};
 use bytes::Bytes;
 use std::io;
 use std::pin::Pin;

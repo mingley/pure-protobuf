@@ -85,7 +85,7 @@ fn tonic_server_verifies_nodelay_on_accepted_sockets() {
     assert!(accepted >= 2, "both probe connections counted: {record}");
     assert_eq!(verified, accepted, "every connection verified: {record}");
     // Matched native transport scalars (SB-01 spec).
-    assert_eq!(record["stream_window"], Value::from(16 * 1024 * 1024));
+    assert_eq!(record["stream_window"], Value::from(8 * 1024 * 1024));
     assert_eq!(record["conn_window"], Value::from(16 * 1024 * 1024));
     assert_eq!(record["frame_size"], Value::from(1024 * 1024));
     assert_eq!(record["max_streams"], Value::from(256));

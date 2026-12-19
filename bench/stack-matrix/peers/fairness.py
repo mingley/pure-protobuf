@@ -1,8 +1,7 @@
 """SB-18 fairness metadata: SB-01 socket/window/TLS settings on every cell.
 
-SB-01 pins the apples-to-apples transport settings (16 MiB HTTP/2
-windows, 1 MiB frames, 256 streams, no adaptive window, 16 KiB header
-list, TCP_NODELAY, TLS 1.3 AES-128-GCM). Every stack-matrix cell
+SB-01 fixes the HTTP/2 windows, frame and header limits, stream count,
+socket policy and TLS settings for comparisons. Every stack-matrix cell
 records what each endpoint ran under, with per-field provenance, so a
 checker can verify matched settings from result metadata alone:
 
@@ -23,7 +22,7 @@ SPEC_NAME = "SB-01"
 # pbrs-grpc/src/config.rs + MATCHING_CONFIGURATION in scripts/rpc-bench-matrix.py.
 SB01_SPEC: Dict[str, Any] = {
     "tcp_nodelay": True,
-    "stream_window": 16 * 1024 * 1024,
+    "stream_window": 8 * 1024 * 1024,
     "conn_window": 16 * 1024 * 1024,
     "frame_size": 1024 * 1024,
     "max_streams": 256,

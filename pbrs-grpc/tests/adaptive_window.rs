@@ -186,3 +186,94 @@ async fn default_fixed_window_still_serves_small_rpc() {
     .await
     .expect("default fixed small unary timed out");
 }
+
+#[tokio::test]
+async fn unread_response_leaves_credit_for_a_sibling() {
+    use bytes::Bytes;
+    use futures_util::FutureExt;
+    use pbrs_grpc::{CodecMessage, HelloReply, HelloRequest, codec};
+    use std::future::poll_fn;
+
+    let config = ChannelConfig::new().connections(1);
+    let window = config.stream_window() as usize;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, mut calls) = tokio::sync::mpsc::channel(2);
+    let _driver = ServerGuard(tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut peer = h2::server::Builder::new()
+            .max_send_buffer_size(window + 1)
+            .handshake::<_, Bytes>(socket)
+            .await
+            .unwrap();
+        while let Some(Ok(request)) = peer.accept().await {
+            tx.send(request).await.unwrap();
+        }
+    }));
+    let headers = || {
+        http::Response::builder()
+            .header("content-type", "application/grpc")
+            .body(())
+            .unwrap()
+    };
+
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let channel = Channel::connect_with(addr, config).await.unwrap();
+        let first = tokio::spawn(channel.server_streaming::<HelloRequest, HelloReply>(
+            "/test.Flow/Slow",
+            Request::new(HelloRequest::new()),
+        ));
+        let (_request, mut response) = calls.recv().await.unwrap();
+        let mut slow = response.send_response(headers(), false).unwrap();
+
+        // Ask the independent HTTP/2 peer for one byte beyond the stream
+        // limit. The advertised credit must stop here, even with a larger
+        // connection window and send buffer.
+        slow.reserve_capacity(window + 1);
+        while slow.capacity() < window {
+            poll_fn(|cx| slow.poll_capacity(cx)).await.unwrap().unwrap();
+        }
+        assert_eq!(slow.capacity(), window);
+        let mut reply = HelloReply::new();
+        reply.set_message("v".repeat(ONE_MIB - 9));
+        let data = codec::encode(&reply.encode_to_vec().unwrap(), false).unwrap();
+        assert_eq!(data.len(), ONE_MIB);
+        for _ in 0..window / ONE_MIB {
+            slow.send_data(data.clone(), false).unwrap();
+        }
+        let mut unread = first.await.unwrap().unwrap().into_inner();
+        slow.reserve_capacity(1);
+        assert!(
+            poll_fn(|cx| slow.poll_capacity(cx))
+                .now_or_never()
+                .is_none()
+        );
+
+        let sibling = tokio::spawn(channel.unary::<HelloRequest, HelloReply>(
+            "/test.Flow/Fast",
+            Request::new(HelloRequest::new()),
+        ));
+        let (_request, mut response) = calls.recv().await.unwrap();
+        let mut fast = response.send_response(headers(), false).unwrap();
+        fast.send_data(codec::encode(&[], false).unwrap(), false)
+            .unwrap();
+        let mut trailers = http::HeaderMap::new();
+        trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+        fast.send_trailers(trailers).unwrap();
+        sibling.await.unwrap().unwrap();
+
+        // The slow stream still needs a read to return credit.
+        assert!(
+            poll_fn(|cx| slow.poll_capacity(cx))
+                .now_or_never()
+                .is_none()
+        );
+        for _ in 0..window / ONE_MIB {
+            unread.message().await.unwrap().unwrap();
+        }
+        let returned = poll_fn(|cx| slow.poll_capacity(cx)).await.unwrap().unwrap();
+        assert_eq!(returned, 1);
+    })
+    .await
+    .expect("a sibling must finish before consuming the slow response");
+}

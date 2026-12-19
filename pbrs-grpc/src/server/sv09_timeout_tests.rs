@@ -9,9 +9,7 @@
 use super::{CancelFlag, notify_deadline, run_handler};
 use crate::status::{Code, Status};
 use crate::transport::h2 as backend;
-use crate::transport::{
-    ClientBuilder, Reason, SendRequest, SendResponse, SendStream, ServerBuilder, ServerConnection,
-};
+use crate::transport::{Reason, SendRequest, SendResponse, SendStream, ServerConnection};
 use crate::wire::wrap_timeout;
 use std::future::{Future, poll_fn};
 use std::marker::PhantomPinned;

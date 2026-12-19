@@ -37,9 +37,9 @@ use crate::tonic_gen;
 
 use pbrs_grpc::{
     DEFAULT_MAX_CONCURRENT_STREAMS, DEFAULT_MAX_FRAME_SIZE, DEFAULT_MAX_HEADER_LIST_SIZE,
-    DEFAULT_WINDOW_SIZE, Empty, InteropTestService, Payload, Request as KReq, ResponseParameters,
-    SimpleRequest, StreamingInputCallRequest, StreamingOutputCallRequest, TestServiceClient,
-    TestServiceServer,
+    DEFAULT_STREAM_WINDOW_SIZE, DEFAULT_WINDOW_SIZE, Empty, InteropTestService, Payload,
+    Request as KReq, ResponseParameters, SimpleRequest, StreamingInputCallRequest,
+    StreamingOutputCallRequest, TestServiceClient, TestServiceServer,
 };
 
 pub const LARGE_REQ: i32 = 271828;
@@ -2511,7 +2511,7 @@ pub fn parse_args(args: &[String]) -> Result<ProcessRole, String> {
 // ---------------------------------------------------------------------------
 //
 // The native peer sets TCP_NODELAY on every socket (pbrs_grpc tcp::tune)
-// and advertises fixed 16 MiB HTTP/2 windows, 1 MiB frames, 256 streams,
+// and advertises 8 MiB stream and 16 MiB connection windows, 1 MiB frames, 256 streams,
 // and a 16 KiB header list. tonic's builder `tcp_nodelay` is IGNORED
 // under `serve_with_incoming` (tonic docs), so a bare tonic peer
 // benchmarks Nagle-delayed small writes against a nodelay native peer.
@@ -2592,7 +2592,7 @@ impl pbrs_grpc::Stream for NodelayIncoming {
 /// Tonic server with native-matched transport settings.
 pub fn fair_tonic_server() -> Server {
     Server::builder()
-        .initial_stream_window_size(DEFAULT_WINDOW_SIZE)
+        .initial_stream_window_size(DEFAULT_STREAM_WINDOW_SIZE)
         .initial_connection_window_size(DEFAULT_WINDOW_SIZE)
         .max_frame_size(DEFAULT_MAX_FRAME_SIZE)
         .max_concurrent_streams(DEFAULT_MAX_CONCURRENT_STREAMS)
@@ -2610,7 +2610,7 @@ pub fn fair_tonic_endpoint(uri: String) -> Result<Endpoint, String> {
         .map(|endpoint| {
             endpoint
                 .tcp_nodelay(true)
-                .initial_stream_window_size(DEFAULT_WINDOW_SIZE)
+                .initial_stream_window_size(DEFAULT_STREAM_WINDOW_SIZE)
                 .initial_connection_window_size(DEFAULT_WINDOW_SIZE)
                 .max_frame_size(DEFAULT_MAX_FRAME_SIZE)
                 .http2_adaptive_window(false)
@@ -2655,7 +2655,7 @@ pub fn fairness_spec(transport: &str, role: &str) -> EndpointFairness {
         tcp_nodelay_observed: Some(true),
         accepted_conns: 0,
         nodelay_verified_conns: 0,
-        stream_window: DEFAULT_WINDOW_SIZE,
+        stream_window: DEFAULT_STREAM_WINDOW_SIZE,
         conn_window: DEFAULT_WINDOW_SIZE,
         frame_size: DEFAULT_MAX_FRAME_SIZE,
         max_streams: DEFAULT_MAX_CONCURRENT_STREAMS,
@@ -2825,6 +2825,7 @@ mod fairness_tests {
     fn spec_pins_native_transport_values() {
         // Both peers build from these pbrs constants; pin the VALUES so a
         // pbrs default change forces a conscious comparability review.
+        assert_eq!(DEFAULT_STREAM_WINDOW_SIZE, 8 * 1024 * 1024);
         assert_eq!(DEFAULT_WINDOW_SIZE, 16 * 1024 * 1024);
         assert_eq!(DEFAULT_MAX_FRAME_SIZE, 1024 * 1024);
         assert_eq!(DEFAULT_MAX_CONCURRENT_STREAMS, 256);

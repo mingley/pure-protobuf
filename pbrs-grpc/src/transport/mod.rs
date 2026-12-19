@@ -13,7 +13,6 @@ use bytes::Bytes;
 use http::{HeaderMap, Request, Response};
 use std::future::Future;
 use std::task::{Context, Poll};
-use tokio::io::{AsyncRead, AsyncWrite};
 
 /// Outbound side of one HTTP/2 stream: capacity, DATA, trailers, reset.
 pub(crate) trait SendStream {
@@ -144,95 +143,6 @@ pub(crate) trait ServerConnection {
     fn ping_pong(&mut self) -> Option<backend::PingPong>;
     /// Send GOAWAY; in-flight streams run to completion.
     fn graceful_shutdown(&mut self);
-}
-
-/// Builder for client connections: SETTINGS knobs plus the handshake.
-pub(crate) trait ClientBuilder {
-    /// Builder with the protocol defaults.
-    fn new() -> Self;
-    /// Per-stream initial receive window (SETTINGS_INITIAL_WINDOW_SIZE).
-    fn initial_window_size(&mut self, size: u32) -> &mut Self;
-    /// Connection-level initial receive window.
-    fn initial_connection_window_size(&mut self, size: u32) -> &mut Self;
-    /// Largest DATA frame the peer may send us.
-    fn max_frame_size(&mut self, max: u32) -> &mut Self;
-    /// Largest header list the peer may send us, uncompressed bytes.
-    fn max_header_list_size(&mut self, max: u32) -> &mut Self;
-    /// Cap on concurrent streams opened by the peer.
-    fn max_concurrent_streams(&mut self, max: u32) -> &mut Self;
-    /// Send-stream budget before the peer's SETTINGS arrives.
-    fn initial_max_send_streams(&mut self, initial: usize) -> &mut Self;
-    /// Cap on reset streams retained for error reporting.
-    fn max_concurrent_reset_streams(&mut self, max: usize) -> &mut Self;
-    /// How long a reset stream is retained for error reporting.
-    fn reset_stream_duration(&mut self, dur: std::time::Duration) -> &mut Self;
-    /// Cap on outbound data buffered per stream.
-    fn max_send_buffer_size(&mut self, max: usize) -> &mut Self;
-    /// Cap on reset streams queued before accept.
-    fn max_pending_accept_reset_streams(&mut self, max: usize) -> &mut Self;
-    /// Cap on locally-reset streams retained for error reporting.
-    fn max_local_error_reset_streams(&mut self, max: Option<usize>) -> &mut Self;
-    /// Whether the peer may push (always disabled for gRPC).
-    fn enable_push(&mut self, enabled: bool) -> &mut Self;
-    /// HPACK dynamic table size we advertise.
-    fn header_table_size(&mut self, size: u32) -> &mut Self;
-    /// Inbound small-DATA framing overhead budget.
-    fn data_frame_budget(&mut self, budget: usize) -> &mut Self;
-    /// Adaptive receive-window estimator and shared ping driver.
-    fn adaptive_window(&mut self, config: Option<crate::bdp::Config>) -> &mut Self;
-    /// Run the client handshake over `io`.
-    ///
-    /// Takes the builder by value so the future borrows nothing: callers
-    /// hand over temporaries, and precise `use<..>` capture in traits needs
-    /// Rust 1.87, above this crate's 1.85 MSRV.
-    fn handshake<IO>(
-        self,
-        io: IO,
-    ) -> impl Future<Output = Result<(backend::SendRequest, backend::ClientConnection<IO>), Error>>
-    where
-        IO: AsyncRead + AsyncWrite + Unpin;
-}
-
-/// Builder for server connections: SETTINGS knobs plus the handshake.
-pub(crate) trait ServerBuilder {
-    /// Builder with the protocol defaults.
-    fn new() -> Self;
-    /// Per-stream initial receive window (SETTINGS_INITIAL_WINDOW_SIZE).
-    fn initial_window_size(&mut self, size: u32) -> &mut Self;
-    /// Connection-level initial receive window.
-    fn initial_connection_window_size(&mut self, size: u32) -> &mut Self;
-    /// Largest DATA frame the peer may send us.
-    fn max_frame_size(&mut self, max: u32) -> &mut Self;
-    /// Largest header list the peer may send us, uncompressed bytes.
-    fn max_header_list_size(&mut self, max: u32) -> &mut Self;
-    /// Cap on concurrent streams opened by the peer.
-    fn max_concurrent_streams(&mut self, max: u32) -> &mut Self;
-    /// Cap on reset streams retained for error reporting.
-    fn max_concurrent_reset_streams(&mut self, max: usize) -> &mut Self;
-    /// How long a reset stream is retained for error reporting.
-    fn reset_stream_duration(&mut self, dur: std::time::Duration) -> &mut Self;
-    /// Cap on outbound data buffered per stream.
-    fn max_send_buffer_size(&mut self, max: usize) -> &mut Self;
-    /// Cap on reset streams queued before accept.
-    fn max_pending_accept_reset_streams(&mut self, max: usize) -> &mut Self;
-    /// Cap on locally-reset streams retained for error reporting.
-    fn max_local_error_reset_streams(&mut self, max: Option<usize>) -> &mut Self;
-    /// HPACK dynamic table size we advertise.
-    fn header_table_size(&mut self, size: u32) -> &mut Self;
-    /// Inbound small-DATA framing overhead budget.
-    fn data_frame_budget(&mut self, budget: usize) -> &mut Self;
-    /// Adaptive receive-window estimator and shared ping driver.
-    fn adaptive_window(&mut self, config: Option<crate::bdp::Config>) -> &mut Self;
-    /// Run the server handshake over `io`.
-    ///
-    /// Takes the builder by value for the same MSRV reason as
-    /// [`ClientBuilder::handshake`].
-    fn handshake<IO>(
-        self,
-        io: IO,
-    ) -> impl Future<Output = Result<backend::ServerConnection<IO>, Error>>
-    where
-        IO: AsyncRead + AsyncWrite + Unpin;
 }
 
 /// Keepalive ping handle for one connection.

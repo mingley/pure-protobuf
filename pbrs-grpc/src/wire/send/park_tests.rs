@@ -10,7 +10,7 @@ use super::{
     CachedParker, CancelJob, PARKER_CACHE_SIZE, PARKERS, park_cancel, poll_parked, run_parker,
 };
 use crate::rpc_cancel::RpcCancel;
-use crate::transport::{ClientBuilder, Reason, SendRequest, SendStream};
+use crate::transport::{Reason, SendRequest, SendStream};
 use atomic_waker::AtomicWaker;
 use futures_util::stream::FuturesUnordered;
 use std::future::{Future, poll_fn};

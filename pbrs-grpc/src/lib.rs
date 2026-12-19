@@ -224,10 +224,10 @@
 //!
 //! 1. **[`ChannelConfig::connections`]** — one connection is one `h2` driver
 //!    task. A pool can distribute driver work across runtime workers.
-//! 2. **Window sizes** — the 16 MiB default keeps a 4 MiB message from
-//!    stalling on a `WINDOW_UPDATE` round trip. Lower it only under memory
-//!    pressure: [`Server::initial_stream_window_size`] /
-//!    [`ChannelConfig::initial_stream_window_size`].
+//! 2. **Window sizes** — each stream can use 8 MiB of the 16 MiB receive
+//!    window, leaving credit for other calls if one stream stops reading.
+//!    Tune [`Server::initial_stream_window_size`] and
+//!    [`ChannelConfig::initial_stream_window_size`] for the expected load.
 //! 3. **Stream queue depth** — the buffer a streaming handler passes to
 //!    [`Streaming::channel`], and [`Channel::stream_buffer`] /
 //!    [`ChannelConfig::stream_buffer`] on the client. The wire layer writes
@@ -393,7 +393,8 @@ pub use config::{
     DEFAULT_MAX_CONCURRENT_STREAMS, DEFAULT_MAX_CONNECTION_AGE_GRACE, DEFAULT_MAX_FRAME_SIZE,
     DEFAULT_MAX_HEADER_LIST_SIZE, DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
     DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS, DEFAULT_MAX_SEND_BUFFER_SIZE,
-    DEFAULT_RESET_STREAM_DURATION, DEFAULT_STREAM_BUFFER, DEFAULT_WINDOW_SIZE, ServerConfig,
+    DEFAULT_RESET_STREAM_DURATION, DEFAULT_STREAM_BUFFER, DEFAULT_STREAM_WINDOW_SIZE,
+    DEFAULT_WINDOW_SIZE, ServerConfig,
 };
 pub use copy_counts::{CopyCounts, copy_counts, reset_copy_counts};
 #[cfg(feature = "copy-counts")]

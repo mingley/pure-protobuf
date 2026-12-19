@@ -589,20 +589,15 @@ where
 }
 
 impl super::Channel {
-    /// Issue a unary RPC: one request message, one response message.
+    /// Send one request and await one response on `path`.
     ///
-    /// `path` is the full gRPC path, `/<package>.<Service>/<Method>`.
-    /// A hand-written [`crate::Service`] is first-class on this path;
-    /// generated clients call this for you.
+    /// Dropping a pending [`Call`] cancels the RPC. Keep a
+    /// [`crate::CallHandle`] to cancel while another task awaits the reply.
     ///
-    /// Dropping the [`Call`] without awaiting resets the stream. A
-    /// [`crate::CallHandle`] taken before await still cancels it.
-    /// OK-path custom trailers land on [`crate::Response::trailers`]; a `-bin`
-    /// trailer must not appear as a header, including over TLS, mTLS, Unix,
-    /// and [`Self::from_io`].
-    /// [`Self::max_encoding_message_size`] / [`Self::max_decoding_message_size`]
-    /// fail this path as [`Code::ResourceExhausted`], including over TLS, mTLS,
-    /// Unix, and [`Self::from_io`]. Distinct from generated client wrappers.
+    /// On success, [`crate::Response::trailers`] holds trailing metadata,
+    /// including `-bin` values, separately from the response headers.
+    /// Exceeding either [message limit](Self::message_limits) returns
+    /// [`Code::ResourceExhausted`].
     ///
     /// ```no_run
     /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request};

@@ -26,6 +26,11 @@ class PeerNotRunnable(RuntimeError):
 # Peer id -> registry record. ``harness`` is the in-tree interop project
 # (a followup outside the SB-18 write scope); ``toolchains`` are PATH
 # executables, each entry a list of alternatives.
+_WINDOWS = (
+    f"{fairness.SB01_SPEC['stream_window'] >> 20} MiB per stream, "
+    f"{fairness.SB01_SPEC['conn_window'] >> 20} MiB per connection"
+)
+
 PEERS: Dict[str, Dict[str, Any]] = {
     "grpc-java": {
         "pin": {"artifact": "io.grpc:grpc-netty", "version": "1.84.0"},
@@ -36,7 +41,7 @@ PEERS: Dict[str, Dict[str, Any]] = {
         "binary_candidates": ["tests/interop/grpc-java/target/grpc-java-interop-server.jar"],
         "run": ["java", "-jar", "{binary}", "--port={port}"],
         "transport_notes": (
-            "NettyServerBuilder: flowControlWindow 16 MiB, "
+            f"NettyServerBuilder requires {_WINDOWS}, "
             "maxConcurrentCallsPerConnection 256, TCP_NODELAY on; "
             "TLS pins TLS_AES_128_GCM_SHA256"
         ),
@@ -54,7 +59,7 @@ PEERS: Dict[str, Dict[str, Any]] = {
         "binary_candidates": ["target/interop-dotnet/GrpcDotnetInterop.dll"],
         "run": ["dotnet", "{binary}", "--port={port}"],
         "transport_notes": (
-            "Kestrel: Http2 InitialConnection/StreamWindowSize 16 MiB, "
+            f"Kestrel requires {_WINDOWS}, "
             "MaxStreamsPerConnection 256, NoDelay on; TLS CipherSuitesPolicy "
             "pins TLS_AES_128_GCM_SHA256"
         ),
@@ -68,7 +73,7 @@ PEERS: Dict[str, Dict[str, Any]] = {
         "binary_candidates": ["target/release/volo-interop-server"],
         "run": ["{binary}", "server", "--port={port}"],
         "transport_notes": (
-            "volo-grpc server builder: 16 MiB stream/connection windows, "
+            f"volo-grpc server builder requires {_WINDOWS}, "
             "1 MiB frames, 256 streams, TCP_NODELAY on, no adaptive window"
         ),
     },
@@ -81,7 +86,7 @@ PEERS: Dict[str, Dict[str, Any]] = {
         "binary_candidates": ["target/release/connect-interop-server"],
         "run": ["{binary}", "server", "--port={port}"],
         "transport_notes": (
-            "connectrpc grpc-over-h2 server on hyper: 16 MiB windows, "
+            f"connectrpc grpc-over-h2 server on hyper requires {_WINDOWS}, "
             "1 MiB frames, 256 streams, TCP_NODELAY on"
         ),
     },
@@ -116,7 +121,7 @@ PEERS: Dict[str, Dict[str, Any]] = {
         ],
         "run": ["{binary}", "--port={port}"],
         "transport_notes": (
-            "vert.x HttpServerOptions: initialWindowSize 16 MiB, "
+            f"vert.x HttpServerOptions requires {_WINDOWS}, "
             "maxConcurrentStreams 256, TCP_NODELAY on"
         ),
     },
@@ -135,7 +140,7 @@ PEERS: Dict[str, Dict[str, Any]] = {
         ],
         "run": ["java", "-jar", "{binary}", "--port={port}"],
         "transport_notes": (
-            "quarkus-grpc over vert.x HTTP/2: 16 MiB windows, "
+            f"quarkus-grpc over vert.x HTTP/2 requires {_WINDOWS}, "
             "256 max streams, TCP_NODELAY on"
         ),
     },

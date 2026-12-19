@@ -521,6 +521,14 @@ class FrozenScenarioTest(unittest.TestCase):
         self.assertTrue(report["claim_blockers"])
         resolve.assert_not_called()
 
+    def test_fixed_windows_match_native_and_tonic(self):
+        for peer in ("native", "tonic-pbrs", "tonic-prost"):
+            pair = run.fairness_mod.for_cell(peer, peer, False)
+            for side in ("server", "client"):
+                fields = pair[side]["fields"]
+                self.assertEqual(fields["stream_window"]["value"], 8 << 20)
+                self.assertEqual(fields["conn_window"]["value"], 16 << 20)
+
     def test_configured_values_cannot_pass_claim_fairness(self):
         cell = cells.Cell("server", "native", "native", "unary", "empty", False, 1)
         report = {"fairness_spec": run.fairness_mod.SB01_SPEC, "matrix_complete": True,

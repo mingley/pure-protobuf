@@ -207,7 +207,7 @@ impl std::fmt::Display for LoadCodec {
 /// Native HTTP/2 flow-control mode driven by the `load` subcommand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeWindowMode {
-    /// Existing fixed 16 MiB stream and connection windows.
+    /// Fixed 8 MiB stream and 16 MiB connection windows.
     Default,
     /// Fixed small stream and connection windows.
     Small,

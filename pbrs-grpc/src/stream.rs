@@ -1438,7 +1438,7 @@ mod tests {
         crate::CallHandle,
         tokio::task::JoinHandle<()>,
     ) {
-        use crate::transport::{SendResponse, SendStream, ServerBuilder, ServerConnection};
+        use crate::transport::{SendResponse, SendStream, ServerConnection};
         let (client_io, server_io) = tokio::io::duplex(4096);
         let server = tokio::spawn(async move {
             let mut connection = crate::transport::h2::ServerBuilder::new()

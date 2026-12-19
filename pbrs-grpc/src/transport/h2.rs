@@ -4,6 +4,7 @@
 //! engine applies the peer's frame size and flow-control limits to both.
 
 use crate::bdp;
+use crate::config::Http2Settings;
 use bytes::{Buf, Bytes, buf::Chain};
 use http::{HeaderMap, Request, Response};
 use std::fmt;
@@ -69,7 +70,7 @@ mod bounded_send_tests {
 
     #[tokio::test]
     async fn ready_sender_keeps_adaptive_window_on_a_reused_connection() {
-        use crate::transport::{ClientBuilder as _, SendRequest as _};
+        use crate::transport::SendRequest as _;
         use std::future::poll_fn;
         use std::task::Poll;
         use std::time::Duration;
@@ -78,9 +79,8 @@ mod bounded_send_tests {
         tokio::time::timeout(timeout, async {
             let (client, peer) = tokio::io::duplex(16 * 1024);
             let mut builder = super::ClientBuilder::new();
-            builder
-                .initial_window_size(1024)
-                .adaptive_window(Some(crate::bdp::Config::new(1024, 2048, None, timeout)));
+            builder.inner.initial_window_size(1024);
+            builder.adaptive = Some(crate::bdp::Config::new(1024, 2048, None, timeout));
             let (pool, driver) = builder.handshake(client).await.unwrap();
             let task = tokio::spawn(driver);
             let mut peer = h2::server::handshake(peer).await.unwrap();
@@ -848,6 +848,36 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ClientConnection for ClientConne
     }
 }
 
+// The two embedded builders have distinct concrete types. Apply every
+// shared setting here so a new limit reaches both sides of the connection.
+macro_rules! configure_http2 {
+    ($builder:expr, $settings:expr) => {{
+        let settings = $settings;
+        let adaptive = settings.adaptive_flow_control();
+        let (stream_window, connection_window) = match adaptive {
+            Some(config) => (config.initial_window(), config.initial_window()),
+            None => (
+                settings.initial_stream_window_size,
+                settings.initial_connection_window_size,
+            ),
+        };
+        $builder
+            .initial_window_size(stream_window)
+            .initial_connection_window_size(connection_window)
+            .max_frame_size(settings.max_frame_size)
+            .max_concurrent_streams(settings.max_concurrent_streams)
+            .max_send_buffer_size(settings.max_send_buffer_size)
+            .max_header_list_size(settings.max_header_list_size)
+            .header_table_size(settings.header_table_size)
+            .data_frame_budget(settings.data_frame_budget)
+            .max_pending_accept_reset_streams(settings.max_pending_accept_reset_streams)
+            .max_local_error_reset_streams(Some(settings.max_local_error_reset_streams))
+            .max_concurrent_reset_streams(settings.max_concurrent_reset_streams)
+            .reset_stream_duration(settings.reset_stream_duration);
+        adaptive
+    }};
+}
+
 /// Builder for client connections.
 pub(crate) struct ClientBuilder {
     inner: crate::h2_backend::client::Builder,
@@ -855,11 +885,6 @@ pub(crate) struct ClientBuilder {
 }
 
 impl ClientBuilder {
-    pub(crate) fn default_small_data_reserve(&mut self, enabled: bool) -> &mut Self {
-        self.inner.default_small_data_reserve(enabled);
-        self
-    }
-
     #[cfg(test)]
     pub(crate) fn default_small_data_reserve_enabled(&self) -> bool {
         self.inner.default_small_data_reserve_enabled()
@@ -872,100 +897,34 @@ impl fmt::Debug for ClientBuilder {
     }
 }
 
-impl super::ClientBuilder for ClientBuilder {
-    fn new() -> Self {
+impl ClientBuilder {
+    #[cfg(test)]
+    pub(crate) fn new() -> Self {
         Self {
             inner: crate::h2_backend::client::Builder::new(),
             adaptive: None,
         }
     }
 
-    fn initial_window_size(&mut self, size: u32) -> &mut Self {
-        self.inner.initial_window_size(size);
-        self
+    pub(crate) fn configured(settings: &Http2Settings, small_data_reserve: bool) -> Self {
+        let mut inner = crate::h2_backend::client::Builder::new();
+        let adaptive = configure_http2!(inner, settings);
+        // Disable server push for gRPC. Start at zero streams until
+        // finish_h2 has observed the peer's initial SETTINGS.
+        inner.enable_push(false).initial_max_send_streams(0);
+        inner.default_small_data_reserve(small_data_reserve);
+        Self { inner, adaptive }
     }
 
-    fn initial_connection_window_size(&mut self, size: u32) -> &mut Self {
-        self.inner.initial_connection_window_size(size);
-        self
-    }
-
-    fn max_frame_size(&mut self, max: u32) -> &mut Self {
-        self.inner.max_frame_size(max);
-        self
-    }
-
-    fn max_header_list_size(&mut self, max: u32) -> &mut Self {
-        self.inner.max_header_list_size(max);
-        self
-    }
-
-    fn max_concurrent_streams(&mut self, max: u32) -> &mut Self {
-        self.inner.max_concurrent_streams(max);
-        self
-    }
-
-    fn initial_max_send_streams(&mut self, initial: usize) -> &mut Self {
-        self.inner.initial_max_send_streams(initial);
-        self
-    }
-
-    fn max_concurrent_reset_streams(&mut self, max: usize) -> &mut Self {
-        self.inner.max_concurrent_reset_streams(max);
-        self
-    }
-
-    fn reset_stream_duration(&mut self, dur: std::time::Duration) -> &mut Self {
-        self.inner.reset_stream_duration(dur);
-        self
-    }
-
-    fn max_send_buffer_size(&mut self, max: usize) -> &mut Self {
-        self.inner.max_send_buffer_size(max);
-        self
-    }
-
-    fn max_pending_accept_reset_streams(&mut self, max: usize) -> &mut Self {
-        self.inner.max_pending_accept_reset_streams(max);
-        self
-    }
-
-    fn max_local_error_reset_streams(&mut self, max: Option<usize>) -> &mut Self {
-        self.inner.max_local_error_reset_streams(max);
-        self
-    }
-
-    fn enable_push(&mut self, enabled: bool) -> &mut Self {
-        self.inner.enable_push(enabled);
-        self
-    }
-
-    fn header_table_size(&mut self, size: u32) -> &mut Self {
-        self.inner.header_table_size(size);
-        self
-    }
-
-    fn data_frame_budget(&mut self, budget: usize) -> &mut Self {
-        self.inner.data_frame_budget(budget);
-        self
-    }
-
-    fn adaptive_window(&mut self, config: Option<bdp::Config>) -> &mut Self {
-        self.adaptive = config;
-        self
-    }
-
-    fn handshake<IO>(
+    pub(crate) fn handshake<IO>(
         self,
         io: IO,
     ) -> impl Future<Output = Result<(SendRequest, ClientConnection<IO>), Error>>
     where
         IO: AsyncRead + AsyncWrite + Unpin,
     {
-        // Box `io` so the async block captures 8 bytes, not the whole
-        // stream: coroutine layouts keep dead upvar storage, and h2's
-        // handshake future owns `io` again, so an unboxed upvar would pay
-        // for it twice (a TLS stream is ~1KB). One setup-time alloc.
+        // The handshake takes ownership of the stream. Box the initial
+        // capture so a suspended future holds only one full TLS stream.
         let builder = self.inner;
         let adaptive = self.adaptive;
         let io = Box::new(io);
@@ -1177,87 +1136,30 @@ impl fmt::Debug for ServerBuilder {
     }
 }
 
-impl super::ServerBuilder for ServerBuilder {
-    fn new() -> Self {
+impl ServerBuilder {
+    #[cfg(test)]
+    pub(crate) fn new() -> Self {
         Self {
             inner: crate::h2_backend::server::Builder::new(),
             adaptive: None,
         }
     }
 
-    fn initial_window_size(&mut self, size: u32) -> &mut Self {
-        self.inner.initial_window_size(size);
-        self
+    pub(crate) fn configured(settings: &Http2Settings) -> Self {
+        let mut inner = crate::h2_backend::server::Builder::new();
+        let adaptive = configure_http2!(inner, settings);
+        Self { inner, adaptive }
     }
 
-    fn initial_connection_window_size(&mut self, size: u32) -> &mut Self {
-        self.inner.initial_connection_window_size(size);
-        self
-    }
-
-    fn max_frame_size(&mut self, max: u32) -> &mut Self {
-        self.inner.max_frame_size(max);
-        self
-    }
-
-    fn max_header_list_size(&mut self, max: u32) -> &mut Self {
-        self.inner.max_header_list_size(max);
-        self
-    }
-
-    fn max_concurrent_streams(&mut self, max: u32) -> &mut Self {
-        self.inner.max_concurrent_streams(max);
-        self
-    }
-
-    fn max_concurrent_reset_streams(&mut self, max: usize) -> &mut Self {
-        self.inner.max_concurrent_reset_streams(max);
-        self
-    }
-
-    fn reset_stream_duration(&mut self, dur: std::time::Duration) -> &mut Self {
-        self.inner.reset_stream_duration(dur);
-        self
-    }
-
-    fn max_send_buffer_size(&mut self, max: usize) -> &mut Self {
-        self.inner.max_send_buffer_size(max);
-        self
-    }
-
-    fn max_pending_accept_reset_streams(&mut self, max: usize) -> &mut Self {
-        self.inner.max_pending_accept_reset_streams(max);
-        self
-    }
-
-    fn max_local_error_reset_streams(&mut self, max: Option<usize>) -> &mut Self {
-        self.inner.max_local_error_reset_streams(max);
-        self
-    }
-
-    fn header_table_size(&mut self, size: u32) -> &mut Self {
-        self.inner.header_table_size(size);
-        self
-    }
-
-    fn data_frame_budget(&mut self, budget: usize) -> &mut Self {
-        self.inner.data_frame_budget(budget);
-        self
-    }
-
-    fn adaptive_window(&mut self, config: Option<bdp::Config>) -> &mut Self {
-        self.adaptive = config;
-        self
-    }
-
-    fn handshake<IO>(self, io: IO) -> impl Future<Output = Result<ServerConnection<IO>, Error>>
+    pub(crate) fn handshake<IO>(
+        self,
+        io: IO,
+    ) -> impl Future<Output = Result<ServerConnection<IO>, Error>>
     where
         IO: AsyncRead + AsyncWrite + Unpin,
     {
-        // Box `io` so the async block captures 8 bytes, not the whole
-        // stream: coroutine layouts keep dead upvar storage, and h2's
-        // handshake future owns `io` again, so an unboxed upvar would pay
-        // for it twice (a TLS stream is ~1KB). One setup-time alloc.
+        // The handshake takes ownership of the stream. Box the initial
+        // capture so a suspended future holds only one full TLS stream.
         let builder = self.inner;
         let adaptive = self.adaptive;
         let io = Box::new(io);
@@ -1437,9 +1339,7 @@ mod embedding_status_oracles {
 )]
 mod reset_cause_tests {
     use super::{DeadlineResponse, SendResponse};
-    use crate::transport::{
-        SendResponse as _, SendStream as _, ServerBuilder as _, ServerConnection as _,
-    };
+    use crate::transport::{SendResponse as _, SendStream as _, ServerConnection as _};
     use bytes::Bytes;
     use std::future::{Future, poll_fn};
     use std::task::{Context, Waker};

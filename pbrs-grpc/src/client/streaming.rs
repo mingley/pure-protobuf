@@ -1532,26 +1532,17 @@ fn finish_upload_error(
 }
 
 impl super::Channel {
-    /// Issue a server-streaming RPC: one request message, many responses.
+    /// Send one request and receive a stream of replies.
     ///
-    /// `path` is the full gRPC path, `/<package>.<Service>/<Method>`.
-    /// A hand-written [`crate::Service`] is first-class on this path;
-    /// generated clients call this for you.
+    /// Await the [`Call`] for response headers and a [`Streaming`] body.
+    /// A [`crate::CallHandle`] can cancel the RPC before or after headers
+    /// arrive. The deadline also covers the response stream. Dropping the
+    /// pending call or an unfinished stream cancels the RPC.
     ///
-    /// Await the [`Call`] for headers and the response [`Streaming`]. Dropping
-    /// the [`Call`] without awaiting resets the stream, the same as dropping a
-    /// unary [`Call`]. A [`crate::CallHandle`] taken before await still cancels
-    /// while waiting for headers, and still cancels that live stream after
-    /// headers. Dropping the received [`Streaming`] before the end does the
-    /// same. Letting the deadline fire RSTs the send half before headers and
-    /// after headers, matching [`Self::bidi`].
-    /// [`crate::Streaming::trailers`] waits for end-of-stream, including when
-    /// called before draining messages. A non-OK trailing `grpc-status` is
-    /// `Err`. A `-bin` trailer must not appear as a header, including over
-    /// TLS, mTLS, Unix, and [`Self::from_io`].
-    /// [`Self::max_encoding_message_size`] / [`Self::max_decoding_message_size`]
-    /// fail this path as [`Code::ResourceExhausted`], including over TLS, mTLS,
-    /// Unix, and [`Self::from_io`]. Distinct from generated client wrappers.
+    /// [`Streaming::trailers`] waits for the final status, even with unread
+    /// messages. A non-OK status returns an error. Binary trailers stay
+    /// separate from the initial headers. Exceeding either
+    /// [message limit](Self::message_limits) returns [`Code::ResourceExhausted`].
     ///
     /// ```no_run
     /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request};
@@ -1962,40 +1953,30 @@ impl super::Channel {
         )
     }
 
-    /// Issue a client-streaming RPC: many request messages, one response.
+    /// Send a stream of requests and await one response.
     ///
-    /// A hand-written [`crate::Service`] is first-class on this path;
-    /// generated clients call this for you.
+    /// Use the [`StreamSender`] to enqueue messages. Close or drop it to finish
+    /// the upload. Poll the [`Call`] concurrently if the queue might fill.
+    /// A send can succeed locally even when the server finishes early.
+    /// Check the final response for success.
     ///
-    /// Send on the returned [`StreamSender`], drop it to half-close, then
-    /// await the [`Call`]. Dropping the pair without awaiting resets the
-    /// stream, the same as dropping a unary [`Call`]. A [`crate::CallHandle`]
-    /// taken before await still cancels after the sender is closed, while the
-    /// unary response is pending. Cancelling before any request message
-    /// (`cancel_after_begin`) is [`crate::Code::Cancelled`], not OK from a
-    /// half-close: hold the [`StreamSender`] until the [`Call`] settles,
-    /// including over TLS, mTLS, Unix, and [`Self::from_io`]. Dropping the
-    /// [`Call`] or letting its deadline fire after that half-close resets the
-    /// same way.
-    /// OK-path custom trailers land on [`crate::Response::trailers`]; a `-bin`
-    /// trailer must not appear as a header, including over TLS, mTLS, Unix,
-    /// and [`Self::from_io`].
-    /// [`Self::max_encoding_message_size`] / [`Self::max_decoding_message_size`]
-    /// fail this path as [`Code::ResourceExhausted`], including over TLS, mTLS,
-    /// Unix, and [`Self::from_io`]. Distinct from generated client wrappers.
+    /// Dropping the pending call, cancelling via [`crate::CallHandle`] or
+    /// reaching the deadline resets the stream, even after the upload closes.
+    /// To cancel before sending any messages, keep the sender open until the
+    /// call returns [`Code::Cancelled`]. [`StreamSender::fail`] resets the
+    /// stream and returns the supplied status to the caller without sending
+    /// a request-side `grpc-status`.
     ///
-    /// [`crate::StreamSender::fail`] resolves the [`Call`] with that status
-    /// (no request-side `grpc-status`; the stream is reset with CANCEL).
+    /// On success, [`crate::Response::trailers`] holds trailing metadata,
+    /// including `-bin` values, separately from the response headers.
+    /// Exceeding either [message limit](Self::message_limits) returns
+    /// [`Code::ResourceExhausted`].
     ///
-    /// **Retries.** A method `retryPolicy` can resend buffered messages
-    /// after a matching trailers-only failure, even with the sender open.
-    /// Keep using the same sender. The new attempt sends saved messages
-    /// before new input. Enable this only if processing them again is safe.
-    /// Ordinary response headers or replay overflow commit the call.
-    ///
-    /// Poll the call concurrently when the queue might fill. Writes may
-    /// wait during backoff. Check the final response for success. The server
-    /// can finish early, and local acceptance does not confirm delivery.
+    /// A method [retry policy](Self::service_config) can replay buffered
+    /// messages after a retryable trailers-only failure. Use it only when
+    /// repeating the operation is safe. Keep using the same sender. Writes
+    /// can wait during backoff. The next attempt sends saved messages first.
+    /// Ordinary response headers or exhausted replay storage commit the call.
     ///
     /// ```no_run
     /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request};
@@ -2374,41 +2355,27 @@ impl super::Channel {
         (tx, call)
     }
 
-    /// Issue a bidirectional-streaming RPC.
+    /// Send and receive messages independently on one RPC.
     ///
-    /// A hand-written [`crate::Service`] is first-class on this path;
-    /// generated clients call this for you.
+    /// Enqueue requests with the [`StreamSender`] and await the [`Call`] for
+    /// response headers and a [`Streaming`] body. Closing the sender ends the
+    /// upload. The deadline and [`crate::CallHandle`] still apply while
+    /// waiting for headers or reading replies. Dropping the pending call or
+    /// unfinished response stream cancels the RPC.
     ///
-    /// A method [retry policy](Self::service_config) can resend buffered
-    /// messages on a retryable trailers-only error, even while the sender
-    /// is open. Keep using the same sender. The new attempt sends the saved
-    /// messages first, then any new input. Sending can wait for queue space
-    /// during backoff. A successful send does not confirm server receipt.
+    /// Before headers arrive, [`StreamSender::fail`] resolves the call with
+    /// the supplied status. After headers arrive, the response stream reports
+    /// [`Code::Cancelled`]. [`Streaming::trailers`] waits for the final status
+    /// even with unread messages and returns an error for non-OK status.
+    /// Binary trailers stay separate from the initial headers. Exceeding either
+    /// [message limit](Self::message_limits) returns [`Code::ResourceExhausted`].
     ///
-    /// The handler may run more than once. Use retries only when repeating
-    /// the operation is safe. Ordinary response headers or exhausted replay
-    /// storage prevent another attempt.
-    ///
-    /// Send on the returned [`StreamSender`] and await the [`Call`] for
-    /// responses. Dropping the pair without awaiting resets the stream,
-    /// the same as dropping a unary [`Call`]. A [`crate::CallHandle`] taken
-    /// before await still cancels while waiting for headers, and still
-    /// cancels that live stream after headers, including after the sender is
-    /// closed. Dropping the received [`Streaming`] before the end does the
-    /// same. Letting the deadline fire RSTs the send half before headers and
-    /// after a half-close, so a Ready [`Call`] does not leave the stream
-    /// parked.
-    ///
-    /// [`crate::StreamSender::fail`] before headers resolves the [`Call`] with
-    /// that status, not `UNAVAILABLE` from the reset; after headers the
-    /// received [`Streaming`] sees [`crate::Code::Cancelled`], not that status.
-    /// [`crate::Streaming::trailers`] waits for end-of-stream, including when
-    /// called before draining messages. A non-OK trailing `grpc-status` is
-    /// `Err`. A `-bin` trailer must not appear as a header, including over
-    /// TLS, mTLS, Unix, and [`Self::from_io`].
-    /// [`Self::max_encoding_message_size`] / [`Self::max_decoding_message_size`]
-    /// fail this path as [`Code::ResourceExhausted`], including over TLS, mTLS,
-    /// Unix, and [`Self::from_io`]. Distinct from generated client wrappers.
+    /// As with [`Self::client_streaming`], a method retry policy can replay
+    /// buffered messages after a retryable trailers-only failure. Keep the
+    /// same sender. Writes can wait during backoff. A successful send confirms
+    /// local acceptance only. Use retries only when repeating the operation
+    /// is safe. Ordinary response headers or exhausted replay storage commit
+    /// the call.
     ///
     /// ```no_run
     /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request};

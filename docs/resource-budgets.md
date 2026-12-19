@@ -20,7 +20,7 @@ The native [server and channel settings](../pbrs-grpc/src/config.rs) and
 | `max_encoding_message_size` | Unlimited | One serialized message before compression |
 | `byte_budget` | Unlimited | Selected outbound charges across users of one tracker |
 | `max_send_buffer_size` | 1 MiB | Buffered HTTP/2 DATA per stream |
-| `initial_connection_window_size`, `initial_stream_window_size` | 16 MiB each | Receive credit across the connection and on each stream |
+| `initial_connection_window_size`, `initial_stream_window_size` | 16 MiB, 8 MiB | Receive credit across the connection and on each stream |
 | `max_frame_size` | 1 MiB | One inbound HTTP/2 frame payload |
 | `max_header_list_size`, `header_table_size` | 16 KiB, 4 KiB | Decoded header list and HPACK dynamic table |
 | `ChannelConfig::stream_buffer` | 16 messages | Outbound client-streaming or bidirectional request queue |
@@ -137,8 +137,10 @@ include warmup and all tracker clones. Read them after acquisitions settle.
 
 ## 5. HTTP/2 flow control and framing
 
-Receive windows grant credit. The connection window covers all streams.
-Released credit can be reused while a handler still holds decoded data.
+The default 8 MiB stream window leaves 8 MiB of connection credit for
+other calls if one stream stops reading. Multiple unread streams can
+still exhaust the shared 16 MiB. Released credit can be reused while
+a handler still holds decoded data.
 `adaptive_window(true)` overrides both fixed targets. By default it starts at
 65,535 bytes and grows to at most 16 MiB. Size for `adaptive_window_max_size`.
 HTTP/2 starts each connection with 65,535 bytes of credit even if the configured

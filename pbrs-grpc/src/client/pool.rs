@@ -22,7 +22,7 @@ use crate::status::{Code, Status};
 use crate::stream::Streaming;
 use crate::telemetry::{LifecycleObserver, ReconnectEvent};
 use crate::tls::ClientTls;
-use crate::transport::{ClientBuilder, ClientConnection, SendRequest, h2 as backend};
+use crate::transport::{ClientConnection, SendRequest, h2 as backend};
 use http::uri::Authority;
 use std::collections::HashMap;
 use std::future::Future;

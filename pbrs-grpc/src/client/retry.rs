@@ -91,16 +91,13 @@ fn charge_hedge_failure(
     })
 }
 
-/// Retry statistics for one [`Channel`](super::Channel), A45-style.
+/// Retry counters shared by a [`Channel`](super::Channel) and its clones.
 ///
-/// Counters cover unary and server-streaming calls, plus native client
-/// uploads and bidirectional calls with a status-based policy. Unary and
-/// server-streaming calls count even without a policy. Those calls still
-/// record `calls` and their terminal outcome, so exporters can compute retry
-/// rates. Recording is a few atomic adds per call outcome plus one per retry
-/// decision, always on; there is no sampling flag. GF-01 exports these to
-/// OpenTelemetry (A96); until then read them with
-/// [`Channel::retry_stats`](super::Channel::retry_stats).
+/// Unary and server-streaming calls count even without a retry policy.
+/// Native client-streaming and bidirectional calls count when a
+/// status-based retry policy applies. Use
+/// [`Channel::retry_stats`](super::Channel::retry_stats) for a snapshot.
+/// Concurrent calls can update the counters while it is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RetryStats {
     /// Calls entering a policy-aware executor.

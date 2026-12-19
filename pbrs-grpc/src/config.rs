@@ -6,16 +6,22 @@ use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+mod shared;
+
 // Clamp at configuration time so the reported cap matches admission and
 // oversized settings never reach Tokio's panicking semaphore constructor.
 pub(crate) fn semaphore_limit(n: usize) -> usize {
     n.min(tokio::sync::Semaphore::MAX_PERMITS)
 }
 
-/// Default HTTP/2 stream and connection window: 16 MiB.
-///
-/// A 4 MiB message fits within an unused default receive window.
+/// HTTP/2 receive credit shared by all streams on a connection, 16 MiB.
 pub const DEFAULT_WINDOW_SIZE: u32 = 16 * 1024 * 1024;
+
+/// HTTP/2 receive credit per stream, 8 MiB.
+///
+/// A 4 MiB message fits without waiting for more credit. One unread stream
+/// leaves half the connection window available for other calls.
+pub const DEFAULT_STREAM_WINDOW_SIZE: u32 = DEFAULT_WINDOW_SIZE / 2;
 
 /// Default adaptive-window starting point: the RFC 9113 initial window.
 pub const DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE: u32 = 65_535;
@@ -133,6 +139,66 @@ pub(crate) struct Wire {
     pub(crate) gzip_level: u32,
 }
 
+/// Both endpoints send the same HTTP/2 settings by default. Stream credit
+/// limits a single call and connection credit is shared across all calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Http2Settings {
+    pub(crate) initial_stream_window_size: u32,
+    pub(crate) initial_connection_window_size: u32,
+    pub(crate) adaptive_window: bool,
+    pub(crate) adaptive_initial_window_size: u32,
+    pub(crate) adaptive_max_window_size: u32,
+    pub(crate) max_frame_size: u32,
+    pub(crate) max_concurrent_streams: u32,
+    pub(crate) max_send_buffer_size: usize,
+    pub(crate) max_header_list_size: u32,
+    pub(crate) header_table_size: u32,
+    pub(crate) data_frame_budget: usize,
+    pub(crate) max_pending_accept_reset_streams: usize,
+    pub(crate) max_local_error_reset_streams: usize,
+    pub(crate) max_concurrent_reset_streams: usize,
+    pub(crate) reset_stream_duration: Duration,
+    pub(crate) keep_alive_interval: Option<Duration>,
+    pub(crate) keep_alive_timeout: Duration,
+}
+
+impl Default for Http2Settings {
+    fn default() -> Self {
+        Self {
+            initial_stream_window_size: DEFAULT_STREAM_WINDOW_SIZE,
+            initial_connection_window_size: DEFAULT_WINDOW_SIZE,
+            adaptive_window: false,
+            adaptive_initial_window_size: DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE,
+            adaptive_max_window_size: DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE,
+            max_frame_size: DEFAULT_MAX_FRAME_SIZE,
+            max_concurrent_streams: DEFAULT_MAX_CONCURRENT_STREAMS,
+            max_send_buffer_size: DEFAULT_MAX_SEND_BUFFER_SIZE,
+            max_header_list_size: DEFAULT_MAX_HEADER_LIST_SIZE,
+            header_table_size: DEFAULT_HEADER_TABLE_SIZE,
+            data_frame_budget: DEFAULT_DATA_FRAME_BUDGET,
+            max_pending_accept_reset_streams: DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS,
+            max_local_error_reset_streams: DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
+            max_concurrent_reset_streams: DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
+            reset_stream_duration: DEFAULT_RESET_STREAM_DURATION,
+            keep_alive_interval: None,
+            keep_alive_timeout: DEFAULT_KEEP_ALIVE_TIMEOUT,
+        }
+    }
+}
+
+impl Http2Settings {
+    pub(crate) fn adaptive_flow_control(&self) -> Option<crate::bdp::Config> {
+        self.adaptive_window.then(|| {
+            crate::bdp::Config::new(
+                self.adaptive_initial_window_size,
+                self.adaptive_max_window_size,
+                self.keep_alive_interval,
+                self.keep_alive_timeout,
+            )
+        })
+    }
+}
+
 /// HTTP/2 and resource settings for a server.
 ///
 /// Set connection and RPC admission caps for the expected workload.
@@ -149,27 +215,11 @@ pub(crate) struct Wire {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServerConfig {
     limits: MessageLimits,
-    initial_stream_window_size: u32,
-    initial_connection_window_size: u32,
-    adaptive_window: bool,
-    adaptive_initial_window_size: u32,
-    adaptive_max_window_size: u32,
-    max_frame_size: u32,
-    max_concurrent_streams: u32,
-    max_send_buffer_size: usize,
-    max_header_list_size: u32,
-    header_table_size: u32,
-    data_frame_budget: usize,
-    max_pending_accept_reset_streams: usize,
-    max_local_error_reset_streams: usize,
-    max_concurrent_reset_streams: usize,
-    reset_stream_duration: Duration,
-    keep_alive_interval: Option<Duration>,
-    keep_alive_timeout: Duration,
+    http2: Http2Settings,
     tcp_nodelay: bool,
     tcp_keepalive: Option<Duration>,
     tcp_keepalive_interval: Option<Duration>,
-    tcp_keepalive_retries: Option<u32>,
+    tcp_keepalive_retries: Option<NonZeroU32>,
     handshake_timeout: Duration,
     max_connection_age: Option<Duration>,
     max_connection_idle: Option<Duration>,
@@ -192,23 +242,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             limits: MessageLimits::default(),
-            initial_stream_window_size: DEFAULT_WINDOW_SIZE,
-            initial_connection_window_size: DEFAULT_WINDOW_SIZE,
-            adaptive_window: false,
-            adaptive_initial_window_size: DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE,
-            adaptive_max_window_size: DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE,
-            max_frame_size: DEFAULT_MAX_FRAME_SIZE,
-            max_concurrent_streams: DEFAULT_MAX_CONCURRENT_STREAMS,
-            max_send_buffer_size: DEFAULT_MAX_SEND_BUFFER_SIZE,
-            max_header_list_size: DEFAULT_MAX_HEADER_LIST_SIZE,
-            header_table_size: DEFAULT_HEADER_TABLE_SIZE,
-            data_frame_budget: DEFAULT_DATA_FRAME_BUDGET,
-            max_pending_accept_reset_streams: DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS,
-            max_local_error_reset_streams: DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
-            max_concurrent_reset_streams: DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
-            reset_stream_duration: DEFAULT_RESET_STREAM_DURATION,
-            keep_alive_interval: None,
-            keep_alive_timeout: DEFAULT_KEEP_ALIVE_TIMEOUT,
+            http2: Http2Settings::default(),
             tcp_nodelay: true,
             tcp_keepalive: None,
             tcp_keepalive_interval: None,
@@ -238,34 +272,6 @@ impl ServerConfig {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Cap inbound frame payloads and uncompressed message bytes at `limit`.
-    /// Default: 4 MiB.
-    /// Applies to every call shape.
-    #[must_use]
-    pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-        self.limits = self.limits.with_max_decoding(limit);
-        self
-    }
-
-    /// Cap outbound messages at `limit` uncompressed bytes. Default unlimited.
-    /// Applies to every call shape.
-    #[must_use]
-    pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-        self.limits = self.limits.with_max_encoding(limit);
-        self
-    }
-
-    /// Set both inbound and outbound message-size limits.
-    ///
-    /// An oversize message returns [`crate::Code::ResourceExhausted`]. Inbound
-    /// limits cover frame payloads and uncompressed bytes; outbound limits cover
-    /// uncompressed message bytes. These limits apply to every RPC shape.
-    #[must_use]
-    pub fn message_limits(mut self, limits: MessageLimits) -> Self {
-        self.limits = limits;
-        self
     }
 
     /// Allow gRPC-Web CORS preflight requests from any origin.
@@ -318,105 +324,13 @@ impl ServerConfig {
         self.grpc_web_response_cors
     }
 
-    /// Set the HTTP/2 receive window for each stream. Default 16 MiB.
-    ///
-    /// The peer waits for WINDOW_UPDATE when it uses the available credit.
-    /// [`Self::adaptive_window`] overrides this setting while enabled.
-    #[must_use]
-    pub fn initial_stream_window_size(mut self, bytes: u32) -> Self {
-        self.initial_stream_window_size = bytes;
-        self
-    }
-
-    /// Set the HTTP/2 receive window shared by a connection. Default 16 MiB.
-    ///
-    /// [`Self::adaptive_window`] overrides this setting while enabled.
-    #[must_use]
-    pub fn initial_connection_window_size(mut self, bytes: u32) -> Self {
-        self.initial_connection_window_size = bytes;
-        self
-    }
-
-    /// Enable or disable adaptive HTTP/2 receive windows. Disabled by default.
-    ///
-    /// When enabled, the handshake starts at
-    /// [`DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE`] for both stream and connection
-    /// receive windows, then grows both windows from BDP PING samples up to
-    /// [`Self::adaptive_window_max_size`]. This matches tonic/hyper's
-    /// `http2_adaptive_window(true)` behavior and overrides
-    /// [`Self::initial_stream_window_size`] /
-    /// [`Self::initial_connection_window_size`] while enabled.
-    #[must_use]
-    pub fn adaptive_window(mut self, enable: bool) -> Self {
-        self.adaptive_window = enable;
-        self
-    }
-
-    /// Adaptive receive-window starting point. Default 65,535 bytes.
-    ///
-    /// Only used when [`Self::adaptive_window`] is enabled. Values above
-    /// [`Self::adaptive_window_max_size`] are clamped to that cap at
-    /// handshake time.
-    #[must_use]
-    pub fn adaptive_window_initial_size(mut self, bytes: u32) -> Self {
-        self.adaptive_initial_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
-        self
-    }
-
-    /// Adaptive receive-window cap. Default 16 MiB.
-    ///
-    /// Only used when [`Self::adaptive_window`] is enabled. This is the
-    /// resource bound for BDP growth; windows never grow beyond this value.
-    #[must_use]
-    pub fn adaptive_window_max_size(mut self, bytes: u32) -> Self {
-        self.adaptive_max_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
-        self
-    }
-
-    /// Set HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. Default 1 MiB.
-    ///
-    /// The peer splits larger payloads into multiple DATA frames.
-    #[must_use]
-    pub fn max_frame_size(mut self, bytes: u32) -> Self {
-        self.max_frame_size = bytes;
-        self
-    }
-
     /// Set HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`. Default 256.
     ///
     /// The peer waits before opening additional streams on this connection.
     /// [`Self::max_concurrent_rpcs`] controls application RPC admission.
     #[must_use]
     pub fn max_concurrent_streams(mut self, streams: u32) -> Self {
-        self.max_concurrent_streams = streams;
-        self
-    }
-
-    /// Set the HTTP/2 send buffer cap per stream. Default 1 MiB.
-    ///
-    /// Writes wait when this buffer fills. This is a per-stream cap; account
-    /// for the number of active streams when budgeting process memory.
-    #[must_use]
-    pub fn max_send_buffer_size(mut self, bytes: usize) -> Self {
-        self.max_send_buffer_size = bytes;
-        self
-    }
-
-    /// Set the uncompressed HTTP/2 header-list cap. Default 16 KiB.
-    ///
-    /// Oversize metadata is refused.
-    #[must_use]
-    pub fn max_header_list_size(mut self, bytes: u32) -> Self {
-        self.max_header_list_size = bytes;
-        self
-    }
-
-    /// Set the HPACK dynamic-table size. Default 4,096 bytes.
-    ///
-    /// [`Self::max_header_list_size`] caps the decoded header list.
-    #[must_use]
-    pub fn header_table_size(mut self, bytes: u32) -> Self {
-        self.header_table_size = bytes;
+        self.http2.max_concurrent_streams = streams;
         self
     }
 
@@ -443,45 +357,7 @@ impl ServerConfig {
     /// GOAWAY cutoff bypasses this budget.
     #[must_use]
     pub fn data_frame_budget(mut self, bytes: usize) -> Self {
-        self.data_frame_budget = bytes;
-        self
-    }
-
-    /// Cap remotely reset streams waiting in the accept queue. Default 20.
-    ///
-    /// Exceeding the cap closes the connection with `ENHANCE_YOUR_CALM`.
-    #[must_use]
-    pub fn max_pending_accept_reset_streams(mut self, n: usize) -> Self {
-        self.max_pending_accept_reset_streams = n;
-        self
-    }
-
-    /// Cap locally issued protocol-error resets. Default 1,024.
-    ///
-    /// Exceeding the cap closes the connection with `ENHANCE_YOUR_CALM`.
-    #[must_use]
-    pub fn max_local_error_reset_streams(mut self, n: usize) -> Self {
-        self.max_local_error_reset_streams = n;
-        self
-    }
-
-    /// Cap the remembered IDs of locally reset streams. Default 50.
-    ///
-    /// At the cap, the oldest ID is forgotten. A later frame on a forgotten
-    /// ID is a connection `PROTOCOL_ERROR`. Zero is allowed.
-    #[must_use]
-    pub fn max_concurrent_reset_streams(mut self, n: usize) -> Self {
-        self.max_concurrent_reset_streams = n;
-        self
-    }
-
-    /// Set how long locally reset stream IDs are remembered. Default 1 s.
-    ///
-    /// A later frame on a forgotten ID is a connection `PROTOCOL_ERROR`.
-    /// Zero is allowed.
-    #[must_use]
-    pub fn reset_stream_duration(mut self, dur: Duration) -> Self {
-        self.reset_stream_duration = dur;
+        self.http2.data_frame_budget = bytes;
         self
     }
 
@@ -503,51 +379,7 @@ impl ServerConfig {
     /// idle behavior controlled by [`ChannelConfig::keep_alive_while_idle`].
     #[must_use]
     pub fn keep_alive_interval(mut self, interval: Duration) -> Self {
-        self.keep_alive_interval = Some(interval.max(Duration::from_millis(1)));
-        self
-    }
-
-    /// How long to wait for a PING acknowledgement before dropping the
-    /// connection. Default 20 s. Values below 1 ms are raised to 1 ms.
-    /// With HTTP/2 keepalive enabled, native Linux TCP sockets also use this
-    /// duration as their user timeout unless separately overridden.
-    /// Applies to every call shape.
-    #[must_use]
-    pub fn keep_alive_timeout(mut self, timeout: Duration) -> Self {
-        self.keep_alive_timeout = timeout.max(Duration::from_millis(1));
-        self
-    }
-
-    /// Set TCP_NODELAY on connected or accepted TCP sockets, including TLS.
-    ///
-    /// Defaults to `true`, disabling Nagle's algorithm. Unix sockets and
-    /// caller-provided I/O do not have TCP options applied.
-    #[must_use]
-    pub fn tcp_nodelay(mut self, enabled: bool) -> Self {
-        self.tcp_nodelay = enabled;
-        self
-    }
-
-    /// Enable TCP keepalive after this idle duration. Disabled by default.
-    ///
-    /// Values below 1 ms are raised to 1 ms. Probe spacing and count use
-    /// [`Self::tcp_keepalive_interval`] and [`Self::tcp_keepalive_retries`].
-    /// This applies to TCP sockets, including TLS; Unix and in-memory I/O
-    /// skip TCP tuning. See [`Self::tcp_nodelay`] for Nagle's algorithm.
-    #[must_use]
-    pub fn tcp_keepalive(mut self, time: Duration) -> Self {
-        self.tcp_keepalive = Some(time.max(Duration::from_millis(1)));
-        self
-    }
-
-    /// Set TCP keepalive probe spacing (`TCP_KEEPINTVL`).
-    ///
-    /// Uses the OS default unless configured; values below 1 ms become 1 ms.
-    /// Only takes effect when [`Self::tcp_keepalive`] is enabled. Applies to
-    /// TCP sockets, including TLS.
-    #[must_use]
-    pub fn tcp_keepalive_interval(mut self, interval: Duration) -> Self {
-        self.tcp_keepalive_interval = Some(interval.max(Duration::from_millis(1)));
+        self.http2.keep_alive_interval = Some(interval.max(Duration::from_millis(1)));
         self
     }
 
@@ -558,7 +390,7 @@ impl ServerConfig {
     /// including TLS.
     #[must_use]
     pub fn tcp_keepalive_retries(mut self, retries: u32) -> Self {
-        self.tcp_keepalive_retries = Some(retries.max(1));
+        self.tcp_keepalive_retries = NonZeroU32::new(retries.max(1));
         self
     }
 
@@ -668,32 +500,19 @@ impl ServerConfig {
         self
     }
 
-    /// gzip responses when the client advertises `gzip` in
-    /// `grpc-accept-encoding`. Applies to every call shape.
+    /// Compress responses by default when the peer accepts a supported
+    /// coding. Disabled by default.
     ///
-    /// Off by default: compression is CPU for bandwidth, and at LAN
-    /// latencies identity framing usually wins. A handler can still gzip one
-    /// RPC with [`crate::Response::set_compress`]. A response that already
-    /// called [`crate::Response::set_compress`] is left alone, including
-    /// `set_compress(false)` to opt out of this overlay. A peer that did
-    /// not advertise gzip is never sent a compressed frame.
+    /// The server negotiates a coding from `grpc-accept-encoding` and
+    /// [`Self::compression_algorithm`]. With no common coding it sends
+    /// identity frames. [`crate::Response::set_compress`] overrides the
+    /// default for one RPC, including `false` to opt out.
     ///
-    /// [`crate::Server::send_compressed`], [`crate::Router::send_compressed`],
-    /// and generated `FooServer::send_compressed` enable this without
-    /// building a [`ServerConfig`].
+    /// [`crate::Server::send_compressed`], [`crate::Router::send_compressed`]
+    /// and generated `FooServer::send_compressed` enable this setting.
     #[must_use]
     pub fn send_compressed(mut self, enable: bool) -> Self {
         self.send_compressed = enable;
-        self
-    }
-
-    /// Set gzip/deflate compression effort. Default 1.
-    ///
-    /// Zero stores data without compression; 9 is the highest effort.
-    /// Values above 9 become 9. Only used when outbound compression is enabled.
-    #[must_use]
-    pub fn gzip_compression_level(mut self, level: u32) -> Self {
-        self.gzip_compression_level = level.min(9);
         self
     }
 
@@ -730,31 +549,6 @@ impl ServerConfig {
         self
     }
 
-    /// Accept supported inbound compression algorithms. Enabled by default.
-    ///
-    /// Disabling this advertises only `identity` and rejects compressed
-    /// messages with [`crate::Code::Unimplemented`] without inflating them.
-    /// Outbound compression is configured separately.
-    #[must_use]
-    pub fn accept_compressed(mut self, accept: bool) -> Self {
-        self.accept_compressed = accept;
-        self
-    }
-
-    /// Configured message caps. Applies to every call shape.
-    /// Server interceptors read this overlay on [`crate::Rpc::limits`] / [`crate::Request::limits`].
-    #[must_use]
-    pub fn limits(self) -> MessageLimits {
-        self.limits
-    }
-
-    /// Configured per-stream send buffer in bytes.
-    /// Server interceptors read this overlay on [`crate::Rpc::send_buffer_size`] / [`crate::Request::send_buffer_size`].
-    #[must_use]
-    pub fn send_buffer_size(self) -> usize {
-        self.max_send_buffer_size
-    }
-
     /// Configured per-RPC timeout, if any. See [`Self::timeout`].
     /// Interceptors and handlers read this overlay on [`crate::Rpc::rpc_timeout`]
     /// / [`crate::Request::rpc_timeout`].
@@ -776,198 +570,30 @@ impl ServerConfig {
         self.max_concurrent_rpcs
     }
 
-    /// Whether responses are gzipped when the client accepts gzip.
-    /// See [`Self::send_compressed`]. Applies to every call shape.
+    /// Whether responses use [compression](Self::send_compressed) by default
+    /// when the peer accepts a supported coding.
     #[must_use]
     pub fn compresses_outbound(self) -> bool {
         self.send_compressed
-    }
-
-    /// Configured outbound gzip deflate level. See [`Self::gzip_compression_level`].
-    #[must_use]
-    pub fn gzip_level(self) -> u32 {
-        self.gzip_compression_level
-    }
-
-    /// Last configured gzip/deflate selection. See [`Self::compression_codec`].
-    /// An optional coding selected by [`Self::compression_algorithm`] cannot
-    /// be represented by [`Codec`]; use [`Self::send_algorithm`] to inspect
-    /// the current outbound preference.
-    #[must_use]
-    pub fn send_codec(self) -> Codec {
-        self.compression_codec
-    }
-
-    /// Current outbound compression preference, including optional codings.
-    /// See [`Self::compression_algorithm`]. Applies to every call shape.
-    /// Servers negotiate this preference against the peer's accepted codings.
-    #[must_use]
-    pub fn send_algorithm(self) -> CompressionAlgorithm {
-        self.compression_algorithm
-    }
-
-    /// Whether inbound gzip is inflated. Default `true`.
-    /// See [`Self::accept_compressed`]. Applies to every call shape.
-    /// Distinct from [`crate::Rpc::accepts_gzip`], which is the peer's
-    /// `grpc-accept-encoding`.
-    #[must_use]
-    pub fn accepts_compressed(self) -> bool {
-        self.accept_compressed
-    }
-
-    /// Configured HTTP/2 PING interval, if any. See [`Self::keep_alive_interval`].
-    #[must_use]
-    pub fn keep_alive_ping_interval(self) -> Option<Duration> {
-        self.keep_alive_interval
-    }
-
-    /// How long to wait for a PING acknowledgement. See [`Self::keep_alive_timeout`].
-    #[must_use]
-    pub fn keep_alive_ack_timeout(self) -> Duration {
-        self.keep_alive_timeout
-    }
-
-    /// Whether TCP_NODELAY is enabled. See [`Self::tcp_nodelay`].
-    #[must_use]
-    pub fn tcp_nodelay_enabled(self) -> bool {
-        self.tcp_nodelay
-    }
-
-    /// Configured TCP keepalive idle time, if any. See [`Self::tcp_keepalive`].
-    #[must_use]
-    pub fn tcp_keepalive_period(self) -> Option<Duration> {
-        self.tcp_keepalive
-    }
-
-    /// Configured TCP keepalive probe interval, if any. See
-    /// [`Self::tcp_keepalive_interval`]. Applies to every call shape.
-    #[must_use]
-    pub fn tcp_keepalive_probe_interval(self) -> Option<Duration> {
-        self.tcp_keepalive_interval
     }
 
     /// Configured TCP keepalive probe count, if any. See
     /// [`Self::tcp_keepalive_retries`]. Applies to every call shape.
     #[must_use]
     pub fn tcp_keepalive_probe_retries(self) -> Option<u32> {
-        self.tcp_keepalive_retries
-    }
-
-    /// HTTP/2 per-stream receive window. See [`Self::initial_stream_window_size`].
-    #[must_use]
-    pub fn stream_window(self) -> u32 {
-        self.initial_stream_window_size
-    }
-
-    /// HTTP/2 per-connection receive window. See [`Self::initial_connection_window_size`].
-    #[must_use]
-    pub fn connection_window(self) -> u32 {
-        self.initial_connection_window_size
-    }
-
-    /// Whether adaptive receive windows are enabled. See [`Self::adaptive_window`].
-    #[must_use]
-    pub fn adaptive_window_enabled(self) -> bool {
-        self.adaptive_window
-    }
-
-    /// Adaptive receive-window starting point. See [`Self::adaptive_window_initial_size`].
-    #[must_use]
-    pub fn adaptive_window_initial(self) -> u32 {
-        self.adaptive_initial_window_size
-    }
-
-    /// Adaptive receive-window cap. See [`Self::adaptive_window_max_size`].
-    #[must_use]
-    pub fn adaptive_window_max(self) -> u32 {
-        self.adaptive_max_window_size
-    }
-
-    /// HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. See [`Self::max_frame_size`].
-    #[must_use]
-    pub fn frame_size(self) -> u32 {
-        self.max_frame_size
+        self.tcp_keepalive_retries.map(NonZeroU32::get)
     }
 
     /// Concurrent RPCs allowed per connection. See [`Self::max_concurrent_streams`].
     #[must_use]
     pub fn concurrent_streams(self) -> u32 {
-        self.max_concurrent_streams
-    }
-
-    /// HTTP/2 `SETTINGS_MAX_HEADER_LIST_SIZE`. See [`Self::max_header_list_size`].
-    #[must_use]
-    pub fn header_list_size(self) -> u32 {
-        self.max_header_list_size
-    }
-
-    /// HTTP/2 `SETTINGS_HEADER_TABLE_SIZE`. See [`Self::header_table_size`].
-    #[must_use]
-    pub fn header_table(self) -> u32 {
-        self.header_table_size
-    }
-
-    /// HTTP/2 small-DATA framing budget. See [`Self::data_frame_budget`].
-    #[must_use]
-    pub fn data_budget(self) -> usize {
-        self.data_frame_budget
-    }
-
-    /// Remotely-reset HTTP/2 streams waiting in the accept queue.
-    /// See [`Self::max_pending_accept_reset_streams`]. Applies to every call shape.
-    #[must_use]
-    pub fn pending_accept_reset_streams(self) -> usize {
-        self.max_pending_accept_reset_streams
-    }
-
-    /// Locally-reset HTTP/2 streams caused by a peer protocol error.
-    /// See [`Self::max_local_error_reset_streams`]. Applies to every call shape.
-    #[must_use]
-    pub fn local_error_reset_streams(self) -> usize {
-        self.max_local_error_reset_streams
-    }
-
-    /// Remembered locally-reset HTTP/2 stream IDs.
-    /// See [`Self::max_concurrent_reset_streams`]. Applies to every call shape.
-    #[must_use]
-    pub fn concurrent_reset_streams(self) -> usize {
-        self.max_concurrent_reset_streams
-    }
-
-    /// Time locally-reset HTTP/2 stream IDs stay in memory.
-    /// See [`Self::reset_stream_duration`]. Applies to every call shape.
-    #[must_use]
-    pub fn reset_stream_ttl(self) -> Duration {
-        self.reset_stream_duration
+        self.http2.max_concurrent_streams
     }
 
     /// TLS accept and HTTP/2 preface bound. See [`Self::handshake_timeout`].
     #[must_use]
     pub fn handshake_wait(self) -> Duration {
         self.handshake_timeout
-    }
-
-    /// Configured max connection age, if any. The next RPC of every call
-    /// shape redials. See [`Self::max_connection_age`].
-    #[must_use]
-    pub fn connection_age(self) -> Option<Duration> {
-        self.max_connection_age
-    }
-
-    /// Configured max connection idle, if any. See [`Self::max_connection_idle`].
-    #[must_use]
-    pub fn connection_idle(self) -> Option<Duration> {
-        self.max_connection_idle
-    }
-
-    /// Grace after shutdown, age or idle. See [`Self::max_connection_age_grace`].
-    #[must_use]
-    pub fn age_grace(self) -> Duration {
-        self.max_connection_age_grace
-    }
-
-    pub(crate) fn keepalive(self) -> (Option<Duration>, Duration) {
-        (self.keep_alive_interval, self.keep_alive_timeout)
     }
 
     pub(crate) fn io_handshake_timeout(self) -> Duration {
@@ -982,51 +608,8 @@ impl ServerConfig {
         )
     }
 
-    pub(crate) fn adaptive_flow_control(self) -> Option<crate::bdp::Config> {
-        self.adaptive_window.then(|| {
-            crate::bdp::Config::new(
-                self.adaptive_initial_window_size,
-                self.adaptive_max_window_size,
-                self.keep_alive_interval,
-                self.keep_alive_timeout,
-            )
-        })
-    }
-
-    pub(crate) fn wire(self) -> Wire {
-        Wire {
-            limits: self.limits,
-            send_buffer: self.max_send_buffer_size,
-            accept_gzip: self.accept_compressed,
-            send_codec: self.compression_algorithm,
-            gzip_level: self.gzip_compression_level,
-        }
-    }
-
-    pub(crate) fn h2_builder(self) -> crate::transport::h2::ServerBuilder {
-        use crate::transport::ServerBuilder;
-        let mut builder = crate::transport::h2::ServerBuilder::new();
-        let adaptive = self.adaptive_flow_control();
-        let stream_window =
-            adaptive.map_or(self.initial_stream_window_size, |cfg| cfg.initial_window());
-        let connection_window = adaptive.map_or(self.initial_connection_window_size, |cfg| {
-            cfg.initial_window()
-        });
-        builder
-            .initial_window_size(stream_window)
-            .initial_connection_window_size(connection_window)
-            .max_frame_size(self.max_frame_size)
-            .max_concurrent_streams(self.max_concurrent_streams)
-            .max_send_buffer_size(self.max_send_buffer_size)
-            .max_header_list_size(self.max_header_list_size)
-            .header_table_size(self.header_table_size)
-            .data_frame_budget(self.data_frame_budget)
-            .max_pending_accept_reset_streams(self.max_pending_accept_reset_streams)
-            .max_local_error_reset_streams(Some(self.max_local_error_reset_streams))
-            .max_concurrent_reset_streams(self.max_concurrent_reset_streams)
-            .reset_stream_duration(self.reset_stream_duration)
-            .adaptive_window(adaptive);
-        builder
+    pub(crate) fn h2_builder(&self) -> crate::transport::h2::ServerBuilder {
+        crate::transport::h2::ServerBuilder::configured(&self.http2)
     }
 }
 
@@ -1071,25 +654,9 @@ pub(crate) fn jitter_age(age: Duration, seed: u64) -> Duration {
 pub struct ChannelConfig {
     limits: MessageLimits,
     connections: usize,
-    initial_stream_window_size: u32,
-    initial_connection_window_size: u32,
-    adaptive_window: bool,
-    adaptive_initial_window_size: u32,
-    adaptive_max_window_size: u32,
-    max_frame_size: u32,
-    max_concurrent_streams: u32,
-    max_send_buffer_size: usize,
-    max_header_list_size: u32,
-    header_table_size: u32,
-    data_frame_budget: usize,
+    http2: Http2Settings,
     data_frame_budget_explicit: bool,
-    max_pending_accept_reset_streams: usize,
-    max_local_error_reset_streams: usize,
-    max_concurrent_reset_streams: usize,
-    reset_stream_duration: Duration,
     stream_buffer: usize,
-    keep_alive_interval: Option<Duration>,
-    keep_alive_timeout: Duration,
     keep_alive_while_idle: bool,
     tcp_nodelay: bool,
     tcp_keepalive: Option<Duration>,
@@ -1119,25 +686,9 @@ impl Default for ChannelConfig {
         Self {
             limits: MessageLimits::default(),
             connections: 1,
-            initial_stream_window_size: DEFAULT_WINDOW_SIZE,
-            initial_connection_window_size: DEFAULT_WINDOW_SIZE,
-            adaptive_window: false,
-            adaptive_initial_window_size: DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE,
-            adaptive_max_window_size: DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE,
-            max_frame_size: DEFAULT_MAX_FRAME_SIZE,
-            max_concurrent_streams: DEFAULT_MAX_CONCURRENT_STREAMS,
-            max_send_buffer_size: DEFAULT_MAX_SEND_BUFFER_SIZE,
-            max_header_list_size: DEFAULT_MAX_HEADER_LIST_SIZE,
-            header_table_size: DEFAULT_HEADER_TABLE_SIZE,
-            data_frame_budget: DEFAULT_DATA_FRAME_BUDGET,
+            http2: Http2Settings::default(),
             data_frame_budget_explicit: false,
-            max_pending_accept_reset_streams: DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS,
-            max_local_error_reset_streams: DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
-            max_concurrent_reset_streams: DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
-            reset_stream_duration: DEFAULT_RESET_STREAM_DURATION,
             stream_buffer: DEFAULT_STREAM_BUFFER,
-            keep_alive_interval: None,
-            keep_alive_timeout: DEFAULT_KEEP_ALIVE_TIMEOUT,
             keep_alive_while_idle: true,
             tcp_nodelay: true,
             tcp_keepalive: None,
@@ -1170,109 +721,16 @@ impl ChannelConfig {
         Self::default()
     }
 
-    /// Open `n` HTTP/2 connections and distribute RPCs round-robin.
+    /// Set the number of HTTP/2 connections to a direct target. The default
+    /// is one. Zero becomes one.
     ///
-    /// Zero becomes one. Initial connection setup must succeed for every
-    /// slot; a failed slot is redialed on its next RPC. Each connection has
-    /// one driver task. [`crate::Channel::from_io_with`] always uses one
-    /// connection.
+    /// RPCs use the pool round-robin. Each connection has a driver task.
+    /// Eager setup must succeed for every slot. Lazy channels open each slot
+    /// on first use. A failed slot redials on demand.
+    /// [`crate::Channel::from_io_with`] always uses one connection.
     #[must_use]
     pub fn connections(mut self, n: usize) -> Self {
         self.connections = n.max(1);
-        self
-    }
-
-    /// Cap inbound frame payloads and uncompressed message bytes at `limit`.
-    /// Default: 4 MiB.
-    ///
-    /// Applies to every RPC shape.
-    #[must_use]
-    pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-        self.limits = self.limits.with_max_decoding(limit);
-        self
-    }
-
-    /// Cap outbound messages at `limit` uncompressed bytes.
-    ///
-    /// Unlimited by default. Applies to every RPC shape.
-    #[must_use]
-    pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-        self.limits = self.limits.with_max_encoding(limit);
-        self
-    }
-
-    /// Set both inbound and outbound message-size limits.
-    ///
-    /// An oversize message returns [`crate::Code::ResourceExhausted`]. Inbound
-    /// limits cover frame payloads and uncompressed bytes; outbound limits cover
-    /// uncompressed message bytes. These limits apply to every RPC shape.
-    #[must_use]
-    pub fn message_limits(mut self, limits: MessageLimits) -> Self {
-        self.limits = limits;
-        self
-    }
-
-    /// Set the HTTP/2 receive window for each stream. Default 16 MiB.
-    ///
-    /// The peer waits for WINDOW_UPDATE when it uses the available credit.
-    /// [`Self::adaptive_window`] overrides this setting while enabled.
-    #[must_use]
-    pub fn initial_stream_window_size(mut self, bytes: u32) -> Self {
-        self.initial_stream_window_size = bytes;
-        self
-    }
-
-    /// Set the HTTP/2 receive window shared by a connection. Default 16 MiB.
-    ///
-    /// [`Self::adaptive_window`] overrides this setting while enabled.
-    #[must_use]
-    pub fn initial_connection_window_size(mut self, bytes: u32) -> Self {
-        self.initial_connection_window_size = bytes;
-        self
-    }
-
-    /// Enable or disable adaptive HTTP/2 receive windows. Disabled by default.
-    ///
-    /// When enabled, the handshake starts at
-    /// [`DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE`] for both stream and connection
-    /// receive windows, then grows both windows from BDP PING samples up to
-    /// [`Self::adaptive_window_max_size`]. This matches tonic/hyper's
-    /// `http2_adaptive_window(true)` behavior and overrides
-    /// [`Self::initial_stream_window_size`] /
-    /// [`Self::initial_connection_window_size`] while enabled.
-    #[must_use]
-    pub fn adaptive_window(mut self, enable: bool) -> Self {
-        self.adaptive_window = enable;
-        self
-    }
-
-    /// Adaptive receive-window starting point. Default 65,535 bytes.
-    ///
-    /// Only used when [`Self::adaptive_window`] is enabled. Values above
-    /// [`Self::adaptive_window_max_size`] are clamped to that cap at
-    /// handshake time.
-    #[must_use]
-    pub fn adaptive_window_initial_size(mut self, bytes: u32) -> Self {
-        self.adaptive_initial_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
-        self
-    }
-
-    /// Adaptive receive-window cap. Default 16 MiB.
-    ///
-    /// Only used when [`Self::adaptive_window`] is enabled. This is the
-    /// resource bound for BDP growth; windows never grow beyond this value.
-    #[must_use]
-    pub fn adaptive_window_max_size(mut self, bytes: u32) -> Self {
-        self.adaptive_max_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
-        self
-    }
-
-    /// Set HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. Default 1 MiB.
-    ///
-    /// The peer splits larger payloads into multiple DATA frames.
-    #[must_use]
-    pub fn max_frame_size(mut self, bytes: u32) -> Self {
-        self.max_frame_size = bytes;
         self
     }
 
@@ -1282,35 +740,7 @@ impl ChannelConfig {
     /// [`Self::max_concurrent_rpcs`] to cap this channel's in-flight RPCs.
     #[must_use]
     pub fn max_concurrent_streams(mut self, streams: u32) -> Self {
-        self.max_concurrent_streams = streams;
-        self
-    }
-
-    /// Set the HTTP/2 send buffer cap per stream. Default 1 MiB.
-    ///
-    /// Writes wait when this buffer fills. This is a per-stream cap; account
-    /// for the number of active streams when budgeting process memory.
-    #[must_use]
-    pub fn max_send_buffer_size(mut self, bytes: usize) -> Self {
-        self.max_send_buffer_size = bytes;
-        self
-    }
-
-    /// Set the uncompressed HTTP/2 header-list cap. Default 16 KiB.
-    ///
-    /// Oversize metadata is refused.
-    #[must_use]
-    pub fn max_header_list_size(mut self, bytes: u32) -> Self {
-        self.max_header_list_size = bytes;
-        self
-    }
-
-    /// Set the HPACK dynamic-table size. Default 4,096 bytes.
-    ///
-    /// [`Self::max_header_list_size`] caps the decoded header list.
-    #[must_use]
-    pub fn header_table_size(mut self, bytes: u32) -> Self {
-        self.header_table_size = bytes;
+        self.http2.max_concurrent_streams = streams;
         self
     }
 
@@ -1346,58 +776,19 @@ impl ChannelConfig {
     /// local GOAWAY cutoff bypasses this budget.
     #[must_use]
     pub fn data_frame_budget(mut self, bytes: usize) -> Self {
-        self.data_frame_budget = bytes;
+        self.http2.data_frame_budget = bytes;
         self.data_frame_budget_explicit = true;
         self
     }
 
-    /// Cap remotely reset streams waiting in the accept queue. Default 20.
+    /// Set the outbound queue capacity for client-streaming and bidirectional
+    /// calls. The default is 16 messages. Values are clamped to 1 through
+    /// [`tokio::sync::Semaphore::MAX_PERMITS`].
     ///
-    /// Exceeding the cap closes the connection with `ENHANCE_YOUR_CALM`.
-    #[must_use]
-    pub fn max_pending_accept_reset_streams(mut self, n: usize) -> Self {
-        self.max_pending_accept_reset_streams = n;
-        self
-    }
-
-    /// Cap locally issued protocol-error resets. Default 1,024.
-    ///
-    /// Exceeding the cap closes the connection with `ENHANCE_YOUR_CALM`.
-    #[must_use]
-    pub fn max_local_error_reset_streams(mut self, n: usize) -> Self {
-        self.max_local_error_reset_streams = n;
-        self
-    }
-
-    /// Cap the remembered IDs of locally reset streams. Default 50.
-    ///
-    /// At the cap, the oldest ID is forgotten. A later frame on a forgotten
-    /// ID is a connection `PROTOCOL_ERROR`. Zero is allowed.
-    #[must_use]
-    pub fn max_concurrent_reset_streams(mut self, n: usize) -> Self {
-        self.max_concurrent_reset_streams = n;
-        self
-    }
-
-    /// Set how long locally reset stream IDs are remembered. Default 1 s.
-    ///
-    /// A later frame on a forgotten ID is a connection `PROTOCOL_ERROR`.
-    /// Zero is allowed.
-    #[must_use]
-    pub fn reset_stream_duration(mut self, dur: Duration) -> Self {
-        self.reset_stream_duration = dur;
-        self
-    }
-
-    /// Messages queued between a client-streaming caller and the wire.
-    /// Default 16. Applies to client-streaming and bidi request streams.
-    /// The capacity is clamped to 1 through [`tokio::sync::Semaphore::MAX_PERMITS`].
-    ///
-    /// The wire layer sends whatever is queued as one batch, so deeper means
-    /// fewer and larger writes at the cost of memory. Received streams are
-    /// decoded inline and are not queued, so this does not affect them.
-    /// [`crate::Channel::stream_buffer`] sets this on a live clone without
-    /// building a [`ChannelConfig`].
+    /// A deeper queue lets the producer run further ahead at the cost of
+    /// memory. The upload task can split queued messages across writes.
+    /// Received messages are decoded on the reading task. Use
+    /// [`crate::Channel::stream_buffer`] to change this for future calls.
     #[must_use]
     pub fn stream_buffer(mut self, messages: usize) -> Self {
         self.stream_buffer = semaphore_limit(messages.max(1));
@@ -1420,7 +811,7 @@ impl ChannelConfig {
     /// sockets, see [`Self::tcp_keepalive`]. Applies to every call shape.
     #[must_use]
     pub fn keep_alive_interval(mut self, interval: Duration) -> Self {
-        self.keep_alive_interval = Some(interval.max(Duration::from_millis(1)));
+        self.http2.keep_alive_interval = Some(interval.max(Duration::from_millis(1)));
         self
     }
 
@@ -1434,50 +825,6 @@ impl ChannelConfig {
     #[must_use]
     pub fn keep_alive_while_idle(mut self, enabled: bool) -> Self {
         self.keep_alive_while_idle = enabled;
-        self
-    }
-
-    /// How long to wait for a PING acknowledgement before dropping the
-    /// connection. Default 20 s. Values below 1 ms are raised to 1 ms.
-    /// With HTTP/2 keepalive enabled, native Linux TCP sockets also use this
-    /// duration as their user timeout unless separately overridden.
-    /// Applies to every call shape.
-    #[must_use]
-    pub fn keep_alive_timeout(mut self, timeout: Duration) -> Self {
-        self.keep_alive_timeout = timeout.max(Duration::from_millis(1));
-        self
-    }
-
-    /// Set TCP_NODELAY on connected or accepted TCP sockets, including TLS.
-    ///
-    /// Defaults to `true`, disabling Nagle's algorithm. Unix sockets and
-    /// caller-provided I/O do not have TCP options applied.
-    #[must_use]
-    pub fn tcp_nodelay(mut self, enabled: bool) -> Self {
-        self.tcp_nodelay = enabled;
-        self
-    }
-
-    /// Enable TCP keepalive after this idle duration. Disabled by default.
-    ///
-    /// Values below 1 ms are raised to 1 ms. Probe spacing and count use
-    /// [`Self::tcp_keepalive_interval`] and [`Self::tcp_keepalive_retries`].
-    /// This applies to TCP sockets, including TLS; Unix and in-memory I/O
-    /// skip TCP tuning. See [`Self::tcp_nodelay`] for Nagle's algorithm.
-    #[must_use]
-    pub fn tcp_keepalive(mut self, time: Duration) -> Self {
-        self.tcp_keepalive = Some(time.max(Duration::from_millis(1)));
-        self
-    }
-
-    /// Set TCP keepalive probe spacing (`TCP_KEEPINTVL`).
-    ///
-    /// Uses the OS default unless configured; values below 1 ms become 1 ms.
-    /// Only takes effect when [`Self::tcp_keepalive`] is enabled. Applies to
-    /// TCP sockets, including TLS.
-    #[must_use]
-    pub fn tcp_keepalive_interval(mut self, interval: Duration) -> Self {
-        self.tcp_keepalive_interval = Some(interval.max(Duration::from_millis(1)));
         self
     }
 
@@ -1521,20 +868,13 @@ impl ChannelConfig {
         self
     }
 
-    /// Bind the TCP client to `addr` before connect.
+    /// Bind new TCP connections to `addr` before dialing, including lazy
+    /// connections and TLS. Port `0` lets the OS choose the source port.
+    /// Unix sockets and [`crate::Channel::from_io`] skip this step.
     ///
-    /// Port `0` lets the OS pick an ephemeral source port. Applies to every
-    /// TCP call shape, including [`crate::Channel::connect`],
-    /// [`crate::Channel::connect_with`], [`crate::Channel::connect_tls`],
-    /// [`crate::Channel::connect_tls_with`], and the lazy variants. TLS and
-    /// mTLS bind the TCP socket first, then handshake. Unix domain sockets
-    /// and [`crate::Channel::from_io`] skip this bind: those streams are not
-    /// TCP.
-    ///
-    /// Distinct from [`crate::Rpc::local_addr`] / [`crate::Request::local_addr`]:
-    /// those are the accepted interface after the handshake, not this source
-    /// bind. Use [`Self::local_ip_address`] for an IP-only bind or to clear it.
-    /// Source binding applies when a connection is opened.
+    /// Use [`Self::local_ip_address`] to bind only the IP or clear the setting.
+    /// On the server, [`crate::Rpc::local_addr`] and [`crate::Request::local_addr`]
+    /// identify the interface that accepted the connection.
     #[must_use]
     pub fn local_address(mut self, addr: SocketAddr) -> Self {
         self.local_address = Some(addr);
@@ -1552,24 +892,15 @@ impl ChannelConfig {
         self
     }
 
-    /// How long a dial may take: TCP (or Unix) connect, optional TLS, and
-    /// the peer's HTTP/2 SETTINGS. Default 20 s. Values below 1 ms are raised
-    /// to 1 ms.
+    /// Limit each dial to `timeout`, including TCP or Unix connect, optional
+    /// TLS and the peer's HTTP/2 SETTINGS. The default is 20 s. Values below
+    /// 1 ms become 1 ms.
     ///
-    /// This is a dial bound, not an RPC overlay. Every call shape uses the
-    /// same bound when the channel actually dials (eager `connect`, a lazy
-    /// first RPC, or a reconnect). Applies to every call shape once that
-    /// dial happens.
-    ///
-    /// Always on. A peer that accepts the socket and never speaks HTTP/2
-    /// (or never finishes TLS, including mTLS) fails with
-    /// [`crate::Code::Unavailable`] instead of hanging [`crate::Channel::connect`]
-    /// / [`crate::Channel::connect_tls`] / [`crate::Channel::connect_unix`] forever.
-    /// Connection refused still fails immediately on those dialers; this bound is
-    /// for the hang, not the bounce.
-    ///
-    /// Wait-for-ready treats the timeout as `UNAVAILABLE` and retries with
-    /// backoff. An RPC deadline still races the dial.
+    /// The limit covers initial connections, lazy dials and reconnects.
+    /// Connection refusal fails immediately. A stalled handshake returns
+    /// [`crate::Code::Unavailable`] when the timer expires.
+    /// [`Self::wait_for_ready`] allows another attempt after backoff.
+    /// An [RPC deadline](Self::timeout) can expire first.
     #[must_use]
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connect_timeout = timeout.max(Duration::from_millis(1));
@@ -1590,92 +921,62 @@ impl ChannelConfig {
         self
     }
 
-    /// Close a connection that has had no outstanding RPCs for this long.
-    /// Disabled by default. Values below 1 ms are raised to 1 ms.
+    /// Close a connection after `idle` with no outstanding RPCs. Disabled by
+    /// default. Values below 1 ms become 1 ms.
     ///
-    /// The socket is actually torn down (the HTTP/2 driver stops), not merely
-    /// skipped on the next RPC. A long-running stream does not look idle.
-    /// Keepalive PINGs do not count as activity. The next RPC of every call
-    /// shape redials, including over TLS, mTLS, and Unix, except on
-    /// [`crate::Channel::from_io`], which cannot redial and fails with
-    /// [`crate::Code::Unavailable`].
-    /// There is no grpc-go `WithIdleTimeout` idle mode: that shuts down the
-    /// name resolver and load balancer after channel idle (default 30 min;
-    /// zero disables). This cap closes the socket when no RPCs are outstanding
-    /// (unset by default; sub-millisecond values are raised to 1 ms, not
-    /// disabled). Distinct from [`Self::max_connection_age`] (age, not idle).
-    /// Distinct from [`ServerConfig::max_connection_idle`] (server GOAWAY).
-    /// There is no resolver or load balancer to shut down.
+    /// An open stream keeps the connection active. Keepalive PINGs do not.
+    /// The timer closes the socket and stops its HTTP/2 driver. It leaves
+    /// channel resolution and load balancing in place. The next RPC redials
+    /// on demand. A [`crate::Channel::from_io`] channel has no dial target,
+    /// so later calls fail with [`crate::Code::Unavailable`].
     #[must_use]
     pub fn max_connection_idle(mut self, idle: Duration) -> Self {
         self.max_connection_idle = Some(idle.max(Duration::from_millis(1)));
         self
     }
 
-    /// Close a connection this long after it was dialed, even while RPCs are
-    /// in flight. Disabled by default. Values below 1 ms are raised to 1 ms.
+    /// Start draining a connection after `age`, even with active RPCs.
+    /// Disabled by default. Values below 1 ms become 1 ms.
     ///
-    /// The actual lifetime is jittered by ±10% so a process with many
-    /// connections does not reconnect in lockstep. Distinct from
-    /// [`Self::max_connection_idle`]: a long-running stream is not idle, but
-    /// it does not postpone age. In-flight RPCs get
-    /// [`Self::max_connection_age_grace`] to finish; new RPCs of every call
-    /// shape redial, including over TLS, mTLS, and Unix, except on
-    /// [`crate::Channel::from_io`], which cannot redial and fails with
-    /// [`crate::Code::Unavailable`].
+    /// A random ±10% adjustment spreads reconnects over time. New RPCs
+    /// redial on demand or fail with [`crate::Code::Unavailable`] on
+    /// [`crate::Channel::from_io`]. Existing RPCs get
+    /// [`Self::max_connection_age_grace`] to finish. For an inactivity
+    /// timeout, use [`Self::max_connection_idle`].
     #[must_use]
     pub fn max_connection_age(mut self, age: Duration) -> Self {
         self.max_connection_age = Some(age.max(Duration::from_millis(1)));
         self
     }
 
-    /// After [`Self::max_connection_age`] fires, wait this long for in-flight
-    /// RPCs before dropping the socket. Default 10 s. Values below 1 ms are
-    /// raised to 1 ms. Applies to every call shape, including over TLS, mTLS,
-    /// Unix, and [`crate::Channel::from_io`].
-    ///
-    /// New RPCs already redial (or fail on `from_io`) when age fires; this
-    /// bound is only the in-flight drain.
+    /// Give active RPCs this long to finish once [`Self::max_connection_age`]
+    /// starts draining a connection. The default is 10 s. Values below 1 ms
+    /// become 1 ms. The grace period also applies to [`crate::Channel::from_io`].
     #[must_use]
     pub fn max_connection_age_grace(mut self, grace: Duration) -> Self {
         self.max_connection_age_grace = grace.max(Duration::from_millis(1));
         self
     }
 
-    /// gzip request payloads (and [`crate::StreamSender::send`] on a stream).
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`crate::Channel::from_io`].
+    /// Compress requests by default using [`Self::compression_algorithm`].
+    /// Disabled by default. The server must support the selected coding.
     ///
-    /// Off by default. The kernel advertises `identity,gzip` unless
-    /// [`Self::accept_compressed`]`(false)` opted out, so a server that
-    /// implements gzip will accept these frames. Per-RPC
-    /// [`crate::Request::set_compress`] still works when this is off. A
-    /// request that already called [`crate::Request::set_compress`] is left
-    /// alone, including `set_compress(false)` to opt out of this overlay.
-    /// A later interceptor can still set or clear it, including
-    /// `clear_compress` then `set_compress(compresses_outbound())` to
-    /// reapply.
+    /// [`crate::Request::set_compress`] overrides this choice for one RPC,
+    /// including `false` to opt out. An interceptor can change it with
+    /// [`crate::Outgoing::set_compress`]. For streaming uploads the final
+    /// choice also sets the default for [`crate::StreamSender::send`].
+    ///
+    /// [`Self::accept_compressed`] controls which response codings the client
+    /// advertises in `grpc-accept-encoding`.
     #[must_use]
     pub fn send_compressed(mut self, enable: bool) -> Self {
         self.send_compressed = enable;
         self
     }
 
-    /// Set gzip/deflate compression effort. Default 1.
-    ///
-    /// Zero stores data without compression; 9 is the highest effort.
-    /// Values above 9 become 9. Only used when outbound compression is enabled.
-    #[must_use]
-    pub fn gzip_compression_level(mut self, level: u32) -> Self {
-        self.gzip_compression_level = level.min(9);
-        self
-    }
-
-    /// Choose gzip or deflate for outbound compressed messages. Default gzip.
-    ///
-    /// This selects the codec; [`Self::send_compressed`] enables compression.
-    /// Inbound codec acceptance uses [`Self::accept_compressed`]. Servers
-    /// negotiate a codec the peer accepts.
+    /// Select gzip or deflate for compressed requests. The default is gzip.
+    /// This replaces any previous [`Self::compression_algorithm`] selection.
+    /// Use [`Self::send_compressed`] to enable compression by default.
     #[must_use]
     pub fn compression_codec(mut self, codec: Codec) -> Self {
         self.compression_codec = codec;
@@ -1683,35 +984,19 @@ impl ChannelConfig {
         self
     }
 
-    /// Preferred coding for outbound compressed messages, including optional
-    /// Zstd. Default gzip. Applies to every call shape.
+    /// Select the coding for compressed requests. The default is gzip.
+    /// The `zstd` feature also enables Zstd. Choosing a coding leaves
+    /// [`Self::send_compressed`] unchanged.
     ///
-    /// This selects the coding without enabling compression; use
-    /// [`Self::send_compressed`] to enable it. Servers fall back to a coding
-    /// the peer accepts. [`Self::send_algorithm`] reports this preference;
-    /// the response's encoding reports the negotiated coding.
-    ///
-    /// Selecting gzip or deflate also updates [`Self::send_codec`]. Selecting
-    /// an optional coding retains the last legacy selection, which remains
-    /// available through that getter. [`Self::compression_codec`] replaces
-    /// this preference with the supplied legacy codec.
+    /// [`Self::send_algorithm`] reports this setting. Selecting gzip or
+    /// deflate also updates [`Self::send_codec`]. With Zstd selected,
+    /// [`Self::send_codec`] retains the last gzip or deflate choice.
     #[must_use]
     pub fn compression_algorithm(mut self, algorithm: CompressionAlgorithm) -> Self {
         if let Some(codec) = algorithm.legacy_codec() {
             self.compression_codec = codec;
         }
         self.compression_algorithm = algorithm;
-        self
-    }
-
-    /// Accept supported inbound compression algorithms. Enabled by default.
-    ///
-    /// Disabling this advertises only `identity` and rejects compressed
-    /// messages with [`crate::Code::Unimplemented`] without inflating them.
-    /// Outbound compression is configured separately.
-    #[must_use]
-    pub fn accept_compressed(mut self, accept: bool) -> Self {
-        self.accept_compressed = accept;
         self
     }
 
@@ -1741,14 +1026,12 @@ impl ChannelConfig {
         self
     }
 
-    /// Master switch for client-side health checking (A17). Applies to
-    /// every call shape on resolver-managed channels.
+    /// Allow client-side health checking on resolver-managed channels.
+    /// Enabled by default.
     ///
-    /// On by default; a service config still has to opt in with
-    /// `healthCheckConfig` before any `Watch` runs. Set false to
-    /// disable health gating even when the service config enables it.
-    /// Distinct from [`crate::ServiceConfig::health_service_name`],
-    /// which is the watched service name, not the switch.
+    /// A service config must also supply `healthCheckConfig` before a `Watch`
+    /// starts. Disabling this setting skips health checks even when the config
+    /// supplies a [service name](crate::ServiceConfig::health_service_name).
     #[must_use]
     pub fn health_checking(mut self, enable: bool) -> Self {
         self.health_checking = enable;
@@ -1766,13 +1049,6 @@ impl ChannelConfig {
         self
     }
 
-    /// Configured message caps. Applies to every call shape.
-    /// [`crate::Channel::limits`] reads this overlay on a live clone without building a [`ChannelConfig`].
-    #[must_use]
-    pub fn limits(self) -> MessageLimits {
-        self.limits
-    }
-
     /// Configured connection count. Applies to every call shape.
     #[must_use]
     pub fn connection_count(self) -> usize {
@@ -1786,48 +1062,11 @@ impl ChannelConfig {
         self.stream_buffer
     }
 
-    /// Configured per-stream send buffer in bytes.
-    #[must_use]
-    pub fn send_buffer_size(self) -> usize {
-        self.max_send_buffer_size
-    }
-
-    /// Configured HTTP/2 PING interval, if any. See [`Self::keep_alive_interval`].
-    #[must_use]
-    pub fn keep_alive_ping_interval(self) -> Option<Duration> {
-        self.keep_alive_interval
-    }
-
-    /// How long to wait for a PING acknowledgement. See [`Self::keep_alive_timeout`].
-    #[must_use]
-    pub fn keep_alive_ack_timeout(self) -> Duration {
-        self.keep_alive_timeout
-    }
-
-    /// Whether TCP_NODELAY is enabled. See [`Self::tcp_nodelay`].
-    #[must_use]
-    pub fn tcp_nodelay_enabled(self) -> bool {
-        self.tcp_nodelay
-    }
-
     /// Whether configured keepalive PINGs are allowed without an RPC.
     /// See [`Self::keep_alive_while_idle`].
     #[must_use]
     pub fn keep_alive_while_idle_enabled(self) -> bool {
         self.keep_alive_while_idle
-    }
-
-    /// Configured TCP keepalive idle time, if any. See [`Self::tcp_keepalive`].
-    #[must_use]
-    pub fn tcp_keepalive_period(self) -> Option<Duration> {
-        self.tcp_keepalive
-    }
-
-    /// Configured TCP keepalive probe interval, if any. See
-    /// [`Self::tcp_keepalive_interval`]. Applies to every call shape.
-    #[must_use]
-    pub fn tcp_keepalive_probe_interval(self) -> Option<Duration> {
-        self.tcp_keepalive_interval
     }
 
     /// Configured TCP keepalive probe count, if any. See
@@ -1854,100 +1093,14 @@ impl ChannelConfig {
         self.local_address
     }
 
-    /// HTTP/2 per-stream receive window. See [`Self::initial_stream_window_size`].
-    #[must_use]
-    pub fn stream_window(self) -> u32 {
-        self.initial_stream_window_size
-    }
-
-    /// HTTP/2 per-connection receive window. See [`Self::initial_connection_window_size`].
-    #[must_use]
-    pub fn connection_window(self) -> u32 {
-        self.initial_connection_window_size
-    }
-
-    /// Whether adaptive receive windows are enabled. See [`Self::adaptive_window`].
-    #[must_use]
-    pub fn adaptive_window_enabled(self) -> bool {
-        self.adaptive_window
-    }
-
-    /// Adaptive receive-window starting point. See [`Self::adaptive_window_initial_size`].
-    #[must_use]
-    pub fn adaptive_window_initial(self) -> u32 {
-        self.adaptive_initial_window_size
-    }
-
-    /// Adaptive receive-window cap. See [`Self::adaptive_window_max_size`].
-    #[must_use]
-    pub fn adaptive_window_max(self) -> u32 {
-        self.adaptive_max_window_size
-    }
-
-    /// HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. See [`Self::max_frame_size`].
-    #[must_use]
-    pub fn frame_size(self) -> u32 {
-        self.max_frame_size
-    }
-
-    /// Concurrent RPCs allowed per connection. See [`Self::max_concurrent_streams`].
+    /// Advertised limit on peer-initiated streams per connection.
+    /// Use [`Self::concurrent_rpc_limit`] for this channel's RPC cap.
     #[must_use]
     pub fn concurrent_streams(self) -> u32 {
-        self.max_concurrent_streams
+        self.http2.max_concurrent_streams
     }
 
-    /// HTTP/2 `SETTINGS_MAX_HEADER_LIST_SIZE`. See [`Self::max_header_list_size`].
-    #[must_use]
-    pub fn header_list_size(self) -> u32 {
-        self.max_header_list_size
-    }
-
-    /// HTTP/2 `SETTINGS_HEADER_TABLE_SIZE`. See [`Self::header_table_size`].
-    #[must_use]
-    pub fn header_table(self) -> u32 {
-        self.header_table_size
-    }
-
-    /// The base HTTP/2 small-DATA framing budget.
-    ///
-    /// Default clients also have a separate queued-response reserve; see
-    /// [`Self::data_frame_budget`].
-    #[must_use]
-    pub fn data_budget(self) -> usize {
-        self.data_frame_budget
-    }
-
-    /// Remotely-reset HTTP/2 streams waiting in the accept queue.
-    /// See [`Self::max_pending_accept_reset_streams`]. Applies to every call shape.
-    #[must_use]
-    pub fn pending_accept_reset_streams(self) -> usize {
-        self.max_pending_accept_reset_streams
-    }
-
-    /// Locally-reset HTTP/2 streams caused by a peer protocol error.
-    /// See [`Self::max_local_error_reset_streams`]. Applies to every call shape.
-    #[must_use]
-    pub fn local_error_reset_streams(self) -> usize {
-        self.max_local_error_reset_streams
-    }
-
-    /// Remembered locally-reset HTTP/2 stream IDs.
-    /// See [`Self::max_concurrent_reset_streams`]. Applies to every call shape.
-    #[must_use]
-    pub fn concurrent_reset_streams(self) -> usize {
-        self.max_concurrent_reset_streams
-    }
-
-    /// Time locally-reset HTTP/2 stream IDs stay in memory.
-    /// See [`Self::reset_stream_duration`]. Applies to every call shape.
-    #[must_use]
-    pub fn reset_stream_ttl(self) -> Duration {
-        self.reset_stream_duration
-    }
-
-    /// Dial bound: TCP/Unix connect, optional TLS, peer SETTINGS.
-    /// See [`Self::connect_timeout`]. Applies to every call shape once that
-    /// dial happens.
+    /// Time allowed for each connection attempt. See [`Self::connect_timeout`].
     #[must_use]
     pub fn dial_timeout(self) -> Duration {
         self.connect_timeout
@@ -1959,60 +1112,10 @@ impl ChannelConfig {
         Duration::from_millis(u64::from(self.happy_eyeballs_delay_ms))
     }
 
-    /// Configured max connection idle, if any. See [`Self::max_connection_idle`].
-    #[must_use]
-    pub fn connection_idle(self) -> Option<Duration> {
-        self.max_connection_idle
-    }
-
-    /// Configured max connection age, if any. See [`Self::max_connection_age`].
-    #[must_use]
-    pub fn connection_age(self) -> Option<Duration> {
-        self.max_connection_age
-    }
-
-    /// Grace after client age. See [`Self::max_connection_age_grace`].
-    #[must_use]
-    pub fn age_grace(self) -> Duration {
-        self.max_connection_age_grace
-    }
-
-    /// Whether request payloads are gzipped. See [`Self::send_compressed`].
+    /// Whether requests use [compression](Self::send_compressed) by default.
     #[must_use]
     pub fn compresses_outbound(self) -> bool {
         self.send_compressed
-    }
-
-    /// Configured outbound gzip deflate level. See [`Self::gzip_compression_level`].
-    #[must_use]
-    pub fn gzip_level(self) -> u32 {
-        self.gzip_compression_level
-    }
-
-    /// Last configured gzip/deflate selection. See [`Self::compression_codec`].
-    /// An optional coding selected by [`Self::compression_algorithm`] cannot
-    /// be represented by [`Codec`]; use [`Self::send_algorithm`] to inspect
-    /// the current outbound preference.
-    #[must_use]
-    pub fn send_codec(self) -> Codec {
-        self.compression_codec
-    }
-
-    /// Current outbound compression preference, including optional codings.
-    /// See [`Self::compression_algorithm`]. Applies to every call shape.
-    /// Servers negotiate this preference against the peer's accepted codings.
-    #[must_use]
-    pub fn send_algorithm(self) -> CompressionAlgorithm {
-        self.compression_algorithm
-    }
-
-    /// Whether inbound gzip is inflated. Default `true`.
-    /// See [`Self::accept_compressed`]. Applies to every call shape.
-    /// Distinct from [`crate::Rpc::accepts_gzip`], which is the peer's
-    /// `grpc-accept-encoding`.
-    #[must_use]
-    pub fn accepts_compressed(self) -> bool {
-        self.accept_compressed
     }
 
     /// Configured default per-RPC deadline, if any. See [`Self::timeout`].
@@ -2027,9 +1130,7 @@ impl ChannelConfig {
         self.wait_for_ready
     }
 
-    /// Whether client-side health checking may run. See
-    /// [`Self::health_checking`]. Distinct from
-    /// [`Self::health_checking`], which sets it.
+    /// Whether [client-side health checking](Self::health_checking) is allowed.
     #[must_use]
     pub fn health_checking_enabled(self) -> bool {
         self.health_checking
@@ -2041,693 +1142,19 @@ impl ChannelConfig {
         self.max_concurrent_rpcs
     }
 
-    pub(crate) fn keepalive(self) -> (Option<Duration>, Duration) {
-        (self.keep_alive_interval, self.keep_alive_timeout)
-    }
-
     /// Bound used by the client handshake. Named apart from
     /// [`Self::connect_timeout`] so the setter stays the gRPC name.
     pub(crate) fn handshake_timeout(self) -> Duration {
         self.dial_timeout()
     }
 
-    pub(crate) fn adaptive_flow_control(self) -> Option<crate::bdp::Config> {
-        self.adaptive_window.then(|| {
-            crate::bdp::Config::new(
-                self.adaptive_initial_window_size,
-                self.adaptive_max_window_size,
-                self.keep_alive_interval,
-                self.keep_alive_timeout,
-            )
-        })
-    }
-
-    pub(crate) fn wire(self) -> Wire {
-        Wire {
-            limits: self.limits,
-            send_buffer: self.max_send_buffer_size,
-            accept_gzip: self.accept_compressed,
-            send_codec: self.compression_algorithm,
-            gzip_level: self.gzip_compression_level,
-        }
-    }
-
-    pub(crate) fn h2_builder(self) -> crate::transport::h2::ClientBuilder {
-        use crate::transport::ClientBuilder;
-        let mut builder = crate::transport::h2::ClientBuilder::new();
-        let adaptive = self.adaptive_flow_control();
-        let stream_window =
-            adaptive.map_or(self.initial_stream_window_size, |cfg| cfg.initial_window());
-        let connection_window = adaptive.map_or(self.initial_connection_window_size, |cfg| {
-            cfg.initial_window()
-        });
-        builder
-            .initial_window_size(stream_window)
-            .initial_connection_window_size(connection_window)
-            .max_frame_size(self.max_frame_size)
-            .max_concurrent_streams(self.max_concurrent_streams)
-            .max_send_buffer_size(self.max_send_buffer_size)
-            .max_header_list_size(self.max_header_list_size)
-            .header_table_size(self.header_table_size)
-            .data_frame_budget(self.data_frame_budget)
-            .max_pending_accept_reset_streams(self.max_pending_accept_reset_streams)
-            .max_local_error_reset_streams(Some(self.max_local_error_reset_streams))
-            .max_concurrent_reset_streams(self.max_concurrent_reset_streams)
-            .reset_stream_duration(self.reset_stream_duration)
-            .enable_push(false)
-            // h2's handshake future returns after writing the client preface,
-            // before the peer speaks. Starting send capacity at 0 lets
-            // `finish_h2` wait until `current_max_send_streams` leaves 0,
-            // which is when the peer's SETTINGS has been applied.
-            .initial_max_send_streams(0)
-            .adaptive_window(adaptive);
-        builder.default_small_data_reserve(!self.data_frame_budget_explicit);
-        builder
+    pub(crate) fn h2_builder(&self) -> crate::transport::h2::ClientBuilder {
+        crate::transport::h2::ClientBuilder::configured(
+            &self.http2,
+            !self.data_frame_budget_explicit,
+        )
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{ChannelConfig, ServerConfig};
-    use std::time::Duration;
-
-    #[test]
-    fn explicit_default_disables_automatic_response_reserve() {
-        let defaults = ChannelConfig::new();
-        assert!(!defaults.data_frame_budget_explicit);
-        let first_connection_builder = defaults.h2_builder();
-        let later_connection_builder = defaults.h2_builder();
-        assert!(first_connection_builder.default_small_data_reserve_enabled());
-        assert!(later_connection_builder.default_small_data_reserve_enabled());
-        let explicit = defaults.data_frame_budget(super::DEFAULT_DATA_FRAME_BUDGET);
-        assert!(explicit.data_frame_budget_explicit);
-        assert!(!explicit.h2_builder().default_small_data_reserve_enabled());
-        let zero = defaults.data_frame_budget(0);
-        assert!(zero.data_frame_budget_explicit);
-        assert!(!zero.h2_builder().default_small_data_reserve_enabled());
-    }
-
-    #[test]
-    fn socket_and_idle_ping_policies_preserve_defaults_and_remain_independent() {
-        assert!(ServerConfig::new().tcp_nodelay_enabled());
-        assert!(ChannelConfig::new().tcp_nodelay_enabled());
-        assert!(!ServerConfig::new().tcp_nodelay(false).tcp_nodelay_enabled());
-        assert!(
-            !ChannelConfig::new()
-                .tcp_nodelay(false)
-                .tcp_nodelay_enabled()
-        );
-        assert!(ChannelConfig::new().keep_alive_while_idle_enabled());
-        let active_only = ChannelConfig::new().keep_alive_while_idle(false);
-        assert!(!active_only.keep_alive_while_idle_enabled());
-        assert_eq!(active_only.keep_alive_ping_interval(), None);
-        assert_eq!(
-            active_only
-                .keep_alive_interval(Duration::ZERO)
-                .keep_alive_ping_interval(),
-            Some(Duration::from_millis(1)),
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .keep_alive_interval(Duration::ZERO)
-                .keep_alive_ping_interval(),
-            Some(Duration::from_millis(1)),
-        );
-    }
-
-    #[test]
-    fn server_defaults_are_safe() {
-        let config = ServerConfig::new();
-        assert_eq!(config.limits().max_decoding(), Some(4 * 1024 * 1024));
-        assert_eq!(config.send_buffer_size(), 1024 * 1024);
-        assert_eq!(config.rpc_timeout(), None);
-        assert_eq!(config.connection_limit(), None);
-        assert_eq!(config.concurrent_rpc_limit(), None);
-        assert_eq!(config.tcp_keepalive_period(), None);
-        assert_eq!(config.tcp_keepalive_probe_interval(), None);
-        assert_eq!(config.tcp_keepalive_probe_retries(), None);
-        assert_eq!(ChannelConfig::new().tcp_keepalive_probe_interval(), None);
-        assert_eq!(ChannelConfig::new().tcp_keepalive_probe_retries(), None);
-        assert_eq!(ChannelConfig::new().bound_local_address(), None);
-        assert_eq!(config.keep_alive_ping_interval(), None);
-        assert_eq!(config.stream_window(), super::DEFAULT_WINDOW_SIZE);
-        assert_eq!(config.connection_window(), super::DEFAULT_WINDOW_SIZE);
-        assert!(!config.adaptive_window_enabled());
-        assert_eq!(
-            config.adaptive_window_initial(),
-            super::DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE
-        );
-        assert_eq!(
-            config.adaptive_window_max(),
-            super::DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE
-        );
-        assert!(!ChannelConfig::new().adaptive_window_enabled());
-        assert_eq!(
-            ChannelConfig::new().adaptive_window_initial(),
-            super::DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE
-        );
-        assert_eq!(
-            ChannelConfig::new().adaptive_window_max(),
-            super::DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE
-        );
-        assert!(
-            ServerConfig::new()
-                .adaptive_window(true)
-                .adaptive_window_enabled()
-        );
-        assert!(
-            ChannelConfig::new()
-                .adaptive_window(true)
-                .adaptive_window_enabled()
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .adaptive_window_initial_size(0)
-                .adaptive_window_initial(),
-            1
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .adaptive_window_max_size(0)
-                .adaptive_window_max(),
-            1
-        );
-        assert_eq!(config.frame_size(), super::DEFAULT_MAX_FRAME_SIZE);
-        assert_eq!(
-            config.concurrent_streams(),
-            super::DEFAULT_MAX_CONCURRENT_STREAMS
-        );
-        assert_eq!(
-            config.header_list_size(),
-            super::DEFAULT_MAX_HEADER_LIST_SIZE
-        );
-        assert_eq!(config.header_table(), super::DEFAULT_HEADER_TABLE_SIZE);
-        assert_eq!(
-            ChannelConfig::new().header_table(),
-            super::DEFAULT_HEADER_TABLE_SIZE
-        );
-        assert_eq!(ServerConfig::new().header_table_size(0).header_table(), 0);
-        assert_eq!(ChannelConfig::new().header_table_size(0).header_table(), 0);
-        assert_eq!(
-            ServerConfig::new().header_table_size(8192).header_table(),
-            8192
-        );
-        assert_eq!(
-            ChannelConfig::new().header_table_size(8192).header_table(),
-            8192
-        );
-        assert_eq!(config.data_budget(), super::DEFAULT_DATA_FRAME_BUDGET);
-        assert_eq!(
-            ChannelConfig::new().data_budget(),
-            super::DEFAULT_DATA_FRAME_BUDGET
-        );
-        assert_eq!(
-            ServerConfig::new().data_frame_budget(512).data_budget(),
-            512
-        );
-        assert_eq!(
-            ChannelConfig::new().data_frame_budget(512).data_budget(),
-            512
-        );
-        assert_eq!(ServerConfig::new().data_frame_budget(0).data_budget(), 0);
-        assert_eq!(
-            config.pending_accept_reset_streams(),
-            super::DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS
-        );
-        assert_eq!(
-            config.local_error_reset_streams(),
-            super::DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS
-        );
-        assert_eq!(
-            ChannelConfig::new().pending_accept_reset_streams(),
-            super::DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS
-        );
-        assert_eq!(
-            ChannelConfig::new().local_error_reset_streams(),
-            super::DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .max_pending_accept_reset_streams(5)
-                .pending_accept_reset_streams(),
-            5
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .max_pending_accept_reset_streams(5)
-                .pending_accept_reset_streams(),
-            5
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .max_pending_accept_reset_streams(0)
-                .pending_accept_reset_streams(),
-            0
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .max_local_error_reset_streams(5)
-                .local_error_reset_streams(),
-            5
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .max_local_error_reset_streams(5)
-                .local_error_reset_streams(),
-            5
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .max_local_error_reset_streams(0)
-                .local_error_reset_streams(),
-            0
-        );
-        assert_eq!(
-            config.concurrent_reset_streams(),
-            super::DEFAULT_MAX_CONCURRENT_RESET_STREAMS
-        );
-        assert_eq!(
-            ChannelConfig::new().concurrent_reset_streams(),
-            super::DEFAULT_MAX_CONCURRENT_RESET_STREAMS
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .max_concurrent_reset_streams(1)
-                .concurrent_reset_streams(),
-            1
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .max_concurrent_reset_streams(1)
-                .concurrent_reset_streams(),
-            1
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .max_concurrent_reset_streams(0)
-                .concurrent_reset_streams(),
-            0
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .max_concurrent_reset_streams(0)
-                .concurrent_reset_streams(),
-            0
-        );
-        assert_eq!(
-            config.reset_stream_ttl(),
-            super::DEFAULT_RESET_STREAM_DURATION
-        );
-        assert_eq!(
-            ChannelConfig::new().reset_stream_ttl(),
-            super::DEFAULT_RESET_STREAM_DURATION
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .reset_stream_duration(Duration::from_secs(10))
-                .reset_stream_ttl(),
-            Duration::from_secs(10)
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .reset_stream_duration(Duration::from_secs(10))
-                .reset_stream_ttl(),
-            Duration::from_secs(10)
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .reset_stream_duration(Duration::ZERO)
-                .reset_stream_ttl(),
-            Duration::ZERO
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .reset_stream_duration(Duration::ZERO)
-                .reset_stream_ttl(),
-            Duration::ZERO
-        );
-        assert_eq!(config.handshake_wait(), super::DEFAULT_CONNECT_TIMEOUT);
-        assert_eq!(config.connection_age(), None);
-        assert_eq!(config.connection_idle(), None);
-        assert_eq!(config.age_grace(), super::DEFAULT_MAX_CONNECTION_AGE_GRACE);
-        assert!(!config.compresses_outbound());
-        assert!(config.accepts_compressed());
-        assert_eq!(ChannelConfig::new().connection_idle(), None);
-        assert_eq!(ChannelConfig::new().connection_age(), None);
-        assert_eq!(
-            ChannelConfig::new().age_grace(),
-            super::DEFAULT_MAX_CONNECTION_AGE_GRACE
-        );
-        assert_eq!(ChannelConfig::new().rpc_timeout(), None);
-        assert_eq!(ChannelConfig::new().concurrent_rpc_limit(), None);
-        assert!(!ChannelConfig::new().waits_for_ready());
-        assert!(ChannelConfig::new().wait_for_ready(true).waits_for_ready());
-        assert!(ChannelConfig::new().accepts_compressed());
-        assert!(
-            !ChannelConfig::new()
-                .accept_compressed(false)
-                .accepts_compressed()
-        );
-        assert!(
-            !ServerConfig::new()
-                .accept_compressed(false)
-                .accepts_compressed()
-        );
-        assert_eq!(config.gzip_level(), super::DEFAULT_GZIP_COMPRESSION_LEVEL);
-        assert_eq!(
-            ChannelConfig::new().gzip_level(),
-            super::DEFAULT_GZIP_COMPRESSION_LEVEL
-        );
-        assert_eq!(
-            ServerConfig::new().gzip_compression_level(9).gzip_level(),
-            9
-        );
-        assert_eq!(
-            ServerConfig::new().gzip_compression_level(0).gzip_level(),
-            0
-        );
-        assert_eq!(
-            ServerConfig::new().gzip_compression_level(10).gzip_level(),
-            9
-        );
-        assert_eq!(
-            ChannelConfig::new().gzip_compression_level(9).gzip_level(),
-            9
-        );
-        assert_eq!(
-            ChannelConfig::new().gzip_compression_level(10).gzip_level(),
-            9
-        );
-        assert_eq!(ServerConfig::new().wire().gzip_level, 1);
-        assert_eq!(
-            ServerConfig::new()
-                .gzip_compression_level(9)
-                .wire()
-                .gzip_level,
-            9
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .gzip_compression_level(0)
-                .wire()
-                .gzip_level,
-            0
-        );
-    }
-
-    #[test]
-    fn channel_rpc_cap_never_zero() {
-        assert_eq!(
-            ChannelConfig::new()
-                .max_concurrent_rpcs(0)
-                .concurrent_rpc_limit(),
-            Some(1)
-        );
-    }
-
-    #[test]
-    fn server_timeout_and_connection_cap_round_trip() {
-        let config = ServerConfig::new()
-            .timeout(Duration::from_millis(0))
-            .max_concurrent_connections(4)
-            .max_concurrent_rpcs(0);
-        assert_eq!(config.rpc_timeout(), Some(Duration::from_millis(1)));
-        assert_eq!(config.connection_limit(), Some(4));
-        assert_eq!(config.concurrent_rpc_limit(), Some(1));
-    }
-
-    #[test]
-    fn channel_timeout_never_zero() {
-        assert_eq!(
-            ChannelConfig::new()
-                .timeout(Duration::from_millis(0))
-                .rpc_timeout(),
-            Some(Duration::from_millis(1))
-        );
-    }
-
-    #[test]
-    fn channel_tcp_user_timeout_preserves_zero_and_bounds_positive_values() {
-        let config = ChannelConfig::new();
-        assert_eq!(config.tcp_user_timeout_duration(), None);
-        for (configured, expected) in [
-            (Duration::ZERO, Duration::ZERO),
-            (Duration::from_nanos(1), Duration::from_millis(1)),
-            (Duration::from_micros(1_500), Duration::from_millis(1)),
-            (Duration::from_secs(3), Duration::from_secs(3)),
-            (Duration::MAX, Duration::from_millis(2_147_483_647)),
-        ] {
-            assert_eq!(
-                config
-                    .tcp_user_timeout(configured)
-                    .tcp_user_timeout_duration(),
-                Some(expected)
-            );
-        }
-    }
-
-    #[test]
-    fn tcp_keepalive_never_zero() {
-        assert_eq!(
-            ServerConfig::new()
-                .tcp_keepalive(Duration::from_millis(0))
-                .tcp_keepalive_period(),
-            Some(Duration::from_millis(1))
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .tcp_keepalive(Duration::from_millis(0))
-                .tcp_keepalive_period(),
-            Some(Duration::from_millis(1))
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .tcp_keepalive_interval(Duration::from_millis(0))
-                .tcp_keepalive_probe_interval(),
-            Some(Duration::from_millis(1))
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .tcp_keepalive_interval(Duration::from_millis(0))
-                .tcp_keepalive_probe_interval(),
-            Some(Duration::from_millis(1))
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .tcp_keepalive_interval(Duration::from_secs(5))
-                .tcp_keepalive_period(),
-            None
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .tcp_keepalive_retries(0)
-                .tcp_keepalive_probe_retries(),
-            Some(1)
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .tcp_keepalive_retries(0)
-                .tcp_keepalive_probe_retries(),
-            Some(1)
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .tcp_keepalive_retries(5)
-                .tcp_keepalive_period(),
-            None
-        );
-    }
-
-    #[test]
-    fn channel_connections_never_zero() {
-        assert_eq!(ChannelConfig::new().connections(0).connection_count(), 1);
-    }
-
-    #[test]
-    fn stream_buffer_never_zero() {
-        assert_eq!(
-            ChannelConfig::new().stream_buffer(0).stream_buffer_size(),
-            1
-        );
-    }
-
-    #[test]
-    fn keep_alive_timeout_never_zero() {
-        assert_eq!(
-            ServerConfig::new()
-                .keep_alive_timeout(Duration::from_millis(0))
-                .keepalive()
-                .1,
-            Duration::from_millis(1)
-        );
-        assert_eq!(
-            ChannelConfig::new()
-                .keep_alive_timeout(Duration::from_millis(0))
-                .keepalive()
-                .1,
-            Duration::from_millis(1)
-        );
-    }
-
-    #[test]
-    fn connect_timeout_never_zero() {
-        assert_eq!(
-            ChannelConfig::new()
-                .connect_timeout(Duration::from_millis(0))
-                .dial_timeout(),
-            Duration::from_millis(1)
-        );
-        assert_eq!(
-            ServerConfig::new()
-                .handshake_timeout(Duration::from_millis(0))
-                .handshake_wait(),
-            Duration::from_millis(1)
-        );
-    }
-
-    #[test]
-    fn connection_age_never_zero() {
-        let config = ServerConfig::new()
-            .max_connection_age(Duration::from_millis(0))
-            .max_connection_idle(Duration::from_millis(0))
-            .max_connection_age_grace(Duration::from_millis(0));
-        let (age, idle, grace) = config.connection_lifetime();
-        assert_eq!(age, Some(Duration::from_millis(1)));
-        assert_eq!(idle, Some(Duration::from_millis(1)));
-        assert_eq!(grace, Duration::from_millis(1));
-        assert_eq!(config.connection_age(), Some(Duration::from_millis(1)));
-        assert_eq!(config.connection_idle(), Some(Duration::from_millis(1)));
-        assert_eq!(config.age_grace(), Duration::from_millis(1));
-        assert_eq!(
-            ChannelConfig::new()
-                .max_connection_idle(Duration::from_millis(0))
-                .connection_idle(),
-            Some(Duration::from_millis(1))
-        );
-        let channel_age = ChannelConfig::new()
-            .max_connection_age(Duration::from_millis(0))
-            .max_connection_age_grace(Duration::from_millis(0));
-        assert_eq!(channel_age.connection_age(), Some(Duration::from_millis(1)));
-        assert_eq!(channel_age.age_grace(), Duration::from_millis(1));
-    }
-
-    #[test]
-    fn http2_knobs_round_trip() {
-        let server = ServerConfig::new()
-            .initial_stream_window_size(1)
-            .initial_connection_window_size(2)
-            .max_frame_size(16_384)
-            .max_concurrent_streams(8)
-            .max_header_list_size(32)
-            .header_table_size(2048)
-            .data_frame_budget(512)
-            .max_pending_accept_reset_streams(3)
-            .max_local_error_reset_streams(7)
-            .max_concurrent_reset_streams(5)
-            .reset_stream_duration(Duration::from_secs(10));
-        assert_eq!(server.stream_window(), 1);
-        assert_eq!(server.connection_window(), 2);
-        assert_eq!(server.frame_size(), 16_384);
-        assert_eq!(server.concurrent_streams(), 8);
-        assert_eq!(server.header_list_size(), 32);
-        assert_eq!(server.header_table(), 2048);
-        assert_eq!(server.data_budget(), 512);
-        assert_eq!(server.pending_accept_reset_streams(), 3);
-        assert_eq!(server.local_error_reset_streams(), 7);
-        assert_eq!(server.concurrent_reset_streams(), 5);
-        assert_eq!(server.reset_stream_ttl(), Duration::from_secs(10));
-
-        let channel = ChannelConfig::new()
-            .initial_stream_window_size(3)
-            .initial_connection_window_size(4)
-            .max_frame_size(16_384)
-            .max_concurrent_streams(9)
-            .max_header_list_size(64)
-            .header_table_size(1024)
-            .data_frame_budget(768)
-            .max_pending_accept_reset_streams(11)
-            .max_local_error_reset_streams(13)
-            .max_concurrent_reset_streams(17)
-            .reset_stream_duration(Duration::from_secs(4));
-        assert_eq!(channel.stream_window(), 3);
-        assert_eq!(channel.connection_window(), 4);
-        assert_eq!(channel.frame_size(), 16_384);
-        assert_eq!(channel.concurrent_streams(), 9);
-        assert_eq!(channel.header_list_size(), 64);
-        assert_eq!(channel.header_table(), 1024);
-        assert_eq!(channel.data_budget(), 768);
-        assert_eq!(channel.pending_accept_reset_streams(), 11);
-        assert_eq!(channel.local_error_reset_streams(), 13);
-        assert_eq!(channel.concurrent_reset_streams(), 17);
-        assert_eq!(channel.reset_stream_ttl(), Duration::from_secs(4));
-        assert!(!ChannelConfig::new().compresses_outbound());
-        assert!(
-            ChannelConfig::new()
-                .send_compressed(true)
-                .compresses_outbound()
-        );
-        assert!(
-            ServerConfig::new()
-                .send_compressed(true)
-                .compresses_outbound()
-        );
-        assert!(ChannelConfig::new().wire().accept_gzip);
-        assert!(
-            !ChannelConfig::new()
-                .accept_compressed(false)
-                .wire()
-                .accept_gzip
-        );
-        assert!(ServerConfig::new().wire().accept_gzip);
-        assert!(
-            !ServerConfig::new()
-                .accept_compressed(false)
-                .wire()
-                .accept_gzip
-        );
-    }
-
-    #[test]
-    fn age_jitter_is_plus_or_minus_ten_percent() {
-        let age = Duration::from_secs(100);
-        assert_eq!(super::jitter_age(age, 0), Duration::from_secs(90));
-        assert_eq!(super::jitter_age(age, 200), Duration::from_secs(110));
-        assert_ne!(super::jitter_age(age, 1), super::jitter_age(age, 2));
-    }
-
-    #[test]
-    fn age_jitter_preserves_durations_beyond_u64_nanoseconds() {
-        let age = Duration::from_secs(20_000_000_000);
-        assert_eq!(
-            super::jitter_age(age, 0),
-            Duration::from_secs(18_000_000_000)
-        );
-        assert_eq!(
-            super::jitter_age(age, 200),
-            Duration::from_secs(22_000_000_000)
-        );
-        let fractional = age + Duration::from_nanos(1_000);
-        assert_eq!(
-            super::jitter_age(fractional, 200),
-            Duration::from_secs(22_000_000_000) + Duration::from_nanos(1_100)
-        );
-    }
-
-    #[test]
-    fn age_jitter_only_saturates_at_duration_maximum() {
-        assert!(super::jitter_age(Duration::MAX, 0) < Duration::MAX);
-        assert_eq!(super::jitter_age(Duration::MAX, 100), Duration::MAX);
-        assert_eq!(super::jitter_age(Duration::MAX, 200), Duration::MAX);
-    }
-
-    #[test]
-    fn local_address_round_trips() {
-        let addr = std::net::SocketAddr::from(([127, 0, 0, 2], 0));
-        assert_eq!(
-            ChannelConfig::new()
-                .local_address(addr)
-                .bound_local_address(),
-            Some(addr)
-        );
-    }
-}
+mod tests;

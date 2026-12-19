@@ -14,7 +14,7 @@ use crate::status::{Code, Status};
 use crate::telemetry::{CallLabels, CallRole, LifecycleObserver, RejectionEvent, RejectionReason};
 use crate::tls::PeerIdentity;
 use crate::transport::h2::{RecvStream, SendResponse};
-use crate::transport::{SendResponse as _, ServerBuilder, ServerConnection};
+use crate::transport::{SendResponse as _, ServerConnection};
 use crate::wire::{check_request, reject, reject_request};
 use futures_util::stream::FuturesUnordered;
 use std::future::Future;
