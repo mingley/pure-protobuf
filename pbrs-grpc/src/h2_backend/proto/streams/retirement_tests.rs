@@ -1856,3 +1856,229 @@ fn admission_release_local_reset() {
 fn admission_release_drop() {
     release_admission(FinishStream::Drop);
 }
+
+mod stream_wake {
+    use super::*;
+    use std::future::{Future, poll_fn};
+    use std::task::Wake;
+
+    // A synchronous executor can poll the same stream from Wake::wake.
+    // Record locked callbacks without reentering so failures cannot deadlock.
+    struct Inline {
+        probe: Arc<Probe>,
+        future: StdMutex<Pin<Box<dyn Future<Output = ()> + std::marker::Send>>>,
+        polls: StdMutex<Vec<Option<Poll<()>>>>,
+    }
+
+    impl Inline {
+        fn park(
+            probe: Arc<Probe>,
+            future: impl Future<Output = ()> + std::marker::Send + 'static,
+        ) -> Arc<Self> {
+            let task = Arc::new(Self {
+                probe,
+                future: StdMutex::new(Box::pin(future)),
+                polls: StdMutex::new(Vec::new()),
+            });
+            assert!(task.poll_once().is_pending());
+            task
+        }
+
+        fn poll_once(self: &Arc<Self>) -> Poll<()> {
+            let waker = Waker::from(self.clone());
+            self.future
+                .try_lock()
+                .unwrap()
+                .as_mut()
+                .poll(&mut Context::from_waker(&waker))
+        }
+    }
+
+    impl Wake for Inline {
+        fn wake(self: Arc<Self>) {
+            let result = (self.probe.available)().then(|| self.poll_once());
+            self.polls.lock().unwrap().push(result);
+        }
+    }
+
+    fn receive(park_before_headers: bool) {
+        for dynamic in [false, true] {
+            let (mut streams, send, probe, mut codec, _) = setup(65_535);
+            complete(&mut streams, &mut codec).unwrap();
+            let response = client::ResponseFuture::from_test_stream(send.clone_to_opaque());
+            let mut headers = || {
+                let mut head = frame::Headers::response_boxed(
+                    1.into(),
+                    http::StatusCode::OK,
+                    HeaderMap::new(),
+                );
+                if dynamic {
+                    head.preset_stock_response();
+                    streams.as_dyn().recv_headers(head).unwrap();
+                } else {
+                    streams.recv_headers(head).unwrap();
+                }
+            };
+            if !park_before_headers {
+                headers();
+            }
+            let task = Inline::park(probe, async move {
+                let mut body = response.await.unwrap().into_body();
+                assert_eq!(body.data().await.unwrap().unwrap(), b"abc"[..]);
+                body.flow_control().release_capacity(3).unwrap();
+                assert_eq!(body.trailers().await.unwrap().unwrap()["grpc-status"], "0");
+            });
+            if park_before_headers {
+                headers();
+                assert_eq!(*task.polls.lock().unwrap(), [Some(Poll::Pending)]);
+            }
+            let data = frame::Data::new(1.into(), Bytes::from_static(b"abc"));
+            if dynamic {
+                streams.as_dyn().recv_data(data).unwrap();
+            } else {
+                streams.recv_data(data).unwrap();
+            }
+            assert_eq!(
+                task.polls.lock().unwrap().last(),
+                Some(&Some(Poll::Pending))
+            );
+            let mut trailers = HeaderMap::new();
+            trailers.insert("grpc-status", "0".parse().unwrap());
+            streams
+                .recv_headers(frame::Headers::trailers_boxed(1.into(), trailers))
+                .unwrap();
+            let expected = [
+                Some(Poll::Pending),
+                Some(Poll::Pending),
+                Some(Poll::Ready(())),
+            ];
+            let skip = usize::from(!park_before_headers);
+            assert_eq!(*task.polls.lock().unwrap(), expected[skip..]);
+            streams.recv_eof(true).unwrap();
+        }
+    }
+
+    #[test]
+    fn headers_wake_a_response_future_that_immediately_waits_for_data() {
+        receive(true);
+    }
+
+    #[test]
+    fn data_wakes_a_reader_that_immediately_waits_for_trailers() {
+        receive(false);
+    }
+
+    #[test]
+    fn resets_wake_the_waiting_response_after_queue_cleanup() {
+        for remote in [true, false] {
+            let (mut streams, mut send, probe, mut codec, _) = setup(65_535);
+            complete(&mut streams, &mut codec).unwrap();
+            let response = client::ResponseFuture::from_test_stream(send.clone_to_opaque());
+            let task = Inline::park(probe, async move {
+                assert_eq!(response.await.unwrap_err().reason(), Some(Reason::CANCEL));
+            });
+            if remote {
+                streams
+                    .as_dyn()
+                    .recv_reset(frame::Reset::new(1.into(), Reason::CANCEL))
+                    .unwrap();
+            } else {
+                send.send_reset(Reason::CANCEL);
+            }
+            assert_eq!(*task.polls.lock().unwrap(), [Some(Poll::Ready(()))]);
+            streams.recv_eof(true).unwrap();
+        }
+    }
+
+    #[test]
+    fn eof_wakes_every_pending_response_once() {
+        let mut streams = Streams::<Body, client::Peer>::new(engine_config(65_535));
+        let mut codec = Codec::new(Io(Arc::new(Output::default())));
+        let mut tasks = Vec::new();
+        for _ in 0..12 {
+            let request = Request::post("http://localhost/read").body(()).unwrap();
+            let (send, _) = streams.send_request(request, true, None).unwrap();
+            let response = client::ResponseFuture::from_test_stream(send.clone_to_opaque());
+            tasks.push(Inline::park(lock_probe(&streams), async move {
+                assert!(response.await.is_err());
+            }));
+        }
+        complete(&mut streams, &mut codec).unwrap();
+        streams.recv_eof(true).unwrap();
+        for task in tasks {
+            assert_eq!(*task.polls.lock().unwrap(), [Some(Poll::Ready(()))]);
+        }
+    }
+
+    #[test]
+    fn either_window_can_resume_a_waiting_sender() {
+        for ids in [[0, 1], [1, 0]] {
+            let (mut streams, send, probe, mut codec, _) = setup(0);
+            complete(&mut streams, &mut codec).unwrap();
+            let mut send = crate::h2_backend::SendStream::new(send);
+            send.reserve_capacity(7);
+            let task = Inline::park(probe, async move {
+                let capacity = poll_fn(|cx| send.poll_capacity(cx)).await;
+                assert_eq!(capacity.unwrap().unwrap(), 7);
+            });
+            for id in ids {
+                streams
+                    .as_dyn()
+                    .recv_window_update(frame::WindowUpdate::new(id.into(), 7))
+                    .unwrap();
+            }
+            assert_eq!(*task.polls.lock().unwrap(), [Some(Poll::Ready(()))]);
+            streams.recv_eof(true).unwrap();
+        }
+    }
+
+    #[test]
+    fn opening_a_stream_releases_the_pending_sender() {
+        let (mut streams, send, probe, mut codec, _) = setup(65_535);
+        let waiter = Arc::new(DriverWake {
+            probe,
+            unlocked: StdMutex::new(Vec::new()),
+        });
+        let waker = Waker::from(waiter.clone());
+        let cx = Context::from_waker(&waker);
+        assert!(
+            streams
+                .poll_pending_open(&cx, Some(&send.opaque))
+                .is_pending()
+        );
+        complete(&mut streams, &mut codec).unwrap();
+        assert_eq!(*waiter.unlocked.lock().unwrap(), [true]);
+        assert!(matches!(
+            streams.poll_pending_open(&cx, Some(&send.opaque)),
+            Poll::Ready(Ok(()))
+        ));
+        streams.recv_eof(true).unwrap();
+    }
+
+    #[test]
+    fn sending_data_wakes_the_driver_after_queueing() {
+        let (mut streams, mut send, probe, mut codec, output) = setup(65_535);
+        let driver = Arc::new(DriverWake {
+            probe,
+            unlocked: StdMutex::new(Vec::new()),
+        });
+        let waker = Waker::from(driver.clone());
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            streams.poll_complete(&mut cx, &mut codec, false),
+            Poll::Ready(Ok(()))
+        ));
+        send.send_data(
+            Body {
+                bytes: Bytes::from_static(b"abc"),
+                ..Body::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+        complete(&mut streams, &mut codec).unwrap();
+        assert_eq!(data(&output), [(1, b"abc".to_vec())]);
+        streams.recv_eof(true).unwrap();
+    }
+}
