@@ -1193,6 +1193,122 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ao",
+   "title": "Bound the work of adding blocked requests under HTTP/2 stream limits",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/counts.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Bound the work of adding blocked requests under HTTP/2 stream limits.",
+   "accept": [
+    "Measure filling, re-polling, cancellation, replacement and draining including non-powers of two. Preserve single delivery and bounded retained storage. Compare the shipping queue in release and fat LTO and check the singleton."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10an"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / coordinator",
+   "evidence": []
+  },
+  {
+   "id": "PK-14ah",
+   "title": "Isolate small packed integer materialization and growth",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/codegen/",
+    "src/generated/",
+    "src/internal.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Isolate small packed integer materialization and growth.",
+   "accept": [
+    "Keep generated behavior and public ownership. Verify overlong and malformed inputs, sign handling, first edits and repeated traversal. Compare optimized fixed and shuffled controls including Prost and singletons."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ag"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed6",
+   "evidence": []
+  },
+  {
+   "id": "UK-12h",
+   "title": "Audit extension host identity across descriptor imports",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "tests/rust_out_conformance/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Audit extension host identity across descriptor imports.",
+   "accept": [
+    "Check repeated imports and conflicting descriptors through descriptor set and embedded paths. Reject ambiguous registration without losing valid, nonconflicting imports. Preserve opaque unknown fields."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12g"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / ext6",
+   "evidence": []
+  },
+  {
    "id": "RX-10an",
    "title": "Avoid scanning the entire saturated admission queue on repeated polls",
    "lane": "SV",
