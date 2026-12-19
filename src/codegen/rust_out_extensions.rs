@@ -43,7 +43,12 @@ pub fn prepare_rust_out_with_extensions(
     let mut policies = BTreeMap::new();
     for host in pool.collect_names() {
         let message = pool.get_message(&host).expect("name from pool");
-        let tags: Vec<_> = message.verified_string_extensions().collect();
+        let tags = message.verified_string_extensions().map_err(|number| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid verified string extension number {number} for {host}"),
+            )
+        })?;
         if !tags.is_empty() {
             // upb_generator/minitable/names.cc MangleName. Generated Rust
             // paths vary by protoc version, nesting and reserved names.
