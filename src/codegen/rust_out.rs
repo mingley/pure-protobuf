@@ -1,4 +1,4 @@
-//! Borrow adjustment for the Rust message proxies emitted by protoc 35 and 36.
+//! Adapt the generated message owners and proxies emitted by protoc 35 and 36.
 
 use std::{fs, io, path::Path};
 
@@ -7,7 +7,9 @@ use std::{fs, io, path::Path};
 /// Call this after protoc in `build.rs`, before including `generated.rs`.
 /// Use a dedicated directory under `OUT_DIR`. Only generated `.u.pb.rs`
 /// files in this tree are updated. Calling this twice has no further effect.
-/// The native pbrs generator does not need this step.
+/// This shortens mutable proxy borrows and lets a replacement parse release
+/// an owned message's previous arena. The native pbrs generator does not
+/// need this step.
 ///
 /// ```no_run
 /// # fn main() -> std::io::Result<()> {
@@ -49,8 +51,29 @@ fn adjust_proxies(source: &str) -> String {
     let mut result = String::with_capacity(source.len());
     let mut reborrow = false;
     let mut consuming = false;
+    let mut impl_target = None;
     for line in source.split_inclusive('\n') {
         let code = line.trim_start();
+        // Only the owned impl for X declares `type Msg = X;`. Its mutable
+        // proxy has a different target and must keep its parent's arena.
+        // Inserting before the type also makes a second pass a no-op.
+        if let Some(ty) = impl_target {
+            let msg = code
+                .trim_end()
+                .strip_prefix("type Msg = ")
+                .and_then(|s| s.strip_suffix(';'));
+            if msg == Some(ty) {
+                result.push_str(concat!(
+                    "  fn reset_for_parse(&mut self, _: ::protobuf::__internal::Private) {\n",
+                    "    self.inner.reset_for_parse();\n",
+                    "  }\n",
+                ));
+            }
+        }
+        impl_target = code
+            .trim_end()
+            .strip_prefix("unsafe impl ::protobuf::__internal::runtime::UpbGetMessagePtrMut for ")
+            .and_then(|s| s.strip_suffix(" {"));
         if code.starts_with("pub fn as_message_mut_inner(")
             || code.starts_with("fn as_mut(&mut self)")
         {
@@ -79,6 +102,21 @@ fn adjust_proxies(source: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::adjust_proxies;
+
+    #[test]
+    fn only_owners_replace_their_arena_on_a_new_parse() {
+        let input = "unsafe impl ::protobuf::__internal::runtime::UpbGetMessagePtrMut for FooMut {
+  type Msg = FooMut;
+}
+unsafe impl ::protobuf::__internal::runtime::UpbGetMessagePtrMut for FooMutMut<'_> {
+  type Msg = FooMut;
+}";
+        let adjusted = adjust_proxies(input);
+        assert_eq!(adjusted.matches("fn reset_for_parse(").count(), 1);
+        assert!(adjusted.contains("for FooMut {\n  fn reset_for_parse("));
+        assert!(adjusted.contains("for FooMutMut<'_> {\n  type Msg = FooMut;"));
+        assert_eq!(adjust_proxies(&adjusted), adjusted);
+    }
 
     #[test]
     fn only_consuming_views_keep_the_original_lifetime() {

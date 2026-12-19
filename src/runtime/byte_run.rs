@@ -11,17 +11,31 @@ pub(crate) struct ByteRun(Run);
 
 #[derive(Debug, Clone)]
 enum Run {
+    Inline {
+        wire: [u8; 20],
+        len: u8,
+        width: u8,
+        prefix: u8,
+    },
     Fixed {
         wire: Arc<[u8]>,
         count: u32,
         width: u16,
         prefix: u8,
     },
+    // The three compact ranges use the same metadata space as
+    // count/width/prefix. Payload bytes retain their original offsets.
+    Short {
+        wire: Arc<[u8]>,
+        ranges: [Range<u8>; 3],
+        count: u8,
+    },
     Variable(Arc<Variable>),
 }
 
 #[derive(Debug)]
 struct Variable {
+    field: Option<std::num::NonZeroU32>,
     wire: Vec<u8>,
     ranges: Vec<Range<u32>>,
 }
@@ -31,6 +45,16 @@ impl ByteRun {
         // One-byte tags plus at most two bytes of LEN keep width < 16 KiB + 3.
         debug_assert!(width <= u16::MAX as usize && prefix <= 3);
         debug_assert!(wire.len() <= u32::MAX as usize && wire.len() == count * width);
+        if wire.len() <= 20 {
+            let mut bytes = [0; 20];
+            bytes[..wire.len()].copy_from_slice(wire);
+            return Self(Run::Inline {
+                wire: bytes,
+                len: wire.len() as u8,
+                width: width as u8,
+                prefix: prefix as u8,
+            });
+        }
         Self(Run::Fixed {
             wire: Arc::from(wire),
             count: count as u32,
@@ -53,18 +77,68 @@ impl ByteRun {
                 start..wire.len() as u32
             })
             .collect();
-        Self(Run::Variable(Arc::new(Variable { wire, ranges })))
+        Self(Run::Variable(Arc::new(Variable {
+            field: None,
+            wire,
+            ranges,
+        })))
     }
 
-    pub(super) fn variable(wire: &[u8], ranges: Vec<Range<u32>>) -> Option<Self> {
+    pub(super) fn short(wire: &[u8], ranges: [Range<u8>; 3], count: usize) -> Self {
+        let end = ranges[count - 1].end as usize;
+        Self(Run::Short {
+            wire: Arc::from(&wire[..end]),
+            ranges,
+            count: count as u8,
+        })
+    }
+    pub(super) fn variable(
+        wire: &[u8],
+        ranges: Vec<Range<u32>>,
+        field: Option<std::num::NonZeroU32>,
+    ) -> Option<Self> {
         let end = ranges.last()?.end as usize;
         let wire = wire[..end].to_vec();
-        Some(Self(Run::Variable(Arc::new(Variable { wire, ranges }))))
+        Some(Self(Run::Variable(Arc::new(Variable {
+            field,
+            wire,
+            ranges,
+        }))))
+    }
+
+    // Both inline and shared fixed records were validated by the decoder.
+    #[inline]
+    pub(crate) fn fixed_records(&self) -> Option<(&[u8], u16, u8)> {
+        match &self.0 {
+            Run::Inline {
+                wire,
+                len,
+                width,
+                prefix,
+            } => Some((&wire[..usize::from(*len)], u16::from(*width), *prefix)),
+            Run::Fixed {
+                wire,
+                width,
+                prefix,
+                ..
+            } => Some((wire, *width, *prefix)),
+            Run::Short { .. } | Run::Variable(_) => None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn ranges(&self) -> Option<(&[u8], &[Range<u32>])> {
+        match &self.0 {
+            Run::Variable(v) => Some((&v.wire, &v.ranges)),
+            _ => None,
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
         match &self.0 {
+            Run::Inline { len, width, .. } => usize::from(len / width),
             Run::Fixed { count, .. } => *count as usize,
+            Run::Short { count, .. } => usize::from(*count),
             Run::Variable(values) => values.ranges.len(),
         }
     }
@@ -72,6 +146,18 @@ impl ByteRun {
     #[inline]
     pub(crate) fn get(&self, index: usize) -> Option<&[u8]> {
         match &self.0 {
+            Run::Inline {
+                wire,
+                len,
+                width,
+                prefix,
+            } => {
+                let start = index.checked_mul(usize::from(*width))?;
+                if start >= usize::from(*len) {
+                    return None;
+                }
+                wire.get(start + usize::from(*prefix)..start + usize::from(*width))
+            }
             Run::Fixed {
                 wire,
                 width,
@@ -86,6 +172,17 @@ impl ByteRun {
                 let start = index * width;
                 wire.get(start + usize::from(*prefix)..start + width)
             }
+            Run::Short {
+                wire,
+                ranges,
+                count,
+            } => {
+                if index >= usize::from(*count) {
+                    return None;
+                }
+                let range = &ranges[index];
+                wire.get(range.start as usize..range.end as usize)
+            }
             Run::Variable(values) => {
                 let range = values.ranges.get(index)?;
                 values.wire.get(range.start as usize..range.end as usize)
@@ -94,16 +191,23 @@ impl ByteRun {
     }
 
     pub(super) fn canonical(&self, number: u32) -> Option<&[u8]> {
-        let Run::Fixed { wire, .. } = &self.0 else {
-            return None;
+        let wire: &[u8] = match &self.0 {
+            Run::Variable(v) => {
+                return (v.field.map(std::num::NonZeroU32::get) == Some(number)).then_some(&v.wire);
+            }
+            Run::Fixed { wire, .. } => wire,
+            Run::Inline { wire, len, .. } => &wire[..usize::from(*len)],
+            _ => return None,
         };
         (wire.first().copied().map(u32::from) == Some((number << 3) | crate::wire::WIRE_LEN))
             .then_some(wire)
     }
 
+    #[cfg(test)]
     pub(super) fn owner(&self) -> usize {
         match &self.0 {
-            Run::Fixed { wire, .. } => wire.as_ptr().addr(),
+            Run::Inline { wire, .. } => wire.as_ptr().addr(),
+            Run::Fixed { wire, .. } | Run::Short { wire, .. } => wire.as_ptr().addr(),
             Run::Variable(values) => values.wire.as_ptr().addr(),
         }
     }
@@ -163,6 +267,7 @@ impl ArrayItems {
             ranges.push(start..wire.len() as u32);
         }
         Some(Self::parsed(ByteRun(Run::Variable(Arc::new(Variable {
+            field: None,
             wire,
             ranges,
         })))))
@@ -183,9 +288,14 @@ impl ArrayItems {
         }
     }
 
+    fn identity(slots: &SharedSlots<FieldKind>) -> usize {
+        std::ptr::from_ref(slots).addr()
+    }
     pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&[u8]> {
         match &self.0 {
-            Storage::Parsed { run, .. } if owner == run.owner() => run.get(index as usize),
+            Storage::Parsed { run, edits } if owner == Self::identity(edits.get()?) => {
+                run.get(index as usize)
+            }
             _ => None,
         }
     }
@@ -197,21 +307,33 @@ impl ArrayItems {
         if let Some(run) = self.untouched() {
             return Self::parsed(run.clone());
         }
-        let source = self.borrow();
+        let source_slots = self.slots();
+        let source = source_slots.borrow();
         if matches!(source.first(), Some(FieldKind::Bytes(_))) {
             if let Some(copy) = Self::from_headers(&source) {
                 return copy;
             }
         }
-        let items = copy_slots(&source);
+        let mut items = copy_slots(&source);
         if let Storage::Parsed { run, .. } = &self.0 {
             if items
                 .iter()
                 .any(|item| matches!(item, FieldKind::ByteIndex { .. }))
             {
+                let old = Self::identity(source_slots);
+                let slots = Box::new(SharedSlots::from(Vec::new()));
+                let new = Self::identity(&slots);
+                for item in &mut items {
+                    if let FieldKind::ByteIndex { owner, .. } = item {
+                        if *owner == old {
+                            *owner = new;
+                        }
+                    }
+                }
+                *slots.borrow_mut() = items;
                 return Self(Storage::Parsed {
                     run: run.clone(),
-                    edits: OnceLock::from(Box::new(items.into())),
+                    edits: OnceLock::from(slots),
                 });
             }
         }
@@ -240,7 +362,8 @@ impl ArrayItems {
         match &self.0 {
             Storage::Plain(slots) => slots,
             Storage::Parsed { run, edits } => edits.get_or_init(|| {
-                let owner = run.owner();
+                let slots = Box::new(SharedSlots::from(Vec::new()));
+                let owner = Self::identity(&slots);
                 // Each entry consumes at least one byte. The entire run
                 // was checked to fit in u32 before constructing the index.
                 let items: Vec<_> = (0..run.len())
@@ -249,7 +372,8 @@ impl ArrayItems {
                         index: index as u32,
                     })
                     .collect();
-                Box::new(items.into())
+                *slots.borrow_mut() = items;
+                slots
             }),
         }
     }
@@ -260,5 +384,51 @@ impl ArrayItems {
 
     pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, Vec<FieldKind>> {
         self.slots().borrow_mut()
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    fn check_slots(items: &ArrayItems, expected: &[&[u8]]) {
+        let slots = items.borrow();
+        assert_eq!(slots.len(), expected.len());
+        for (slot, want) in slots.iter().zip(expected) {
+            let actual = match *slot {
+                FieldKind::ByteIndex { owner, index } => items.indexed(owner, index),
+                _ => None,
+            };
+            assert_eq!(actual, Some(*want));
+        }
+    }
+
+    #[test]
+    fn materialized_indices_survive_moves_and_clone_into_distinct_owners() {
+        let fixed = [10, 1, 1, 10, 1, 2, 10, 1, 3];
+        let short = [10, 1, 1, 10, 2, 2, 2, 10, 0];
+        let source = [
+            (ByteRun::fixed(&fixed, 2, 3, 3), [&[1][..], &[2], &[3]]),
+            (
+                ByteRun::short(&short, [2..3, 5..7, 9..9], 3),
+                [&[1][..], &[2, 2], &[]],
+            ),
+        ];
+        for (run, mut expected) in source {
+            let original = ArrayItems::parsed(run);
+            check_slots(&original, &expected);
+            let moved = Box::new(original);
+            moved.borrow_mut().swap(0, 2);
+            expected.swap(0, 2);
+            check_slots(&moved, &expected);
+            let clone = moved.clone_with(<[FieldKind]>::to_vec);
+            check_slots(&clone, &expected);
+            if let Some(FieldKind::ByteIndex { owner, index }) = moved.borrow().first() {
+                assert!(clone.indexed(*owner, *index).is_none());
+            }
+            moved.clear();
+            drop(moved);
+            check_slots(&clone, &expected);
+        }
     }
 }

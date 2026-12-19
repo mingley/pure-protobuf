@@ -82,6 +82,56 @@ fn official_rust_out_person_parse_serialize_roundtrip() {
 }
 
 #[test]
+fn replacement_parse_refreshes_an_owned_tree_and_preserves_borrowed_siblings() {
+    use pbrs::__internal::Private;
+    use pbrs::runtime::UpbGetMessagePtr;
+    use pbrs::ClearAndParse;
+
+    fn root<M: UpbGetMessagePtr>(message: &M) -> usize {
+        message.get_ptr(Private).raw().as_ptr().addr()
+    }
+
+    let original = b"\x08\x07\x22\x03red\x22\x03sky\x32\x03\x0a\x01x";
+    let mut person = Person::parse(original).unwrap();
+    let unchanged = person.clone();
+    let first = root(&person);
+    let child = root(&person.address());
+    person.address_mut().clear_and_parse(b"\x0a\x01y").unwrap();
+    assert_eq!(root(&person), first);
+    assert_eq!(root(&person.address()), child);
+    assert_eq!(person.tags().len(), 2);
+    assert_eq!(person.address().city(), "y");
+    person.as_mut().clear_and_parse(original).unwrap();
+    assert_eq!(root(&person), first);
+    assert_eq!(person.serialize().unwrap(), original);
+
+    // Default construction runs while the previous root is still live.
+    for _ in 0..8 {
+        let before = root(&person);
+        person.clear_and_parse(original).unwrap();
+        assert_ne!(root(&person), before);
+        assert_eq!(person.serialize().unwrap(), original);
+        let before = root(&person);
+        person
+            .clear_and_parse_dont_enforce_required(b"\x22\x01z")
+            .unwrap();
+        assert_ne!(root(&person), before);
+        assert_eq!(person.serialize().unwrap(), b"\x22\x01z");
+    }
+    // Plain clear removes field values, but the old child can still be
+    // retained by the arena until the next replacement.
+    let detached = root(&person);
+    pbrs::Clear::clear(&mut person);
+    assert_eq!(root(&person), detached);
+    person.clear_and_parse(&[]).unwrap();
+    assert_ne!(root(&person), detached);
+
+    assert!(person.clear_and_parse(b"\x08\x02\x22\x02z").is_err());
+    assert_eq!(person.serialize().unwrap(), b"\x08\x02");
+    assert_eq!(unchanged.serialize().unwrap(), original);
+}
+
+#[test]
 fn absent_address_copies_clear_previous_fields_and_remain_writable() {
     let source = Person::new();
     let mut destination = Address::parse(b"\x0a\x01x\x38\x07").unwrap();

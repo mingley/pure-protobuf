@@ -29,11 +29,7 @@ fn field(number: u32, ty: FieldType) -> MiniField {
     }
 }
 fn table(fields: Vec<MiniField>, is_map: bool) -> MiniTable {
-    MiniTable {
-        fields,
-        is_map,
-        enforce_utf8: true,
-    }
+    MiniTable::new(fields, is_map, true)
 }
 // Drop order keeps tables alive until root and arena pointers are destroyed.
 struct Fixture {
@@ -273,13 +269,16 @@ fn merge_calls_and_empty_enforcing_merge_validate_retained_tree() {
 fn clearing_parse_modes_keep_required_checks_independent() {
     let complete = len_field(1, &[8, 11, 16, 22]);
     let mut message = Fixture::parse(&complete).unwrap();
+    let root = message.get_ptr(Private).raw().as_ptr().addr();
     message
         .clear_and_parse_dont_enforce_required(&len_field(1, &[8, 33]))
         .unwrap();
+    assert_eq!(message.get_ptr(Private).raw().as_ptr().addr(), root);
     assert!(!child(&message.root, 0).has(1));
     assert!(message.clear_and_parse(&len_field(1, &[16, 44])).is_err());
     assert!(!child(&message.root, 0).has(0));
     message.clear_and_parse(&complete).unwrap();
+    assert_eq!(message.get_ptr(Private).raw().as_ptr().addr(), root);
     assert_eq!(integer(child(&message.root, 0), 0), 11);
     assert_eq!(integer(child(&message.root, 0), 1), 22);
 }

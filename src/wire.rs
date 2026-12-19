@@ -738,16 +738,25 @@ pub fn tag_len(number: u32, wire: u32) -> u64 {
 #[inline(always)]
 pub fn decode_tag(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), ParseError> {
     if let Some(&b) = buf.get(*pos) {
-        if b < 0x80 {
+        let number = if b < 128 {
             *pos += 1;
-            let wire = u32::from(b & 7);
-            let number = u32::from(b >> 3);
-            if number == 0 {
-                return Err(ParseError::new("illegal field number"));
-            }
-            return Ok((number, wire));
+            u32::from(b >> 3)
+        } else if let Some(&next @ 0..=127) = buf.get(*pos + 1) {
+            *pos += 2;
+            u32::from((b & 127) >> 3) | (u32::from(next) << 4)
+        } else {
+            return decode_tag_slow(buf, pos);
+        };
+        if number == 0 {
+            return Err(ParseError::new("illegal field number"));
         }
+        return Ok((number, u32::from(b & 7)));
     }
+    decode_tag_slow(buf, pos)
+}
+
+#[inline(never)]
+fn decode_tag_slow(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), ParseError> {
     let start = *pos;
     let tag = decode_varint(buf, pos)?;
     if *pos - start > 5 {

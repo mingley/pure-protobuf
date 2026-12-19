@@ -142,6 +142,7 @@ pub enum FieldKind {
 }
 
 impl FieldKind {
+    #[inline]
     pub(super) fn string_bytes(&self) -> Option<&[u8]> {
         match self {
             Self::Inline(value) => Some(value.as_slice()),
@@ -168,6 +169,7 @@ impl FieldKind {
         }
     }
 
+    #[inline]
     fn is_implicit_default(self) -> bool {
         match self {
             Self::Empty
@@ -238,8 +240,8 @@ impl Debug for RawMapInner {
     }
 }
 
-// Presence lives in the slot. Keep short tables in the message node
-// and allocate larger tables once.
+// The first four slots can live in the message. Unallocated trailing
+// slots have the same meaning as explicit empty slots.
 const INLINE_FIELDS: usize = 4;
 
 #[derive(Debug, Clone)]
@@ -259,13 +261,11 @@ impl From<Vec<FieldKind>> for FieldSlots {
 
 impl FieldSlots {
     pub(super) fn new(len: usize) -> Self {
-        if len <= INLINE_FIELDS {
-            Self::Inline {
-                values: [FieldKind::Empty; INLINE_FIELDS],
-                len,
-            }
-        } else {
-            Self::Heap(vec![FieldKind::Empty; len])
+        // An absent tail is indistinguishable from empty slots. Keep
+        // the first slots inline until a write needs more space.
+        Self::Inline {
+            values: [FieldKind::Empty; INLINE_FIELDS],
+            len: len.min(INLINE_FIELDS),
         }
     }
 
@@ -291,6 +291,7 @@ impl FieldSlots {
 impl Deref for FieldSlots {
     type Target = [FieldKind];
 
+    #[inline]
     fn deref(&self) -> &[FieldKind] {
         match self {
             Self::Inline { values, len } => &values[..*len],
@@ -310,11 +311,12 @@ impl DerefMut for FieldSlots {
 
 // Only long singular values need an owner. Index them by field slot,
 // so replacements release old values and sparse tables stay sparse.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub enum StringOwners {
     #[default]
     Empty,
     One(u32, Arc<[u8]>),
+    Few(Vec<(u32, Arc<[u8]>)>),
     Many(BTreeMap<u32, Arc<[u8]>>),
 }
 
@@ -323,6 +325,7 @@ impl StringOwners {
         match self {
             Self::Empty => 0,
             Self::One(_, _) => 1,
+            Self::Few(values) => values.len(),
             Self::Many(values) => values.len(),
         }
     }
@@ -337,21 +340,44 @@ impl StringOwners {
 
     fn insert(&mut self, index: u32, value: Arc<[u8]>) -> FieldKind {
         let owner = value.as_ptr().addr();
-        match self {
-            Self::One(i, first) if *i != index => {
-                *self = Self::Many(BTreeMap::from([(*i, Arc::clone(first)), (index, value)]));
+        const SMALL: usize = 6;
+        *self = match std::mem::take(self) {
+            Self::One(old, first) if old != index => {
+                let mut owners = Vec::with_capacity(SMALL);
+                owners.push((old, first));
+                owners.push((index, value));
+                Self::Few(owners)
             }
-            Self::Many(values) => {
+            Self::Few(mut values) => {
+                if let Some((_, old)) = values.iter_mut().find(|(i, _)| *i == index) {
+                    *old = value;
+                    Self::Few(values)
+                } else if values.len() < SMALL {
+                    values.push((index, value));
+                    Self::Few(values)
+                } else {
+                    let mut tree: BTreeMap<_, _> = values.into_iter().collect();
+                    tree.insert(index, value);
+                    Self::Many(tree)
+                }
+            }
+            Self::Many(mut values) => {
                 values.insert(index, value);
+                Self::Many(values)
             }
-            _ => *self = Self::One(index, value),
-        }
+            Self::Empty | Self::One(..) => Self::One(index, value),
+        };
         FieldKind::ByteIndex { owner, index }
     }
 
     fn remove(&mut self, index: u32) {
         match self {
             Self::One(i, _) if *i == index => self.clear(),
+            Self::Few(v) => {
+                if let Some(i) = v.iter().position(|(i, _)| *i == index) {
+                    v.swap_remove(i);
+                }
+            }
             Self::Many(values) => {
                 values.remove(&index);
             }
@@ -369,15 +395,23 @@ pub struct MsgData {
 }
 
 impl MsgData {
+    fn clear(&mut self) {
+        self.slots.fill(FieldKind::Empty);
+        self.strs.clear();
+        self.unknown.clear();
+    }
+
     pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&Arc<[u8]>> {
         let value = match &self.strs {
             StringOwners::One(i, value) if *i == index => value,
+            StringOwners::Few(v) => &v.iter().find(|(i, _)| *i == index)?.1,
             StringOwners::Many(values) => values.get(&index)?,
             _ => return None,
         };
         (value.as_ptr().addr() == owner).then_some(value)
     }
 
+    #[inline]
     fn assign(&mut self, index: usize, value: FieldKind) {
         // Long-to-long writes already replaced the owner in insert().
         if matches!(self.slots[index], FieldKind::ByteIndex { .. })
@@ -388,6 +422,7 @@ impl MsgData {
         self.slots[index] = value;
     }
 
+    #[inline]
     pub(super) fn string_bytes<'a>(&'a self, slot: &'a FieldKind) -> Option<&'a [u8]> {
         match slot {
             FieldKind::ByteIndex { owner, index } => Some(self.indexed(*owner, *index)?),
@@ -426,6 +461,7 @@ impl<T> MessagePtr<T> {
         }
     }
 
+    #[inline]
     pub(crate) fn data(&self) -> &MsgData {
         unsafe { &*self.raw }
     }
@@ -450,10 +486,7 @@ impl<T> MessagePtr<T> {
     }
 
     pub unsafe fn clear(self) {
-        let d = self.data_mut();
-        d.slots.fill(FieldKind::Empty);
-        d.strs.clear();
-        d.unknown.clear();
+        self.data_mut().clear();
     }
 
     pub unsafe fn deep_copy(self, src: Self, arena: &Arena) -> bool {
@@ -556,6 +589,7 @@ impl<T> MessagePtr<T> {
     pub unsafe fn set_base_field_f64_at_index(self, index: u32, value: f64) {
         self.set_slot(index, FieldKind::F64(value));
     }
+    #[inline(always)]
     pub unsafe fn get_string_at_index(self, index: u32, default_value: StringView) -> StringView {
         // A view into a short value must refer to the message slot, never
         // a temporary copy of FieldKind.
@@ -687,7 +721,25 @@ impl<T> MessagePtr<T> {
             .unwrap_or(FieldKind::Empty)
     }
 
+    // The table cached a non-oneof scalar with the expected wire kind.
+    #[inline(always)]
+    pub(super) fn set_scalar(self, index: usize, implicit: bool, value: FieldKind) {
+        let data = self.data_mut();
+        if index >= data.slots.len() {
+            self.set_slot(index as u32, value);
+            return;
+        }
+        data.assign(
+            index,
+            if implicit && value.is_implicit_default() {
+                FieldKind::Empty
+            } else {
+                value
+            },
+        );
+    }
     /// The wire decoder has already resolved the field and its presence rules.
+    #[inline]
     pub(crate) fn set_decoded_slot(self, index: usize, field: &MiniField, value: FieldKind) {
         if field.oneof_group == 0 {
             let data = self.data_mut();
@@ -702,11 +754,13 @@ impl<T> MessagePtr<T> {
     fn set_slot(self, index: u32, mut value: FieldKind) {
         let data = self.data_mut();
         let i = index as usize;
-        if i >= data.slots.len() {
-            data.slots.resize(i + 1);
-        }
         // SAFETY: the associated table lives at least as long as the message.
         let fields: &[MiniField] = unsafe { data.mt.0.as_ref() }.map_or(&[], |t| &t.fields);
+        if i >= data.slots.len() {
+            // Small and medium messages grow once. Bound speculative
+            // initialization for schemas with thousands of fields.
+            data.slots.resize((i + 1).max(fields.len().min(64)));
+        }
         if let Some(field) = fields.get(i) {
             if field.oneof_group == 0 {
                 value = value.singular(field);
@@ -762,17 +816,14 @@ fn clone_field_kind(fk: FieldKind, arena: &Arena) -> FieldKind {
             unsafe { clone_array(&*p, arena) }
         }
         FieldKind::Map(p) if !p.is_null() => {
-            let np = arena.alloc_map();
-            unsafe {
-                let entries = (*p)
-                    .entries
-                    .borrow()
-                    .iter()
-                    .map(|(k, v)| (k.clone(), clone_field_kind(*v, arena)))
-                    .collect();
-                *(*np).entries.borrow_mut() = entries;
-            }
-            FieldKind::Map(np)
+            // SAFETY: the source map stays live through the deep copy.
+            let entries = unsafe { &*p }
+                .entries
+                .borrow()
+                .iter()
+                .map(|(k, v)| (k.clone(), clone_field_kind(*v, arena)))
+                .collect();
+            FieldKind::Map(arena.alloc_map_with_entries(entries))
         }
         other => other,
     }
@@ -782,6 +833,9 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
     if dst == src {
         return;
     }
+    // SAFETY: the caller retains both arena allocations and the linked
+    // schema throughout the copy. The destination is exclusively borrowed.
+    // Only the unchanged source supplies payload pointers during cloning.
     unsafe {
         let s = &*src;
         let d = &mut *dst;
@@ -798,26 +852,31 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
             d.strs.clear();
             return;
         }
-        if d.slots.len() != s.slots.len() {
-            d.slots.resize(s.slots.len());
-        }
-        // Keep the old buffers alive until every source pointer has been read.
-        let old_strings = std::mem::take(&mut d.strs);
-        for (i, (slot, &value)) in d.slots.iter_mut().zip(s.slots.iter()).enumerate() {
-            *slot = match value {
-                FieldKind::Bytes(p) if std::ptr::eq(p, &EMPTY_BYTES) => value,
-                FieldKind::Bytes(p) if !p.is_null() => {
-                    d.strs.insert(i as u32, Arc::from((*p).as_slice()))
+        // Keep source pointers private until their owners have been cloned.
+        // Reuse the destination's slot buffer and retain its string owners
+        // throughout the copy, including recursive copies.
+        let mut slots = match (&mut d.slots, &s.slots) {
+            (FieldSlots::Heap(dst), FieldSlots::Heap(src)) => {
+                let mut values = std::mem::take(dst);
+                values.clone_from(src);
+                FieldSlots::Heap(values)
+            }
+            _ => s.slots.clone(),
+        };
+        let mut strings = s.strs.clone();
+        for (i, slot) in slots.iter_mut().enumerate() {
+            match *slot {
+                FieldKind::Bytes(p) if !p.is_null() && !std::ptr::eq(p, &EMPTY_BYTES) => {
+                    *slot = strings.insert(i as u32, Arc::from((*p).as_slice()));
                 }
-                FieldKind::ByteIndex { owner, index } => s
-                    .indexed(owner, index)
-                    .map_or(value, |arc| d.strs.insert(i as u32, Arc::clone(arc))),
-                FieldKind::Repeated(p) if !p.is_null() => clone_array(&*p, arena),
-                FieldKind::Msg(_) | FieldKind::Map(_) => clone_field_kind(value, arena),
-                other => other,
-            };
+                FieldKind::Repeated(_) | FieldKind::Msg(_) | FieldKind::Map(_) => {
+                    *slot = clone_field_kind(*slot, arena);
+                }
+                _ => {}
+            }
         }
-        drop(old_strings);
+        d.strs = strings;
+        d.slots = slots;
     }
 }
 
@@ -842,6 +901,17 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
             _phantom: PhantomData,
         };
         Self { ptr, arena }
+    }
+
+    /// Clear an owned root before a replacement parse. Child allocations
+    /// stay alive until arena drop, even after their slots have been cleared.
+    #[doc(hidden)]
+    pub fn reset_for_parse(&mut self) {
+        if self.arena.has_child_allocations() {
+            *self = Self::new();
+        } else {
+            self.ptr.data_mut().clear();
+        }
     }
 
     pub fn ptr_mut(&mut self) -> MessagePtr<T> {
@@ -1063,543 +1133,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::runtime::encode::encode_slot;
-    use crate::runtime::{Arena, FieldType, MiniField, MiniTable, MiniTablePtr, kernel_array_push};
-    use crate::string::ProtoString;
-
-    fn string_field(repeated: bool) -> MiniField {
-        MiniField {
-            number: 1,
-            ty: FieldType::String,
-            repeated,
-            packed: false,
-            proto3_singular: false,
-            required: false,
-            is_map: false,
-            sub: MiniTablePtr::dangling(),
-            closed_enum: None,
-            oneof_group: 0,
-        }
-    }
-
-    #[test]
-    fn raw_slot_growth_preserves_presence_and_initializes_gaps() {
-        let arena = Arena::new();
-        let ptr = MessagePtr::<()> {
-            raw: arena.alloc_msg(MiniTablePtr::dangling()),
-            _phantom: PhantomData,
-        };
-        // SAFETY: this raw message has no linked table. Its live arena
-        // holds the slots exclusively for this test.
-        unsafe {
-            ptr.set_base_field_i32_at_index(0, 0);
-            ptr.set_base_field_i32_at_index(INLINE_FIELDS as u32, 17);
-            assert!(ptr.has_field_at_index(0));
-            assert!(!ptr.has_field_at_index(1));
-            assert_eq!(ptr.get_i32_at_index(INLINE_FIELDS as u32, 0), 17);
-            ptr.clear();
-            assert!(ptr.data().slots.iter().all(|slot| !slot.is_present()));
-        }
-    }
-
-    #[test]
-    fn copying_a_message_keeps_one_owner_for_each_live_string_slot() {
-        let table = MiniTable {
-            fields: vec![string_field(false)],
-            is_map: false,
-            enforce_utf8: false,
-        };
-        let clone_arena = Arena::new();
-        let copy = MessagePtr::<()> {
-            raw: clone_arena.alloc_msg(MiniTablePtr(&table)),
-            _phantom: PhantomData,
-        };
-        // SAFETY: both messages and the table stay live during the copy.
-        unsafe {
-            copy.set_base_field_string_at_index(0, b"old destination".into());
-            let original_arena = Arena::new();
-            let original = MessagePtr::<()> {
-                raw: original_arena.alloc_msg(MiniTablePtr(&table)),
-                _phantom: PhantomData,
-            };
-            original.set_base_field_string_at_index(0, b"replaced string payload".into());
-            original.set_base_field_string_at_index(0, b"live message payload".into());
-            assert_eq!(original.data().strs.len(), 1);
-            assert!(copy.deep_copy(original, &clone_arena));
-            drop(original_arena);
-            assert_eq!(copy.data().strs.len(), 1);
-            assert!(copy.deep_copy(copy, &clone_arena));
-            assert_eq!(
-                copy.get_string_at_index(0, StringView::empty()).as_ref(),
-                b"live message payload"
-            );
-        }
-    }
-
-    #[test]
-    fn singular_owners_follow_clear_replacement_and_oneof_switches() {
-        let mut left = string_field(false);
-        left.oneof_group = 1;
-        let right = MiniField { number: 2, ..left };
-        let other = MiniField {
-            number: 3,
-            ..string_field(false)
-        };
-        let table = MiniTable {
-            fields: vec![left, right, other],
-            is_map: false,
-            enforce_utf8: false,
-        };
-        let arena = Arena::new();
-        let ptr = MessagePtr::<()> {
-            raw: arena.alloc_msg(MiniTablePtr(&table)),
-            _phantom: PhantomData,
-        };
-        // SAFETY: all setters have exclusive access. Raw views are copied
-        // immediately by each setter, before its source is overwritten.
-        unsafe {
-            for payload in [b"short".as_slice(), b"long string payload"] {
-                ptr.set_base_field_string_at_index(0, payload.into());
-                let view = ptr.get_string_at_index(0, StringView::empty());
-                ptr.set_base_field_string_at_index(0, view);
-                assert_eq!(
-                    ptr.get_string_at_index(0, StringView::empty()).as_ref(),
-                    payload
-                );
-            }
-            assert_eq!(ptr.data().strs.len(), 1);
-            ptr.set_base_field_string_at_index(2, b"unrelated string payload".into());
-            for i in 0..32u8 {
-                ptr.set_base_field_string_at_index(0, (&[i; 64]).into());
-                assert_eq!(ptr.data().strs.len(), 2);
-            }
-            ptr.set_base_field_string_at_index(1, b"new".into());
-            assert!(!ptr.has_field_at_index(0));
-            assert_eq!(ptr.data().strs.len(), 1);
-            ptr.set_base_field_string_at_index(1, b"longer replacement".into());
-            ptr.set_base_field_string_at_index(1, b"".into());
-            assert!(ptr.has_field_at_index(1));
-            assert_eq!(ptr.data().strs.len(), 1);
-            assert_eq!(
-                ptr.get_string_at_index(2, StringView::empty()).as_ref(),
-                b"unrelated string payload"
-            );
-            ptr.clear_field_at_index(2);
-            assert!(ptr.data().strs.is_empty());
-        }
-    }
-
-    #[test]
-    fn cloned_repeated_strings_are_owned_by_the_new_arena() {
-        let original = Arena::new();
-        let raw = original.alloc_array();
-        kernel_array_push(raw, ProtoString::from("beta"), Some(&original), None);
-        let clone = Arena::new();
-        let kind = clone_field_kind(FieldKind::Repeated(raw), &clone);
-        drop(original);
-        let mut encoded = Vec::new();
-        encode_slot(&string_field(true), kind, &mut encoded);
-        assert_eq!(encoded, [0x0a, 4, b'b', b'e', b't', b'a']);
-    }
-
-    fn cloned_items(src: &Arena, dst: &Arena, items: Vec<FieldKind>) -> Vec<FieldKind> {
-        let raw = src.alloc_array();
-        let len = items.len();
-        // SAFETY: the fresh array is exclusively held and src owns all live handles.
-        unsafe { *(*raw).items.borrow_mut() = items };
-        let FieldKind::Repeated(copy) = clone_field_kind(FieldKind::Repeated(raw), dst) else {
-            panic!("expected a cloned array");
-        };
-        assert_ne!(copy, raw);
-        // SAFETY: the destination owns this array and its copied handles.
-        let array = unsafe { copy.as_ref() }.unwrap();
-        assert!(Rc::ptr_eq(&array.owner().unwrap(), &dst.storage()));
-        let slots = array.items.borrow();
-        assert_eq!(slots.len(), len);
-        slots.clone()
-    }
-
-    #[test]
-    fn long_byte_clones_preserve_null_mixed_and_empty_groups() {
-        use FieldKind::{Bytes, U64};
-
-        let data = (0..=MIN_BYTE_RUN)
-            .map(|i| vec![i as u8])
-            .collect::<Vec<_>>();
-        let mut slots = data.iter().map(|s| Bytes(s)).collect::<Vec<_>>();
-        let arena = Arena::new();
-        let last = MIN_BYTE_RUN;
-        for stop in [Bytes(std::ptr::null()), U64(42)] {
-            slots[last] = stop;
-            assert!(ArrayItems::from_headers(&slots).is_none());
-            let copy = clone_array_items(&slots, &arena);
-            assert_eq!(copy.len(), slots.len());
-            assert!(
-                matches!((stop, copy[last]),
-                    (Bytes(_), Bytes(p)) if p.is_null()
-                ) || matches!((stop, copy[last]), (U64(42), U64(42)))
-            );
-        }
-        slots[last] = Bytes(&data[last]);
-        slots[8..16].fill(Bytes(&EMPTY_BYTES));
-        let copy = clone_array_items(&slots, &arena);
-        assert!(
-            copy[8..16]
-                .iter()
-                .all(|s| matches!(s, Bytes(p) if std::ptr::eq(*p, &EMPTY_BYTES)))
-        );
-        assert!(matches!(copy[last], Bytes(p) if !std::ptr::eq(p, &data[last])));
-    }
-
-    #[test]
-    fn byte_run_copies_short_widths_and_validates_the_entire_last_block() {
-        use FieldKind::{Bytes, Repeated, U64};
-
-        // Exercise every width in complete blocks and in three partial tails.
-        for tail in [0..0, 0..6, 6..12, 12..18] {
-            let src = Arena::new();
-            let dst = Arena::new();
-            let mut slots = Vec::new();
-            let mut expected = Vec::new();
-            for len in (0..=17u8).cycle().take(MIN_BYTE_RUN).chain(tail) {
-                slots.push(Bytes(src.alloc_bytes((0..len).collect())));
-                expected.extend([10, len]);
-                expected.extend(0..len);
-            }
-            let copy = ArrayItems::from_headers(&slots).unwrap();
-            // Earlier nonempty values must not hide an invalid last slot.
-            let last = slots.len() - 1;
-            for stop in [Bytes(std::ptr::null()), U64(42)] {
-                slots[last] = stop;
-                assert!(ArrayItems::from_headers(&slots).is_none());
-            }
-            let start = last / BYTE_BLOCK * BYTE_BLOCK;
-            slots[start..].fill(Bytes(&EMPTY_BYTES));
-            let empty = ArrayItems::from_headers(&slots).unwrap();
-            let empty = empty.untouched().unwrap();
-            assert!((start..slots.len()).all(|i| empty.get(i) == Some(b"".as_slice())));
-
-            drop(src);
-            let kind = Repeated(dst.alloc_array_storage(copy));
-            let mut encoded = Vec::new();
-            encode_slot(&string_field(true), kind, &mut encoded);
-            assert_eq!(encoded, expected);
-        }
-    }
-
-    #[test]
-    fn neighboring_byte_groups_compare_every_byte_and_the_length() {
-        use FieldKind::{Bytes, Repeated};
-
-        let src = Arena::new();
-        let dst = Arena::new();
-        let mut slots = Vec::new();
-        let mut expected = Vec::new();
-        let mut push = |bytes: &[u8]| {
-            slots.push(Bytes(src.alloc_bytes(bytes.to_vec())));
-            expected.extend([10, bytes.len() as u8]);
-            expected.extend_from_slice(bytes);
-        };
-        // Vary individual bytes and lengths after many identical pairs.
-        for i in 0..2 * MIN_BYTE_RUN {
-            push(&[((i / 2) % 127) as u8; 8]);
-        }
-        for len in 0..=17 {
-            let mut value = vec![1; len];
-            push(&value);
-            push(&value);
-            for i in 0..len {
-                value[i] = 2;
-                push(&value);
-                value[i] = 1;
-                push(&value);
-            }
-        }
-        let copy = clone_field_kind(Repeated(src.alloc_array_with_items(slots)), &dst);
-        drop(src);
-        let next = Arena::new();
-        let kind = clone_field_kind(copy, &next);
-        drop(dst);
-        let mut encoded = Vec::new();
-        encode_slot(&string_field(true), kind, &mut encoded);
-        assert_eq!(encoded, expected);
-    }
-
-    #[test]
-    fn cloning_neighbor_groups_twice_shares_only_the_immutable_payload() {
-        use FieldKind::{Bytes, Repeated};
-        let src = Arena::new();
-        let items = (0..MIN_BYTE_RUN)
-            .map(|i| Bytes(src.alloc_bytes(vec![i.div_ceil(2) as u8])))
-            .collect::<Vec<_>>();
-        let dst = Arena::new();
-        let first = clone_field_kind(Repeated(src.alloc_array_with_items(items)), &dst);
-        drop(src);
-        let next = Arena::new();
-        let second = clone_field_kind(first, &next);
-        let (Repeated(a), Repeated(b)) = (first, second) else {
-            panic!("expected arrays")
-        };
-        assert_ne!(a, b);
-        // SAFETY: the arrays live in dst and next respectively. The second
-        // keeps its own reference to the immutable payload after dst drops.
-        let left = unsafe { (*a).items.untouched() }.unwrap();
-        let right = unsafe { (*b).items.untouched() }.unwrap();
-        assert_eq!(left.owner(), right.owner());
-        drop(dst);
-        for i in 0..MIN_BYTE_RUN {
-            assert_eq!(right.get(i), Some([i.div_ceil(2) as u8].as_slice()));
-        }
-        assert_eq!(right.get(usize::MAX), None);
-    }
-
-    #[test]
-    #[cfg(not(miri))]
-    fn cumulative_payload_width_cannot_wrap_the_byte_index() {
-        // A single small allocation can alias more than 4 GiB of logical data.
-        let payload = vec![7; 65_536];
-        let items = vec![FieldKind::Bytes(&payload); 65_536];
-        assert!(ArrayItems::from_headers(&items).is_none());
-    }
-
-    #[test]
-    fn cloned_empty_blocks_share_one_header_across_arenas() {
-        let src = Arena::new();
-        let first = Arena::new();
-        let second = Arena::new();
-        let empty = src.alloc_bytes(Vec::new());
-        for n in 1..=crate::runtime::arena::BYTE_BLOCK {
-            let items = vec![FieldKind::Bytes(empty); n];
-            let a = cloned_items(&src, &first, items.clone());
-            let b = cloned_items(&src, &second, items);
-            let FieldKind::Bytes(header) = a[0] else {
-                panic!("expected bytes");
-            };
-            assert_ne!(header, empty);
-            // SAFETY: the first destination remains live.
-            assert!(unsafe { header.as_ref() }.unwrap().is_empty());
-            for item in a.iter().chain(&b) {
-                assert!(matches!(item, FieldKind::Bytes(p) if *p == header));
-            }
-        }
-    }
-
-    #[test]
-    fn cloning_an_incomplete_byte_block_preserves_the_whole_suffix() {
-        use crate::runtime::arena::BYTE_BLOCK as N;
-        use FieldKind::{Bytes, Repeated, U64};
-
-        for stop in [Bytes(std::ptr::null()), U64(u64::MAX)] {
-            let src = Arena::new();
-            let dst = Arena::new();
-            let child = src.alloc_array();
-            let payload = |i| if i == 0 { vec![] } else { vec![i as u8] };
-            let mut items: Vec<_> = (0..2 * N)
-                .map(|i| Bytes(src.alloc_bytes(payload(i))))
-                .collect();
-            items[N + 2] = stop;
-            items.push(Repeated(child));
-            let copy = cloned_items(&src, &dst, items);
-            assert!(matches!(copy[2 * N], Repeated(p) if p != child && !p.is_null()));
-            drop(src);
-            for (i, &slot) in copy[..2 * N].iter().enumerate() {
-                if i == N + 2 {
-                    match stop {
-                        Bytes(_) => assert!(matches!(slot, Bytes(p) if p.is_null())),
-                        _ => assert!(matches!(slot, U64(u64::MAX))),
-                    }
-                } else {
-                    let Bytes(p) = slot else {
-                        panic!("lost slot {i}")
-                    };
-                    // SAFETY: each header is static or owned by the live dst.
-                    assert_eq!(unsafe { p.as_ref() }.unwrap(), &payload(i));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn cloned_scalar_slots_preserve_float_bits() {
-        use FieldKind::{Empty, F32, F64, I32};
-        let nan = 0x7ff8_0000_0000_0042;
-        let slots = vec![F32(-0.0), F64(f64::from_bits(nan)), I32(-7), Empty];
-        let copy = cloned_items(&Arena::new(), &Arena::new(), slots);
-        let [F32(zero), F64(value), I32(-7), Empty] = copy.as_slice() else {
-            panic!("unexpected scalar slots");
-        };
-        assert_eq!(zero.to_bits(), (-0.0f32).to_bits());
-        assert_eq!(value.to_bits(), nan);
-    }
-
-    #[test]
-    fn mixed_scalar_and_static_empty_runs_deep_copy_each_nonempty_slot() {
-        use FieldKind::{Bytes, I32};
-
-        for fill in [I32(42), Bytes(&EMPTY_BYTES)] {
-            // Exercise every lane, the second group and the tail. A
-            // nonempty value anywhere must belong to the new arena.
-            for pos in 0..19 {
-                let dst = Arena::new();
-                let src = Arena::new();
-                let original = src.alloc_bytes(vec![123]);
-                let mut source = vec![fill; 19];
-                source[pos] = Bytes(original);
-                let raw = src.alloc_array_with_items(source);
-                let FieldKind::Repeated(copy) = clone_field_kind(FieldKind::Repeated(raw), &dst)
-                else {
-                    panic!("expected array")
-                };
-                drop(src);
-                // SAFETY: dst owns the cloned array and every retained payload.
-                let copied = unsafe { &(*copy).items };
-                for (i, &item) in copied.borrow().iter().enumerate() {
-                    match (item, fill) {
-                        (FieldKind::ByteIndex { owner, index }, Bytes(_)) => {
-                            let expected = if i == pos { &[123][..] } else { &[] };
-                            assert_eq!(copied.indexed(owner, index), Some(expected));
-                        }
-                        (Bytes(p), _) if i == pos => {
-                            assert_ne!(p, original);
-                            // SAFETY: dst owns the header after src drops.
-                            assert_eq!(unsafe { p.as_ref() }.unwrap(), &[123]);
-                        }
-                        (I32(42), I32(42)) if i != pos => {}
-                        (Bytes(p), Bytes(_)) if i != pos => {
-                            // SAFETY: this header is static or owned by dst.
-                            assert!(unsafe { p.as_ref() }.unwrap().is_empty());
-                        }
-                        _ => panic!("wrong clone at {i} after replacing {pos}"),
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn compact_clone_survives_fusion_and_individual_replacement() {
-        use crate::runtime::{kernel_repeated_get, kernel_repeated_set};
-        use FieldKind::{Bytes, Repeated};
-
-        // Independent headers with identical bytes, followed by aliases.
-        let src = Arena::new();
-        let mut slots = (0..64)
-            .map(|_| Bytes(src.alloc_bytes(b"same".to_vec())))
-            .collect::<Vec<_>>();
-        let Bytes(original) = slots[63] else {
-            panic!("expected bytes")
-        };
-        slots.resize(256, Bytes(original));
-        let raw = src.alloc_array_with_items(slots);
-        let dst = Arena::new();
-        let Repeated(copy) = clone_field_kind(Repeated(raw), &dst) else {
-            panic!("expected a cloned array");
-        };
-        // SAFETY: the live destination owns the new array.
-        let array = unsafe { copy.as_ref() }.unwrap();
-        let run = array.items.untouched().unwrap();
-        assert_eq!(run.get(128), Some(b"same".as_slice()));
-        assert_eq!(run.get(129), run.get(128));
-        assert!(array.strs.borrow().is_empty());
-        drop(src);
-
-        let parent = Arena::new();
-        // SAFETY: parent owns the transferred pointers for all subsequent uses.
-        unsafe { parent.fuse(&dst) };
-        drop(dst);
-        assert!(Rc::ptr_eq(&array.owner().unwrap(), &parent.storage()));
-        // SAFETY: parent owns the array. No view spans either write.
-        unsafe {
-            for value in ["one", "two"] {
-                kernel_repeated_set(copy, 128, ProtoString::from(value), None);
-                let get = |i| kernel_repeated_get::<ProtoString>(copy, i, None).unwrap();
-                assert_eq!(get(128).as_bytes(), value.as_bytes());
-                assert_eq!(get(129).as_bytes(), b"same");
-            }
-        }
-        assert_eq!(array.strs.borrow().len(), 1);
-    }
-
-    #[test]
-    fn cloned_headers_preserve_distinct_values_between_aliases() {
-        use FieldKind::Bytes;
-        let copy = {
-            let headers = [vec![1, 0], vec![2, 0]];
-            let mut source = vec![Bytes(&headers[0]); 72];
-            source[63] = Bytes(&headers[1]);
-            ArrayItems::from_headers(&source).unwrap()
-        };
-        let run = copy.untouched().unwrap();
-        for i in 0..72 {
-            assert_eq!(
-                run.get(i),
-                Some([if i == 63 { 2 } else { 1 }, 0].as_slice())
-            );
-        }
-    }
-
-    #[test]
-    fn cloned_aliases_resume_after_new_headers_and_survive_a_second_copy() {
-        use FieldKind::{Bytes, Repeated};
-
-        for count in [1, BYTE_BLOCK, BYTE_BLOCK + 1] {
-            let src = Arena::new();
-            let first = Arena::new();
-            let second = Arena::new();
-            let mut slots = vec![Bytes(src.alloc_bytes(vec![0])); 161];
-            let mut expected = vec![0; slots.len()];
-            // Refer to the same headers after several intervening values.
-            for i in 0..count {
-                let value = u8::try_from(i + 1).unwrap();
-                let slot = Bytes(src.alloc_bytes(vec![value]));
-                for pos in [79 + i, 151 + i] {
-                    slots[pos] = slot;
-                    expected[pos] = value;
-                }
-            }
-            let a = clone_field_kind(Repeated(src.alloc_array_with_items(slots)), &first);
-            drop(src);
-            let Repeated(raw) = clone_field_kind(a, &second) else {
-                panic!("expected array")
-            };
-            drop(first);
-            let owner = Arena::new();
-            // SAFETY: owner owns the transferred pointers for all subsequent uses.
-            unsafe { owner.fuse(&second) };
-            drop(second);
-            let mut encoded = Vec::new();
-            encode_slot(&string_field(true), Repeated(raw), &mut encoded);
-            let wire = expected.into_iter().flat_map(|v| [10, 1, v]);
-            assert!(encoded.into_iter().eq(wire));
-        }
-    }
-
-    #[test]
-    fn cloned_alias_run_stops_before_a_mixed_block() {
-        use FieldKind::{Bytes, Repeated};
-        let src = Arena::new();
-        let dst = Arena::new();
-        let value = src.alloc_bytes(vec![1]);
-        let child = src.alloc_array();
-        let mut items = vec![Bytes(value); 112];
-        items[74] = Bytes(std::ptr::null());
-        items[75] = Repeated(child);
-        items[76] = Bytes(src.alloc_bytes(vec![2]));
-        let copy = cloned_items(&src, &dst, items);
-        assert!(matches!(copy[74], Bytes(p) if p.is_null()));
-        assert!(matches!(copy[75], Repeated(p) if p != child && !p.is_null()));
-        drop(src);
-        for i in [71, 72, 73, 76, 79] {
-            let Bytes(header) = copy[i] else {
-                panic!("lost slot {i}")
-            };
-            // SAFETY: the destination owns every cloned nonempty header.
-            assert_eq!(
-                unsafe { header.as_ref() }.unwrap(),
-                &[if i == 76 { 2 } else { 1 }]
-            );
-        }
-    }
-}
+mod tests;

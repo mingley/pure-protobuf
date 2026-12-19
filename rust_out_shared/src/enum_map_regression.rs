@@ -69,7 +69,7 @@ fn enum_map_field_setter_and_read_views_preserve_codec() {
 
 #[test]
 fn repeated_enum_views_and_replacement_preserve_unknown_values() {
-    use crate::unittest_proto3_rust_proto::{TestAllTypes, test_all_types::NestedEnum};
+    use crate::unittest_proto3_rust_proto::{test_all_types::NestedEnum, TestAllTypes};
     let mut msg = TestAllTypes::new();
     {
         let mut values = msg.repeated_nested_enum_mut();
@@ -111,7 +111,7 @@ fn repeated_enum_views_and_replacement_preserve_unknown_values() {
 
 #[test]
 fn closed_repeated_enum_parse_preserves_unknowns_without_holes() {
-    use crate::unittest_rust_proto::{TestAllTypes, test_all_types::NestedEnum};
+    use crate::unittest_rust_proto::{test_all_types::NestedEnum, TestAllTypes};
     // The upstream edition-2023 fixture has proto2-compatible CLOSED enums
     // and EXPANDED repeated encoding. Both wire encodings must be accepted.
     for wire in [
@@ -163,7 +163,7 @@ fn closed_repeated_enum_parse_preserves_unknowns_without_holes() {
 #[test]
 fn closed_singular_enum_unknown_has_no_presence_and_survives_roundtrip() {
     use crate::unittest_rust_proto::{
-        TestAllTypes, TestRequiredEnum, TestRequiredOpenEnum, test_all_types::NestedEnum,
+        test_all_types::NestedEnum, TestAllTypes, TestRequiredEnum, TestRequiredOpenEnum,
     };
     // optional_nested_enum = 21; the second unknown has bits above i32 width.
     for unknown in [
@@ -222,7 +222,7 @@ fn closed_sparse_enum_descriptor_accepts_all_named_signed_numbers() {
 #[test]
 fn repeated_message_replacement_follows_the_array_after_fusion() {
     use crate::unittest_rust_proto::{
-        NestedTestAllTypes, TestAllTypes, test_all_types::NestedMessage,
+        test_all_types::NestedMessage, NestedTestAllTypes, TestAllTypes,
     };
 
     let mut donor = TestAllTypes::new();
@@ -254,8 +254,8 @@ fn repeated_message_replacement_follows_the_array_after_fusion() {
 #[test]
 fn repeated_set_keeps_neighbors_and_owns_replacements() {
     use crate::unittest_rust_proto::{
-        TestAllTypes,
         test_all_types::{NestedEnum as E, NestedMessage},
+        TestAllTypes,
     };
 
     let mut seed = TestAllTypes::new();
@@ -288,17 +288,15 @@ fn repeated_set_keeps_neighbors_and_owns_replacements() {
     for msg in [&copy, &parsed] {
         let words = [10_u64, 1, 12, 3, 14];
         assert!(msg.repeated_fixed64().iter().eq(words));
-        assert!(
-            msg.repeated_nested_message()
-                .iter()
-                .map(|m| m.bb())
-                .eq(words.map(|n| n as i32))
-        );
-        assert!(
-            msg.repeated_nested_enum()
-                .iter()
-                .eq([E::Neg, E::Foo, E::Neg, E::Foo, E::Neg])
-        );
+        assert!(msg
+            .repeated_nested_message()
+            .iter()
+            .map(|m| m.bb())
+            .eq(words.map(|n| n as i32)));
+        assert!(msg
+            .repeated_nested_enum()
+            .iter()
+            .eq([E::Neg, E::Foo, E::Neg, E::Foo, E::Neg]));
         let names = ["α", "b", "γ", "d", "ε"].map(str::as_bytes);
         assert!(msg.repeated_string().iter().map(|s| s.as_bytes()).eq(names));
         assert!(msg.repeated_bytes().iter().eq(names));
@@ -556,4 +554,56 @@ fn repeated_iterators_track_remaining_values_across_clones_and_edits() {
     copy.repeated_bytes11_mut().clear();
     assert!(copy.repeated_bytes11().iter().next().is_none());
     assert_eq!(original.repeated_bytes11().iter().count(), 64);
+}
+
+#[test]
+fn repeated_byte_iteration_matches_indexed_reads_across_record_widths() {
+    use crate::unittest_rust_proto::TestRepeatedString;
+
+    // Include zero-length payloads, mixed lengths, inline storage, and the
+    // boundary between one- and two-byte protobuf length prefixes.
+    for lengths in [
+        &[0; 16][..],
+        &[3, 3],
+        &[2, 0, 5],
+        &[127; 5],
+        &[128; 5],
+        &[0, 127, 128, 1, 0],
+    ] {
+        let mut source = TestRepeatedString::new();
+        for (i, &len) in lengths.iter().enumerate() {
+            source
+                .repeated_bytes11_mut()
+                .push(vec![i as u8; len].as_slice());
+        }
+        let parsed = TestRepeatedString::parse(&source.serialize().unwrap()).unwrap();
+        let mut copy = parsed.clone();
+        drop(parsed);
+        let mut iter = copy.repeated_bytes11().iter();
+        for i in 0..lengths.len() {
+            let remaining = lengths.len() - i;
+            assert_eq!(iter.size_hint(), (remaining, Some(remaining)));
+            assert_eq!(iter.next(), source.repeated_bytes11().get(i));
+        }
+        assert_eq!(iter.len(), 0);
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.next(), None);
+
+        let values = copy.repeated_bytes11();
+        let mid = lengths.len() / 2;
+        let mut iter = values.iter();
+        assert_eq!(iter.nth(mid), values.get(mid));
+        assert_eq!(iter.count(), lengths.len() - mid - 1);
+        assert_eq!(values.iter().last(), values.get(lengths.len() - 1));
+        let mut iter = values.iter();
+        assert_eq!(iter.nth(usize::MAX), None);
+        assert_eq!(iter.len(), 0);
+        assert_eq!(iter.next(), None);
+
+        copy.repeated_bytes11_mut().set(1, b"edit".as_slice());
+        assert_eq!(
+            copy.repeated_bytes11().iter().nth(1),
+            Some(b"edit".as_slice())
+        );
+    }
 }

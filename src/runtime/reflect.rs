@@ -57,6 +57,17 @@ pub unsafe trait UpbGetMessagePtr {
 pub unsafe trait UpbGetMessagePtrMut {
     type Msg;
     fn get_ptr_mut(&mut self, _private: Private) -> MessagePtr<Self::Msg>;
+
+    /// Prepare for a replacement parse. Mutable proxies and raw wrappers
+    /// clear in place because their arena can also own siblings. Generated
+    /// owners can replace the whole tree, invalidating old raw pointers.
+    #[doc(hidden)]
+    fn reset_for_parse(&mut self, _private: Private)
+    where
+        Self: Sized + crate::Clear,
+    {
+        crate::Clear::clear(self);
+    }
 }
 
 pub trait OwnedMessageInterop: SealedInternal {}

@@ -102,6 +102,108 @@ pub struct MiniTable {
     /// True when every string requires verification. Mixed policies use
     /// per-field links instead. See [`Self::verifies_utf8`].
     pub enforce_utf8: bool,
+    // Only installed for immutable tables decoded from trusted descriptors.
+    plan: Option<DecodePlan>,
+}
+
+#[derive(Debug)]
+struct DecodePlan {
+    // Field numbers are sparse and may exceed 2^28. Bound the table by both
+    // schema size and the width of the index. Zero denotes an absent field.
+    slots: Box<[Slot]>,
+    checks: Box<[usize]>,
+}
+
+// A small entry also carries the scalar operation. A missing field
+// or a different wire kind reuses the normal parser, including unknowns.
+#[derive(Clone, Copy, Debug)]
+struct Slot {
+    index: u16,
+    wire: u8,
+    ty: FieldType,
+}
+
+impl Slot {
+    const EMPTY: Self = Self {
+        index: 0,
+        wire: 255,
+        ty: FieldType::Group,
+    };
+    const IMPLICIT: u8 = 128;
+
+    fn new(i: usize, field: &MiniField) -> Self {
+        let mut wire = if field.oneof_group != 0 || field.repeated || field.is_map {
+            255
+        } else {
+            match field.ty {
+                FieldType::Enum
+                | FieldType::Group
+                | FieldType::Message
+                | FieldType::Bytes
+                | FieldType::String => 255,
+                FieldType::Fixed32 | FieldType::SFixed32 | FieldType::Float => 5,
+                FieldType::Fixed64 | FieldType::SFixed64 | FieldType::Double => 1,
+                _ => 0,
+            }
+        };
+        if field.proto3_singular {
+            wire |= Self::IMPLICIT;
+        }
+        Self {
+            index: (i + 1) as u16,
+            wire,
+            ty: field.ty,
+        }
+    }
+}
+
+impl MiniTable {
+    #[inline(always)]
+    pub(super) fn scalar_slot(&self, number: u32, wire: u32) -> Option<(usize, FieldType, bool)> {
+        let slot = self.plan.as_ref()?.slots.get(number as usize)?;
+        if slot.wire & !Slot::IMPLICIT != wire as u8 {
+            return None;
+        }
+        Some((
+            usize::from(slot.index) - 1,
+            slot.ty,
+            slot.wire & Slot::IMPLICIT != 0,
+        ))
+    }
+}
+
+impl DecodePlan {
+    fn new(fields: &[MiniField]) -> Self {
+        let limit = fields.len().saturating_mul(8).min(u16::MAX as usize);
+        let width = if fields.len() <= u16::MAX as usize {
+            fields
+                .iter()
+                .map(|f| f.number as usize)
+                .filter(|&n| n <= limit)
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut slots = vec![Slot::EMPTY; width + 1];
+        let mut checks = Vec::new();
+        for (i, f) in fields.iter().enumerate() {
+            if f.number != 0 {
+                if let Some(slot) = slots.get_mut(f.number as usize) {
+                    if slot.index == 0 {
+                        *slot = Slot::new(i, f);
+                    }
+                }
+            }
+            if f.required || matches!(f.ty, FieldType::Message | FieldType::Group) {
+                checks.push(i);
+            }
+        }
+        Self {
+            slots: slots.into_boxed_slice(),
+            checks: checks.into_boxed_slice(),
+        }
+    }
 }
 
 // A real, immutable leaf table shared by verified strings in mixed tables.
@@ -113,6 +215,7 @@ static VERIFIED_STRING: MiniTablePtr = {
         fields: Vec::new(),
         is_map: false,
         enforce_utf8: true,
+        plan: None,
     };
     MiniTablePtr(TABLE)
 };
@@ -187,7 +290,8 @@ fn decode_base92_varint(s: &[u8], i: &mut usize, first: u8, min: u8, max: u8) ->
 }
 
 pub unsafe fn build_mini_table(mini_descriptor: &'static str) -> MiniTablePtr {
-    let mt = decode_mini_table(mini_descriptor.as_bytes());
+    let mut mt = decode_mini_table(mini_descriptor.as_bytes());
+    mt.plan = Some(DecodePlan::new(&mt.fields));
     MiniTablePtr(Box::into_raw(Box::new(mt)))
 }
 
@@ -285,6 +389,7 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
             fields: Vec::new(),
             is_map: false,
             enforce_utf8: false,
+            plan: None,
         };
     }
     let mut i = 0usize;
@@ -386,6 +491,7 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
         }
     }
     MiniTable {
+        plan: None,
         fields,
         is_map,
         enforce_utf8,
@@ -393,6 +499,21 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
 }
 
 impl MiniTable {
+    /// Construct a hand-built table. The fields may change before publishing.
+    pub const fn new(fields: Vec<MiniField>, is_map: bool, enforce_utf8: bool) -> Self {
+        Self {
+            fields,
+            is_map,
+            enforce_utf8,
+            plan: None,
+        }
+    }
+
+    #[inline]
+    pub(super) fn checks(&self) -> Option<&[usize]> {
+        self.plan.as_ref().map(|p| &*p.checks)
+    }
+
     /// Whether parsing this field in this table requires valid UTF-8.
     pub fn verifies_utf8(&self, field: &MiniField) -> bool {
         // Only recognize the builder's own immutable link. A hand-built
@@ -408,11 +529,19 @@ impl MiniTable {
     /// starts at zero and only advances inside the table. An advancing lookup
     /// stops when it reaches the requested number. Thus the cursor fits in
     /// u32, and `number - 1` fits in usize inside the established prefix.
+    #[inline]
     pub(crate) fn field_for_decode(
         &self,
         number: u32,
         dense_prefix: &mut usize,
     ) -> Option<(usize, &MiniField)> {
+        if let Some(plan) = &self.plan {
+            if let Some(&slot) = plan.slots.get(number as usize) {
+                let i = slot.index.checked_sub(1)? as usize;
+                return Some((i, &self.fields[i]));
+            }
+            return self.field_by_number(number);
+        }
         if number <= *dense_prefix as u32 {
             let index = (number - 1) as usize;
             return self.fields.get(index).map(|field| (index, field));

@@ -277,13 +277,27 @@ impl<'msg, T> RepeatedView<'msg, T> {
         if let Some(raw) = self.raw {
             // SAFETY: the view borrows this array and its payloads for 'msg.
             let items = unsafe { &(*raw).items };
-            let source = match items.untouched() {
-                Some(run) => IterSource::Bytes { run, index: 0 },
-                None => IterSource::Slots {
-                    raw,
-                    kernel_codec: self.kernel_codec,
-                    index: 0,
-                },
+            if let Some(run) = items.untouched() {
+                if let Some((wire, width, prefix)) = run.fixed_records() {
+                    return RepeatedIter(IterSource::Fixed {
+                        wire,
+                        width,
+                        prefix,
+                    });
+                }
+                if let Some((wire, ranges)) = run.ranges() {
+                    return RepeatedIter(IterSource::Ranges {
+                        wire,
+                        ranges: ranges.iter(),
+                    });
+                }
+            }
+            // Small indexed runs contain at most three values. Their
+            // ordinary indexed read needs no extra iterator state.
+            let source = IterSource::Slots {
+                raw,
+                kernel_codec: self.kernel_codec,
+                index: 0,
             };
             return RepeatedIter(source);
         }
@@ -653,9 +667,15 @@ pub struct RepeatedIter<'msg, T>(IterSource<'msg, T>);
 enum IterSource<'a, T> {
     Slice(core::slice::Iter<'a, T>),
     #[cfg(pbrs_std)]
-    Bytes {
-        run: &'a crate::runtime::ByteRun,
-        index: usize,
+    Fixed {
+        wire: &'a [u8],
+        width: u16,
+        prefix: u8,
+    },
+    #[cfg(pbrs_std)]
+    Ranges {
+        wire: &'a [u8],
+        ranges: core::slice::Iter<'a, core::ops::Range<u32>>,
     },
     #[cfg(pbrs_std)]
     Slots {
@@ -674,10 +694,19 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
         match &mut self.0 {
             IterSource::Slice(values) => values.next().map(crate::proxied::AsView::as_view),
             #[cfg(pbrs_std)]
-            IterSource::Bytes { run, index } => {
-                let bytes = run.get(*index)?;
-                *index += 1;
-                crate::runtime::bytes_to_view::<T>(bytes)
+            IterSource::Fixed {
+                wire,
+                width,
+                prefix,
+            } => {
+                let (record, rest) = wire.split_at_checked(usize::from(*width))?;
+                *wire = rest;
+                crate::runtime::bytes_to_view::<T>(record.get(usize::from(*prefix)..)?)
+            }
+            #[cfg(pbrs_std)]
+            IterSource::Ranges { wire, ranges } => {
+                let r = ranges.next()?;
+                crate::runtime::bytes_to_view::<T>(wire.get(r.start as usize..r.end as usize)?)
             }
             #[cfg(pbrs_std)]
             IterSource::Slots {
@@ -695,11 +724,46 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
         }
     }
 
+    // The source already knows the number of entries and the location of
+    // each payload. Skipping does not need to construct the discarded views.
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        if n != 0 {
+            match &mut self.0 {
+                IterSource::Slice(values) => {
+                    values.nth(n - 1)?;
+                }
+                #[cfg(pbrs_std)]
+                IterSource::Fixed { wire, width, .. } => {
+                    let start = n.saturating_mul(usize::from(*width));
+                    *wire = wire.get(start..).unwrap_or_default();
+                }
+                #[cfg(pbrs_std)]
+                IterSource::Ranges { ranges, .. } => {
+                    ranges.nth(n - 1)?;
+                }
+                #[cfg(pbrs_std)]
+                IterSource::Slots { index, .. } => *index = index.saturating_add(n),
+            }
+        }
+        self.next()
+    }
+
+    fn count(self) -> usize {
+        self.len()
+    }
+
+    fn last(mut self) -> Option<Self::Item> {
+        let index = self.len().checked_sub(1)?;
+        self.nth(index)
+    }
+
     fn size_hint(&self) -> (usize, Option<usize>) {
         let n = match &self.0 {
             IterSource::Slice(values) => values.len(),
             #[cfg(pbrs_std)]
-            IterSource::Bytes { run, index } => run.len() - index,
+            IterSource::Fixed { wire, width, .. } => wire.len() / usize::from(*width),
+            #[cfg(pbrs_std)]
+            IterSource::Ranges { ranges, .. } => ranges.len(),
             #[cfg(pbrs_std)]
             IterSource::Slots { raw, index, .. } => {
                 // SAFETY: the source view keeps the array live for 'msg.
@@ -957,6 +1021,20 @@ mod tests {
         assert_eq!(z, Repeated::new());
         assert_eq!(z, Repeated::from_vec(Vec::new()));
         drop(z);
+    }
+
+    #[test]
+    fn jumping_through_a_repeated_slice_updates_its_remaining_len() {
+        let values = Repeated::from_vec(Vec::from([1i32, 2, 3, 4]));
+        let mut iter = values.as_view().iter();
+        assert_eq!(iter.nth(1), Some(2));
+        assert_eq!(iter.len(), 2);
+        assert_eq!(iter.last(), Some(4));
+
+        let mut iter = values.as_view().iter();
+        assert_eq!(iter.nth(usize::MAX), None);
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.len(), 0);
     }
 
     #[test]
