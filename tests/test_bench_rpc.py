@@ -22,8 +22,9 @@ class CopyMeasurements(unittest.TestCase):
             return dict(passed=True, metrics=self.metrics)
 
         args = SimpleNamespace(calls=2, allocations=False, copy_client=instrumented)
-        return MEASURE(run, args, Path("results"), "fixed", "candidate",
-                       dict(repeat=0, first_response=False))
+        cell = dict(repeat=0, first_response=False, shape="server_stream",
+                    payload_bytes=4, stream_messages=1, compression="identity")
+        return MEASURE(run, args, Path("results"), "fixed", "candidate", cell)
 
     def test_copy_run_reports_counts_without_rates(self):
         self.assertEqual(self.measure(), dict(calls=2, carry_calls=2, carry_bytes=8,
@@ -32,6 +33,14 @@ class CopyMeasurements(unittest.TestCase):
     def test_reject_instrumented_timing(self):
         with self.assertRaisesRegex(ValueError, "uninstrumented"):
             self.measure(instrumented=False)
+
+    def test_count_copied_envelopes_once_and_reject_incomplete_frames(self):
+        self.counts["carry_bytes"] = 18
+        self.assertEqual(self.measure()["carry_bytes"], 18)
+        for key, value in (("carry_bytes", 7), ("carry_bytes", 19), ("chunk_slices", 2)):
+            self.metrics["client_frame_counts"] = {**self.counts, key: value}
+            with self.assertRaisesRegex(ValueError, "response bytes"):
+                self.measure()
 
     def test_reject_missing_negative_or_contaminated_counts(self):
         for invalid in ({}, dict(self.counts, carry_bytes=-1), dict(self.counts, carry_calls=True)):

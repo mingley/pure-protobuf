@@ -35,6 +35,24 @@ def latency_sample(metrics, name, count):
     return latency
 
 
+def check_reassembly(cell, calls, frames):
+    # A nonempty StreamingOutputCallResponse has a Payload containing
+    # one bytes field. Each wrapper contributes a one-byte tag and LEN.
+    size = cell["payload_bytes"]
+    if cell["shape"] != "server_stream" or cell["compression"] != "identity" or not size:
+        return
+    for _ in range(2):
+        size += 1 + (size.bit_length() + 6) // 7
+    messages = calls * cell["stream_messages"]
+    sliced = frames["chunk_slice_bytes"]
+    total = frames["carry_bytes"] + sliced
+    # An envelope split over two DATA frames can reach carry even when
+    # its entire payload is subsequently sliced from one frame.
+    if (frames["chunk_slices"] > messages or sliced != frames["chunk_slices"] * size
+            or not messages * size <= total <= messages * (size + 5)):
+        raise ValueError("reassembly counters do not cover the expected response bytes")
+
+
 def measure(run, args, directory, client, server, cell):
     n = args.calls or volume(cell)
     if args.allocations:
@@ -53,15 +71,18 @@ def measure(run, args, directory, client, server, cell):
             continue
         metrics = report["metrics"]
         latency = latency_sample(metrics, "e2e", count)
+        if cell["first_response"]:
+            if metrics.get("first_response_samples") != count:
+                raise ValueError(f"{path}: incomplete first response sample")
+            first = latency_sample(metrics, "first_response", count)
         if args.copy_client:
             frames = metrics.get("client_frame_counts", {})
             fields = ("carry_calls", "carry_bytes", "chunk_slices", "chunk_slice_bytes")
-            if (frames.get("scope") != "process_including_warmup"
+            if (not isinstance(frames, dict) or frames.get("scope") != "process_including_warmup"
                     or metrics.get("warmup_successful_rpcs", 0)
                     or any(type(frames.get(k)) is not int or frames[k] < 0 for k in fields)):
                 raise ValueError(f"{path}: expected copy-counts client without warmup")
-            if cell["first_response"]:
-                latency_sample(metrics, "first_response", count)
+            check_reassembly(cell, count, frames)
             return dict(calls=count, **{k: frames[k] for k in fields})
         if "client_frame_counts" in metrics:
             raise ValueError("use an uninstrumented client for timing")
@@ -70,9 +91,6 @@ def measure(run, args, directory, client, server, cell):
                       server_cpu_s=report["server_cpu_during_client_seconds"],
                       client_cpu_s=report["client_lifetime_cpu_seconds"])
         if cell["first_response"]:
-            if metrics.get("first_response_samples") != count:
-                raise ValueError(f"{path}: incomplete first response sample")
-            first = latency_sample(metrics, "first_response", count)
             result["first_p50_ns"] = first["p50_nanos"]
             result["first_p99_ns"] = first["p99_nanos"]
         return dict(calls=count, **result)
