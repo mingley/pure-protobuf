@@ -656,6 +656,23 @@ where
             i += singles;
             continue;
         }
+        // With no adjacent continuations every complete value has one
+        // or two bytes. Use the distance between its first and last
+        // bytes (zero or one) to select the second group of seven bits.
+        // An unfinished value at byte 15 stays in the next window.
+        if mask & (mask >> 1) == 0 {
+            let mut ends = !mask;
+            let mut start = 0usize;
+            while ends != 0 {
+                let end = ends.trailing_zeros() as usize;
+                let high = u64::from(chunk[end]) * (end - start) as u64;
+                out.push(conv(u64::from(chunk[start] & 0x7f) | (high << 7)));
+                start = end + 1;
+                ends &= ends - 1;
+            }
+            i += start;
+            continue;
+        }
         // Skip group dispatch unless every common bit continues.
         // Three- and five-byte groups leave the last byte unused.
         const THREE: u16 = 0x36db;
