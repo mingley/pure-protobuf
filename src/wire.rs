@@ -484,15 +484,24 @@ fn cont_mask32(buf: &[u8]) -> u32 {
 }
 
 /// A validated varint ends at every clear continuation bit. Count
-/// complete values before allocating, matching Vec's usual growth bins.
+/// complete values once before allocating. Keep room for appends without
+/// rounding a large run just above a power of two to nearly twice its size.
 pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
     if buf.len() < 16 {
         return 0;
     }
-    if buf.len() <= 32 {
-        let count = buf.len() - cont_mask32(buf).count_ones() as usize;
-        return count.max(4).next_power_of_two();
-    }
+    let count = if buf.len() <= 32 {
+        buf.len() - cont_mask32(buf).count_ones() as usize
+    } else {
+        count_varints(buf)
+    };
+    // Match Vec's minimum for four- and eight-byte scalars. Bound the
+    // extra capacity by one eighth of the run, including a partial group.
+    let count = count.max(4);
+    count.next_power_of_two().min(count + count.div_ceil(8))
+}
+
+fn count_varints(buf: &[u8]) -> usize {
     // Eight independent byte counters can safely sum 255 words at once.
     let mut count = 0usize;
     for block in buf.chunks(8 * 255) {
@@ -509,7 +518,7 @@ pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
             .sum::<usize>();
         count += words.remainder().iter().filter(|&&b| b < 128).count();
     }
-    count.max(4).next_power_of_two()
+    count
 }
 
 /// Reconstruct one complete varint after its length and range are known.

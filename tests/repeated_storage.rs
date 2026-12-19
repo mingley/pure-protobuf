@@ -1369,7 +1369,7 @@ fn mixed_packed_reads_allocate_the_decoded_run_once() -> Result<(), pbrs::ParseE
     use pbrs::rt::{PackedCodec, PackedU32, VarintU32};
 
     let mixed = [0, 128, 1 << 14, 1 << 21, u32::MAX, 1, 1 << 28, 3];
-    for count in [8, 16, 64, 256, 2040, 2048, 4096] {
+    for count in [8, 16, 24, 40, 64, 256, 2040, 2048, 2056, 4096] {
         let values = mixed.repeat(count / 8);
         let mut wire = Vec::new();
         VarintU32::encode(&values, &mut wire);
@@ -1377,7 +1377,9 @@ fn mixed_packed_reads_allocate_the_decoded_run_once() -> Result<(), pbrs::ParseE
         field.append_bytes(&wire)?;
         let (decoded, calls, bytes) = measure_storage(|| black_box(&field).as_view());
         assert_eq!(calls, 1);
-        assert_eq!(bytes, count.next_power_of_two() * size_of::<u32>());
+        let slots = bytes / size_of::<u32>();
+        assert!((count..=count.next_power_of_two()).contains(&slots));
+        assert!(slots <= count + count.div_ceil(8));
         assert!(decoded.iter().eq(values));
     }
     Ok(())
