@@ -271,8 +271,8 @@ impl Balanced {
         table_connected(&self.entries)
     }
 
-    pub(super) async fn discard(&self, id: usize, generation: u64) -> Option<Displaced> {
-        let entry = self.entries.lock().await.get(&id).cloned()?;
+    pub(super) async fn discard(&self, route: &Route, generation: u64) -> Option<Displaced> {
+        let entry = self.entries.lock().await.get(&route.id).cloned()?;
         discard_slot(&entry, generation).await
     }
 
@@ -374,10 +374,8 @@ impl Balanced {
                             load: AttemptLoad::None,
                             lease,
                             driver,
-                            slot: id,
-                            r#gen: generation,
                             channelz_socket: socket,
-                            route: ConnectionRoute::Balanced(route),
+                            route: ConnectionRoute::Balanced { route, generation },
                         });
                     }
                     continue;
@@ -455,10 +453,8 @@ impl Balanced {
                         load: AttemptLoad::None,
                         lease,
                         driver,
-                        slot: id,
-                        r#gen: generation,
                         channelz_socket: socket,
-                        route: ConnectionRoute::Balanced(route),
+                        route: ConnectionRoute::Balanced { route, generation },
                     });
                 }
                 Err(status) => {

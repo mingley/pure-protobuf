@@ -99,6 +99,18 @@ impl Greeter for Tagged {
             request.get_ref().name()
         ))))
     }
+
+    async fn server_hello(
+        &self,
+        _: Request<HelloRequest>,
+    ) -> Result<Response<pbrs_grpc::Streaming<HelloReply>>, Status> {
+        let (tx, stream) = pbrs_grpc::Streaming::channel(1);
+        drop(tokio::spawn(async move {
+            tx.send(reply("held")).await.ok();
+            tx.closed().await;
+        }));
+        Ok(Response::new(stream))
+    }
 }
 
 /// A backend serving Greeter with per-call ORCA trailers from `recorder`.
@@ -315,6 +327,61 @@ async fn oob_unimplemented_backends_stay_even() {
         }
     }
     assert_eq!(hits, [10, 10]);
+}
+
+#[tokio::test]
+async fn unimplemented_oob_stays_disabled_until_transport_replacement() {
+    use pbrs_grpc::orca::{OpenRcaService, OpenRcaServiceServer, OrcaLoadReportRequest};
+
+    struct NoOob(Arc<AtomicUsize>);
+    impl OpenRcaService for NoOob {
+        async fn stream_core_metrics(
+            &self,
+            _: Request<OrcaLoadReportRequest>,
+        ) -> Result<Response<pbrs_grpc::Streaming<OrcaLoadReport>>, Status> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(Status::unimplemented("no metrics"))
+        }
+    }
+
+    let listener = Arc::new(TcpListener::bind("127.0.0.1:0").await.unwrap());
+    let addr = listener.local_addr().unwrap();
+    let channel = wrr_channel(vec![addr], WRR_OOB_DOC, "reconnect.invalid").await;
+    let client = GreeterClient::new(channel);
+    let mut retained = None;
+    for pass in 0..2 {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let service = Router::new()
+            .add_service(GreeterServer::new(Tagged {
+                tag: "A",
+                unaries: Arc::default(),
+            }))
+            .add_service(OpenRcaServiceServer::new(NoOob(attempts.clone())));
+        let incoming = Arc::clone(&listener);
+        let peer = tokio::spawn(async move {
+            let (io, _) = incoming.accept().await.unwrap();
+            service.serve_connection(io).await.ok();
+        });
+        // A replacement reuses the same resolver membership and address.
+        let _ = common::until_ok("connect", || client.say_hello(Request::new(req("ada")))).await;
+        for _ in 0..8 {
+            assert_eq!(unary_tag(&client).await, "A:ada");
+        }
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        if pass == 0 {
+            // Keep an accepted response alive across reconnect. Its driver sender
+            // must not keep the former transport in charge of the OOB stream.
+            retained = Some(
+                client
+                    .server_hello(Request::new(req("held")))
+                    .await
+                    .unwrap(),
+            );
+        }
+        peer.abort();
+        let _ = peer.await;
+    }
+    drop(retained);
 }
 
 /// The official `orca_per_rpc` vector (pinned grpc-go `DoORCAPerRPCTest`,

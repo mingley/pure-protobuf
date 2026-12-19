@@ -709,7 +709,7 @@ fn spawn_hedge_attempt<Resp>(
                     });
                 }
             };
-            let (slot, r#gen, route) = (live.slot, live.r#gen, live.route);
+            let route = live.route;
             let live_socket = live.channelz_socket;
             let load = live.load;
             let byte_permit = match channel.local.byte_budget.acquire(frame.total_len()) {
@@ -774,10 +774,7 @@ fn spawn_hedge_attempt<Resp>(
                     redialed = true;
                     channel.local.retry_stats.record_transparent_retry();
                     stream_accounting.finish(false);
-                    channel
-                        .inner
-                        .discard_conn(slot, r#gen, route.resolved())
-                        .await;
+                    channel.inner.discard_conn(&route).await;
                 }
                 result => {
                     let committed_headers = match &result {
@@ -800,10 +797,7 @@ fn spawn_hedge_attempt<Resp>(
                     load.release().finish(code, trailers).await;
                     if let Err(status) = &result {
                         if status.is_transport() {
-                            channel
-                                .inner
-                                .discard_conn(slot, r#gen, route.resolved())
-                                .await;
+                            channel.inner.discard_conn(&route).await;
                         }
                     }
                     break Some(HedgeCompleted {

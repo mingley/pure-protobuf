@@ -1,11 +1,11 @@
-//! weighted_round_robin: EDF scheduling over ORCA-weighted endpoints (A58/A114).
+//! weighted_round_robin: static stride scheduling over ORCA-weighted endpoints (A58/A114).
 //!
 //! A superset of `round_robin`: each resolver address carries readiness
 //! (tried on pick, backed off after a failed dial) and an ORCA weight
 //! (`UpdateWeight` per load report, `GetWeight` with blackout and
-//! expiration). Picks run earliest-deadline-first over the ready set,
+//! expiration). Picks use static stride over the ready set,
 //! rebuilt lazily at `weight_update_period` (floored at 100ms), when the
-//! ready set changes, or when a report moves a weight. With fewer than
+//! ready set changes, or when a first report takes effect. With fewer than
 //! two weighted endpoints every member schedules at weight 1 and the
 //! policy behaves as `round_robin`; zero-weight members schedule at the
 //! average. Health gating matches `round_robin` (A17): unhealthy and
@@ -19,7 +19,7 @@ use crate::resolver::ResolvedAddress;
 use crate::service_config::WeightedRoundRobinConfig;
 use crate::status::Status;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
@@ -52,8 +52,6 @@ struct State {
     weights: HashMap<ResolvedAddress, EndpointWeight>,
     /// Live scheduler, rebuilt when stale (see `pick`).
     scheduler: Option<Scheduler>,
-    /// Bumped on every accepted weight update.
-    weights_version: u64,
     /// Accepted/ignored report and rebuild counters (A78 hooks).
     stats: WrrStats,
     last_error: Option<Status>,
@@ -70,6 +68,9 @@ struct Down {
 struct Member {
     address: ResolvedAddress,
     pumping: AtomicBool,
+    // An installed transport starts at generation one. A new resolver
+    // membership starts a new sequence even at the same address.
+    disabled_through: AtomicU64,
     retired: Option<watch::Receiver<()>>,
 }
 
@@ -112,6 +113,17 @@ pub(crate) struct OobLease {
 }
 
 impl OobLease {
+    pub(crate) fn disabled(&self, generation: u64) -> bool {
+        self.member.disabled_through.load(Ordering::Relaxed) >= generation
+    }
+
+    pub(crate) fn disable(&self, generation: u64) {
+        // Dropping this lease publishes the marker to the next owner.
+        self.member
+            .disabled_through
+            .fetch_max(generation, Ordering::Relaxed);
+    }
+
     pub(crate) async fn retired(&self) {
         if let Some(mut retired) = self.member.retired.clone() {
             retired.changed().await.ok();
@@ -154,6 +166,7 @@ impl EndpointWeight {
             member: Arc::new(Member {
                 address: addr.clone(),
                 pumping: AtomicBool::new(false),
+                disabled_through: AtomicU64::new(0),
                 retired,
             }),
             _lifetime: lifetime,
@@ -164,7 +177,7 @@ impl EndpointWeight {
     }
 
     /// A58 `UpdateWeight`: fold one report into the weight. Returns
-    /// whether the weight moved (drives scheduler rebuilds).
+    /// whether the weight changed for reporting.
     fn update(
         &mut self,
         report: &OrcaLoadReport,
@@ -206,82 +219,109 @@ impl EndpointWeight {
             self.non_empty_since = None;
             return 0.0;
         }
-        // No let-chains: MSRV 1.85 predates them (E0658).
-        if !blackout.is_zero() {
-            if let Some(since) = self.non_empty_since {
-                if now.duration_since(since) < blackout {
-                    return 0.0;
-                }
-            }
+        if !blackout.is_zero()
+            && self
+                .non_empty_since
+                .is_none_or(|since| now.duration_since(since) < blackout)
+        {
+            return 0.0;
         }
         self.weight
     }
 }
 
-/// Live EDF scheduler over one ready-set snapshot.
+/// Live scheduler over one ready-set snapshot.
 #[derive(Debug)]
 struct Scheduler {
     members: Vec<ResolvedAddress>,
-    edf: Edf,
+    schedule: StaticStride,
     built_at: Instant,
-    weights_version: u64,
+    retry_at: Option<Instant>,
 }
 
 impl Scheduler {
     fn pick(&mut self) -> Pick {
         self.members
-            .get(self.edf.pick())
+            .get(self.schedule.pick())
             .cloned()
             .map_or(Pick::Wait, Pick::Use)
     }
 }
 
-/// Earliest-deadline-first scheduler (A58): each member is a job with
-/// period inversely proportional to its weight; the earliest deadline
-/// wins each pick and advances by its period. Deadlines renormalize by
-/// the minimum every pick so long runs never lose precision. Initial
-/// deadlines draw uniform in `[0, period)` to desynchronize members.
+/// Static stride for A58, following gRPC-Go and C++. A pass gives a member
+/// its weight divided by the largest weight. An endpoint gets one pick
+/// when its accumulated share crosses a whole unit. The largest endpoint
+/// always runs, so a pick never inspects more than one full pass.
 #[derive(Debug)]
-struct Edf {
-    deadlines: Vec<f64>,
-    periods: Vec<f64>,
+struct StaticStride {
+    next: usize,
+    count: usize,
+    strides: Vec<Stride>,
 }
 
-impl Edf {
-    fn new(weights: &[f64]) -> Self {
-        let mut rng = super::SplitMix64::seed();
-        const UNIT: f64 = 4_294_967_296.0;
-        let mut deadlines = Vec::with_capacity(weights.len());
-        let mut periods = Vec::with_capacity(weights.len());
-        for weight in weights {
-            let period = 1.0 / weight.max(f64::MIN_POSITIVE);
-            let hi = u32::try_from(rng.next() >> 32).unwrap_or(u32::MAX);
-            deadlines.push(f64::from(hi) / UNIT * period);
-            periods.push(period);
+#[derive(Debug)]
+struct Stride {
+    step: u64,
+    phase: u64,
+}
+
+impl Stride {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "finite positive weights are scaled to a fraction of one u64 turn"
+    )]
+    fn new(weight: f64, maximum: f64, phase: u64) -> Self {
+        let share = weight / maximum;
+        // Reserve at least one tick for positive shares below one tick.
+        // A full share saturates at MAX and is picked on every visit.
+        let step = (share * u64::MAX as f64).round() as u64;
+        Self {
+            step: step.max(1),
+            phase,
         }
-        Self { deadlines, periods }
     }
 
-    /// Index of the winning member; advances its deadline.
+    fn due(&mut self) -> bool {
+        let (phase, carry) = self.phase.overflowing_add(self.step);
+        self.phase = phase;
+        carry || self.step == u64::MAX
+    }
+}
+
+impl StaticStride {
+    fn new(weights: &[f64]) -> Self {
+        let count = weights.len();
+        let mut rng = super::SplitMix64::seed();
+        let next = usize::try_from(rng.next() % count.max(1) as u64).unwrap_or_default();
+        // Equal shares, including the unweighted fallback, need only a cursor.
+        let strides = if weights.windows(2).all(|w| w.first() == w.last()) {
+            Vec::new()
+        } else {
+            let maximum = weights.iter().copied().fold(0.0, f64::max);
+            weights
+                .iter()
+                .map(|w| Stride::new(*w, maximum, rng.next()))
+                .collect()
+        };
+        Self {
+            next,
+            count,
+            strides,
+        }
+    }
+
     fn pick(&mut self) -> usize {
-        let mut best = 0;
-        let mut min = f64::INFINITY;
-        for (index, deadline) in self.deadlines.iter().enumerate() {
-            if *deadline < min {
-                min = *deadline;
-                best = index;
+        loop {
+            let index = self.next;
+            self.next += 1;
+            if self.next >= self.count {
+                self.next = 0;
+            }
+            if self.strides.get_mut(index).is_none_or(Stride::due) {
+                return index;
             }
         }
-        // Renormalize so deadlines stay near zero across long runs.
-        for deadline in self.deadlines.iter_mut() {
-            *deadline -= min;
-        }
-        if let (Some(deadline), Some(period)) =
-            (self.deadlines.get_mut(best), self.periods.get(best))
-        {
-            *deadline += *period;
-        }
-        best
     }
 }
 
@@ -293,7 +333,7 @@ pub struct WrrStats {
     /// Reports ignored (no usable utilization/QPS, unknown address, or
     /// per-call reports while OOB is enabled).
     pub reports_ignored: u64,
-    /// Scheduler rebuilds (stale period, ready-set change, weight move).
+    /// Scheduler rebuilds after refresh, readiness changes or first usable reports.
     pub scheduler_rebuilds: u64,
 }
 
@@ -329,7 +369,6 @@ impl WeightedRoundRobin {
                 health_pending: HashSet::new(),
                 weights: HashMap::new(),
                 scheduler: None,
-                weights_version: 0,
                 stats: WrrStats::default(),
                 last_error: None,
             }),
@@ -384,7 +423,7 @@ impl WeightedRoundRobin {
             .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
-    /// Pick by EDF over the ready set, or wait/fail when none is usable.
+    /// Pick by static stride over the ready set, or wait/fail when none is usable.
     /// Expired backoffs rejoin lazily and re-arm their weight blackout
     /// (A58 `OnSubchannelBecomesReady`).
     pub async fn pick(&self) -> Pick {
@@ -416,36 +455,28 @@ impl WeightedRoundRobin {
             .config
             .weight_update_period
             .max(MIN_WEIGHT_UPDATE_PERIOD);
-        // Fast path: nothing failing, unhealthy, or health-pending, so
-        // the ready set is the address list itself and the pick needs
-        // no Vec. Anything degraded (or a stale scheduler) falls
-        // through to the slow path below.
-        if state.down.is_empty() && state.unhealthy.is_empty() && state.health_pending.is_empty() {
-            if let Some(scheduler) = &mut state.scheduler {
-                // Updates clear the scheduler. An equally long ready
-                // subset therefore contains every address in order.
-                if scheduler.members.len() == state.addresses.len()
-                    && scheduler.weights_version == state.weights_version
-                    && now.duration_since(scheduler.built_at) < update_period
-                {
-                    return scheduler.pick();
-                }
+        if let Some(scheduler) = &mut state.scheduler {
+            if scheduler.retry_at.is_none_or(|at| now < at)
+                && now.duration_since(scheduler.built_at) < update_period
+            {
+                return scheduler.pick();
             }
         }
-        let expired: Vec<ResolvedAddress> = state
-            .down
-            .iter()
-            .filter(|(_, down)| down.until <= now)
-            .map(|(addr, _)| addr.clone())
-            .collect();
-        for addr in &expired {
-            state.down.remove(addr);
-            // Re-READY: the next report restarts the blackout clock.
-            if let Some(weight) = state.weights.get_mut(addr) {
+        // Ready membership changes invalidate the scheduler immediately.
+        // A timed backoff is the only transition that needs no notification.
+        let mut retry_at: Option<Instant> = None;
+        let State { down, weights, .. } = state;
+        down.retain(|addr, failure| {
+            if failure.until > now {
+                retry_at = Some(retry_at.map_or(failure.until, |at| at.min(failure.until)));
+                return true;
+            }
+            if let Some(weight) = weights.get_mut(addr) {
                 weight.non_empty_since = None;
             }
-        }
-        let ready: Vec<ResolvedAddress> = state
+            false
+        });
+        let ready: Vec<_> = state
             .addresses
             .iter()
             .filter(|addr| {
@@ -456,39 +487,35 @@ impl WeightedRoundRobin {
             .cloned()
             .collect();
         if ready.is_empty() {
-            // Nothing ready: pending Watch calls mean CONNECTING (wait),
-            // otherwise fail with the last dial error.
-            if state.addresses.iter().any(|addr| {
-                !state.down.contains_key(addr)
-                    && !state.unhealthy.contains(addr)
-                    && state.health_pending.contains(addr)
-            }) {
+            state.scheduler = None;
+            if state
+                .health_pending
+                .iter()
+                .any(|addr| !state.down.contains_key(addr) && !state.unhealthy.contains(addr))
+            {
                 return Pick::Wait;
             }
-            return match state.last_error.clone() {
-                Some(status) => Pick::Fail(status),
-                None => Pick::Wait,
-            };
+            return state.last_error.clone().map_or(Pick::Wait, Pick::Fail);
         }
-        let stale = match state.scheduler.as_ref() {
-            None => true,
-            Some(scheduler) => {
-                scheduler.members != ready
-                    || scheduler.weights_version != state.weights_version
-                    || now.duration_since(scheduler.built_at) >= update_period
+        let weights = self.effective_weights(state, &ready, now);
+        let mut schedule = StaticStride::new(&weights);
+        // A refresh with unchanged equal shares continues the same cycle.
+        if let Some(old) = state.scheduler.take() {
+            if schedule.strides.is_empty()
+                && old.schedule.strides.is_empty()
+                && old.members == ready
+            {
+                schedule.next = old.schedule.next;
             }
-        };
-        if stale {
-            let weights = self.effective_weights(state, &ready, now);
-            state.scheduler = Some(Scheduler {
-                members: ready,
-                edf: Edf::new(&weights),
-                built_at: now,
-                weights_version: state.weights_version,
-            });
-            state.stats.scheduler_rebuilds += 1;
         }
-        state.scheduler.as_mut().map_or(Pick::Wait, Scheduler::pick)
+        let scheduler = state.scheduler.insert(Scheduler {
+            members: ready,
+            schedule,
+            built_at: now,
+            retry_at,
+        });
+        state.stats.scheduler_rebuilds += 1;
+        scheduler.pick()
     }
 
     /// A58 scheduler weights for `ready`: `GetWeight` per member, all 1.0
@@ -515,14 +542,25 @@ impl WeightedRoundRobin {
                 .unwrap_or(0.0);
             raw.push(weight);
         }
-        let nonzero: Vec<f64> = raw.iter().copied().filter(|w| *w > 0.0).collect();
-        if nonzero.len() < 2 {
-            return vec![1.0; ready.len()];
+        let mut known = 0usize;
+        let mut average = 0.0;
+        for &weight in &raw {
+            if weight > 0.0 {
+                known += 1;
+                // Online mean avoids overflowing the sum of finite reports.
+                average += (weight - average) / known as f64;
+            }
         }
-        let average = nonzero.iter().sum::<f64>() / nonzero.len() as f64;
-        raw.into_iter()
-            .map(|weight| if weight > 0.0 { weight } else { average })
-            .collect()
+        if known < 2 {
+            raw.fill(1.0);
+        } else {
+            for weight in &mut raw {
+                if *weight == 0.0 {
+                    *weight = average;
+                }
+            }
+        }
+        raw
     }
 
     /// Fold one ORCA report (per-call trailer or OOB message) into an
@@ -556,14 +594,20 @@ impl WeightedRoundRobin {
             state.stats.reports_ignored += 1;
             return false;
         }
+        let first_report = entry.non_empty_since.is_none();
         let moved = entry.update(
             report,
             &self.config.metric_names_for_computing_utilization,
             self.config.error_utilization_penalty,
             Instant::now(),
         );
+        // Eagerly incorporate initial load, then batch subsequent changes
+        // at the configured weight update period.
+        if first_report && entry.non_empty_since.is_some() && self.config.blackout_period.is_zero()
+        {
+            state.scheduler = None;
+        }
         if moved {
-            state.weights_version += 1;
             state.stats.reports_accepted += 1;
         } else {
             state.stats.reports_ignored += 1;
@@ -604,6 +648,7 @@ impl WeightedRoundRobin {
         let mut state = self.state.lock().await;
         // No let-chains: MSRV 1.85 predates them (E0658).
         if state.down.remove(addr).is_some() {
+            state.scheduler = None;
             if let Some(weight) = state.weights.get_mut(addr) {
                 weight.non_empty_since = None;
             }
@@ -615,11 +660,12 @@ impl WeightedRoundRobin {
     /// Returns whether this call newly marked the address.
     pub async fn note_health_pending(&self, addr: &ResolvedAddress) -> bool {
         let mut state = self.state.lock().await;
-        if state.addresses.contains(addr) {
-            state.health_pending.insert(addr.clone())
-        } else {
-            false
+        let admitted =
+            state.weights.contains_key(addr) && state.health_pending.insert(addr.clone());
+        if admitted {
+            state.scheduler = None;
         }
+        admitted
     }
 
     /// Retire the watch and its last signal so a new connection can
@@ -628,6 +674,7 @@ impl WeightedRoundRobin {
         let mut state = self.state.lock().await;
         let pending = state.health_pending.remove(addr);
         if state.unhealthy.remove(addr) || pending {
+            state.scheduler = None;
             self.bump
                 .send_modify(|generation| *generation = generation.wrapping_add(1));
         }
@@ -640,11 +687,14 @@ impl WeightedRoundRobin {
         if !state.addresses.contains(addr) {
             return;
         }
-        state.health_pending.remove(addr);
-        match signal {
+        let pending = state.health_pending.remove(addr);
+        let changed = match signal {
             HealthSignal::Healthy => state.unhealthy.remove(addr),
             HealthSignal::Unhealthy => state.unhealthy.insert(addr.clone()),
         };
+        if pending || changed {
+            state.scheduler = None;
+        }
         self.bump
             .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
@@ -677,6 +727,7 @@ impl WeightedRoundRobin {
                 rounds: rounds.saturating_add(1),
             },
         );
+        state.scheduler = None;
         state.last_error = Some(status);
         self.bump
             .send_modify(|generation| *generation = generation.wrapping_add(1));
@@ -757,7 +808,7 @@ pub(crate) fn ensure_registered() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edf, Pick, WeightedRoundRobin};
+    use super::{Pick, StaticStride, WeightedRoundRobin};
     use crate::orca::OrcaLoadReport;
     use crate::resolver::ResolvedAddress;
     use crate::service_config::WeightedRoundRobinConfig;
@@ -787,25 +838,95 @@ mod tests {
     }
 
     #[test]
-    fn edf_spreads_proportionally() {
+    fn equal_shares_visit_every_endpoint_once_per_pass() {
+        for n in [1, 2, 3, 17, 129] {
+            let mut schedule = StaticStride::new(&vec![3.25; n]);
+            assert!(schedule.strides.is_empty());
+            for _ in 0..16 {
+                let mut picked = (0..n).map(|_| schedule.pick()).collect::<Vec<_>>();
+                picked.sort_unstable();
+                assert!(picked.into_iter().eq(0..n));
+            }
+        }
+    }
+
+    #[test]
+    fn variable_shares_track_weights_and_extreme_values_make_progress() {
+        let weights = [1.0, 3.0, 8.0, 20.0, 32.0];
+        let mut actual = [0u64; 5];
+        let mut schedule = StaticStride::new(&weights);
+        for _ in 0..64_000 {
+            actual[schedule.pick()] += 1;
+        }
+        for (count, weight) in actual.into_iter().zip(weights) {
+            assert!(
+                (count as f64 - 1_000.0 * weight).abs() <= 2.0,
+                "{weight} selected {count} times"
+            );
+        }
+        for w in [f64::MAX, f64::MIN_POSITIVE, f64::from_bits(2)] {
+            let mut schedule = StaticStride::new(&[w, w / 2.0]);
+            let top = (0..90).filter(|_| schedule.pick() == 0).count();
+            assert!((59..=61).contains(&top), "{top}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unknown_weight_uses_mean_even_for_large_reports() {
+        let wrr = WeightedRoundRobin::with_config(fast_config());
+        wrr.update(vec![tcp(1), tcp(2), tcp(3)]).await;
+        for n in [1, 2] {
+            wrr.note_orca_report(&tcp(n), &report(1.0, f64::MAX), false)
+                .await;
+        }
+        let mut seen = [0usize; 3];
+        for _ in 0..30 {
+            match wrr.pick().await {
+                Pick::Use(addr) if addr == tcp(1) => seen[0] += 1,
+                Pick::Use(addr) if addr == tcp(2) => seen[1] += 1,
+                Pick::Use(addr) if addr == tcp(3) => seen[2] += 1,
+                other => panic!("unexpected pick: {other:?}"),
+            }
+        }
+        assert_eq!(seen, [10; 3]);
+    }
+
+    #[test]
+    fn each_stride_tracks_its_share_across_starting_phases() {
+        // Over n visits a stride serves either floor(n * share) or its
+        // ceiling. The extreme phases also exercise fixed-point overflow.
+        for phase in [0, 1, 0x5f37_7a15_8b9d_2a3e, u64::MAX] {
+            for numerator in [1u64, 2, 7, 13, 63, 64] {
+                let mut step = super::Stride::new(numerator as f64, 64.0, phase);
+                let mut hits = 0u64;
+                for visits in 1u64..=512 {
+                    hits += u64::from(step.due());
+                    assert!((64 * hits).abs_diff(visits * numerator) < 64);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn schedule_spreads_proportionally() {
         // 3:1 weights over 400 picks stay within a tight band.
-        let mut edf = Edf::new(&[3.0, 1.0]);
+        let mut schedule = StaticStride::new(&[3.0, 1.0]);
         let mut hits = [0u32; 2];
         for _ in 0..400 {
-            hits[edf.pick()] += 1;
+            hits[schedule.pick()] += 1;
         }
         assert!(hits[0] >= 280 && hits[0] <= 320, "hits: {hits:?}");
         assert_eq!(hits[0] + hits[1], 400);
     }
 
     #[test]
-    fn edf_smooths_bursts() {
+    fn schedule_smooths_bursts() {
         // No member waits more than its period: with 3:1 weights the
         // light member appears at least every 5 picks.
-        let mut edf = Edf::new(&[3.0, 1.0]);
+        let mut schedule = StaticStride::new(&[3.0, 1.0]);
         let mut gap = 0;
         for _ in 0..40 {
-            if edf.pick() == 1 {
+            if schedule.pick() == 1 {
                 gap = 0;
             } else {
                 gap += 1;
@@ -892,6 +1013,91 @@ mod tests {
             }
         }
         assert_eq!(seen, [10, 10]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changing_reports_share_the_interval_but_health_remains_immediate() {
+        let wrr = WeightedRoundRobin::with_config(fast_config());
+        wrr.update(vec![tcp(1), tcp(2)]).await;
+        for n in [1, 2] {
+            wrr.note_orca_report(&tcp(n), &report(0.5, 100.0), false)
+                .await;
+        }
+        for i in 0..100 {
+            let _ = wrr.pick().await;
+            wrr.note_orca_report(
+                &tcp(1),
+                &report(if i % 2 == 0 { 0.9 } else { 0.1 }, 100.0),
+                false,
+            )
+            .await;
+        }
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 1);
+        tokio::time::advance(Duration::from_millis(99)).await;
+        let _ = wrr.pick().await;
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 1);
+        tokio::time::advance(Duration::from_millis(1)).await;
+        let mut hit = 0;
+        for _ in 0..60 {
+            if matches!(wrr.pick().await,Pick::Use(addr) if addr==tcp(1)) {
+                hit += 1;
+            }
+        }
+        assert!(
+            (49..=51).contains(&hit),
+            "expected five of six picks, got {hit}/60"
+        );
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 2);
+        wrr.note_health(&tcp(1), super::HealthSignal::Unhealthy)
+            .await;
+        for _ in 0..60 {
+            assert!(matches!(wrr.pick().await,Pick::Use(addr) if addr==tcp(2)));
+        }
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 3);
+        wrr.note_health_gone(&tcp(1)).await;
+        let _ = wrr.pick().await;
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_backoff_rejoins_before_the_next_weight_refresh() {
+        let wrr = WeightedRoundRobin::with_config(WeightedRoundRobinConfig {
+            weight_update_period: Duration::from_secs(120),
+            ..fast_config()
+        });
+        wrr.update(vec![tcp(1), tcp(2)]).await;
+        wrr.note_failure(&tcp(1), down()).await;
+        for _ in 0..20 {
+            assert!(matches!(wrr.pick().await,Pick::Use(addr) if addr==tcp(2)));
+        }
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 1);
+        tokio::time::advance(Duration::from_secs(3)).await;
+        let a = wrr.pick().await;
+        let b = wrr.pick().await;
+        assert!(matches!((a,b),(Pick::Use(first),Pick::Use(second)) if first!=second));
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 2);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn returning_endpoint_blacks_out_its_stale_report_until_a_fresh_one_matures() {
+        let blackout = Duration::from_secs(2);
+        let wrr = WeightedRoundRobin::with_config(WeightedRoundRobinConfig {
+            blackout_period: blackout,
+            ..fast_config()
+        });
+        wrr.update(vec![tcp(1), tcp(2)]).await;
+        wrr.note_orca_report(&tcp(1), &report(0.5, 100.0), false)
+            .await;
+        tokio::time::advance(blackout).await;
+        assert_eq!(wrr.weights_snapshot().await[0].1, 200.0);
+        wrr.note_failure(&tcp(1), down()).await;
+        wrr.note_success(&tcp(1)).await;
+        tokio::time::advance(blackout).await;
+        assert_eq!(wrr.weights_snapshot().await[0].1, 0.0);
+        wrr.note_orca_report(&tcp(1), &report(1.0, 100.0), false)
+            .await;
+        assert_eq!(wrr.weights_snapshot().await[0].1, 0.0);
+        tokio::time::advance(blackout).await;
+        assert_eq!(wrr.weights_snapshot().await[0].1, 100.0);
     }
 
     #[tokio::test]

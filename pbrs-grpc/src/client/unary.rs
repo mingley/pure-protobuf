@@ -816,7 +816,7 @@ impl super::Channel {
                             return Err(status);
                         }
                     };
-                    let (slot, r#gen, route) = (live.slot, live.r#gen, live.route);
+                    let route = live.route;
                     let live_socket = live.channelz_socket;
                     let load = live.load;
                     let byte_permit = match channel.local.byte_budget.acquire(replay.total_len()) {
@@ -889,10 +889,7 @@ impl super::Channel {
                             if let Some(socket) = live_socket {
                                 crate::channelz::Registry::global().note_stream_end(socket, false);
                             }
-                            channel
-                                .inner
-                                .discard_conn(slot, r#gen, route.resolved())
-                                .await;
+                            channel.inner.discard_conn(&route).await;
                             attempt_idx += 1;
                         }
                         result => {
@@ -951,10 +948,7 @@ impl super::Channel {
                                         via_pushback,
                                     } => {
                                         if status.is_transport() {
-                                            channel
-                                                .inner
-                                                .discard_conn(slot, r#gen, route.resolved())
-                                                .await;
+                                            channel.inner.discard_conn(&route).await;
                                         }
                                         finish_attempt(&mut attempt_guard, status);
                                         let slept = first_of(
@@ -1009,10 +1003,7 @@ impl super::Channel {
                             }
                             if let Err(status) = &result {
                                 if status.is_transport() {
-                                    channel
-                                        .inner
-                                        .discard_conn(slot, r#gen, route.resolved())
-                                        .await;
+                                    channel.inner.discard_conn(&route).await;
                                 }
                             }
                             let final_result: Result<Response<Resp>, Status> = result

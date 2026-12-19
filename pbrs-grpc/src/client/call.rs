@@ -924,21 +924,19 @@ impl super::Channel {
         let mut retried = false;
         loop {
             let _ = remaining_timeout(deadline)?;
-            let live = self
+            let LiveConn {
+                send: sender,
+                load,
+                lease,
+                driver,
+                route,
+                channelz_socket,
+            } = self
                 .grab_in::<R>(&cancel_rx, deadline, wait, Some(md))
                 .await?;
-            let (slot, r#gen, lease, driver, route, channelz_socket) = (
-                live.slot,
-                live.r#gen,
-                live.lease,
-                live.driver,
-                live.route,
-                live.channelz_socket,
-            );
-            let load = live.load;
             let routing = self.local.for_attempt(route.balanced());
             match open_in::<R>(
-                live.send,
+                sender,
                 &routing,
                 path,
                 md,
@@ -979,11 +977,11 @@ impl super::Channel {
                 {
                     drop(load);
                     retried = true;
-                    self.inner.discard_conn(slot, r#gen, route.resolved()).await;
+                    self.inner.discard_conn(&route).await;
                 }
                 Err(status) => {
                     if status.is_transport() {
-                        self.inner.discard_conn(slot, r#gen, route.resolved()).await;
+                        self.inner.discard_conn(&route).await;
                     }
                     return Err(status);
                 }

@@ -169,28 +169,30 @@ impl Drop for SlotLoadGuard {
     }
 }
 
-/// A resolver can remove and recreate a slot at the same address with the
-/// same generation. Keep its identity without retaining a retired subchannel.
+/// Identifies exactly which transport an attempt used. A resolver can
+/// remove and recreate a slot at the same address with the same generation.
 pub(crate) enum ConnectionRoute {
-    Slot,
-    Resolved(Weak<Mutex<ConnSlot>>),
-    Balanced(Arc<balanced::Route>),
+    Direct {
+        index: usize,
+        generation: u64,
+    },
+    Resolved {
+        entry: Weak<Mutex<ConnSlot>>,
+        generation: u64,
+    },
+    Balanced {
+        route: Arc<balanced::Route>,
+        generation: u64,
+    },
 }
 
 impl ConnectionRoute {
     #[inline]
-    pub(crate) fn resolved(&self) -> Option<&Weak<Mutex<ConnSlot>>> {
-        match self {
-            Self::Resolved(entry) => Some(entry),
-            Self::Slot | Self::Balanced(_) => None,
-        }
-    }
-
-    #[inline]
     pub(crate) fn balanced(&self) -> Option<&BalancedRoute> {
-        match self {
-            Self::Balanced(route) => Some(route),
-            Self::Slot | Self::Resolved(_) => None,
+        if let Self::Balanced { route, .. } = self {
+            Some(route)
+        } else {
+            None
         }
     }
 }
@@ -286,14 +288,10 @@ pub(crate) struct LiveConn {
     /// [`Streaming`] so dropping the last [`Channel`] does not stop the
     /// connection under an in-flight stream.
     pub(crate) driver: Option<watch::Sender<bool>>,
-    /// Direct pool slot or private balanced-endpoint identity.
-    pub(crate) slot: usize,
-    pub(crate) r#gen: u64,
     /// Channelz socket serving this connection, for stream/message counters.
     /// Most records resolve the ID when written. Hedged attempts can retain
     /// an entry at start so their terminal count survives unregistration.
     pub(crate) channelz_socket: Option<crate::channelz::SocketId>,
-    /// The original resolver slot or immutable balanced endpoint metadata.
     pub(crate) route: ConnectionRoute,
 }
 
@@ -889,10 +887,11 @@ impl ChannelInner {
                 load,
                 lease,
                 driver,
-                slot: i,
-                r#gen,
                 channelz_socket,
-                route: ConnectionRoute::Slot,
+                route: ConnectionRoute::Direct {
+                    index: i,
+                    generation: r#gen,
+                },
             });
         }
         None
@@ -972,10 +971,11 @@ impl ChannelInner {
                         load,
                         lease,
                         driver,
-                        slot: i,
-                        r#gen,
                         channelz_socket,
-                        route: ConnectionRoute::Slot,
+                        route: ConnectionRoute::Direct {
+                            index: i,
+                            generation: r#gen,
+                        },
                     });
                 }
             }
@@ -1062,10 +1062,11 @@ impl ChannelInner {
                                 load: AttemptLoad::None,
                                 lease,
                                 driver,
-                                slot: 0,
-                                r#gen,
                                 channelz_socket,
-                                route: ConnectionRoute::Resolved(Arc::downgrade(sticky)),
+                                route: ConnectionRoute::Resolved {
+                                    entry: Arc::downgrade(sticky),
+                                    generation: r#gen,
+                                },
                             });
                         }
                         continue;
@@ -1144,10 +1145,11 @@ impl ChannelInner {
                         load: AttemptLoad::None,
                         lease,
                         driver,
-                        slot: 0,
-                        r#gen: generation,
                         channelz_socket,
-                        route: ConnectionRoute::Resolved(Arc::downgrade(sticky)),
+                        route: ConnectionRoute::Resolved {
+                            entry: Arc::downgrade(sticky),
+                            generation,
+                        },
                     });
                 }
                 Err(status) => {
@@ -1248,16 +1250,17 @@ impl ChannelInner {
                 if let Ok(ready) = handle.ready().await {
                     if reuse_health_ok(self, picker, &entry, &addr, &ready, &driver, health).await {
                         // OOB reports are advisory and never gate reuse.
-                        spawn_oob_watch(self, &mut selection, &ready, &driver);
+                        spawn_oob_watch(self, &mut selection, &ready, &driver, r#gen);
                         return Ok(LiveConn {
                             send: ready,
                             load: AttemptLoad::selected(selection),
                             lease,
                             driver,
-                            slot: 0,
-                            r#gen,
                             channelz_socket,
-                            route: ConnectionRoute::Resolved(Arc::downgrade(&entry)),
+                            route: ConnectionRoute::Resolved {
+                                entry: Arc::downgrade(&entry),
+                                generation: r#gen,
+                            },
                         });
                     }
                     continue;
@@ -1313,16 +1316,17 @@ impl ChannelInner {
                         continue;
                     }
                     // OOB reports are advisory and never gate dials.
-                    spawn_oob_watch(self, &mut selection, &send, &driver);
+                    spawn_oob_watch(self, &mut selection, &send, &driver, generation);
                     return Ok(LiveConn {
                         send,
                         load: AttemptLoad::selected(selection),
                         lease,
                         driver,
-                        slot: 0,
-                        r#gen: generation,
                         channelz_socket,
-                        route: ConnectionRoute::Resolved(Arc::downgrade(&entry)),
+                        route: ConnectionRoute::Resolved {
+                            entry: Arc::downgrade(&entry),
+                            generation,
+                        },
                     });
                 }
                 Err(status) => {
@@ -1477,22 +1481,22 @@ impl ChannelInner {
     /// A GOAWAY can race a successful ready check. Retire only the
     /// connection used by that attempt, even if a new picker or route
     /// has connected to the same address with the same generation.
-    pub(crate) async fn discard_conn(
-        &self,
-        slot: usize,
-        r#gen: u64,
-        resolved: Option<&Weak<Mutex<ConnSlot>>>,
-    ) {
-        let old = if let Endpoint::Balanced(state) = &self.endpoint {
-            state.discard(slot, r#gen).await
-        } else if let Some(slot) = resolved {
-            let Some(entry) = slot.upgrade() else {
-                return;
-            };
-            discard_slot(&entry, r#gen).await
-        } else {
-            let Ok(entry) = self.slot(slot) else { return };
-            discard_slot(entry, r#gen).await
+    pub(crate) async fn discard_conn(&self, route: &ConnectionRoute) {
+        let old = match route {
+            ConnectionRoute::Direct { index, generation } => {
+                let Ok(slot) = self.slot(*index) else { return };
+                discard_slot(slot, *generation).await
+            }
+            ConnectionRoute::Resolved { entry, generation } => {
+                let Some(slot) = entry.upgrade() else { return };
+                discard_slot(&slot, *generation).await
+            }
+            ConnectionRoute::Balanced { route, generation } => {
+                let Endpoint::Balanced(state) = &self.endpoint else {
+                    return;
+                };
+                state.discard(route, *generation).await
+            }
         };
         self.retire(old);
     }
@@ -1735,10 +1739,11 @@ fn drive_direct_redial<'a>(
                     load,
                     lease,
                     driver,
-                    slot: slot_index,
-                    r#gen: generation,
                     channelz_socket,
-                    route: ConnectionRoute::Slot,
+                    route: ConnectionRoute::Direct {
+                        index: slot_index,
+                        generation,
+                    },
                 })
             }
             Err(status) => {
@@ -2299,6 +2304,7 @@ impl HealthWatch {
 /// address unhealthy. The loop ends silently when the
 /// subconnection's stop channel fires (drain, discard, shutdown).
 struct OobWatch {
+    generation: u64,
     send: backend::SendRequest,
     authority: Authority,
     https: bool,
@@ -2309,7 +2315,7 @@ struct OobWatch {
 
 /// How one OOB call ended.
 enum OobEnd {
-    /// Backend has no OOB service: release the pump slot, stop.
+    /// Backend has no OOB service on this transport.
     Disabled,
     /// Subchannel drained or shut down: release the slot, stop.
     Stopped,
@@ -2330,7 +2336,15 @@ impl OobWatch {
     }
 
     async fn pump(&mut self, slot: &crate::lb::OobLease) {
-        while let OobEnd::Retry = self.once(slot).await {
+        loop {
+            match self.once(slot).await {
+                OobEnd::Stopped => return,
+                OobEnd::Disabled => {
+                    slot.disable(self.generation);
+                    return;
+                }
+                OobEnd::Retry => {}
+            }
             let delay = transient_backoff(self.backoff_rounds);
             self.backoff_rounds = self.backoff_rounds.saturating_add(1);
             tokio::time::sleep(delay).await;
@@ -2395,10 +2409,14 @@ fn spawn_oob_watch(
     selection: &mut Selection,
     send: &backend::SendRequest,
     driver: &Option<watch::Sender<bool>>,
+    generation: u64,
 ) {
     let Some((period, slot)) = selection.reports.take_oob() else {
         return;
     };
+    if slot.disabled(generation) {
+        return;
+    }
     let Some(stop) = driver.as_ref().map(watch::Sender::subscribe) else {
         return;
     };
@@ -2418,6 +2436,7 @@ fn spawn_oob_watch(
         Err(_) => return,
     };
     let pump = OobWatch {
+        generation,
         send: send.clone(),
         authority: inner.authority.clone(),
         https: inner.tls.is_some(),
@@ -3150,20 +3169,19 @@ mod tests {
             .refresh(&[ResolvedAddress::Tcp(addr)], Duration::from_secs(5))
             .await;
         let current = acquire().await.expect("reconnected");
-        assert_eq!(old.r#gen, current.r#gen);
+        use super::ConnectionRoute::Resolved;
+        assert!(matches!(
+            (&old.route, &current.route),
+            (Resolved { entry: a, generation: x }, Resolved { entry: b, generation: y })
+                if x == y && !a.ptr_eq(b)
+        ));
         let driver = current.driver.as_ref().expect("current driver");
         assert!(!driver.same_channel(old.driver.as_ref().expect("original driver")));
 
-        channel
-            .inner
-            .discard_conn(old.slot, old.r#gen, old.route.resolved())
-            .await;
+        channel.inner.discard_conn(&old.route).await;
         let reused = acquire().await.expect("reuse");
         assert!(driver.same_channel(reused.driver.as_ref().expect("reused driver")));
-        channel
-            .inner
-            .discard_conn(current.slot, current.r#gen, current.route.resolved())
-            .await;
+        channel.inner.discard_conn(&current.route).await;
         let next = acquire().await.expect("redial");
         assert!(!driver.same_channel(next.driver.as_ref().expect("new driver")));
     }
@@ -3478,17 +3496,20 @@ mod tests {
         let busy = crate::keepalive::Busy::new();
         let _lease = crate::keepalive::Busy::start(&busy);
         let (driver, mut stop) = tokio::sync::watch::channel(false);
-        let generation = {
+        let route = {
             let mut slot = slot.lock().await;
             slot.stop = Some(driver.clone());
             slot.busy = Some(busy);
-            slot.r#gen
+            super::ConnectionRoute::Direct {
+                index: 0,
+                generation: slot.r#gen,
+            }
         };
 
-        inner.discard_conn(0, generation, None).await;
+        inner.discard_conn(&route).await;
         let (next, next_stop) = tokio::sync::watch::channel(false);
         slot.lock().await.stop = Some(next);
-        inner.discard_conn(0, generation, None).await;
+        inner.discard_conn(&route).await;
         assert!(
             tokio::time::timeout(grace / 2, stop.changed())
                 .await

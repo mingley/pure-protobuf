@@ -1742,15 +1742,14 @@ impl super::Channel {
                             return Err(status);
                         }
                     };
-                    let (slot, r#gen, lease, driver, route, live_socket) = (
-                        live.slot,
-                        live.r#gen,
-                        live.lease,
-                        live.driver,
-                        live.route,
-                        live.channelz_socket,
-                    );
-                    let mut load = live.load;
+                    let pool::LiveConn {
+                        send,
+                        mut load,
+                        lease,
+                        driver,
+                        route,
+                        channelz_socket: live_socket,
+                    } = live;
                     let byte_permit = match channel.local.byte_budget.acquire(replay.total_len()) {
                         Ok(p) => p,
                         Err(status) => {
@@ -1776,7 +1775,7 @@ impl super::Channel {
                     let routing = channel.local.for_attempt(route.balanced());
                     let mut response_committed = false;
                     let result = run_server_stream_frame(
-                        live.send,
+                        send,
                         &routing,
                         path,
                         &md,
@@ -1856,10 +1855,7 @@ impl super::Channel {
                             // The peer proved non-processing; replay the retained frame.
                             retried = true;
                             channel.local.retry_stats.record_transparent_retry();
-                            channel
-                                .inner
-                                .discard_conn(slot, r#gen, route.resolved())
-                                .await;
+                            channel.inner.discard_conn(&route).await;
                             attempt_idx += 1;
                         }
                         Err(status) => {
@@ -1894,10 +1890,7 @@ impl super::Channel {
                                     via_pushback,
                                 } => {
                                     if status.is_transport() {
-                                        channel
-                                            .inner
-                                            .discard_conn(slot, r#gen, route.resolved())
-                                            .await;
+                                        channel.inner.discard_conn(&route).await;
                                     }
                                     finish_attempt(&mut attempt_guard, &status);
                                     let slept = first_of(
@@ -1948,10 +1941,7 @@ impl super::Channel {
                                 }
                             }
                             if status.is_transport() {
-                                channel
-                                    .inner
-                                    .discard_conn(slot, r#gen, route.resolved())
-                                    .await;
+                                channel.inner.discard_conn(&route).await;
                             }
                             if cancel_rx.is_cancelled() {
                                 cancel_attempt(

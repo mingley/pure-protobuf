@@ -436,10 +436,7 @@ mod tonic_transport {
         let (response, mut send) = match opened {
             Ok(stream) => stream,
             Err(error) => {
-                channel
-                    .inner
-                    .discard_conn(live.slot, live.r#gen, live.route.resolved())
-                    .await;
+                channel.inner.discard_conn(&live.route).await;
                 return Err(status(crate::Status::from_h2_pre_headers(error)));
             }
         };
