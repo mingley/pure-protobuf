@@ -1833,7 +1833,13 @@ async fn test_mixed_bulk_slow_idle_reset_fairness() {
             .expect("bulk stream headers stalled")
             .expect("bulk stream opens")
             .into_inner();
+            // Pace both readers from the barrier, like the scheduled small
+            // calls. A fresh sleep after each decode accumulates timer and
+            // processing delays. Skip late ticks instead of draining a burst.
+            let mut reads = tokio::time::interval(Duration::from_millis(8));
+            reads.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             for (i, expected) in parts.iter().enumerate() {
+                reads.tick().await;
                 let message = tokio::time::timeout(PROBE_TIMEOUT, stream.message())
                     .await
                     .expect("bulk stream stalled")
@@ -1843,8 +1849,8 @@ async fn test_mixed_bulk_slow_idle_reset_fairness() {
                 progress.fetch_add(1, Ordering::SeqCst);
                 if i == 0 {
                     ready.wait().await;
+                    reads.reset();
                 }
-                tokio::time::sleep(Duration::from_millis(8)).await;
             }
             assert!(
                 tokio::time::timeout(PROBE_TIMEOUT, stream.message())
