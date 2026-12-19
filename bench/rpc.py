@@ -102,6 +102,8 @@ def measure(run, args, directory, client, server, cell):
 
 
 def workloads(args):
+    if args.uploads is not None:
+        return [("client_stream", args.uploads)]
     if args.replies is not None:
         return [("unary" if args.replies == 1 else "server_stream", args.replies)]
     shapes = [args.shape] if args.shape else SHAPES
@@ -137,6 +139,8 @@ def main():
     parser.add_argument("--gzip", action="store_true")
     selector = parser.add_mutually_exclusive_group()
     selector.add_argument("--shape", choices=SHAPES)
+    selector.add_argument("--uploads", type=int, choices=SHAPES["client_stream"],
+                          help="request count for one client-streaming case")
     selector.add_argument("--replies", type=int, choices=REPLIES,
                           help="server reply count (1 selects unary)")
     parser.add_argument("--direct-replies", action="store_true", help="pull server replies without a queue")
@@ -165,7 +169,7 @@ def main():
         if len(a) != len(b) or len(set(a + b)) != len(a + b) or min(a + b) < 0:
             parser.error("--cpus needs two equal-sized lists of distinct nonnegative CPUs")
     if args.first_response or args.direct_replies:
-        if args.shape not in (None, "server_stream") or args.replies == 1:
+        if args.uploads or args.shape not in (None, "server_stream") or args.replies == 1:
             parser.error("direct and first-response runs require server streaming")
         if args.allocations and args.first_response:
             parser.error("use a timing run for --first-response")

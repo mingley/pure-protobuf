@@ -11,6 +11,29 @@ MEASURE = run_path(str(Path(__file__).resolve().parents[1] / "bench/rpc.py"))["m
 
 
 class BenchmarkTables(unittest.TestCase):
+    def test_upload_selector_narrows_only_the_requested_case(self):
+        bench = run_path(str(Path(__file__).resolve().parents[1] / "bench/rpc.py"))
+        args = SimpleNamespace(uploads=None, replies=None, shape=None, direct_replies=False,
+                               first_response=False)
+        self.assertEqual(len(bench["workloads"](args)), 9)
+        for n in (8, 128):
+            args.uploads = n
+            self.assertEqual(bench["workloads"](args), [("client_stream", n)])
+
+    def test_upload_selector_rejects_response_options(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+
+        bench = run_path(str(Path(__file__).resolve().parents[1] / "bench/rpc.py"))
+        for option in (["--first-response"], ["--direct-replies"], ["--replies", "8"],
+                       ["--shape", "unary"]):
+            argv = ["rpc.py", "bench", "output", "--uploads", "8", *option]
+            with self.subTest(option=option), patch("sys.argv", argv), redirect_stderr(StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    bench["main"]()
+                self.assertEqual(error.exception.code, 2)
+
     def test_connections_must_match_the_client_invocation_exactly_once(self):
         verify = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["verify_connections"]
         base = ["taskset", "-c", "1,2", "rpc-bench", "load"]

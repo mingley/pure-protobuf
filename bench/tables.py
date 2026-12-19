@@ -275,7 +275,10 @@ def rpc(args):
     first, direct = profile[-2] == "True", profile[-1] == "True"
     shapes = run_path("bench/rpc.py")["SHAPES"]
     keys = [(s, n) for s in shapes for n in shapes[s] if not (first or direct) or s == "server_stream"]
-    if args.replies:
+    if args.uploads:
+        check(not (first or direct), "uploads cannot stream replies")
+        keys = [("client_stream", args.uploads)]
+    elif args.replies:
         check(args.replies > 1 or not (first or direct), "unary cannot stream replies")
         keys = [("unary" if args.replies == 1 else "server_stream", args.replies)]
     names = ("native", "tonic") if direct or args.current_only else ("native", "tonic", "before")
@@ -296,13 +299,18 @@ if __name__ == "__main__":
     parser.add_argument("--blocks", type=int)
     parser.add_argument("--cases", action="store_true",
                         help="show CPU ns per operation and paired speedups for each individual case")
-    parser.add_argument("--replies", type=int, choices=run_path("bench/rpc.py")["REPLIES"],
-                        help="check one RPC reply count instead of the full matrix")
+    bench = run_path("bench/rpc.py")
+    selector = parser.add_mutually_exclusive_group()
+    selector.add_argument("--uploads", type=int, choices=bench["SHAPES"]["client_stream"],
+                          help="check one client-streaming request count")
+    selector.add_argument("--replies", type=int, choices=bench["REPLIES"],
+                          help="check one RPC reply count instead of the full matrix")
     parser.add_argument("--current-only", action="store_true", help="expect both stacks without a historical build")
     parser.add_argument("--check-runs", action="store_true", help="verify RPC samples against endpoint reports")
     args = parser.parse_args()
     check(len({p.resolve() for p in args.csv}) == len(args.csv), "duplicate input")
-    check(args.suite == "rpc" or not args.replies, "--replies requires the rpc suite")
+    check(args.suite == "rpc" or not (args.replies or args.uploads),
+          "--replies and --uploads require the rpc suite")
     check(args.suite != "rpc" or not args.cases, "RPC tables already list each case")
     if args.suite == "rpc":
         rpc(args)
