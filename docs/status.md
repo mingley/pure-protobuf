@@ -68,18 +68,20 @@ See exclusions below.
 
 ### gRPC interoperability
 
-The [native endpoints](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
-passed 18 native and 28 cross-language calls on each of plaintext and TLS
-with the [pinned Go peer](../tests/interop/README.md). The Go peer has no
-compression cases. Those ran between the native endpoints. The separate
+The [native endpoints](https://github.com/mingley/pure-protobuf/commit/41c2c2a19764dc5e10869b199115161df9f9e970)
+passed 18 native and 28 cross-language cases on each of plaintext and TLS
+with the [pinned Go peer](../tests/interop/README.md). Eight compression
+cases were unsupported with Go in each matrix. Compression ran between
+the native endpoints. The separate
 [retry check](../tests/interop/README.md#retry-replay-and-throttling)
 completed seven calls in nine attempts with each client on Go 1.25.3.
 
 The [Tonic 0.14.6 matrix](../scripts/grpc-interop-tonic.sh) passed 54 cases
-over plaintext using both Prost and pbrs messages. It excludes per-message
-compression checks and midstream cancellation initiated by a Tonic client.
-The final repeat used debug native endpoints against the same pinned Go
-and release Tonic peers. It measured compatibility only.
+over plaintext with Prost and pbrs messages. The 18 unsupported cases cover
+per-message compression and midstream cancellation initiated by a Tonic
+client. [All 180 outcomes](evidence/upload-20261219/interop.csv) use debug
+native endpoints against the pinned Go and release Tonic peers. These
+runs measured compatibility only.
 
 ### Slow readers
 
