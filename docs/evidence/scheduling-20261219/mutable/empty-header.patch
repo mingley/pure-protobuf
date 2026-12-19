@@ -1,0 +1,68 @@
+diff --git a/src/runtime/layout.rs b/src/runtime/layout.rs
+index 1cbfa1ca..d2ad0f47 100644
+--- a/src/runtime/layout.rs
++++ b/src/runtime/layout.rs
+@@ -978,6 +978,11 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
+     reason = "FieldKind::Bytes points at Vec headers that must stay put across storage growth"
+ )]
+ pub(crate) fn retain_bytes(storage: &RefCell<Vec<Box<Vec<u8>>>>, bytes: Vec<u8>) -> *const Vec<u8> {
++    // Empty collection values use the same immutable header as decoded
++    // defaults. Drop any capacity supplied by the caller immediately.
++    if bytes.is_empty() {
++        return &EMPTY_BYTES;
++    }
+     let mut strings = storage.borrow_mut();
+     strings.push(Box::new(bytes));
+     strings.last().expect("bytes were just inserted").as_ref()
+@@ -989,6 +994,9 @@ pub(crate) fn retain_bytes(storage: &RefCell<Vec<Box<Vec<u8>>>>, bytes: Vec<u8>)
+ )]
+ pub(crate) fn release_bytes(storage: &RefCell<Vec<Box<Vec<u8>>>>, kind: FieldKind) {
+     if let FieldKind::Bytes(ptr) = kind {
++        if std::ptr::eq(ptr, &EMPTY_BYTES) {
++            return;
++        }
+         let mut strings = storage.borrow_mut();
+         if let Some(index) = strings
+             .iter()
+diff --git a/src/runtime/layout/tests.rs b/src/runtime/layout/tests.rs
+index de1088d2..19d8f2f7 100644
+--- a/src/runtime/layout/tests.rs
++++ b/src/runtime/layout/tests.rs
+@@ -459,6 +459,20 @@ fn mixed_scalar_and_static_empty_runs_deep_copy_each_nonempty_slot() {
+     }
+ }
+
++#[test]
++fn empty_collection_values_do_not_retain_headers_or_spare_capacity() {
++    let storage = RefCell::new(Vec::new());
++    let empty = retain_bytes(&storage, Vec::with_capacity(1024));
++    assert!(std::ptr::eq(empty, &EMPTY_BYTES));
++    assert_eq!(storage.borrow().capacity(), 0);
++
++    let other = retain_bytes(&storage, vec![0xff]);
++    release_bytes(&storage, FieldKind::Bytes(empty));
++    assert_eq!(storage.borrow().len(), 1);
++    release_bytes(&storage, FieldKind::Bytes(other));
++    assert!(storage.borrow().is_empty());
++}
++
+ #[test]
+ fn compact_clone_survives_fusion_and_individual_replacement() {
+     use crate::runtime::{kernel_repeated_get, kernel_repeated_set};
+@@ -493,14 +507,14 @@ fn compact_clone_survives_fusion_and_individual_replacement() {
+     assert!(Rc::ptr_eq(&array.owner().unwrap(), &parent.storage()));
+     // SAFETY: parent owns the array. No view spans either write.
+     unsafe {
+-        for value in ["one", "two"] {
++        for value in ["", "one", "two", "", "", "three"] {
+             kernel_repeated_set(copy, 128, ProtoString::from(value), None);
+             let get = |i| kernel_repeated_get::<ProtoString>(copy, i, None).unwrap();
+             assert_eq!(get(128).as_bytes(), value.as_bytes());
+             assert_eq!(get(129).as_bytes(), b"same");
++            assert_eq!(array.strs.borrow().len(), usize::from(!value.is_empty()));
+         }
+     }
+-    assert_eq!(array.strs.borrow().len(), 1);
+ }
+
+ #[test]

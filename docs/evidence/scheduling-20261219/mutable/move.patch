@@ -1,0 +1,72 @@
+diff --git a/src/string.rs b/src/string.rs
+index 8187e2b9..0608ad27 100644
+--- a/src/string.rs
++++ b/src/string.rs
+@@ -414,14 +414,10 @@ impl ProtoBytes {
+         self.0.clone()
+     }
+
+-    /// Owned copy of the contents. The escape hatch when a value must not
+-    /// retain a shared buffer (PK-09 `detach`).
++    /// Detach into independent storage, reusing a unique allocation when
++    /// possible. Trim spare capacity so a small slice can release its backing.
+     pub fn into_vec(self) -> Vec<u8> {
+-        // An external Bytes owner can panic in Drop. Keep the copy local
+-        // until the owner has retired so unwinding releases it too.
+-        let copy = self.0.to_vec();
+-        drop(self);
+-        copy
++        Vec::from(self.0).into_boxed_slice().into_vec()
+     }
+
+     pub fn is_empty(&self) -> bool {
+diff --git a/tests/repeated_storage.rs b/tests/repeated_storage.rs
+index 0e0022c7..d88c0c3e 100644
+--- a/tests/repeated_storage.rs
++++ b/tests/repeated_storage.rs
+@@ -87,6 +87,45 @@ fn measure_storage<R>(action: impl FnOnce() -> R) -> (R, usize, usize) {
+     (result, calls, bytes)
+ }
+
++#[test]
++fn owned_bytes_transfer_exact_storage_without_allocating() {
++    for size in [0, 1, 8, 128, 65_536] {
++        let source = vec![0x42; size];
++        let expected = source.as_ptr();
++        let owned = pbrs::ProtoBytes::from(source);
++        let (result, calls) = measure(|| black_box(owned).into_vec());
++        assert_eq!(calls, 0, "size {size}");
++        assert_eq!(result.len(), size);
++        if size != 0 {
++            assert_eq!(result.as_ptr(), expected);
++        }
++        assert!(result.iter().all(|byte| *byte == 0x42));
++    }
++}
++
++#[test]
++fn owned_bytes_drop_spare_capacity_and_detach_shared_storage() {
++    let mut large = Vec::with_capacity(1 << 20);
++    large.extend_from_slice(b"abcdef");
++    let bytes = pbrs::ProtoBytes::from(large).into_vec();
++    assert_eq!(bytes, b"abcdef");
++    assert_eq!(bytes.capacity(), bytes.len());
++
++    for keep_alias in [false, true] {
++        let mut storage = vec![0; 1 << 20];
++        storage[555..558].copy_from_slice(b"abc");
++        let slice = bytes::Bytes::from(storage).slice(555..558);
++        let alias = keep_alias.then(|| slice.clone());
++        let mut owned = pbrs::ProtoBytes::from(slice).into_vec();
++        assert_eq!(owned.capacity(), 3);
++        assert_eq!(owned, b"abc");
++        owned.fill(0);
++        if let Some(alias) = alias {
++            assert_eq!(&alias[..], b"abc");
++        }
++    }
++}
++
+ #[cfg(feature = "conformance")]
+ #[test]
+ fn generated_small_payloads_avoid_backing_allocations() -> Result<(), Box<dyn std::error::Error>> {

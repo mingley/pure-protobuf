@@ -21,6 +21,10 @@ Its lowest ratio was 0.981× for a one-byte replacement in 1,024 unique
 values. See the [Miri and test record](checks.json) and the [separate
 isolated leak checks](../README.md#panicking-byte-owners).
 
+A [separate ownership comparison](transfer/) isolated the empty header
+from transfer of a unique vector. The large unique case improved, but
+small slices and long alternating edits regressed.
+
 ## Full comparison
 
 **Keep the combined layout disabled.** In [ten paired blocks](full/raw.csv.gz)
