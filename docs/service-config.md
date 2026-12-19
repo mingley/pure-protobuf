@@ -292,11 +292,15 @@ Receiving the final message alone gives no such guarantee.
 
 ## Resolver and health settings
 
-A DNS resolver selects the inner service config from an ordered TXT
-choice list. A malformed refresh keeps the previous valid policy.
-Use the [resolver options](resolver-contract.md#dns-service-config-choices)
-when DNS updates should take precedence. `Channel::service_config` installs
-a per-handle override.
+The resolver chooses the load balancer for the shared connection pool.
+To set a DNS fallback before connecting, use
+`ResolverConfig::with_dns_service_config_recovery(Some(json))`.
+A valid [DNS TXT choice](resolver-contract.md#dns-service-config-choices)
+takes precedence. A malformed refresh keeps the last valid policy.
+
+`Channel::service_config` overrides method defaults, retry settings and
+health settings on that handle and its subsequent clones. It leaves the
+pool's load balancer and existing health watches in place.
 
 - `loadBalancingConfig` takes precedence over `loadBalancingPolicy`.
   Provide a nonempty list of single-policy objects. The resolver picks the

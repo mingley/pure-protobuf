@@ -987,10 +987,14 @@ impl super::Channel {
 
     /// Attach a JSON service-config document (gRPC A6/A21/A24).
     ///
-    /// The document supplies per-method defaults (`timeout`, `waitForReady`,
-    /// message caps, `retryPolicy`/`hedgingPolicy`), channel-wide
-    /// `retryThrottling`, and `loadBalancingConfig` selection. Clones share the
-    /// parsed document and its throttling bucket.
+    /// Set per-method defaults (`timeout`, `waitForReady`, message caps,
+    /// `retryPolicy`/`hedgingPolicy`), `retryThrottling` and health settings
+    /// on this handle. Its clones share the document and retry budget.
+    ///
+    /// The connection pool keeps its load-balancing policy. On resolved
+    /// channels the resolver supplies `loadBalancingConfig`. To provide a
+    /// DNS fallback before connecting, use
+    /// [`ResolverConfig::with_dns_service_config_recovery`].
     ///
     /// Before the outbound hooks run, a request timeout takes precedence over
     /// the method timeout, which takes precedence over [`Self::timeout`].

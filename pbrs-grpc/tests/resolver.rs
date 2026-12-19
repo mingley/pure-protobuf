@@ -1386,10 +1386,17 @@ async fn a2_dns_choice_routes_real_calls() {
         .await
         .expect("matching A2 choice");
     assert_eq!(routed.authority(), "a2.invalid:443");
+    // A handle-local document leaves the shared DNS picker in charge.
+    let local = routed
+        .clone()
+        .service_config(r#"{"loadBalancingConfig":[{"pick_first":{}}]}"#)
+        .unwrap();
     let client = GreeterClient::new(routed);
-    for tag in ["A:ada", "B:ada", "A:ada", "B:ada"] {
-        unary_tag_is(&client, tag).await;
-    }
+    let local = GreeterClient::new(local);
+    unary_tag_is(&client, "A:ada").await;
+    unary_tag_is(&local, "B:ada").await;
+    unary_tag_is(&local, "A:ada").await;
+    unary_tag_is(&client, "B:ada").await;
 
     let (resolver, _) = a2_resolver(dns.clone(), &[A2_UNMATCHED]);
     let unmatched = Channel::connect_uri(A2_URI, resolver)
