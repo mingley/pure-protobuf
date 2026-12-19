@@ -77,8 +77,9 @@ mod utf8 {
         /// crate. Include every file declaring its extensions in the pool.
         /// A missing host or an invalid verified string tag is an error. All
         /// matching numbers must fall inside the host's extension ranges.
-        /// A declaration that disagrees with an earlier UTF-8 decision for
-        /// this host and tag fails before adding any of the pool's tags.
+        /// A declaration that conflicts with a compiled UTF-8 check or
+        /// an earlier registration for this host and tag fails before
+        /// adding any of the pool's tags.
         /// Missing declarations leave earlier decisions alone. The count
         /// includes verified tags already registered for this type.
         ///
@@ -102,9 +103,15 @@ mod utf8 {
             let unchecked = host.fields.values().filter_map(|field| {
                 (field.extension_utf8_policy() == Some(false)).then_some(field.number)
             });
-            let table = Self::table::<M>()?;
+            // SAFETY: AssociatedMiniTable returns the generated table after
+            // OnceLock finishes linking it. The allocation stays live and
+            // immutable. This borrow is local and only getters are stored.
+            let table =
+                unsafe { M::mini_table().0.as_ref() }.ok_or("missing extendee MiniTable")?;
             if tags.iter().any(|&n| self.unchecked.contains(table, n))
-                || unchecked.clone().any(|n| self.verified.contains(table, n))
+                || unchecked
+                    .clone()
+                    .any(|n| table.verifies_extension(n) || self.verified.contains(table, n))
             {
                 return Err("conflicting extension UTF-8 policy");
             }
@@ -134,21 +141,16 @@ mod utf8 {
             {
                 return Err("invalid extension field number");
             }
-            let table = Self::table::<M>()?;
+            let table = M::mini_table().0;
+            if table.is_null() {
+                return Err("missing extendee MiniTable");
+            }
             #[cfg(feature = "reflect")]
             if self.unchecked.contains(table, number) {
                 return Err("conflicting extension UTF-8 policy");
             }
             self.verified.insert::<M>(table, number);
             Ok(())
-        }
-
-        fn table<M: AssociatedMiniTable>() -> Result<*const MiniTable, &'static str> {
-            let table = M::mini_table().0;
-            if table.is_null() {
-                return Err("missing extendee MiniTable");
-            }
-            Ok(table)
         }
 
         /// Publish the complete registry. The first lookup freezes the policy

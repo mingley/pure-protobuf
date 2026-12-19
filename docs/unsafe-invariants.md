@@ -65,6 +65,13 @@ With [generated extension checks](upb.md#validate-strings-and-extensions),
 Each table borrows a sorted static slice of verified extension numbers for
 its own message. Build the slice from the same descriptors as the bindings.
 
+[Extension registration](../src/runtime/extension.rs) borrows the generated
+host's MiniTable to compare a pool's declarations with its compiled checks.
+The unsafe `AssociatedMiniTable` implementation must publish the aligned,
+immutable table only after linking. The generated getter uses `OnceLock`
+and keeps the allocation alive for the process. Registration rejects null,
+borrows the returned pointer only during the call and stores only getters.
+
 Field indices address `FieldKind` slots. Up to four fit inline. An
 unallocated tail represents absent fields. Growth can move slots, so
 keep pointers only to separately owned payloads. Match the
@@ -347,6 +354,9 @@ cargo miri test --locked -p pbrs --lib
 cargo miri test --locked -p pbrs --test runtime --test upb_kernel
 python3 scripts/miri-zero-defaults.py
 python3 scripts/miri-grpc-kernels.py
+PROTOC="$PWD/target/pinned-protoc-build/protoc" \
+  cargo miri test --locked --manifest-path tests/rust_out_conformance/Cargo.toml \
+  --features formats extension_policy_is_scoped
 PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   cargo miri test --locked --manifest-path rust_out_shared/Cargo.toml \
   --lib --test accessors_map_test --test accessors_repeated_test --test message_copy_merge_test
