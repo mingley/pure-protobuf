@@ -760,6 +760,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reader_turn_resumes_on_another_driver_and_can_be_canceled() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::task::Wake;
+
+        #[derive(Default)]
+        struct Driver(AtomicUsize);
+
+        impl Wake for Driver {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        // Outside a runtime, Tokio delivers the deferred wake immediately.
+        let driver = Arc::new(Driver::default());
+        let task = Waker::from(driver.clone());
+        let mut first = Context::from_waker(&task);
+        let mut next = Context::from_waker(Waker::noop());
+        let mut turn = ReaderTurn::default();
+        assert!(turn.poll(&mut first).is_ready());
+        assert!(turn.task.is_none());
+        for n in 1..=2 {
+            turn.start();
+            assert!(turn.poll(&mut first).is_pending());
+            assert_eq!(driver.0.load(Ordering::Relaxed), n);
+            assert!(turn.poll(&mut next).is_ready());
+            assert!(turn.poll(&mut next).is_ready());
+        }
+        turn.start();
+        assert!(turn.poll(&mut first).is_pending());
+        drop(turn);
+        drop(task);
+        assert_eq!(Arc::strong_count(&driver), 1);
+    }
+
+    #[test]
     fn auto_data_frame_budget_scales_with_connection_window() {
         assert_eq!(
             DataFrameBudget::Auto.resolve(None),

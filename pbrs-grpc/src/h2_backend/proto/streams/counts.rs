@@ -182,6 +182,8 @@ pub(super) struct Counts {
 
     /// connection-level budget for DATA framing overhead.
     data_frame_budget: Budget,
+    /// Zero on servers and clients with an explicit framing limit.
+    reader_threshold: usize,
     /// Conservative discarded debt, bounded by the spent portion of the budget.
     discarded_data_frame_debt: usize,
     /// Slots for one queued small response frame on each eligible stream.
@@ -232,6 +234,13 @@ impl Counts {
             max_local_error_reset_streams: config.local_max_error_reset_streams,
             num_local_error_reset_streams: 0,
             data_frame_budget: Budget::new(config.data_frame_budget),
+            // Leave about a quarter of the default budget for frames that
+            // were already in flight when the driver gives readers a turn.
+            reader_threshold: if config.default_small_data_reserve {
+                config.data_frame_budget / 4
+            } else {
+                0
+            },
             discarded_data_frame_debt: 0,
             small_data_reserve_remaining: if config.default_small_data_reserve {
                 1024
@@ -306,17 +315,18 @@ impl Counts {
         }
     }
 
-    /// A second small response can arrive before the task woken by the first
-    /// gets a turn. Yield once when the charge crosses the last quarter of
-    /// the connection budget. Continued input without reads still hits the
-    /// same limit, without a self-wake per frame.
-    pub(super) fn crossed_response_threshold(&self, payload_len: usize) -> bool {
-        let available = self.data_frame_budget.available;
-        let threshold = self.data_frame_budget.max / 4;
-        payload_len > 0
-            && payload_len < DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD
-            && available < threshold
-            && threshold - available <= DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD - payload_len
+    /// Give readers one turn on a downward crossing. The frame has already
+    /// been charged. Without reads the next frames still hit the hard limit.
+    /// The first frame on a new stream can also be charged if all reserved
+    /// slots are in use.
+    pub(super) fn record_queued_data_frame(
+        &mut self,
+        payload_len: usize,
+    ) -> Result<bool, BudgetExhausted> {
+        let before = self.data_frame_budget.available;
+        self.record_data_frame(payload_len)?;
+        Ok(before >= self.reader_threshold
+            && self.data_frame_budget.available < self.reader_threshold)
     }
 
     /// Charge a frame that produced no event using the same aggregate budget.
@@ -769,12 +779,16 @@ mod tests {
     use crate::h2_backend::frame::DEFAULT_INITIAL_WINDOW_SIZE;
 
     fn counts() -> Counts {
+        framing_counts(peer::Dyn::Server, false)
+    }
+
+    fn framing_counts(peer: peer::Dyn, reserve: bool) -> Counts {
         Counts::new(
-            peer::Dyn::Server,
+            peer,
             &Config {
                 initial_max_send_streams: 0,
                 local_max_buffer_size: 0,
-                local_next_stream_id: 2.into(),
+                local_next_stream_id: if peer.is_server() { 2.into() } else { 1.into() },
                 local_push_enabled: false,
                 extended_connect_protocol_enabled: false,
                 local_reset_duration: Duration::ZERO,
@@ -784,10 +798,38 @@ mod tests {
                 remote_max_initiated: None,
                 local_max_error_reset_streams: None,
                 data_frame_budget: DEFAULT_DATA_FRAME_BUDGET,
-                default_small_data_reserve: false,
+                default_small_data_reserve: reserve,
             },
             Arc::new(AtomicBool::new(false)),
         )
+    }
+
+    #[test]
+    fn reader_turn_only_on_a_queued_default_budget_crossing() {
+        for (peer, enabled) in [
+            (peer::Dyn::Server, false),
+            (peer::Dyn::Client, false),
+            (peer::Dyn::Client, true),
+        ] {
+            let mut c = framing_counts(peer, enabled);
+            // Exhausting the separate reserve cannot disable this check.
+            c.small_data_reserve_remaining = 0;
+            let quarter = DEFAULT_DATA_FRAME_BUDGET / 4;
+            c.data_frame_budget.available = quarter + 1;
+            assert!(!c.record_queued_data_frame(255).unwrap());
+            assert_eq!(c.record_queued_data_frame(255).unwrap(), enabled);
+            assert!(!c.record_queued_data_frame(255).unwrap());
+            assert!(!c.record_queued_data_frame(0).unwrap());
+            assert!(!c.record_queued_data_frame(258).unwrap());
+            assert_eq!(c.data_frame_budget.available, quarter);
+            c.record_discarded_data_frame(255).unwrap();
+            assert!(!c.record_queued_data_frame(255).unwrap());
+            c.release_data_frame(254);
+            assert_eq!(c.record_queued_data_frame(255).unwrap(), enabled);
+            c.data_frame_budget.available = 1;
+            assert!(c.record_queued_data_frame(254).is_err());
+            assert_eq!(c.data_frame_budget.available, 1);
+        }
     }
 
     #[test]

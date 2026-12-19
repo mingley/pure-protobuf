@@ -1216,7 +1216,6 @@ impl Inner {
         // looks it up twice around this body.
         let slot = stream.stream_ptr();
 
-        let mut yield_to_readers = false;
         self.counts.transition_at(stream, slot, |counts, stream| {
             let sz = frame.flow_controlled_len();
             let is_end_stream = frame.is_end_stream();
@@ -1250,13 +1249,11 @@ impl Inner {
             let res = match received {
                 Ok(queued) if !is_end_stream && !reserved_queued => {
                     let recorded = if queued {
-                        let result = counts.record_data_frame(payload_len);
-                        // Only default clients can have reserved response events.
-                        yield_to_readers = stream.has_reserved_small_data
-                            && counts.crossed_response_threshold(payload_len);
-                        result
+                        counts.record_queued_data_frame(payload_len)
                     } else {
-                        counts.record_discarded_data_frame(payload_len)
+                        counts
+                            .record_discarded_data_frame(payload_len)
+                            .map(|()| false)
                     };
                     recorded.map_err(|_| {
                         tracing::debug!("too many small DATA frames");
@@ -1266,29 +1263,30 @@ impl Inner {
                         )
                     })
                 }
-                Ok(_) => Ok(()),
+                Ok(_) => Ok(false),
                 Err(err) => Err(err),
             };
 
             // Any stream error after receiving a DATA frame means
             // we won't give the data to the user, and so they can't
             // release the capacity. We do it automatically.
-            if let Err(Error::Reset(..)) = res {
+            if let Err(err @ Error::Reset(..)) = res {
                 let _ = actions.recv.release_connection_capacity(sz as WindowSize);
                 let mut send_buffer = send_buffer.inner.lock().unwrap();
-                actions.reset_on_recv_stream_err(
-                    &mut *send_buffer,
-                    stream,
-                    counts,
-                    res,
-                    reset_pending,
-                    discarded,
-                )
+                actions
+                    .reset_on_recv_stream_err(
+                        &mut *send_buffer,
+                        stream,
+                        counts,
+                        Err(err),
+                        reset_pending,
+                        discarded,
+                    )
+                    .map(|()| false)
             } else {
                 res
             }
-        })?;
-        Ok(yield_to_readers)
+        })
     }
 
     fn recv_reset<B>(
