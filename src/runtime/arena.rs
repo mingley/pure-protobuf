@@ -224,13 +224,13 @@ impl Drop for Arena {
                 // exclusivity. Never cache a still-observable arena.
                 drop(link.take());
             }
+            // Retire transferred roots and their private weak links before
+            // checking whether anyone can still observe the empty arena.
+            drop(owner.overflow.borrow_mut().take());
         }
         let Some(spare) = Rc::get_mut(&mut owner) else {
             return;
         };
-        if spare.overflow.get_mut().is_some() {
-            return;
-        }
         // Replacing each cell drops its contents in place. Taking the old
         // values would first move both arena payloads onto the stack.
         spare.message = OnceCell::new();
