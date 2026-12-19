@@ -41,7 +41,9 @@ Only close a comparison when the public path passes its controls.
 
 - Resolve the Google-generated testee's [UTF-8 extension difference](upb.md)
   with two distinct extendees and the official conformance runner.
-- Qualify request replay and retry throttling against [official peers](../tests/interop/README.md).
+- [Check replay and throttling against grpc-go](../tests/interop/README.md#retry-replay-and-throttling)
+  on each client. Extend the plaintext upload test to concurrent outages,
+  TLS and cancellation during backoff.
 - Reproduce the [paused-reader timeouts](resource-budgets.md#http2-resource-checks)
   on a dedicated host. Measure scheduler delays and HTTP/2 window updates
   with the same 300 ms deadline.
