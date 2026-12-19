@@ -1334,7 +1334,8 @@
     "pbrs-grpc/src/h2_backend/proto/streams/send.rs",
     "pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs",
     "docs/evidence/scheduling-20261219/",
-    "docs/gap-audit.md"
+    "docs/gap-audit.md",
+    "docs/status.md"
    ],
    "deliverable": "Wake connection drivers after stream and connection handles retire.",
    "accept": [
@@ -1580,7 +1581,9 @@
     "tests/rust_out_conformance/",
     "tests/interop/",
     "docs/evidence/scheduling-20261219/",
-    "docs/gap-audit.md"
+    "docs/gap-audit.md",
+    "docs/upb.md",
+    "docs/status.md"
    ],
    "deliverable": "Check schema identity before binding verified string extensions.",
    "accept": [
@@ -1596,9 +1599,13 @@
    "relates": [
     "UK-12c"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / extensions",
-   "evidence": []
+   "evidence": [
+    "6b0548da · cargo test --locked -p pbrs --lib --no-default-features --features codegen passed 289 tests. The hosts.py control used protoc 35.1 and a new target directory for each build. Duplicate and missing hosts now reject before any rewrite. Recursive relocated bindings prepare twice unchanged. This cannot distinguish a single stale host with the same symbol.",
+    "cb9ef76f · bash scripts/conformance.sh --testee PROFILE. Registered and embedded checks passed all 2,835 binary cases. The stock mode failed recommended extension 133. All three binary modes still fail full coverage. Native and rust-out-formats passed 6,540 cases three times.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "CL-09s",

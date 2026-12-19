@@ -148,8 +148,11 @@ pbrs::codegen::prepare_rust_out_with_extensions(&out_dir, &pool)?;
 
 The [build helper](../src/codegen/rust_out_extensions.rs) embeds the
 verified field numbers on each generated message, including nested types.
-The application needs no descriptor pool. The output directory must contain
-all the extended types that need these checks.
+The application needs no descriptor pool. Keep exactly one generated copy
+of each extended type in the output tree. [Validation](evidence/scheduling-20261219/hosts.py)
+rejects duplicate or missing hosts before writing files. Generate the
+descriptor set and Rust sources from the same inputs. A stale copy can have
+the same generated symbol.
 
 For hosts in another crate, enable `reflect` and `rust-out-extensions`.
 Prepare each host with `prepare_rust_out`. Pass the embedded descriptors
