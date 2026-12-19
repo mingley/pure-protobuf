@@ -48,7 +48,7 @@ class AccountingTests(unittest.TestCase):
     def test_load_commands_match_bodies_and_use_disjoint_cpus(self):
         cell = dict(pair=("native", "prost", "tonic", "prost"), compression="identity", tls=False,
                     shape="unary", payload_bytes=0, request_bytes=123, response_bytes=456, noise=True,
-                    server_cpus="0,1", client_cpus="2,3", warmup_rpcs=7)
+                    server_cpus="0,1", client_cpus="2,3", warmup_rpcs=7, rate=125)
         args = SimpleNamespace(binary="rpc-bench", duration=1)
         with tempfile.TemporaryDirectory() as tmp, patch.object(
                 SMOKE.subprocess, "Popen", side_effect=RuntimeError("skip launch")):
@@ -57,6 +57,8 @@ class AccountingTests(unittest.TestCase):
             command = report["commands"][role]
             self.assertEqual(command[:3], ["taskset", "-c", cell[role + "_cpus"]])
             self.assertEqual(command.count("--warmup-rpcs=7"), int(role == "client"))
+            self.assertEqual(command.count("--distribution=constant"), int(role == "client"))
+            self.assertEqual(command.count("--rate=125"), int(role == "client"))
             for flag in ("--req-bytes=123", "--resp-bytes=456", "--payload-pattern=noise",
                          f"--payload-seed={SMOKE.NOISE_SEED}"):
                 self.assertEqual(command.count(flag), 1)

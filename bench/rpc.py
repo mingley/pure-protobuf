@@ -9,6 +9,7 @@ from statistics import median
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
+REPLIES = (1, 2, 4, 8, 64, 128)
 SHAPES = {
     "unary": (1,),
     "server_stream": (2, 4, 8, 128),
@@ -53,15 +54,15 @@ def measure(run, args, directory, client, server, cell):
         metrics = report["metrics"]
         latency = latency_sample(metrics, "e2e", count)
         if args.copy_client:
-            counts = metrics.get("client_frame_counts", {})
+            frames = metrics.get("client_frame_counts", {})
             fields = ("carry_calls", "carry_bytes", "chunk_slices", "chunk_slice_bytes")
-            if (counts.get("scope") != "process_including_warmup"
+            if (frames.get("scope") != "process_including_warmup"
                     or metrics.get("warmup_successful_rpcs", 0)
-                    or any(type(counts.get(k)) is not int or counts[k] < 0 for k in fields)):
+                    or any(type(frames.get(k)) is not int or frames[k] < 0 for k in fields)):
                 raise ValueError(f"{path}: expected copy-counts client without warmup")
             if cell["first_response"]:
                 latency_sample(metrics, "first_response", count)
-            return dict(calls=count, **{k: counts[k] for k in fields})
+            return dict(calls=count, **{k: frames[k] for k in fields})
         if "client_frame_counts" in metrics:
             raise ValueError("use an uninstrumented client for timing")
         result = dict(rpc_s=metrics["throughput_qps"], p50_ns=latency["p50_nanos"],
@@ -102,7 +103,8 @@ def main():
                           help="hold one native copy-counts client fixed and record reassembly instead of time")
     parser.add_argument("--native-codec", default="prost", choices=["prost", "pbrs"])
     parser.add_argument("--tonic-codec", default="prost", choices=["prost", "pbrs"])
-    parser.add_argument("--calls", type=int, help="calls per timing block")
+    parser.add_argument("--calls", type=int, help="calls per block")
+    parser.add_argument("--rate", type=int, help="constant offers per second for a fixed-count timing run")
     parser.add_argument("--blocks", type=int)
     parser.add_argument("--warmup-rpcs", type=int, default=0,
                         help="untimed calls before each sample, included in endpoint CPU")
@@ -117,13 +119,16 @@ def main():
     parser.add_argument("--gzip", action="store_true")
     selector = parser.add_mutually_exclusive_group()
     selector.add_argument("--shape", choices=SHAPES)
-    selector.add_argument("--replies", type=int, choices=(1, 2, 4, 8, 64, 128),
+    selector.add_argument("--replies", type=int, choices=REPLIES,
                           help="server reply count (1 selects unary)")
     parser.add_argument("--direct-replies", action="store_true", help="pull server replies without a queue")
     parser.add_argument("--first-response", action="store_true", help="time the first decoded server reply")
     args = parser.parse_args()
     if args.calls is not None and (args.allocations or not 1 <= args.calls <= 1_000_000):
-        parser.error("--calls requires a timing run and 1 to 1,000,000 calls")
+        parser.error("--calls requires 1 to 1,000,000 calls without allocation counts")
+    if args.rate is not None and (args.rate <= 0 or args.copy_client or not args.calls
+                                  or args.calls > 60 * args.rate):
+        parser.error("--rate requires positive timing offers and --calls within the 60 s schedule")
     if args.blocks is None:
         args.blocks = 2 if args.allocations else 6
     if min(args.workers, args.blocks, args.in_flight, args.connections) < 1 or args.bytes < 0:
@@ -178,6 +183,8 @@ def main():
                                 workers=args.workers, noise=args.noise, warmup_rpcs=args.warmup_rpcs,
                                 direct_replies=args.direct_replies,
                                 first_response=args.first_response, repeat=block)
+                    if args.rate:
+                        cell["rate"] = args.rate
                     if args.cpus:
                         side = (block // 2) % 2
                         cell.update(server_cpus=args.cpus[side], client_cpus=args.cpus[1 - side])

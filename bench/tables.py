@@ -141,6 +141,10 @@ def verify_rpc(validate, path, row, n):
     want = dict(transport=cell["pair"][0], codec=row["client_codec"], distribution="closed", tls=row["tls"].lower(),
                 shape=row["shape"], stream_msgs=row["stream_messages"], max_in_flight=row["in_flight"],
                 req_bytes=row["payload_bytes"], resp_bytes=row["payload_bytes"], window_mode="default")
+    if "rate" in row:
+        rate = int(row["rate"])
+        check(rate > 0 and cell.get("rate") == rate, f"offered rate {directory}")
+        want.update(distribution="constant", rate=f"Some({rate}.0)")
     check(all(seen.get(k) == v for k, v in want.items()), f"client settings {directory}")
     if row["direct_replies"] == "True":
         check(fields.get("direct_replies") == "true", f"direct producer unavailable {directory}")
@@ -201,7 +205,7 @@ def rpc(args):
                       f"inconsistent codec for {transport}")
             config = ("payload_bytes", "workers", "in_flight", "connections", "tls", "compression",
                       "noise", "warmup_rpcs", "first_response", "direct_replies")
-            settings.add((masks, *(row.get(k) for k in config)))
+            settings.add((masks, row.get("rate"), *(row.get(k) for k in config)))
             n = int(row["calls"])
             check(n > 0 and calls.setdefault(key, n) == n, f"calls differ {key}")
             check(0 < int(row["p50_ns"]) <= int(row["p99_ns"]), f"latency {key}")
@@ -221,6 +225,9 @@ def rpc(args):
     first, direct = profile[-2] == "True", profile[-1] == "True"
     shapes = run_path("bench/rpc.py")["SHAPES"]
     keys = [(s, n) for s in shapes for n in shapes[s] if not (first or direct) or s == "server_stream"]
+    if args.replies:
+        check(args.replies > 1 or not (first or direct), "unary cannot stream replies")
+        keys = [("unary" if args.replies == 1 else "server_stream", args.replies)]
     names = ("native", "tonic") if direct or args.current_only else ("native", "tonic", "before")
     check(not direct or set(codecs.values()) == {"prost"}, "direct replies require Prost")
     complete(data, set(keys), set(product(range(len(args.csv)), range(args.blocks or 6))), set(product(names, repeat=2)))
@@ -233,13 +240,16 @@ def rpc(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=("short", "packed", "kernel", "rpc"))
+    parser.add_argument("suite", choices=("short", "packed", "shuffled", "kernel", "rpc"))
     parser.add_argument("csv", nargs="+", type=Path)
     parser.add_argument("--blocks", type=int)
+    parser.add_argument("--replies", type=int, choices=run_path("bench/rpc.py")["REPLIES"],
+                        help="check one RPC reply count instead of the full matrix")
     parser.add_argument("--current-only", action="store_true", help="expect both stacks without a historical build")
     parser.add_argument("--check-runs", action="store_true", help="verify RPC samples against endpoint reports")
     args = parser.parse_args()
     check(len({p.resolve() for p in args.csv}) == len(args.csv), "duplicate input")
+    check(args.suite == "rpc" or not args.replies, "--replies requires the rpc suite")
     if args.suite == "rpc":
         rpc(args)
     else:

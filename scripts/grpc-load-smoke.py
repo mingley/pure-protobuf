@@ -270,6 +270,8 @@ def run_cell(args, cell, directory, *, server_binary=None):
     warmup = cell.get("warmup_rpcs", 0)
     if warmup:
         client_cmd.append(f"--warmup-rpcs={warmup}")
+    if "rate" in cell:
+        client_cmd += ["--distribution=constant", f"--rate={cell['rate']}"]
     if cell.get("direct_replies"):
         server_cmd.append("--direct-replies")
     if cell.get("first_response"):
