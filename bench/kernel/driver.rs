@@ -1,3 +1,6 @@
+#[cfg(feature = "google")]
+extern crate google as protobuf;
+
 mod timing;
 use protobuf::{Parse, Serialize};
 use std::hint::black_box;
@@ -36,6 +39,7 @@ fn main() {
     let checksum: u64 = args[5].parse().unwrap();
     let source = Batch::parse(&wire).unwrap();
     for value in [&source, &source.clone()] {
+        #[cfg(not(feature = "google"))]
         assert_eq!(value.serialized_len(), expected.len());
         assert_eq!(value.serialize().unwrap(), expected);
         assert_eq!(scan(value), checksum);

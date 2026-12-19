@@ -9,7 +9,7 @@ publish = false
 [[bin]]
 name = "kernel-bench"
 path = "driver.rs"
-required-features = ["native"]
+required-features = ["bindings"]
 
 [[bin]]
 name = "records"
@@ -22,7 +22,9 @@ required-features = ["native", "records"]
 
 [features]
 default = ["native"]
-native = ["dep:protobuf"]
+native = ["dep:protobuf", "bindings"]
+google = ["dep:google", "bindings"]
+bindings = []
 count = []
 records = []
 

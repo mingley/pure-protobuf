@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 # Compare the Google-generated Rust API and C upb. Pass a git revision to
 # include an earlier Rust kernel with the same drivers and generated code.
+# Use --test instead of a revision to run only the generated consumer tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:?new absolute output directory}
 [[ $out == /* && ! -e $out ]] || { echo 'Choose a new absolute path' >&2; exit 1; }
-bash scripts/fetch-protobuf.sh
-if [[ -z ${UPB_INCLUDE:-} ]]; then
-    UPB_INCLUDE=$(cargo metadata --locked --format-version 1 --manifest-path bench/kernel/Cargo.toml --all-features |
-        python3 -c 'from pathlib import Path
-import json, sys
-p, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "protobuf")
-print(Path(p["manifest_path"]).parent / "libupb")')
+# The generated ownership tests need protoc and Rust only.
+prepare() {
+    local role=$1 root=$2 generated=$3
+    rustc --edition=2021 "$root/scripts/prepare-rust-out.rs" -o "$out/prepare-$role"
+    "$out/prepare-$role" "$generated"
+}
+if [[ ${2:-} == --test ]]; then
+    case $(protoc --version) in
+        'libprotoc 35.1'|'libprotoc 36.1') ;;
+        *) echo 'Use protoc 35.1 or 36.1' >&2; exit 1 ;;
+    esac
+else
+    [[ $(protoc --version) == 'libprotoc 35.1' ]] || { echo 'Use protoc 35.1' >&2; exit 1; }
 fi
-[[ $(protoc --version) == 'libprotoc 35.1' ]] || { echo 'Use protoc 35.1' >&2; exit 1; }
 
 mkdir -p "$out/protos"
 protoc -Ibench/kernel --rust_out="$out/protos" --rust_opt=experimental-codegen=enabled,kernel=upb batch.proto
@@ -27,15 +33,23 @@ for file in message1_proto2 message1_proto3 message2; do
 done
 protoc -Ibench/corpora/grpc-testing/protos --rust_out="$RECORDS" \
     --rust_opt=experimental-codegen=enabled,kernel=upb src/proto/grpc/testing/messages.proto
+export BATCH_RS="$out/protos/generated.rs" CARGO_TARGET_DIR="$out/target"
+if [[ ${2:-} == --test ]]; then
+    prepare current . "$out/protos"
+    exec cargo test --locked --manifest-path bench/kernel/Cargo.toml --features records --test verified
+fi
+
+bash scripts/fetch-protobuf.sh
+if [[ -z ${UPB_INCLUDE:-} ]]; then
+    UPB_INCLUDE=$(cargo metadata --locked --format-version 1 --manifest-path bench/kernel/Cargo.toml --all-features |
+        python3 -c 'from pathlib import Path
+import json, sys
+p, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "protobuf")
+print(Path(p["manifest_path"]).parent / "libupb")')
+fi
 protoc -Ibench/corpora/google-messages/protos -Ibench/corpora/grpc-testing/protos \
     --descriptor_set_out="$out/records.pb" benchmarks/message1_proto{2,3}.proto \
     benchmarks/message2.proto src/proto/grpc/testing/messages.proto
-export BATCH_RS="$out/protos/generated.rs" CARGO_TARGET_DIR="$out/target"
-# Keep the originals for Google and historical kernels. The current kernel
-# requires shorter lifetimes on the generated mutable proxy methods.
-cp -R "$out/protos" "$out/adjusted"
-rustc --edition=2021 scripts/prepare-rust-out.rs -o "$out/prepare"
-"$out/prepare" "$out/adjusted"
 {
     git rev-parse HEAD
     rustc -Vv
@@ -60,7 +74,11 @@ build() {
     local role=$1
     local root=$2
     if [[ -f "$root/src/codegen/rust_out.rs" ]]; then
-        local -x RECORDS="$out/adjusted/records" BATCH_RS="$out/adjusted/generated.rs"
+        # Each kernel must adapt the stock output with its own proxy hooks.
+        local adjusted="$out/adjusted-$role"
+        cp -R "$out/protos" "$adjusted"
+        prepare "$role" "$root" "$adjusted"
+        local -x RECORDS="$adjusted/records" BATCH_RS="$adjusted/generated.rs"
     fi
     for suffix in '' -alloc; do
         cargo build --locked --release --bins --features "records${suffix:+,count}" \
@@ -70,13 +88,17 @@ build() {
     done
 }
 build current .
-cargo build --locked --release --bin records --no-default-features --features records,google \
+cargo build --locked --release --bins --no-default-features --features records,google \
     --manifest-path bench/kernel/Cargo.toml
+cp "$CARGO_TARGET_DIR/release/kernel-bench" "$out/google"
 cp "$CARGO_TARGET_DIR/release/records" "$out/records-google"
 if [[ -n ${2:-} ]]; then
     git rev-parse --verify "$2^{commit}" >> "$out/versions.txt"
     mkdir -p "$out/baseline/bench"
     git archive "$2" Cargo.toml Cargo.lock README.md build.rs src proto vendor | tar -x -C "$out/baseline"
+    if [[ -f "$out/baseline/src/codegen/rust_out.rs" ]]; then
+        git archive "$2" scripts/prepare-rust-out.rs | tar -x -C "$out/baseline"
+    fi
     cp -R bench/kernel "$out/baseline/bench/"
     build base "$out/baseline"
 fi

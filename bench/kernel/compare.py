@@ -64,7 +64,9 @@ def record_inputs():
             for tier in ("tiny", "typical"):
                 path = fixtures / corpus / schema / f"{tier}.bin"
                 n = max(8, min(512, 32768 // path.stat().st_size))
-                for op in ("parse", "clone", "parse_read", "clone_read", "parse_eq", "clone_eq", "encode", "forward"):
+                for op in ("parse", "clone", "parse_read", "clone_read", "parse_eq",
+                           "clone_eq", "parse_tree", "clone_tree", "encode_tree",
+                           "parse_view", "clone_view", "encode", "forward"):
                     yield f"{schema}_{tier}", op, n, [schema, op, str(path), str(n)]
 
 
@@ -92,9 +94,7 @@ def orders(roles, rng):
 
 
 def measure(inputs, prefix, samples, alloc):
-    roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", "upb", "upb-fast"]
-    if prefix:
-        roles.append("google")
+    roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", "upb", "upb-fast", "google"]
     rng = random.Random(7164)
     binaries = {role: "./" + ("" if role.startswith("upb") else prefix) + role for role in roles}
     print("Median CPU ns/op", *roles, flush=True)

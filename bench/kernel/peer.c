@@ -234,7 +234,17 @@ int main(int argc, char** argv) {
   if (argc != 5 && argc != 6) return 2;
   const int records = argc == 5;
   int op = PARSE;
-  while (op <= FORWARD && strcmp(names[op], argv[records ? 2 : 1])) ++op;
+  const char* name = argv[records ? 2 : 1];
+  // C upb materializes its tree at parse time. The paired controls for
+  // immutable and mutable access perform the same operation here.
+  if (records) {
+    if (!strcmp(name, "parse_tree")) name = "parse";
+    if (!strcmp(name, "clone_tree")) name = "clone";
+    if (!strcmp(name, "encode_tree")) name = "encode";
+    if (!strcmp(name, "parse_view")) name = "parse_eq";
+    if (!strcmp(name, "clone_view")) name = "clone_eq";
+  }
+  while (op <= FORWARD && strcmp(names[op], name)) ++op;
   if (op > FORWARD || (records && op >= SCAN && op <= CLONE_SCAN)) return 2;
   size_t n = strtoull(argv[4], NULL, 10);
   upb_Arena* owner = upb_Arena_New();

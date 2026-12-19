@@ -32,23 +32,37 @@ fn bench<T: Parse + Clone + Serialize>(
     wire: &[u8],
     n: usize,
     equal: fn(&T, &T) -> bool,
+    take_mut: fn(&mut T),
     read: fn(&T) -> &[u8],
     has_maps: bool,
 ) {
     let parse = || T::parse(black_box(wire)).unwrap();
-    let source = parse();
-    for value in [&source, &source.clone()] {
-        let encoded = value.serialize().unwrap();
-        if has_maps {
-            // C upb can reorder the ORCA maps. Require the same keys, values
-            // and output length even when the byte order differs.
-            assert_eq!(encoded.len(), wire.len());
-            assert!(equal(&source, &T::parse(&encoded).unwrap()));
-        } else {
-            assert_eq!(encoded, wire);
+    let mutable = |mut value: T| {
+        take_mut(&mut value);
+        value
+    };
+    // Check both read-only forwarding and encoding after mutable access.
+    // Each timed operation starts with fresh, unvisited input below.
+    {
+        let fresh = parse();
+        let tree = mutable(parse());
+        for value in [&fresh, &fresh.clone(), &tree, &mutable(tree.clone())] {
+            let encoded = value.serialize().unwrap();
+            if has_maps {
+                // ORCA maps can change key order when re-encoded.
+                assert_eq!(encoded.len(), wire.len());
+                assert!(equal(&tree, &T::parse(&encoded).unwrap()));
+            } else {
+                assert_eq!(encoded, wire);
+            }
+            assert_eq!(read(value), read(&tree));
         }
     }
-    let source = parse();
+    let source = match op {
+        "parse_eq" | "clone_eq" | "clone_tree" | "encode_tree" => mutable(parse()),
+        _ => parse(),
+    };
+    let copy = || black_box(&source).clone();
     let checksum = |message: &T| {
         let bytes = read(message);
         bytes.len() as u64 + bytes.iter().map(|&b| u64::from(b)).sum::<u64>()
@@ -58,21 +72,33 @@ fn bench<T: Parse + Clone + Serialize>(
             black_box(&parse());
         }),
         "clone" => measure(n, || {
-            black_box(&black_box(&source).clone());
+            black_box(&copy());
         }),
         "parse_read" => measure(n, || {
             black_box(checksum(&parse()));
         }),
         "clone_read" => measure(n, || {
-            black_box(checksum(&black_box(&source).clone()));
+            black_box(checksum(&copy()));
+        }),
+        "parse_tree" => measure(n, || {
+            black_box(&mutable(parse()));
+        }),
+        "clone_tree" => measure(n, || {
+            black_box(&mutable(copy()));
         }),
         "parse_eq" => measure(n, || {
-            assert!(equal(&parse(), black_box(&source)));
+            assert!(equal(&mutable(parse()), black_box(&source)));
         }),
         "clone_eq" => measure(n, || {
-            assert!(equal(&black_box(&source).clone(), black_box(&source)));
+            assert!(equal(&mutable(copy()), black_box(&source)));
         }),
-        "encode" => measure(n, || {
+        "parse_view" => measure(n, || {
+            assert!(equal(&parse(), black_box(&source)));
+        }),
+        "clone_view" => measure(n, || {
+            assert!(equal(&copy(), black_box(&source)));
+        }),
+        "encode" | "encode_tree" => measure(n, || {
             black_box(black_box(&source).serialize().unwrap());
         }),
         "forward" => measure(n, || {
@@ -96,9 +122,12 @@ fn main() {
                 &args[2],
                 &wire,
                 n,
-                // Compare views to include all materialization work for an
-                // equal message. Owner identity and wire caches cannot shortcut it.
                 |a, b| protobuf::message_eq(&a.as_view(), &b.as_view()),
+                // Mutable access builds the editable representation. Read-only
+                // equality may reuse verified bytes. Both are timed separately.
+                |message| {
+                    black_box(message.as_mut());
+                },
                 $read,
                 args[1] == "request",
             )
