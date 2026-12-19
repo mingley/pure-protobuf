@@ -83,25 +83,6 @@ enum Failure {
     Io(io::ErrorKind),
 }
 
-fn clear_published_headers() {
-    drop(super::header_pool::take_shared_request());
-    let _ = super::header_pool::take_stock_https();
-}
-
-fn request_parts(headers: super::frame::Headers) -> Box<(Pseudo, HeaderMap)> {
-    let mut parts = headers.into_parts();
-    // The shipping cache-hit path hands these values to the accept loop
-    // separately. Consume them now, before polling the other decoder.
-    if let Some(shared) = super::header_pool::take_shared_request() {
-        parts.1 = shared.as_ref().clone();
-    }
-    if let Some(https) = super::header_pool::take_stock_https() {
-        let request = super::server::cached_simple_post(https);
-        parts.0 = Pseudo::request(request.method().clone(), request.uri().clone(), None);
-    }
-    Box::new(parts)
-}
-
 fn normalize(frame: Frame) -> SemanticFrame {
     match frame {
         Frame::Data(data) => {
@@ -129,7 +110,7 @@ fn normalize(frame: Frame) -> SemanticFrame {
                 stream,
                 end_stream,
                 over_size,
-                parts: request_parts(*headers),
+                parts: Box::new(headers.into_parts()),
             }
         }
         Frame::PushPromise(push) => {
@@ -177,19 +158,16 @@ impl<'a> Driver<'a> {
     }
 
     fn next(&mut self) -> Event {
-        clear_published_headers();
         let mut cx = Context::from_waker(Waker::noop());
         while self.polls_left != 0 {
             self.polls_left -= 1;
             match Pin::new(&mut self.codec).poll_next(&mut cx) {
                 Poll::Pending => {}
                 Poll::Ready(None) => {
-                    clear_published_headers();
                     return Event::Eof;
                 }
                 Poll::Ready(Some(Ok(frame))) => return Event::Frame(normalize(frame)),
                 Poll::Ready(Some(Err(error))) => {
-                    clear_published_headers();
                     return Event::Error(match error {
                         Error::Reset(stream, reason, initiator) => {
                             Failure::Reset(stream, reason, initiator)
@@ -510,15 +488,7 @@ mod tests {
             }
         }
         assert_eq!(driver.next(), Event::Eof);
-        assert!(super::super::header_pool::take_shared_request().is_none());
-        assert!(super::super::header_pool::take_stock_https().is_none());
-
-        // A prior partial/error path must not lend publications to a new run.
-        super::super::header_pool::publish_shared_request(std::sync::Arc::new(HeaderMap::new()));
-        super::super::header_pool::publish_stock_https(false);
-        fuzz_h2_frames(b"");
-        assert!(super::super::header_pool::take_shared_request().is_none());
-        assert!(super::super::header_pool::take_stock_https().is_none());
+        // A second run has an independent decoder and must recover every field.
+        checked(&wire);
     }
-
 }

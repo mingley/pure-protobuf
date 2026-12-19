@@ -121,6 +121,10 @@ use crate::h2_backend::hpack::BytesStr;
 use crate::h2_backend::proto::{self, Config, Error, Prioritized};
 use crate::h2_backend::{FlowControl, PingPong, RecvStream, SendStream};
 
+use crate::h2_backend::tracing::{
+    self,
+    instrument::{Instrument, Instrumented},
+};
 use bytes::{Buf, Bytes};
 use http::{HeaderMap, Method, Request, Response};
 use std::future::Future;
@@ -129,10 +133,6 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 use std::{fmt, io};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use crate::h2_backend::tracing::{
-    self,
-    instrument::{Instrument, Instrumented},
-};
 
 /// In progress HTTP/2 connection handshake future.
 ///
@@ -422,6 +422,27 @@ where
     Builder::new().handshake(io)
 }
 
+/// The receive queue keeps the request and its header classification together.
+/// Only a request for the cached path and authority can omit the full head.
+#[derive(Debug)]
+pub(crate) enum Incoming {
+    Cached(CachedPost),
+    Parsed(Box<Request<()>>, crate::wire::headers::StockFacts),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CachedPost {
+    pub(crate) https: bool,
+    pub(crate) fields: std::sync::Arc<HeaderMap>,
+    pub(crate) facts: crate::wire::headers::StockFacts,
+}
+
+type Accepted<R, B> = (
+    Request<R>,
+    SendResponse<B>,
+    crate::wire::headers::RequestInfo,
+);
+
 // ===== impl Connection =====
 
 impl<T, B> Connection<T, B>
@@ -478,7 +499,17 @@ where
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<(Request<RecvStream>, SendResponse<B>), crate::h2_backend::Error>>>
     {
-        self.poll_accept_with(cx, RecvStream::new)
+        self.poll_accept_with(cx, RecvStream::new).map(|accepted| {
+            accepted.map(|result| {
+                result.map(|(mut request, respond, info)| {
+                    // Raw HTTP/2 consumers expect a complete owned header map.
+                    if let Some(shared) = info.shared {
+                        *request.headers_mut() = shared.as_ref().clone();
+                    }
+                    (request, respond)
+                })
+            })
+        })
     }
 
     /// Accept the next request and attach `wrap`'s body in the same map.
@@ -490,7 +521,7 @@ where
         &mut self,
         cx: &mut Context<'_>,
         wrap: impl FnOnce(FlowControl) -> R,
-    ) -> Poll<Option<Result<(Request<R>, SendResponse<B>), crate::h2_backend::Error>>> {
+    ) -> Poll<Option<Result<Accepted<R, B>, crate::h2_backend::Error>>> {
         // Always try to advance the internal state. Getting Pending also is
         // needed to allow this function to return Pending.
         if self.poll_closed(cx)?.is_ready() {
@@ -499,16 +530,26 @@ where
             return Poll::Ready(None);
         }
 
-        if let Some(inner) = self.connection.next_incoming() {
-            tracing::trace!("received incoming");
-            // `map` moves the head once. `into_parts` then `from_parts`
-            // copied that head through two temporaries.
-            let request = inner
-                .take_request()
-                .map(|()| wrap(FlowControl::new(inner.clone_to_opaque())));
+        if let Some((inner, head)) = self.connection.next_incoming() {
+            let (request, info) = match head {
+                Incoming::Cached(post) => (
+                    cached_simple_post(post.https),
+                    crate::wire::headers::RequestInfo {
+                        facts: post.facts,
+                        shared: Some(post.fields),
+                    },
+                ),
+                Incoming::Parsed(request, facts) => (
+                    *request,
+                    crate::wire::headers::RequestInfo {
+                        facts,
+                        shared: None,
+                    },
+                ),
+            };
+            let request = request.map(|()| wrap(FlowControl::new(inner.clone_to_opaque())));
             let respond = SendResponse { inner: Some(inner) };
-
-            return Poll::Ready(Some(Ok((request, respond))));
+            return Poll::Ready(Some(Ok((request, respond, info))));
         }
 
         Poll::Pending
@@ -1808,30 +1849,13 @@ fn simple_post_request(pseudo: &Pseudo, fields: HeaderMap) -> Result<Request<()>
     // Same static `Uri::default()` as the client stamp. Nothing to free.
     let _default_uri = std::mem::ManuallyDrop::new(std::mem::replace(request.uri_mut(), uri));
     *request.version_mut() = http::Version::HTTP_2;
-    // A stock request carries its headers in the shared map. `fields` is the
-    // empty map `Request::new` already installed, so swapping them is a copy.
+    // Request::new already has an unallocated empty map.
     if fields.capacity() == 0 {
         let _empty = std::mem::ManuallyDrop::new(fields);
     } else {
         crate::h2_backend::header_pool::replace_map(request.headers_mut(), fields);
     }
     Ok(request)
-}
-
-/// `Some(https)` when this is a cache-hit POST with an empty header map.
-///
-/// The request itself is built later, in the accept slot, so the 224-byte
-/// value is not copied into the receive queue.
-pub(crate) fn stock_post_https(pseudo: &Pseudo, fields: &HeaderMap) -> Option<bool> {
-    if fields.capacity() != 0 || pseudo.protocol.is_some() || pseudo.status.is_some() {
-        return None;
-    }
-    stock_https_of(
-        pseudo.method.as_ref(),
-        pseudo.scheme.as_ref(),
-        pseudo.authority.as_ref(),
-        pseudo.path.as_ref(),
-    )
 }
 
 /// Scheme of a saved stock POST, before its pseudo-headers are cloned.
@@ -1883,27 +1907,6 @@ pub(crate) fn copy_stock_ok_response() -> http::Response<()> {
     unsafe { std::ptr::read(proto) }
 }
 
-thread_local! {
-    // 0 = nothing popped, 1 = stock http, 2 = stock https.
-    static POPPED_STOCK: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-}
-
-pub(crate) fn stash_popped_stock(https: Option<bool>) {
-    POPPED_STOCK.set(match https {
-        Some(false) => 1,
-        Some(true) => 2,
-        None => 0,
-    });
-}
-
-pub(crate) fn take_popped_stock() -> Option<bool> {
-    match POPPED_STOCK.replace(0) {
-        1 => Some(false),
-        2 => Some(true),
-        _ => None,
-    }
-}
-
 /// The accept poll maps this head immediately. Keeping the copy out of line
 /// wrote it into a return slot and then copied it again.
 #[inline(always)]
@@ -1919,7 +1922,7 @@ pub(crate) fn cached_simple_post(https: bool) -> Request<()> {
 #[cold]
 #[inline(never)]
 fn cached_simple_post_miss(https: bool) -> Request<()> {
-    // `stock_post_https` only returns after both caches are filled.
+    // `stock_https_of` only returns after both caches are filled.
     let (Some(authority), Some(path)) = (auth_cache::PARSED.get(), path_cache::PARSED.get()) else {
         return Request::new(());
     };
@@ -2245,6 +2248,44 @@ where
 mod cache_tests {
     #![allow(clippy::expect_used, reason = "request path cache regression")]
     use super::*;
+
+    #[test]
+    fn cached_post_uri_stays_with_the_frame() {
+        use crate::h2_backend::frame::{Head, Headers, Kind, StreamId};
+        use crate::h2_backend::hpack;
+        use bytes::BytesMut;
+
+        // The caches are shared with parallel tests. Use the selected URI.
+        cached_authority(&BytesStr::from_static("localhost")).expect("authority");
+        cached_path_and_query(&BytesStr::from_static("/echo.Echo/First")).expect("path");
+        let post = cached_simple_post(false);
+        let authority = post.uri().authority().expect("authority").as_str();
+        let path = post.uri().path_and_query().expect("path").as_str();
+        let mut raw = vec![0x83, 0x86]; // POST over HTTP
+        for (index, text) in [(1, authority), (4, path)] {
+            raw.push(index);
+            hpack::encode_int(text.len(), 7, 0, &mut raw);
+            raw.extend_from_slice(text.as_bytes());
+        }
+        raw.extend_from_slice(b"\x0f\x10\x10application/grpc\x00\x02te\x08trailers");
+        raw.extend_from_slice(b"\x0f\x2b\x02ua\x00\x14grpc-accept-encoding\x08identity");
+        let mut decoder = hpack::Decoder::new(4096);
+        let mut decode = |id: u32, block: &[u8]| {
+            let head = Head::new(Kind::Headers, 4, StreamId::from(id));
+            let (mut frame, mut payload) =
+                Headers::load(head, BytesMut::from(block)).expect("headers");
+            frame
+                .load_hpack(&mut payload, 4096, &mut decoder)
+                .expect("decoded");
+            frame
+        };
+        let expected = decode(1, &raw).into_parts();
+        let replay = decode(3, &raw);
+        let mut another = decode(5, &raw);
+        assert_eq!(another.take_cached_post().is_some(), hpack::cacheable_block(&raw));
+        assert_eq!(replay.fields(), &expected.1);
+        assert_eq!(replay.into_parts(), expected);
+    }
 
     #[test]
     fn reused_path_buffer_does_not_select_cached_method() {

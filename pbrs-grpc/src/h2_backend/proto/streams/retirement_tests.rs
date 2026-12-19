@@ -368,7 +368,7 @@ fn rejected_terminal_data_case(before_headers: bool) {
             client::Peer::convert_send_message(StreamId::from(1), request, None, false).unwrap(),
         )
         .unwrap();
-    let mut send = streams.next_incoming().unwrap();
+    let (mut send, _) = streams.next_incoming().unwrap();
     let probe = lock_probe(&streams);
     let output = Arc::new(Output::default());
     let mut codec = Codec::new(Io(output));
@@ -615,7 +615,7 @@ fn accepted_terminal_case(before_headers: bool, trailers: bool) {
             client::Peer::convert_send_message(StreamId::from(1), request, None, false).unwrap(),
         )
         .unwrap();
-    let mut send = streams.next_incoming().unwrap();
+    let (mut send, _) = streams.next_incoming().unwrap();
     let probe = lock_probe(&streams);
     let output = Arc::new(Output::default());
     let mut codec = Codec::new(Io(Arc::clone(&output)));

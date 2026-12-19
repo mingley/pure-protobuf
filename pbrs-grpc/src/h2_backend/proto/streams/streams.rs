@@ -243,18 +243,16 @@ where
             .set_target_connection_window(size, &mut me.actions.task)
     }
 
-    pub fn next_incoming(&mut self) -> Option<StreamRef<B>> {
+    pub fn next_incoming(&mut self) -> Option<(StreamRef<B>, crate::h2_backend::server::Incoming)> {
         let mut me = self.inner.lock().unwrap();
         let me = &mut *me;
         let (key, remote_reset) = me.actions.recv.next_incoming(&mut me.store)?;
         // TODO: ideally, OpaqueStreamRefs::new would do this, but we're holding
         // the lock, so it can't.
         me.refs += 1;
-        // The accept path reads this request immediately. Popping it here
-        // avoids a second stream lock for the stock POST.
+        // The stream and the decoded request leave the queue atomically.
         let mut stream = me.store.resolve(key);
-        let stock = me.actions.recv.take_stock_request(&mut stream);
-        crate::h2_backend::server::stash_popped_stock(stock);
+        let request = me.actions.recv.take_request(&mut stream);
 
         // Pending-accepted remotely-reset streams are counted.
         if remote_reset {
@@ -262,13 +260,16 @@ where
         }
 
         // The refcount was incremented through the slot `next_incoming` popped.
-        Some(StreamRef {
-            opaque: OpaqueStreamRef {
-                inner: self.inner.clone(),
-                key,
+        Some((
+            StreamRef {
+                opaque: OpaqueStreamRef {
+                    inner: self.inner.clone(),
+                    key,
+                },
+                send_buffer: self.send_buffer.clone(),
             },
-            send_buffer: self.send_buffer.clone(),
-        })
+            request,
+        ))
     }
 
     #[inline]
@@ -2406,26 +2407,6 @@ impl<B> StreamRef<B> {
             opaque,
             send_buffer: self.send_buffer.clone(),
         })
-    }
-
-    /// Called by the server after the stream is accepted. Given that clients
-    /// initialize streams by sending HEADERS, the request will always be
-    /// available.
-    ///
-    /// # Panics
-    ///
-    /// This function panics if the request isn't present.
-    /// The accept poll maps this head immediately.
-    #[inline(always)]
-    pub fn take_request(&self) -> Request<()> {
-        if let Some(https) = crate::h2_backend::server::take_popped_stock() {
-            return crate::h2_backend::server::cached_simple_post(https);
-        }
-        let mut me = self.opaque.inner.lock().unwrap();
-        let me = &mut *me;
-
-        let mut stream = me.store.resolve(self.opaque.key);
-        me.actions.recv.take_request(&mut stream)
     }
 
     /// Called by a client to see if the current stream is pending open

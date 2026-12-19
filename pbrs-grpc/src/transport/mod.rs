@@ -111,15 +111,30 @@ pub(crate) trait ClientConnection: Future<Output = Result<(), Error>> {
 }
 
 /// One accepted inbound stream: request headers plus the response handle.
-pub(crate) type Accepted = (Request<backend::RecvStream>, backend::SendResponse);
+pub(crate) type Accepted = (
+    Request<backend::RecvStream>,
+    backend::SendResponse,
+    crate::wire::headers::RequestInfo,
+);
 
 /// Server connection driver: accepts streams until the connection closes.
 pub(crate) trait ServerConnection {
     /// Poll for the next inbound stream: headers plus the response handle.
     fn poll_accept(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Accepted, Error>>>;
     #[cfg(test)]
-    fn accept(&mut self) -> impl Future<Output = Option<Result<Accepted, Error>>> {
+    async fn accept(
+        &mut self,
+    ) -> Option<Result<(Request<backend::RecvStream>, backend::SendResponse), Error>> {
         std::future::poll_fn(|cx| self.poll_accept(cx))
+            .await
+            .map(|result| {
+                result.map(|(mut request, respond, info)| {
+                    if let Some(shared) = info.shared {
+                        *request.headers_mut() = shared.as_ref().clone();
+                    }
+                    (request, respond)
+                })
+            })
     }
     /// Keepalive ping handle, if the connection still accepts pings.
     fn ping_pong(&mut self) -> Option<backend::PingPong>;

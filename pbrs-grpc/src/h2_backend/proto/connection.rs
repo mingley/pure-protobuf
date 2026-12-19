@@ -615,9 +615,11 @@ where
                 if let Some(observer) = &self.go_away.observer {
                     // Ignore an increasing last-stream ID. The stream
                     // layer rejects that frame as a protocol error below.
-                    if self.error.as_ref().is_none_or(|previous| {
-                        frame.last_stream_id() <= previous.last_stream_id()
-                    }) {
+                    if self
+                        .error
+                        .as_ref()
+                        .is_none_or(|previous| frame.last_stream_id() <= previous.last_stream_id())
+                    {
                         observer.received(frame.reason(), frame.debug_data());
                     }
                 }
@@ -672,7 +674,7 @@ where
     T: AsyncRead + AsyncWrite + Unpin,
     B: Buf,
 {
-    pub fn next_incoming(&mut self) -> Option<StreamRef<B>> {
+    pub fn next_incoming(&mut self) -> Option<(StreamRef<B>, crate::h2_backend::server::Incoming)> {
         self.inner.streams.next_incoming()
     }
 

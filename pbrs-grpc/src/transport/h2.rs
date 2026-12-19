@@ -1141,8 +1141,8 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ServerConnection for ServerConne
         }) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(None) => Poll::Ready(None),
-            Poll::Ready(Some(Ok((request, respond)))) => {
-                Poll::Ready(Some(Ok((request, SendResponse(respond)))))
+            Poll::Ready(Some(Ok((request, respond, info)))) => {
+                Poll::Ready(Some(Ok((request, SendResponse(respond), info))))
             }
             Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(Error(error)))),
         }

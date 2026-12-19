@@ -561,7 +561,7 @@ fn encode_str(val: &[u8], dst: &mut BytesMut) {
 }
 
 /// Encode an integer into the given destination buffer
-fn encode_int<B: BufMut>(
+pub(crate) fn encode_int<B: BufMut>(
     mut value: usize,   // The integer to encode
     prefix_bits: usize, // The number of bits in the prefix
     first_byte: u8,     // The base upon which to start encoding the int

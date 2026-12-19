@@ -13,4 +13,6 @@ mod test;
 pub(crate) use self::decoder::BlockKind;
 pub use self::decoder::{Decoder, DecoderError, NeedMore, SavedHeaders, cacheable_block};
 pub use self::encoder::Encoder;
+#[cfg(test)]
+pub(crate) use self::encoder::encode_int;
 pub use self::header::{BytesStr, Header};

@@ -355,10 +355,11 @@ PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   Park only the emptied allocation. Reinitialize every field before
   `assume_init` or deallocate with the original layout. Apply the same rule
   to pooled map boxes. Avoid reentering a borrowed thread-local slot.
-- Validate every required field before using a cached header shape. A frame
-  crossing workers must own its fields or carry enough information to
-  reconstruct them independently of a local pool. Attach replayed maps
-  before handing off a decoded frame.
+- Cache only complete, validated header blocks. A replay must pass the
+  current size limit and preserve content length. A cached POST carries
+  its own shared map, scheme and compression facts. Move that handle into
+  the stream's request before recycling the frame. Other consumers restore
+  the owned fields. A frame crossing workers never depends on a local pool.
 - `BytesStr::as_str` relies on immutable, UTF-8-checked input. Server HTTP
   names use `Cow<'static, str>` and own dynamic text. Bitwise copies in the
   HTTP helpers and backend require static URI or string storage and no

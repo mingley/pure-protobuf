@@ -111,6 +111,10 @@ struct HeaderBlock {
     /// this instead of walking the fields again.
     stock_facts: Option<crate::wire::headers::StockFacts>,
 
+    /// A repeated POST may share its immutable fields. The handle travels
+    /// with the frame until it is queued on its own stream.
+    cached_post: Option<crate::h2_backend::server::CachedPost>,
+
     /// Only a complete block received in one frame may use the cache.
     pristine: bool,
 
@@ -334,6 +338,7 @@ fn box_empty_headers(
         std::ptr::addr_of_mut!((*block).has_content_length).write(false);
         std::ptr::addr_of_mut!((*block).stock).write(StandardMap::None);
         std::ptr::addr_of_mut!((*block).stock_facts).write(None);
+        std::ptr::addr_of_mut!((*block).cached_post).write(None);
         std::ptr::addr_of_mut!((*block).pristine).write(true);
         let pseudo = std::ptr::addr_of_mut!((*block).pseudo);
         std::ptr::addr_of_mut!((*pseudo).method).write(None);
@@ -378,6 +383,7 @@ fn box_filled_headers(
         std::ptr::addr_of_mut!((*block).has_content_length).write(false);
         std::ptr::addr_of_mut!((*block).stock).write(stock);
         std::ptr::addr_of_mut!((*block).stock_facts).write(None);
+        std::ptr::addr_of_mut!((*block).cached_post).write(None);
         std::ptr::addr_of_mut!((*block).pristine).write(pristine);
         std::ptr::addr_of_mut!((*block).pseudo).write(pseudo);
         uninit.assume_init()
@@ -416,6 +422,7 @@ fn box_post_request(
         std::ptr::addr_of_mut!((*block).has_content_length).write(false);
         std::ptr::addr_of_mut!((*block).stock).write(stock);
         std::ptr::addr_of_mut!((*block).stock_facts).write(None);
+        std::ptr::addr_of_mut!((*block).cached_post).write(None);
         std::ptr::addr_of_mut!((*block).pristine).write(false);
         let pseudo = std::ptr::addr_of_mut!((*block).pseudo);
         std::ptr::addr_of_mut!((*pseudo).method).write(Some(Method::POST));
@@ -568,6 +575,7 @@ fn box_trailer_headers(
         std::ptr::addr_of_mut!((*block).has_content_length).write(false);
         std::ptr::addr_of_mut!((*block).stock).write(stock);
         std::ptr::addr_of_mut!((*block).stock_facts).write(None);
+        std::ptr::addr_of_mut!((*block).cached_post).write(None);
         std::ptr::addr_of_mut!((*block).pristine).write(false);
         let pseudo = std::ptr::addr_of_mut!((*block).pseudo);
         std::ptr::addr_of_mut!((*pseudo).method).write(None);
@@ -609,6 +617,7 @@ fn box_response_headers(
         std::ptr::addr_of_mut!((*block).has_content_length).write(false);
         std::ptr::addr_of_mut!((*block).stock).write(StandardMap::None);
         std::ptr::addr_of_mut!((*block).stock_facts).write(None);
+        std::ptr::addr_of_mut!((*block).cached_post).write(None);
         std::ptr::addr_of_mut!((*block).pristine).write(false);
         let pseudo = std::ptr::addr_of_mut!((*block).pseudo);
         std::ptr::addr_of_mut!((*pseudo).method).write(None);
@@ -636,6 +645,7 @@ impl Headers {
                 has_content_length: false,
                 stock: StandardMap::None,
                 stock_facts: None,
+                cached_post: None,
                 pristine: false,
                 pseudo,
             },
@@ -704,6 +714,7 @@ impl Headers {
                     StandardMap::None
                 },
                 stock_facts: None,
+                cached_post: None,
                 pristine: false,
                 pseudo: Pseudo {
                     method: Some(Method::POST),
@@ -925,6 +936,7 @@ impl Headers {
                 has_content_length: false,
                 stock,
                 stock_facts: None,
+                cached_post: None,
                 pristine: false,
                 pseudo: Pseudo::default(),
             },
@@ -1090,11 +1102,16 @@ impl Headers {
         self.header_block.stock = StandardMap::Response;
     }
 
+    pub(crate) fn take_cached_post(&mut self) -> Option<crate::h2_backend::server::CachedPost> {
+        self.header_block.cached_post.take()
+    }
+
     pub(crate) fn stock_facts(&self) -> Option<crate::wire::headers::StockFacts> {
         self.header_block.stock_facts
     }
 
-    pub fn into_parts(self) -> (Pseudo, HeaderMap) {
+    pub fn into_parts(mut self) -> (Pseudo, HeaderMap) {
+        self.header_block.restore_post();
         (self.header_block.pseudo, self.header_block.fields)
     }
 
@@ -1106,9 +1123,10 @@ impl Headers {
         reason = "move the map out of a boxed header block and free the rest without dropping empty pseudos"
     )]
     pub(crate) fn take_fields_box(this: Box<Self>) -> HeaderMap {
+        debug_assert!(this.header_block.cached_post.is_none());
         let ptr = Box::into_raw(this);
         // SAFETY: `fields` is moved to the caller. Pseudo strings are absent
-        // on this stock response or trailer, and every other field is `Copy`.
+        // on this response or trailer, and no request handle is present.
         unsafe {
             let fields = std::ptr::read(std::ptr::addr_of!((*ptr).header_block.fields));
             recycle_headers_box(ptr);
@@ -1120,10 +1138,11 @@ impl Headers {
     ///
     /// `Drop` would still walk those `None`s. The caller has checked the map.
     pub(crate) fn forget_empty_box(this: Box<Self>) {
+        debug_assert!(this.header_block.cached_post.is_none());
         debug_assert!(this.fields().is_empty() && this.fields().capacity() == 0);
         let ptr = Box::into_raw(this);
         // The map has no buffer. Pseudo strings were not installed on this
-        // stock POST, and every other field is `Copy`.
+        // stock POST. Any shared fields have already moved to the request.
         recycle_headers_box(ptr);
     }
 
@@ -1135,7 +1154,8 @@ impl Headers {
         unsafe_code,
         reason = "move two fields out of a boxed header block without copying the rest"
     )]
-    pub(crate) fn into_parts_box(this: Box<Self>) -> (Pseudo, HeaderMap) {
+    pub(crate) fn into_parts_box(mut this: Box<Self>) -> (Pseudo, HeaderMap) {
+        this.header_block.restore_post();
         const _: () = {
             assert!(!std::mem::needs_drop::<StreamId>());
             assert!(!std::mem::needs_drop::<Option<StreamDependency>>());
@@ -1147,8 +1167,8 @@ impl Headers {
         };
         let ptr = Box::into_raw(this);
         // SAFETY: `ptr` came from `Box::into_raw`. `pseudo` and `fields` are
-        // moved to the caller. Every other field has no destructor, which
-        // the asserts above lock in.
+        // moved to the caller. restore_post has consumed any shared request.
+        // The remaining fields have no destructors.
         unsafe {
             let pseudo = std::ptr::read(std::ptr::addr_of!((*ptr).header_block.pseudo));
             let fields = std::ptr::read(std::ptr::addr_of!((*ptr).header_block.fields));
@@ -1172,10 +1192,14 @@ impl Headers {
     }
 
     pub fn fields(&self) -> &HeaderMap {
-        &self.header_block.fields
+        match &self.header_block.cached_post {
+            Some(post) => &post.fields,
+            None => &self.header_block.fields,
+        }
     }
 
-    pub fn into_fields(self) -> HeaderMap {
+    pub fn into_fields(mut self) -> HeaderMap {
+        self.header_block.restore_post();
         self.header_block.fields
     }
 
@@ -1407,6 +1431,7 @@ impl PushPromise {
                 has_content_length: false,
                 stock: StandardMap::None,
                 stock_facts: None,
+                cached_post: None,
                 pristine: false,
                 pseudo,
             },
@@ -1448,7 +1473,8 @@ impl PushPromise {
     }
 
     #[cfg(any())]
-    pub fn into_fields(self) -> HeaderMap {
+    pub fn into_fields(mut self) -> HeaderMap {
+        self.header_block.restore_post();
         self.header_block.fields
     }
 
@@ -1502,6 +1528,7 @@ impl PushPromise {
                 has_content_length: false,
                 stock: StandardMap::None,
                 stock_facts: None,
+                cached_post: None,
                 pristine: true,
                 pseudo: Pseudo::default(),
             },
@@ -1518,7 +1545,9 @@ impl PushPromise {
         decoder: &mut hpack::Decoder,
     ) -> Result<(), Error> {
         self.header_block
-            .load(src, max_header_list_size, decoder, self.is_end_headers())
+            .load(src, max_header_list_size, decoder, self.is_end_headers())?;
+        self.header_block.restore_post();
+        Ok(())
     }
 
     pub fn stream_id(&self) -> StreamId {
@@ -1564,7 +1593,8 @@ impl PushPromise {
     }
 
     /// Consume `self`, returning the parts of the frame
-    pub fn into_parts(self) -> (Pseudo, HeaderMap) {
+    pub fn into_parts(mut self) -> (Pseudo, HeaderMap) {
+        self.header_block.restore_post();
         (self.header_block.pseudo, self.header_block.fields)
     }
 }
@@ -2232,6 +2262,15 @@ fn stable_standard_id(kind: StandardMap, pseudo: &Pseudo) -> Option<StableStanda
 }
 
 impl HeaderBlock {
+    /// Consumers outside the server accept path require an owned header block.
+    fn restore_post(&mut self) {
+        if let Some(post) = self.cached_post.take() {
+            let request = crate::h2_backend::server::cached_simple_post(post.https);
+            self.pseudo = Pseudo::request(Method::POST, request.uri().clone(), None);
+            self.fields = post.fields.as_ref().clone();
+        }
+    }
+
     /// A cache hit returns before HPACK runs. The miss keeps its own frame so
     /// a repeated block does not reserve the decoder.
     #[inline(never)]
@@ -2245,9 +2284,6 @@ impl HeaderBlock {
         // A complete prefix can be followed by CONTINUATION fields. Decode
         // fragmented blocks normally so cached facts never describe a prefix.
         let first = std::mem::take(&mut self.pristine);
-        if first {
-            crate::h2_backend::header_pool::clear_stock_https();
-        }
         let fresh = first && end_headers;
         if fresh {
             if let Some((kind, decoded)) = decoder
@@ -2278,16 +2314,6 @@ impl HeaderBlock {
                         self.stock = StandardMap::Trailers;
                     }
                     hpack::BlockKind::Request => {
-                        // Stock requests publish the real map separately and
-                        // leave the frame's map empty. A cache-hit POST also
-                        // leaves the pseudos empty: the accept path rebuilds
-                        // them from the process cache, so cloning them here
-                        // only to drop them is wasted.
-                        if let Some(shared) = &decoded.shared_fields {
-                            crate::h2_backend::header_pool::publish_shared_request(
-                                std::sync::Arc::clone(shared),
-                            );
-                        }
                         let https = match decoded.stock_https.get() {
                             2 => Some(false),
                             3 => Some(true),
@@ -2307,16 +2333,23 @@ impl HeaderBlock {
                                 https
                             }
                         };
-                        if let Some(https) = https {
-                            crate::h2_backend::header_pool::publish_stock_https(https);
+                        if let (Some(https), Some(fields), Some(facts)) =
+                            (https, &decoded.shared_fields, decoded.stock_facts)
+                        {
+                            self.cached_post = Some(crate::h2_backend::server::CachedPost {
+                                https,
+                                fields: std::sync::Arc::clone(fields),
+                                facts,
+                            });
                         } else {
+                            // A new authority or method needs a complete request.
+                            self.fields = decoded.fields.clone();
                             self.pseudo.method = decoded.method.clone();
                             self.pseudo.scheme = decoded.scheme.clone();
                             self.pseudo.authority = decoded.authority.clone();
                             self.pseudo.path = decoded.path.clone();
+                            self.pseudo.status = decoded.status;
                         }
-                        self.pseudo.protocol = None;
-                        self.pseudo.status = decoded.status;
                     }
                     hpack::BlockKind::Other => {
                         let saved = decoded.clone();
@@ -2399,7 +2432,9 @@ impl HeaderBlock {
         }
         if let Some(raw) = raw.filter(|_| !self.is_over_size) {
             let shared_fields = if !self.has_content_length
-                && self.pseudo.method.is_some()
+                && self.pseudo.method == Some(Method::POST)
+                && self.pseudo.status.is_none()
+                && self.pseudo.protocol.is_none()
                 && self.stock_facts.is_some_and(|facts| facts.stock)
                 && self.fields.len() == 4
             {

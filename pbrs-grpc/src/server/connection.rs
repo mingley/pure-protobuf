@@ -614,12 +614,9 @@ where
             }
             Wait::Accepted => {
                 let accepted_at = R::now();
-                let Some(Ok((request, mut respond))) = accepted_slot.take() else {
+                let Some(Ok((request, mut respond, info))) = accepted_slot.take() else {
                     break;
                 };
-                // Popped with this request, before the arm can park.
-                let precomputed = crate::wire::headers::take_accept_facts();
-                let shared_headers = crate::h2_backend::header_pool::take_shared_request();
                 // h2 can accept a request whose reset is already queued. Do
                 // not let it occupy a bounded RPC slot until a spawned task
                 // gets its turn to observe the cancellation.
@@ -645,8 +642,7 @@ where
                     continue;
                 }
                 let facts = if request.method() == http::Method::POST {
-                    precomputed
-                        .unwrap_or_else(|| crate::wire::headers::stock_facts(request.headers()))
+                    info.facts
                 } else {
                     crate::wire::headers::StockFacts::not_stock()
                 };
@@ -800,7 +796,7 @@ where
                         channelz_server,
                         channelz_socket_id,
                         facts,
-                        shared_headers,
+                        info.shared,
                     )
                 };
                 match &mut admitted {

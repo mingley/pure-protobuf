@@ -744,18 +744,11 @@ pub(crate) struct StockFacts {
     pub zstd: bool,
 }
 
-thread_local! {
-    static ACCEPT_FACTS: std::cell::Cell<Option<StockFacts>> = const { std::cell::Cell::new(None) };
-}
-
-/// `next_incoming` just popped one request. The accept loop takes it before
-/// it parks again.
-pub(crate) fn publish_accept_facts(facts: Option<StockFacts>) {
-    ACCEPT_FACTS.set(facts);
-}
-
-pub(crate) fn take_accept_facts() -> Option<StockFacts> {
-    ACCEPT_FACTS.replace(None)
+/// The facts and optional immutable header map belong to this request alone.
+#[derive(Debug)]
+pub(crate) struct RequestInfo {
+    pub(crate) facts: StockFacts,
+    pub(crate) shared: Option<std::sync::Arc<HeaderMap>>,
 }
 
 impl StockFacts {

@@ -2,6 +2,7 @@ use super::*;
 use crate::h2_backend::codec::UserError;
 use crate::h2_backend::frame::{DEFAULT_INITIAL_WINDOW_SIZE, PushPromiseHeaderError, Reason};
 use crate::h2_backend::proto;
+use crate::h2_backend::server::Incoming;
 use crate::h2_backend::tracing;
 
 use http::{HeaderMap, Request, Response};
@@ -43,9 +44,6 @@ pub(super) struct Recv {
     /// New streams to be accepted
     pending_accept: store::Queue<stream::NextAccept>,
 
-    /// Accept-encoding facts, one per `pending_accept` entry, in the same order.
-    accept_facts: std::collections::VecDeque<crate::wire::headers::StockFacts>,
-
     /// Locally reset streams that should be reaped when they expire
     pending_reset_expired: store::Queue<stream::NextResetExpire>,
 
@@ -72,12 +70,8 @@ pub(super) struct Recv {
 pub(super) enum Event {
     /// Boxed so a queued DATA event is not copied at request size.
     Headers(Box<peer::PollMessage>),
-    /// Stock POST. Authority and path are the process cache; only the scheme varies.
-    ///
-    /// Built in `take_request` so the 224-byte request is not queued.
-    StockRequest {
-        https: bool,
-    },
+    /// Both the request and its decoded metadata live on the stream.
+    Request(Incoming),
     /// HTTP 200 with the stock response header block.
     ///
     /// The map stays boxed. The response value is built when it is polled.
@@ -127,17 +121,6 @@ fn queued_header(
     stream_id: StreamId,
     known_stock: bool,
 ) -> Result<Event, Error> {
-    if peer.is_server() {
-        if let Some(https) = crate::h2_backend::header_pool::take_stock_https()
-            .or_else(|| crate::h2_backend::server::stock_post_https(pseudo, &fields))
-        {
-            // Empty stock map. `Request::new` already has the same one.
-            let _empty = std::mem::ManuallyDrop::new(fields);
-            return Ok(Event::StockRequest { https });
-        }
-        let message = peer.convert_poll_message(pseudo, fields, stream_id)?;
-        return Ok(Event::Headers(Box::new(message)));
-    }
     if known_stock && pseudo.status == Some(http::StatusCode::OK) {
         return Ok(Event::StockResponse(
             crate::h2_backend::header_pool::box_header_map(fields),
@@ -180,7 +163,6 @@ impl Recv {
             last_processed_id: StreamId::ZERO,
             max_stream_id: StreamId::MAX,
             pending_accept: store::Queue::new(),
-            accept_facts: std::collections::VecDeque::with_capacity(4),
             pending_reset_expired: store::Queue::new(),
             reset_duration: config.local_reset_duration,
             buffer: Buffer::new(),
@@ -239,7 +221,7 @@ impl Recv {
     )]
     pub fn recv_headers(
         &mut self,
-        frame: Box<frame::Headers>,
+        mut frame: Box<frame::Headers>,
         stream: &mut store::Ptr,
         counts: &mut Counts,
     ) -> Result<(), RecvHeaderBlockError<Option<frame::Headers>>> {
@@ -269,26 +251,16 @@ impl Recv {
             return Self::recv_headers_oversize(frame, stream, counts, is_initial);
         }
 
-        // A cache-hit POST published `:scheme` and left the frame's pseudos
-        // and map empty. Moving those Nones out and dropping them is the
-        // rest of this function. That frame has no content-length and is
-        // not over size, so those checks stay on the general path.
-        if counts.peer().is_server() && frame.fields().is_empty() && frame.fields().capacity() == 0
-        {
-            if let Some(https) = crate::h2_backend::header_pool::take_stock_https() {
-                let cached_facts = frame.stock_facts();
+        if counts.peer().is_server() {
+            if let Some(post) = frame.take_cached_post() {
                 frame::Headers::forget_empty_box(frame);
                 // SAFETY: `sp` is still the stream resolved above.
                 unsafe {
                     (*sp)
                         .pending_recv
-                        .push_back(&mut self.buffer, Event::StockRequest { https });
+                        .push_back(&mut self.buffer, Event::Request(Incoming::Cached(post)));
                     (*sp).notify_recv();
                 }
-                self.accept_facts.push_back(
-                    cached_facts
-                        .unwrap_or_else(|| crate::wire::headers::stock_facts(&HeaderMap::new())),
-                );
                 self.pending_accept.push_resolved(stream, sp);
                 return Ok(());
             }
@@ -418,10 +390,19 @@ impl Recv {
         }
 
         if !pseudo.is_informational() {
-            let accept_facts = counts.peer().is_server().then(|| {
-                cached_facts.unwrap_or_else(|| crate::wire::headers::stock_facts(&fields))
-            });
-            let event = queued_header(&counts.peer(), &pseudo, fields, stream_id, known_stock)?;
+            let event = if counts.peer().is_server() {
+                let facts =
+                    cached_facts.unwrap_or_else(|| crate::wire::headers::stock_facts(&fields));
+                let message = counts
+                    .peer()
+                    .convert_poll_message(&pseudo, fields, stream_id)?;
+                let peer::PollMessage::Server(request) = message else {
+                    unreachable!("request on server")
+                };
+                Event::Request(Incoming::Parsed(Box::new(request), facts))
+            } else {
+                queued_header(&counts.peer(), &pseudo, fields, stream_id, known_stock)?
+            };
 
             // The queue link and the recv wakeup share one slab lookup.
             {
@@ -435,9 +416,6 @@ impl Recv {
             if counts.peer().is_server() {
                 // Correctness: never push a stream to `pending_accept` without having the
                 // corresponding headers frame pushed to `stream.pending_recv`.
-                if let Some(facts) = accept_facts {
-                    self.accept_facts.push_back(facts);
-                }
                 self.pending_accept.push(stream);
             }
         } else {
@@ -464,38 +442,11 @@ impl Recv {
         Ok(())
     }
 
-    /// Called by the server to get the request
-    ///
-    /// # Panics
-    ///
-    /// Panics if `stream.pending_recv` has no `Event::Headers` queued.
-    ///
-    #[inline(always)]
-    /// Pop a stock POST while the caller already holds the stream lock.
-    /// Any other head stays queued for [`Self::take_request`].
-    pub fn take_stock_request(&mut self, stream: &mut store::Ptr) -> Option<bool> {
+    /// A pending accept always has its request at the head of the stream.
+    pub fn take_request(&mut self, stream: &mut store::Ptr) -> Incoming {
         match stream.pending_recv.pop_front(&mut self.buffer) {
-            Some(Event::StockRequest { https }) => Some(https),
-            Some(event) => {
-                stream.pending_recv.push_front(&mut self.buffer, event);
-                None
-            }
-            None => None,
-        }
-    }
-
-    pub fn take_request(&mut self, stream: &mut store::Ptr) -> Request<()> {
-        use super::peer::PollMessage::*;
-
-        match stream.pending_recv.pop_front(&mut self.buffer) {
-            Some(Event::StockRequest { https }) => {
-                crate::h2_backend::server::cached_simple_post(https)
-            }
-            Some(Event::Headers(message)) => match *message {
-                Server(request) => request,
-                Client(_) => unreachable!("server stream queue must start with Headers"),
-            },
-            _ => unreachable!("server stream queue must start with Headers"),
+            Some(Event::Request(request)) => request,
+            _ => unreachable!("pending stream without request"),
         }
     }
 
@@ -510,10 +461,6 @@ impl Recv {
         let mut ppp = stream.pending_push_promises.take();
         let pushed = ppp.pop(stream.store_mut()).map(|mut pushed| {
             match pushed.pending_recv.pop_front(&mut self.buffer) {
-                Some(Event::StockRequest { https }) => (
-                    crate::h2_backend::server::cached_simple_post(https),
-                    pushed.key(),
-                ),
                 Some(Event::Headers(message)) => match *message {
                     Server(headers) => (headers, pushed.key()),
                     Client(_) => panic!("Headers not set on pushed stream"),
@@ -602,12 +549,6 @@ impl Recv {
                     stream
                         .pending_recv
                         .push_front(&mut self.buffer, Event::StockResponse(fields));
-                    return Poll::Ready(None);
-                }
-                Event::StockRequest { https } => {
-                    stream
-                        .pending_recv
-                        .push_front(&mut self.buffer, Event::StockRequest { https });
                     return Poll::Ready(None);
                 }
                 Event::Headers(message) => {
@@ -1499,7 +1440,6 @@ impl Recv {
         let Some((stream, sp)) = self.pending_accept.pop_slot(store) else {
             return None;
         };
-        crate::wire::headers::publish_accept_facts(self.accept_facts.pop_front());
         #[allow(
             unsafe_code,
             reason = "the accepted stream's reset flag and refcount share the popped slot"

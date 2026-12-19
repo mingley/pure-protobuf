@@ -6,6 +6,7 @@
 
 use http::HeaderMap;
 use std::cell::Cell;
+#[cfg(test)]
 use std::sync::Arc;
 
 #[derive(Copy, Clone)]
@@ -393,42 +394,6 @@ pub(crate) fn stock_caller_hit(https: bool, path: &str, authority: &str) -> bool
 
 pub(crate) fn stock_post_cached(https: bool, path: &str, authority: &str) -> bool {
     super::frame::Headers::stock_post_cached(https, path, authority)
-}
-
-thread_local! {
-    static SHARED_REQUEST: Cell<Option<Arc<HeaderMap>>> = const { Cell::new(None) };
-}
-
-/// A decoded stock request is shared with the accept loop. The cache keeps
-/// the other handle.
-pub(crate) fn publish_shared_request(map: Arc<HeaderMap>) {
-    SHARED_REQUEST.set(Some(map));
-}
-
-pub(crate) fn take_shared_request() -> Option<Arc<HeaderMap>> {
-    SHARED_REQUEST.take()
-}
-
-thread_local! {
-    // 0 = none, 1 = http, 2 = https. Published by a stock request decode and
-    // taken by the same poll before the task can park.
-    static STOCK_HTTPS: Cell<u8> = const { Cell::new(0) };
-}
-
-pub(crate) fn clear_stock_https() {
-    STOCK_HTTPS.set(0);
-}
-
-pub(crate) fn publish_stock_https(https: bool) {
-    STOCK_HTTPS.set(if https { 2 } else { 1 });
-}
-
-pub(crate) fn take_stock_https() -> Option<bool> {
-    match STOCK_HTTPS.replace(0) {
-        1 => Some(false),
-        2 => Some(true),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

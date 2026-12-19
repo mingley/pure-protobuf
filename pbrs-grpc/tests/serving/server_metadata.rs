@@ -642,3 +642,44 @@ async fn a_from_io_server_interceptor_can_tighten_the_deadline() {
     .await;
     server.abort();
 }
+
+#[tokio::test]
+async fn concurrent_calls_keep_metadata_with_their_own_stream() {
+    struct HeaderEcho;
+
+    impl Greeter for HeaderEcho {
+        async fn say_hello(
+            &self,
+            request: Request<HelloRequest>,
+        ) -> Result<Response<HelloReply>, Status> {
+            let label = request.metadata().get("x-label").unwrap_or("plain");
+            tokio::task::yield_now().await;
+            Ok(Response::new(common::reply(label)))
+        }
+    }
+
+    let (io, server) = start_duplex(|io| GreeterServer::new(HeaderEcho).serve_connection(io));
+    let client = GreeterClient::new(Channel::from_io(io, "localhost").await.expect("from_io"));
+    async fn call(client: &GreeterClient, label: Option<&str>) {
+        let mut request = Request::new(req(""));
+        if let Some(label) = label {
+            request
+                .metadata_mut()
+                .insert("x-label", label)
+                .expect("metadata");
+        }
+        let response = client.say_hello(request).await.expect("unary");
+        assert_eq!(name_of(response.get_ref()), label.unwrap_or("plain"));
+    }
+
+    // Warm the header table, then interleave repeated and distinct blocks.
+    for _ in 0..8 {
+        tokio::join!(
+            call(&client, None),
+            call(&client, Some("one")),
+            call(&client, None),
+            call(&client, Some("two")),
+        );
+    }
+    server.abort();
+}

@@ -440,7 +440,9 @@ async fn oversized_trailers_cannot_turn_a_partial_block_into_success() {
     let call = || channel.unary::<HelloRequest, HelloReply>(UNARY, Request::new(request()));
     let status = bounded(call()).await.expect_err("oversized trailer block");
     assert_eq!(status.code(), Code::Internal);
-    let reply = bounded(call()).await.expect("next stream on the connection");
+    let reply = bounded(call())
+        .await
+        .expect("next stream on the connection");
     assert_reply(reply.into_inner(), "reply");
     peer.finish(2).await;
 }
