@@ -77,10 +77,16 @@ impl ByteRun {
         let mut wire = Arc::<[u8]>::from_iter(std::iter::repeat_n(0, size));
         let (head, tail) = Arc::get_mut(&mut wire)?.split_at_mut(first.len());
         head.copy_from_slice(first);
-        let header = &first[..usize::from(prefix)];
+        // Fixed runs have a one-byte key and a one- or two-byte LEN.
+        // Use constant-size stores for the header of each short record.
+        let header = &first[..2];
         for (record, span) in tail.chunks_exact_mut(usize::from(width)).zip(later) {
-            let (key, value) = record.split_at_mut(header.len());
+            let (key, mut value) = record.split_at_mut(2);
             key.copy_from_slice(header);
+            if prefix == 3 {
+                value[0] = first[2];
+                value = &mut value[1..];
+            }
             value.copy_from_slice(&buf[span.start as usize..span.end as usize]);
         }
         Some(Self(Run::Fixed {
