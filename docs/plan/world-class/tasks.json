@@ -1303,9 +1303,12 @@
    "relates": [
     "SV-09r"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / server",
-   "evidence": []
+   "evidence": [
+    "41c2c2a1 · cargo test --locked -p pbrs-grpc --features grpc-web --lib -- server::drain:: status::reset_tests:: transport::h2::reset_cause_tests::. Blocked unary and streaming sends missed the cancellation before the fix. Preserve status, release permits and report a confirmed peer reset once. The isolated server worktree passed 32 focused checks.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ab",
@@ -1341,9 +1344,13 @@
    "relates": [
     "RX-10y"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads",
-   "evidence": []
+   "evidence": [
+    "a93fb0c4 failed the reentrant lock check. fadf7b3b passed 61 checks via cargo test --locked -p pbrs-grpc --lib -- h2_backend::admission h2_backend::proto::streams::streams::retirement_tests::. The mock peer closes after the assertions.",
+    "cba9f735 · report.py wake.csv. 192 samples with a fixed previous client or server. Long uploads lost 2.4% and client-only unary lost 9.9%. An unchanged server path moved 18.3% on the pipeline control. Keep for reentrant wake safety without a throughput claim.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10aa",
@@ -1379,9 +1386,12 @@
    "relates": [
     "RX-10y"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads",
-   "evidence": []
+   "evidence": [
+    "94a5e8b8 plus cas.patch · python3 docs/evidence/upload-20261219/report.py docs/evidence/upload-20261219/cas.csv. The single recheck retained the contended state after waiting. Eight uploads lost 4.6% at four wins of eight and longer uploads lost 14.6% with a fixed server. Keep disabled.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "SV-09r",
@@ -1419,9 +1429,12 @@
    "relates": [
     "SV-09h"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / server",
-   "evidence": []
+   "evidence": [
+    "8d143e42 · cargo test --locked -p pbrs-grpc --features grpc-web --lib -- server::drain::. The pending producer test failed before the fix. The writer records remote, local and I/O causes separately and avoids duplicate cancellation with the deadline owner.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14ad",
@@ -1582,9 +1595,13 @@
    "relates": [
     "UK-12b"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / extensions",
-   "evidence": []
+   "evidence": [
+    "fe6d721c · bash docs/evidence/upload-20261219/imported.sh checks independent host identity, conflicting dependencies and nested declarations. The 299 library tests with registration passed.",
+    "8d143e42 · bash scripts/conformance.sh --testee rust-out-embedded passed all 2,835 binary cases on both required runs and the recommended run. The complete-suite check fails for the 3,705 skipped inputs. The stock rust-out testee still fails recommended string extension 133. Native and rust-out-formats passed all 6,540 inputs each time. See docs/status.md.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "CL-09r",
@@ -1620,9 +1637,13 @@
    "relates": [
     "CL-09q"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / admission",
-   "evidence": []
+   "evidence": [
+    "77697017 · cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test load_shapes. First-overflow tracing is optional and capped at 4,096 holders. The overload regression retained 384 rejections in 512 offers.",
+    "8d143e42 · python3 docs/evidence/kernel-rpc-20261219/admission.py with --trace-overflow --server and --blocks 6, then holders.py. Before the first rejection in each affected run, 554 holders had no task start and 726 lacked a first validated reply. Both slow controls had 128 holders after the first reply. Generator-only dropped 1,374 offers. See docs/benchmarks/running.md.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10z",
@@ -1700,9 +1721,12 @@
    "relates": [
     "RX-10w"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads",
-   "evidence": []
+   "evidence": [
+    "94a5e8b8 plus spin.patch · Six lock tests passed. python3 docs/evidence/upload-20261219/report.py docs/evidence/upload-20261219/spin.csv checks the paired blocks. Both endpoints gained 34.4% for eight uploads but lost 12.5% for 128 and 13.7% for 128 replies. Separate strace counts fell for ping-pong in all four blocks. Keep the spin loop disabled.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "SV-09q",
@@ -1739,9 +1763,12 @@
    "relates": [
     "SV-09h"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / server",
-   "evidence": []
+   "evidence": [
+    "94a5e8b8 plus eof.patch · cargo test --locked -p pbrs-grpc --lib -- server::drain:: and python3 bench/tables.py rpc docs/evidence/upload-20261219/eof.csv --blocks 6. The fixed prior client lost 11.0% for four replies. The fixed Tonic client lost 13.9% for 128. The closed-channel shortcut stays disabled.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14ac",
