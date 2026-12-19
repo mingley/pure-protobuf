@@ -1193,6 +1193,49 @@
  ],
  "tasks": [
   {
+   "id": "UK-07aq",
+   "title": "Encode empty verified frames with an absent field index",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/canonical.rs",
+    "src/runtime/layout/owned.rs",
+    "bench/kernel/tests/verified.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Encode empty verified frames with an absent field index.",
+   "accept": [
+    "Preserve mixed, empty and single-field semantics including tables wider than a u16, exercise edits and clone, and check all 280 workloads against unchanged peers before any adoption."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07an"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "UK-12e",
    "title": "Collect extension descriptors in the same protoc invocation as their Rust modules",
    "lane": "UK",
