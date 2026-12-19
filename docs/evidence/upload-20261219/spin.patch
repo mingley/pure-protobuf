@@ -1,0 +1,121 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/lock.rs b/pbrs-grpc/src/h2_backend/proto/streams/lock.rs
+index c7fcbbca..060a22ab 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/lock.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/lock.rs
+@@ -93,33 +93,47 @@ impl<T> Mutex<T> {
+     #[cold]
+     #[inline(never)]
+     fn lock_slow(&self) {
+-        let mut current = LOCKED;
+-        loop {
+-            if current == CONTENDED
+-                || self
+-                    .state
+-                    .compare_exchange(LOCKED, CONTENDED, Ordering::Relaxed, Ordering::Relaxed)
+-                    .is_err()
+-            {
+-                // SAFETY: `state` is the futex word. Wait only while it is
+-                // still contended; a wake or a spurious return retries.
+-                unsafe {
+-                    libc::syscall(
+-                        libc::SYS_futex,
+-                        self.state.as_ptr(),
+-                        libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
+-                        CONTENDED,
+-                        std::ptr::null::<libc::timespec>(),
+-                    );
+-                }
++        // A short stream update often ends before a waiter could park.
++        // Probe read-only once per pause. Skip this budget entirely if
++        // another contender has already asked the owner for a wake.
++        let mut current = self.state.load(Ordering::Relaxed);
++        for _ in 0..32 {
++            if current != LOCKED {
++                break;
+             }
+-            if self
+-                .state
+-                .compare_exchange(UNLOCKED, CONTENDED, Ordering::Acquire, Ordering::Relaxed)
+-                .is_ok()
+-            {
++            std::hint::spin_loop();
++            current = self.state.load(Ordering::Relaxed);
++        }
++        if current == UNLOCKED {
++            match self.state.compare_exchange(
++                UNLOCKED,
++                LOCKED,
++                Ordering::Acquire,
++                Ordering::Relaxed,
++            ) {
++                Ok(_) => return,
++                Err(actual) => current = actual,
++            }
++        }
++
++        // Only a fresh contender can acquire as LOCKED. Once we may
++        // have consumed a wake, leave CONTENDED set so our own unlock
++        // passes it on to any remaining sleepers.
++        loop {
++            if current != CONTENDED && self.state.swap(CONTENDED, Ordering::Acquire) == UNLOCKED {
+                 return;
+             }
++            // SAFETY: `state` is the futex word. Wait only while it is
++            // still contended; a wake or a spurious return retries.
++            unsafe {
++                libc::syscall(
++                    libc::SYS_futex,
++                    self.state.as_ptr(),
++                    libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
++                    CONTENDED,
++                    std::ptr::null::<libc::timespec>(),
++                );
++            }
+             current = self.state.load(Ordering::Relaxed);
+         }
+     }
+@@ -183,10 +197,43 @@ impl<T> Drop for MutexGuard<'_, T> {
+ mod tests {
+     #![allow(clippy::expect_used, clippy::panic, reason = "mutex regression checks")]
+
+-    use super::{Mutex, MutexGuard};
++    use super::{CONTENDED, LOCKED, Mutex, MutexGuard, Ordering};
+     use std::cell::Cell;
+     use std::sync::{Arc, Barrier};
+
++    #[test]
++    fn release_after_the_first_miss_needs_no_wake() {
++        let value = Mutex::new(());
++        let holder = value.lock().expect("first lock");
++        assert!(value.try_lock().is_err());
++        drop(holder);
++        // Resume the contender after the fast path missed.
++        value.lock_slow();
++        assert_eq!(value.state.load(Ordering::Relaxed), LOCKED);
++        value.unlock();
++    }
++
++    #[test]
++    fn a_waiter_preserves_the_wake_for_other_sleepers() {
++        let value = Mutex::new(());
++        std::thread::scope(|scope| {
++            let holder = value.lock().expect("first lock");
++            let waiter = scope.spawn(|| {
++                let _guard = value.lock().expect("second lock");
++                assert_eq!(value.state.load(Ordering::Relaxed), CONTENDED);
++            });
++            // Keep the owner alive until the contender has committed to parking.
++            let start = std::time::Instant::now();
++            while value.state.load(Ordering::Relaxed) != CONTENDED {
++                assert!(start.elapsed().as_secs() < 10, "waiter never parked");
++                std::thread::yield_now();
++            }
++            drop(holder);
++            waiter.join().expect("waiter");
++        });
++        assert!(value.try_lock().is_ok());
++    }
++
+     #[test]
+     fn guard_sharing_requires_a_sync_value() {
+         // Two applicable impls would make inference ambiguous if this guard

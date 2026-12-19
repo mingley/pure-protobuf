@@ -1,0 +1,54 @@
+# Kernel and RPC experiments · December 19, 2026
+
+[Results](../../benchmarks/README.md) · [Replay](../../benchmarks/running.md) · [Open work](../../gap-audit.md)
+
+These are local development measurements on a shared Linux x86-64 host
+with four CPUs of quota. Timed runs were serialized with builds excluded.
+The RPC comparisons use two workers per endpoint, separate processes,
+one connection, identity compression and 1 KiB payloads. CPU masks swap
+between 1–2 and 3–4. All CPU times include warmup.
+
+## HTTP/2 stream lock
+
+The Linux stream lock asks the kernel to wake a waiter when a holder
+observes contention at unlock. [Competitive spinning](https://doi.org/10.1145/121132.286599)
+suggests waiting briefly for a short operation to finish before parking.
+[Blocking synchronization](https://www.usenix.org/conference/atc17/technical-sessions/presentation/kashyap)
+also describes how spinning threads can impede the holder. We tested
+both short exchanges and long streams.
+
+The [32-probe experiment](spin.patch) uses relaxed loads and a single
+acquire attempt on release. Once a waiter may have consumed a wake, it
+retains the contended state to pass the wake to any sleepers. Compare
+[Rust's futex mutex](https://github.com/rust-lang/rust/blob/1.95.0/library/std/src/sys/sync/mutex/futex.rs)
+and [Drepper, ``5–6](https://www.akkadia.org/drepper/futex.pdf).
+
+[Eight blocks](spin.csv) swap one native endpoint at a time relative to
+[94a5e8b8](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85).
+All four pairs use Prost and the same call count and CPU placement in a
+block. Rate changes are medians of within-block RPC/s ratios. The last
+four columns use both patched endpoints. Positive CPU and p99 values
+mean higher cost.
+
+| Work | Client only | Server only | Both | Wins | Client CPU | Server CPU | p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unary | +12.4% | −8.2% | −1.0% | 4/8 | +13.1% | +0.2% | +17.3% |
+| Replies × 128 | −8.9% | −14.1% | −13.7% | 3/8 | −7.1% | +16.4% | +46.1% |
+| Upload × 8 | +16.0% | −10.5% | +34.4% | 6/8 | −24.5% | −14.2% | −12.3% |
+| Upload × 128 | −2.3% | −7.2% | −12.5% | 1/8 | +8.5% | +21.2% | +16.7% |
+| Ping-pong × 8 | +5.9% | +11.6% | +22.1% | 7/8 | −16.4% | −13.3% | −20.2% |
+| Pipeline × 128 | +2.7% | +7.8% | +5.6% | 6/8 | +1.7% | −7.2% | −15.9% |
+
+Long uploads and replies lost throughput, so the spin loop stays disabled.
+An [additional upload control](anchor.csv) compared
+[707e2940](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
+with 94a5e8b8. The two builds have identical gRPC and benchmark sources
+but different kernel sources. Swapping both processes gained 3.2% with four
+wins in eight blocks. Swapping only the client gained 8.2% and swapping
+only the server lost 18.9%. This limits attribution of any isolated change.
+
+Run the [factorial driver](../kernel-rpc-20261219/factorial.py) from
+the repository root with release binaries built as in [the gRPC replay](../../benchmarks/running.md#grpc).
+Apply each experimental patch separately to 94a5e8b8 with `git apply`.
+For the control, set the driver's `WORK` list to `[("client_stream", 8, 32768)]`.
+Recompute the deltas with `python3 report.py anchor.csv spin.csv` here.
