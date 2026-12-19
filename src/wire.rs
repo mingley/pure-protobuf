@@ -701,24 +701,30 @@ where
             i += start;
             continue;
         }
+        const MASKS: [u64; 11] = {
+            let mut masks = [u64::MAX; 11];
+            let mut i = 0;
+            while i < 10 {
+                masks[i] = (1u64 << (i * 7)) - 1;
+                i += 1;
+            }
+            masks
+        };
+        // Concatenate all sixteen groups of seven payload bits. The
+        // terminators give exact bit offsets without dispatching by width.
+        let lo = u128::from(packed_value::<8>(chunk));
+        let hi = u128::from(packed_value::<8>(&chunk[8..]));
+        let payload = lo | (hi << 56);
         let mut start = 0usize;
         while ends != 0 {
             let end = ends.trailing_zeros() as usize + 1;
-            let bytes = &chunk[start..end];
-            let value = match bytes.len() {
-                1 => u64::from(bytes[0]),
-                2 => packed_value::<2>(bytes),
-                3 => packed_value::<3>(bytes),
-                4 => packed_value::<4>(bytes),
-                5 => packed_value::<5>(bytes),
-                6 => packed_value::<6>(bytes),
-                7 => packed_value::<7>(bytes),
-                8 => packed_value::<8>(bytes),
-                9 => packed_value::<9>(bytes),
-                10 if bytes[9] <= 1 => packed_value::<10>(bytes),
-                _ => return Err(ParseError::new("varint overflow")),
-            };
-            out.push(conv(value));
+            let width = end - start;
+            if width > 10 || (width == 10 && chunk[end - 1] > 1) {
+                return Err(ParseError::new("varint overflow"));
+            }
+            let value = (payload >> (start * 7)) as u64;
+            let mask = MASKS[width];
+            out.push(conv(value & mask));
             start = end;
             ends &= ends - 1;
         }
@@ -2244,6 +2250,32 @@ mod tests {
                     while out.len() < len {
                         out.push(self.next_byte());
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_widths_preserve_payload_bits_at_every_position() {
+        for start in 0..16 {
+            for width in 1..=10 {
+                // Alternate all-set and empty groups. The selected value can
+                // cross either the eighth byte or the end of the window.
+                let mut bytes = Vec::new();
+                for i in 0..start {
+                    bytes.push(if i % 3 == 2 || i + 1 == start {
+                        0
+                    } else {
+                        0x80
+                    });
+                }
+                bytes.extend(core::iter::repeat_n(0xff, width - 1));
+                bytes.push(if width == 10 { 1 } else { 0x7f });
+                bytes.extend([0x80, 0x80, 0, 0xff, 0x7f].repeat(4));
+                check_one_varint_input(&bytes);
+                if width == 10 {
+                    bytes[start + 9] = 2;
+                    check_one_varint_input(&bytes);
                 }
             }
         }
