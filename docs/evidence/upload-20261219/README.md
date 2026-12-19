@@ -65,3 +65,19 @@ and provides no timing evidence.
 data=docs/evidence/upload-20261219
 python3 "$data/futex.py" "$run/before-rpc" "$run/spin-rpc" "$run/traced"
 ```
+
+### A single recheck before parking
+
+A [second variant](cas.patch) checks once after a failed acquisition and
+skips the spin loop. [Eight paired blocks](cas.csv) used the same base
+and driver. Short uploads split four wins each way. The 128-message
+upload lost 14.6% with only the client changed. This also stays disabled.
+
+| Work | Client only | Server only | Both | Wins | Client CPU | Server CPU | p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unary | +30.7% | −10.1% | +12.8% | 6/8 | −9.8% | +5.6% | −7.0% |
+| Replies × 128 | +28.1% | +17.1% | −2.0% | 4/8 | +0.8% | −2.1% | −9.6% |
+| Upload × 8 | +4.2% | −8.7% | −4.6% | 4/8 | +9.3% | −1.2% | +2.2% |
+| Upload × 128 | −14.6% | +4.9% | +4.8% | 5/8 | +5.1% | −13.2% | −4.4% |
+| Ping-pong × 8 | +0.7% | −1.0% | +1.6% | 5/8 | −1.6% | −1.6% | +4.3% |
+| Pipeline × 128 | +1.2% | 0.0% | −3.8% | 3/8 | −0.7% | −3.9% | +11.8% |
