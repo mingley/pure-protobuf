@@ -710,11 +710,15 @@ mod tests {
 
     #[test]
     fn equivalent_registration_retains_one_handle_without_a_deferred_drop() {
-        struct Task;
+        use std::sync::atomic::AtomicUsize;
+
+        struct Task(AtomicUsize);
         impl std::task::Wake for Task {
-            fn wake(self: Arc<Self>) {}
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
         }
-        let task = Arc::new(Task);
+        let task = Arc::new(Task(AtomicUsize::new(0)));
         let waker = Waker::from(task.clone());
         let cx = Context::from_waker(&waker);
         let mut batch = WakeBatch::default();
@@ -724,6 +728,11 @@ mod tests {
             assert_eq!(Arc::strong_count(&task), 3);
             assert!(batch.is_empty());
         }
+        batch.push(slot.take());
+        assert_eq!(task.0.load(Ordering::Relaxed), 0);
+        batch.run();
+        assert_eq!(task.0.load(Ordering::Relaxed), 1);
+        assert_eq!(Arc::strong_count(&task), 2);
     }
 
     #[test]
