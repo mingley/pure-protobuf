@@ -63,6 +63,34 @@ impl ByteRun {
         })
     }
 
+    // Interleaved fields often keep the same payload width. Reuse the
+    // first validated header to canonicalize any padded tags or lengths.
+    // The joined records cannot exceed their disjoint spans in the frame.
+    pub(super) fn gather_fixed(&self, buf: &[u8], later: &[Range<u32>]) -> Option<Self> {
+        let (first, width, prefix) = self.fixed_records()?;
+        let payload = usize::from(width) - usize::from(prefix);
+        if !later.iter().all(|span| span.len() == payload) {
+            return None;
+        }
+        let count = self.len() + later.len();
+        let size = count * usize::from(width);
+        let mut wire = Arc::<[u8]>::from_iter(std::iter::repeat_n(0, size));
+        let (head, tail) = Arc::get_mut(&mut wire)?.split_at_mut(first.len());
+        head.copy_from_slice(first);
+        let header = &first[..usize::from(prefix)];
+        for (record, span) in tail.chunks_exact_mut(usize::from(width)).zip(later) {
+            let (key, value) = record.split_at_mut(header.len());
+            key.copy_from_slice(header);
+            value.copy_from_slice(&buf[span.start as usize..span.end as usize]);
+        }
+        Some(Self(Run::Fixed {
+            wire,
+            count: count as u32,
+            width,
+            prefix,
+        }))
+    }
+
     // Only validated spans from one u32-sized frame reach this constructor.
     // Pack exactly their payloads, without retaining intervening wire fields.
     pub(super) fn gathered<'a>(values: impl Iterator<Item = &'a [u8]> + Clone) -> Self {

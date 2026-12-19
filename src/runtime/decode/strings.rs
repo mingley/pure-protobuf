@@ -33,6 +33,9 @@ impl PendingBytes {
         if self.later.is_empty() {
             return self.first;
         }
+        if let Some(run) = self.first.gather_fixed(buf, &self.later) {
+            return run;
+        }
         let first = (0..self.first.len()).map(|i| self.first.get(i).expect("validated bytes"));
         let later = self
             .later
@@ -309,6 +312,47 @@ fn append_owned_strings(
         }
         if !consume_same_tag(number, buf, pos) {
             return Ok(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interleaved_records_rebuild_only_validated_headers_and_payloads() {
+        for len in [0, 1, 17, 127, 128, 16_383] {
+            let mut record = vec![10];
+            crate::wire::encode_varint(&mut record, len as u64);
+            let prefix = record.len();
+            record.extend(std::iter::repeat_n(0xff, len));
+            let mut pending = PendingBytes {
+                index: 0,
+                verify: false,
+                first: ByteRun::fixed(&record, prefix, record.len(), 1),
+                later: Vec::new(),
+            };
+            // A different field separates the first two values. Resume at
+            // a padded tag and length, then stop at a malformed value.
+            let mut input = vec![18, 1, 42, 0x8a, 0];
+            let mut pos = input.len();
+            let mut padded = record[1..prefix].to_vec();
+            *padded.last_mut().unwrap() |= 128;
+            input.extend(padded);
+            input.push(0);
+            input.extend(std::iter::repeat_n(0x80, len));
+            input.extend([10, 2, 0]);
+            assert!(pending.append(1, &input, &mut pos).is_err());
+            let run = pending.finish(&input);
+            let mut expected = record.clone();
+            expected.extend_from_slice(&record[..prefix]);
+            expected.extend(std::iter::repeat_n(0x80, len));
+            assert_eq!(run.canonical(1), Some(expected.as_slice()));
+            assert_eq!(run.canonical(2), None);
+            assert_eq!(run.get(0), Some(&record[prefix..]));
+            assert_eq!(run.get(1), Some(&expected[record.len() + prefix..]));
+            assert_eq!(run.get(2), None);
         }
     }
 }
