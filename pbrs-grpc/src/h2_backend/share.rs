@@ -295,6 +295,11 @@ impl<B: Buf> SendStream<B> {
         self.inner.capacity() as usize
     }
 
+    pub(crate) fn capacity_and_limit(&self) -> (usize, usize) {
+        let (capacity, limit) = self.inner.capacity_and_limit();
+        (capacity as usize, limit)
+    }
+
     /// Requests to be notified when the stream's capacity increases.
     ///
     /// Before calling this, capacity should be requested with

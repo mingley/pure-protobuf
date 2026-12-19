@@ -397,6 +397,10 @@ impl SendStream {
         self.0.tcp_peer()
     }
 
+    pub(crate) fn capacity_and_limit(&self) -> (usize, usize) {
+        self.0.capacity_and_limit()
+    }
+
     /// Wait for room in the local queue. False means the write exceeds
     /// the connection's buffer limit even on an empty stream.
     pub(crate) async fn wait_send_room(&mut self, len: usize) -> Result<bool, Error> {

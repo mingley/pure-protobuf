@@ -2343,12 +2343,16 @@ impl<B> StreamRef<B> {
 
     /// Returns the stream's current send capacity.
     pub fn capacity(&self) -> WindowSize {
+        self.capacity_and_limit().0
+    }
+
+    /// Read available credit and the fixed queue bound under one lock.
+    pub(crate) fn capacity_and_limit(&self) -> (WindowSize, usize) {
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;
-
         let mut stream = me.store.resolve(self.opaque.key);
-
-        me.actions.send.capacity(&mut stream)
+        let send = &me.actions.send;
+        (send.capacity(&mut stream), send.max_buffer_size())
     }
 
     /// Wait for local queue space, independent of the peer's flow windows.

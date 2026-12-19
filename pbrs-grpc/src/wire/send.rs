@@ -22,8 +22,19 @@ use std::task::{Context, Poll};
 #[cfg(test)]
 use std::time::Duration;
 
+fn zero_send_buffer() -> Status {
+    Status::invalid_argument("HTTP/2 send buffer size must be nonzero")
+}
+
 pub(crate) async fn wait_capacity(send: &mut backend::SendStream, n: usize) -> Result<(), Status> {
-    if send.capacity() >= n {
+    // A positive per-call override cannot enlarge a zero-byte queue on
+    // an existing connection. A WINDOW_UPDATE will never unblock it.
+    let (available, limit) = send.capacity_and_limit();
+    if limit == 0 {
+        return Err(zero_send_buffer());
+    }
+    let n = n.min(limit);
+    if available >= n {
         return Ok(());
     }
     send.reserve_capacity(n);
@@ -50,9 +61,7 @@ pub(crate) async fn send_bytes(
     send_buffer: usize,
 ) -> Result<(), Status> {
     if send_buffer == 0 {
-        return Err(Status::invalid_argument(
-            "HTTP/2 send buffer size must be nonzero",
-        ));
+        return Err(zero_send_buffer());
     }
     if frame.is_empty() {
         return send.send_data(frame, end).map_err(Status::from_h2_send);
@@ -105,9 +114,7 @@ pub(crate) fn send_frame_if_ready(
     send_buffer: usize,
 ) -> ImmediateSend {
     if send_buffer == 0 {
-        return ImmediateSend::Done(Err(Status::invalid_argument(
-            "HTTP/2 send buffer size must be nonzero",
-        )));
+        return ImmediateSend::Done(Err(zero_send_buffer()));
     }
     if frame.seg_count() != 1 || frame.total_len() > send_buffer {
         return ImmediateSend::Blocked(frame);

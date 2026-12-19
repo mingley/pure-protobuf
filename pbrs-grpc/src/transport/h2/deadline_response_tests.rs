@@ -608,6 +608,33 @@ async fn buffered_data_uses_the_connections_actual_limit() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn buffered_data_rejects_zero_connection_limit_despite_positive_override() {
+    let mut peer = Peer::with_send_buffer(64, 0).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    // Exercise both the chunked path and a write that fits the override.
+    for overlay in [1, 8] {
+        let status = bounded(crate::wire::send::send_bytes(
+            &mut send,
+            Bytes::from_static(b"abc"),
+            true,
+            overlay,
+        ))
+        .await
+        .unwrap_err();
+        assert_eq!(status.code(), crate::Code::InvalidArgument);
+    }
+    send.send_trailers(trailers("0")).unwrap();
+    let mut body = bounded(response).await.unwrap().into_body();
+    assert!(bounded(body.data()).await.is_none());
+    assert_eq!(
+        bounded(body.trailers()).await.unwrap().unwrap()["grpc-status"],
+        "0"
+    );
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn buffered_data_reset_wakes_a_blocked_sender() {
     let mut peer = Peer::with_send_buffer(0, 8).await;
     let (response, mut respond) = peer.open().await;
