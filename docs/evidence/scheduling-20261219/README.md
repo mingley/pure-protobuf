@@ -45,7 +45,7 @@ on counts and individual run outcomes.
 Google's [v35.1 Rust generator](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/extension.cc#L49-L54)
 omits extension registrations in open-source output. With no declaration,
 the same wire tag can describe arbitrary bytes or a verified string.
-[The opaque-wire controls](../kernel-google-conformance-20261207/controls.csv)
+[The opaque-wire controls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-google-conformance-20261207/controls.csv)
 compare both interpretations.
 
 ```sh
