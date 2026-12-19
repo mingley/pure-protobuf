@@ -40,6 +40,11 @@ pub trait PackedCodec: Sized {
     /// A protobuf bool uses one byte, either zero or one.
     #[doc(hidden)]
     const REUSE_CANONICAL_BOOL: bool = false;
+    /// Borrow a decoded view of a validated run without a decoded cache.
+    #[doc(hidden)]
+    fn borrowed_values(_buf: &[u8]) -> Option<&[Self::Elem]> {
+        None
+    }
     fn validate(buf: &[u8]) -> Result<(), ParseError>;
 
     /// Appends values from one packed payload, without its field tag or length.
@@ -261,7 +266,7 @@ fn reserve_packed_u32(elems: &[u32], out: &mut Vec<u8>) {
 }
 
 macro_rules! varint_codec {
-    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:ident
+    ($name:ident, $elem:ty, |$raw:ident| $from:expr_2021, $to:expr_2021, $reuse:ident
         $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
         $(, reserve_short = $reserve_short:ident)?
     ) => {
@@ -270,15 +275,31 @@ macro_rules! varint_codec {
         impl PackedCodec for $name {
             type Elem = $elem;
             const $reuse: bool = true;
+            #[inline]
+            fn borrowed_values(buf: &[u8]) -> Option<&[$elem]> {
+                let [byte] = buf else { return None; };
+                // A single-byte run has just 128 possible values. Use the
+                // same conversion as the normal decoder, including ZigZag.
+                static VALUES: [$elem; 128] = {
+                    let mut values = [0; 128];
+                    let mut index = 0;
+                    while index < values.len() {
+                        let $raw = index as u64;
+                        values[index] = $from;
+                        index += 1;
+                    }
+                    values
+                };
+                VALUES.get(usize::from(*byte)).map(core::slice::from_ref)
+            }
             fn validate(buf: &[u8]) -> Result<(), ParseError> {
                 crate::wire::validate_varints(buf)
             }
             fn decode(buf: &[u8], out: &mut Vec<$elem>) -> Result<(), ParseError> {
-                // SIMD bulk prefix (PK-04) is out-of-line; the shell stays
-                // small so callers inline it exactly as before.
+                // Keep short runs inlinable by handling large fields separately.
                 let mut i = 0;
                 if buf.len() >= 16 {
-                    i = bulk_decode_varints(buf, 0, out, $from)?;
+                    i = bulk_decode_varints(buf, 0, out, |$raw| $from)?;
                 }
                 $(else if buf.len() >= 8 {
                     i = $short(buf, out);
@@ -287,7 +308,8 @@ macro_rules! varint_codec {
                     $reserve_short(buf, out);
                 })?
                 while i < buf.len() {
-                    out.push($from(decode_varint(buf, &mut i)?));
+                    let $raw = decode_varint(buf, &mut i)?;
+                    out.push($from);
                 }
                 Ok(())
             }
@@ -333,14 +355,14 @@ varint_codec!(VarintU64, u64, |v| v, |e: u64| e, REUSE_CANONICAL_VARINTS);
 varint_codec!(
     ZigZag32,
     i32,
-    decode_zigzag32,
+    |v| decode_zigzag32(v),
     encode_zigzag32,
     REUSE_CANONICAL_UINT32
 );
 varint_codec!(
     ZigZag64,
     i64,
-    decode_zigzag64,
+    |v| decode_zigzag64(v),
     encode_zigzag64,
     REUSE_CANONICAL_VARINTS
 );
@@ -454,6 +476,50 @@ pub enum Bools {}
 impl PackedCodec for Bools {
     type Elem = bool;
     const REUSE_CANONICAL_BOOL: bool = true;
+    #[inline]
+    fn borrowed_values(buf: &[u8]) -> Option<&[bool]> {
+        // Eight one-byte booleans have just 256 distinct patterns,
+        // even when a producer encodes true as a value other than one.
+        static FLAGS: [[bool; 8]; 256] = {
+            let mut flags = [[false; 8]; 256];
+            let mut pattern = 0;
+            while pattern < flags.len() {
+                let mut bit = 0;
+                while bit < 8 {
+                    flags[pattern][bit] = pattern & (1 << bit) != 0;
+                    bit += 1;
+                }
+                pattern += 1;
+            }
+            flags
+        };
+        if let [byte @ 0..=127] = buf {
+            return Some(core::slice::from_ref(&FLAGS[usize::from(*byte != 0)][0]));
+        }
+        if buf.len() > 8 {
+            return None;
+        }
+        if let Some(bytes) = buf.first_chunk::<8>() {
+            let word = u64::from_le_bytes(*bytes);
+            if word & 0x8080_8080_8080_8080 != 0 {
+                return None;
+            }
+            // Adding 127 sets the high bit of every nonzero lane. With
+            // no continuation bits the lanes cannot carry into a neighbor.
+            // Multiplication gathers bit 8*i into bit 56+i for all lanes.
+            let flags = ((word + 0x7f7f_7f7f_7f7f_7f7f) >> 7) & 0x0101_0101_0101_0101;
+            let pattern = flags.wrapping_mul(0x0102_0408_1020_4080) >> 56;
+            return Some(&FLAGS[pattern as usize]);
+        }
+        let mut pattern = 0;
+        for &byte in buf.iter().rev() {
+            if byte >= 128 {
+                return None;
+            }
+            pattern = (pattern << 1) | usize::from(byte != 0);
+        }
+        Some(&FLAGS[pattern][..buf.len()])
+    }
     fn validate(buf: &[u8]) -> Result<(), ParseError> {
         crate::wire::validate_varints(buf)
     }
@@ -754,6 +820,7 @@ impl<C: PackedCodec> Packed<C> {
 
     /// Generated parsers can merge a packed varint run from the input slice.
     #[doc(hidden)]
+    #[inline]
     pub fn append_varint_run(
         &mut self,
         wire: &mut Option<Wire>,
@@ -803,6 +870,7 @@ impl<C: PackedCodec> Packed<C> {
     ///
     /// A validation error leaves the field unchanged. If a custom codec
     /// fails during decoding after validation, the field is left empty.
+    #[inline]
     pub fn append_bytes(&mut self, buf: &[u8]) -> Result<(), ParseError> {
         C::validate(buf)?;
         if buf.is_empty() {
@@ -897,6 +965,7 @@ impl<C: PackedCodec> Packed<C> {
         self.inner = None;
     }
 
+    #[inline]
     pub fn as_view(&self) -> RepeatedView<'_, C::Elem> {
         RepeatedView::from_slice(self.as_slice())
     }
@@ -909,17 +978,15 @@ impl<C: PackedCodec> Packed<C> {
         self.as_slice().iter()
     }
 
+    #[inline]
     fn as_slice(&self) -> &[C::Elem] {
         let Some(i) = self.inner.as_ref() else {
             return &[];
         };
-        i.decoded.get_or_init(|| {
-            let mut out = Vec::new();
-            if let Some(w) = &i.wire {
-                let _ = C::decode(w.as_slice(), &mut out);
-            }
-            out
-        })
+        if let Some(values) = i.decoded.get() {
+            return values;
+        }
+        i.first_slice()
     }
 
     #[inline]
@@ -960,6 +1027,38 @@ impl<C: PackedCodec> Default for PackedInner<C> {
 }
 
 impl<C: PackedCodec> PackedInner<C> {
+    // Keep cache initialization outside the caller's reduction loop.
+    #[inline(never)]
+    fn first_slice(&self) -> &[C::Elem] {
+        if let Some(view) = self
+            .wire
+            .as_ref()
+            .and_then(Wire::single_inline_byte)
+            .and_then(C::borrowed_values)
+        {
+            return view;
+        }
+        self.read_run()
+    }
+
+    #[inline(never)]
+    fn read_run(&self) -> &[C::Elem] {
+        let wire = self.wire.as_ref().map(Wire::as_slice);
+        if let Some(view) = wire.and_then(C::borrowed_values) {
+            return view;
+        }
+        self.decoded.get_or_init(|| {
+            let mut out = Vec::new();
+            if let Some(buf) = wire {
+                if can_reuse_varints::<C>() && !C::REUSE_CANONICAL_BOOL {
+                    out = Vec::with_capacity(crate::wire::decoded_capacity(buf));
+                }
+                let _ = C::decode(buf, &mut out);
+            }
+            out
+        })
+    }
+
     // The complete vector is still private. Initialize its cache directly,
     // keeping allocation and cache construction out of the setter.
     #[inline(never)]
@@ -980,6 +1079,7 @@ impl<C: PackedCodec> PackedInner<C> {
     // Keep the allocation, but take the values out of the field. Publish
     // them only after both runs decode. A custom decoder can write a
     // prefix and then fail or panic.
+    #[inline(never)]
     fn append_validated(&mut self, buf: &[u8]) -> Result<(), ParseError> {
         self.encoded = OnceLock::new();
         // Complete validated varints can stay on the wire while the

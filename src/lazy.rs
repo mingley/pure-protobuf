@@ -119,15 +119,23 @@ impl Wire {
         let WireInner::Inline { buf, end, .. } = &mut wire.inner else {
             return false;
         };
-        let Some(dst) = buf[usize::from(*end)..].get_mut(..payload.len()) else {
+        let start = usize::from(*end);
+        let stop = start + payload.len();
+        let Some(dst) = buf.get_mut(start..stop) else {
             return false;
         };
-        match payload {
-            [one] => dst[0] = *one,
-            [first, second] => dst.copy_from_slice(&[*first, *second]),
-            _ => dst.copy_from_slice(payload),
-        }
-        *end += payload.len() as u8;
+        // The four-byte discriminant and the first 12 bytes fill one
+        // 16-byte block. Splitting there avoids two overlapping stores
+        // across a page boundary when a fresh field starts near one.
+        let (dst, payload) = if let Some((first, rest)) = payload.split_first_chunk::<12>() {
+            let (head, tail) = dst.split_at_mut(12);
+            head.copy_from_slice(first);
+            (tail, rest)
+        } else {
+            (dst, payload)
+        };
+        crate::string::copy_inline_into(dst, payload);
+        *end = stop as u8;
         true
     }
 
@@ -197,6 +205,19 @@ impl Wire {
         let w = Self::from_slice(s);
         require_utf8(w.as_slice())?;
         Ok(w)
+    }
+
+    #[inline]
+    pub(crate) fn single_inline_byte(&self) -> Option<&[u8]> {
+        if let WireInner::Inline {
+            buf,
+            start: 0,
+            end: 1,
+        } = &self.inner
+        {
+            return Some(core::slice::from_ref(&buf[0]));
+        }
+        None
     }
 
     pub fn as_slice(&self) -> &[u8] {
@@ -1087,11 +1108,20 @@ pub trait MergeBytes: Default + Sized {
     }
 }
 
-#[derive(Default)]
 struct LazyInner<T> {
     parsed: MemoCell<T>,
     wire: Option<Wire>,
     prevalidated: bool,
+}
+
+impl<T> Default for LazyInner<T> {
+    fn default() -> Self {
+        Self {
+            parsed: MemoCell::new(),
+            wire: None,
+            prevalidated: false,
+        }
+    }
 }
 
 impl<T> LazyInner<T> {
@@ -1120,8 +1150,10 @@ impl<T: MergeBytes> LazyInner<T> {
     }
 }
 
-/// Nested LEN message. Empty is null (8 bytes, zero-valid). Parse stores wire
-/// after eager validation; `T` is built on first getter / mutator.
+/// A length-delimited child. The absent state is a null pointer.
+/// Parsing checks the child and retains its wire for forwarding. Small
+/// private leaves may populate the same cache during validation. Other
+/// children materialize on the first getter or edit.
 pub struct LazyMsg<T> {
     inner: Option<Box<LazyInner<T>>>,
 }
@@ -1149,13 +1181,67 @@ impl<T> LazyMsg<T> {
     }
 
     fn from_wire_state(w: Wire, prevalidated: bool) -> Self {
-        Self {
-            inner: Some(Box::new(LazyInner {
-                parsed: MemoCell::new(),
-                wire: Some(w),
-                prevalidated,
-            })),
+        let mut inner = Box::<LazyInner<T>>::default();
+        inner.wire = Some(w);
+        inner.prevalidated = prevalidated;
+        Self { inner: Some(inner) }
+    }
+
+    /// Validate small private children directly in their final slot.
+    /// Retain the exact original bytes for forwarding until the first edit.
+    #[doc(hidden)]
+    #[inline]
+    pub fn parse_child<const LEAF: bool>(
+        parent: &mut Option<Wire>,
+        data: &[u8],
+        span: core::ops::Range<usize>,
+        depth: u32,
+        prevalidated: bool,
+        validate: impl FnOnce(&Wire, &mut usize, u32) -> Result<(), ParseError>,
+        merge: impl FnOnce(&mut T, &[u8], u32) -> Result<(), ParseError>,
+    ) -> Result<Self, ParseError>
+    where
+        T: Default,
+    {
+        let payload = &data[span.clone()];
+        // Every string in a small leaf fits inline after the shortest
+        // possible tag and length. For recursive schemas, only accept a
+        // terminal scalar here so reading one level never walks a tree.
+        let small = if LEAF {
+            payload.len() <= LazyStr::INLINE + 2
+        } else {
+            matches!(payload, [key, _] if key & 7 == 0)
+        };
+        // In alloc-only builds the cache boxes its value separately.
+        // Keep that allocation deferred until the first read.
+        if cfg!(pbrs_std)
+            && small
+            && payload.len() <= Wire::INLINE
+            && data.len() <= u32::MAX as usize
+            && core::mem::size_of::<T>() <= 128
+            && matches!(
+                parent,
+                None | Some(Wire {
+                    inner: WireInner::Inline { .. }
+                })
+            )
+        {
+            let mut inner = Box::<LazyInner<T>>::default();
+            inner.parsed = MemoCell::from(T::default());
+            merge(
+                inner.parsed.get_mut().expect("initialized child"),
+                payload,
+                depth,
+            )?;
+            let stored = Wire::append_inline(&mut inner.wire, payload);
+            debug_assert!(stored);
+            return Ok(Self { inner: Some(inner) });
         }
+        let wire = Wire::child_window(parent, data, span.start, span.end);
+        if !prevalidated {
+            validate(&wire, &mut 0, depth)?;
+        }
+        Ok(Self::from_validated_wire(wire))
     }
 
     pub fn from_parsed(msg: T, w: Wire) -> Self {
@@ -1281,6 +1367,21 @@ impl<T: MergeBytes + core::fmt::Debug> core::fmt::Debug for LazyMsg<T> {
 mod tests {
     use super::{LazyBytes, LazyStr, Wire};
     use crate::ProtoString;
+
+    #[test]
+    fn inline_runs_preserve_all_splits_and_refuse_excess_bytes() {
+        let input: Vec<u8> = (0..=Wire::INLINE as u8).collect();
+        for len in 1..=Wire::INLINE {
+            for split in 0..=len {
+                let mut slot = None;
+                assert!(Wire::append_inline(&mut slot, &input[..split]));
+                assert!(Wire::append_inline(&mut slot, &input[split..len]));
+                assert_eq!(slot.as_ref().map(Wire::as_slice), Some(&input[..len]));
+                assert!(!Wire::append_inline(&mut slot, &input[len..]));
+                assert_eq!(slot.as_ref().map(Wire::as_slice), Some(&input[..len]));
+            }
+        }
+    }
 
     #[test]
     fn child_windows_preserve_ranges_and_existing_owners() {

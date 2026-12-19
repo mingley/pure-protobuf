@@ -357,6 +357,27 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
     Ok(())
 }
 
+#[inline]
+fn validate_tenths(chunk: &[u8], mask: u64) -> Result<(), ParseError> {
+    // Bit i of each mask marks a run ending at byte i. A tenth byte
+    // after nine continuations must terminate with payload 0 or 1.
+    let pairs = mask & (mask << 1);
+    let fours = pairs & (pairs << 2);
+    let eights = fours & (fours << 4);
+    let mut tenths = (eights << 1) & (mask << 9);
+    while tenths != 0 {
+        if chunk
+            .get(tenths.trailing_zeros() as usize)
+            .is_some_and(|&b| b > 1)
+        {
+            return Err(ParseError::new("varint overflow"));
+        }
+        tenths &= tenths - 1;
+    }
+
+    Ok(())
+}
+
 /// Check mixed-width runs in overlapping windows. The first window starts
 /// at a value boundary. Each subsequent window includes the previous nine
 /// bytes, so we can check every possible tenth byte without carrying state.
@@ -370,19 +391,7 @@ fn validate_mixed_runs(mut buf: &[u8]) -> Result<&[u8], ParseError> {
             mask |= u64::from(cont_mask16(part.try_into().unwrap())) << (16 * i);
         }
 
-        // Bit i of each mask marks a run ending at byte i. A tenth byte
-        // after nine continuations must terminate with payload 0 or 1.
-        let pairs = mask & (mask << 1);
-        let fours = pairs & (pairs << 2);
-        let eights = fours & (fours << 4);
-        let mut tenths = (eights << 1) & (mask << 9);
-        while tenths != 0 {
-            if chunk[tenths.trailing_zeros() as usize] > 1 {
-                return Err(ParseError::new("varint overflow"));
-            }
-            tenths &= tenths - 1;
-        }
-
+        validate_tenths(chunk, mask)?;
         if buf.len() < WINDOW + STEP {
             // Only the last window needs to find a value boundary.
             // Recheck the unfinished suffix with the ordinary tail.
@@ -404,6 +413,14 @@ fn validate_mixed_runs(mut buf: &[u8]) -> Result<&[u8], ParseError> {
 /// shell (and its inlining) unchanged for short buffers.
 #[inline(never)]
 fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
+    if buf.len() <= 32 {
+        let mask = cont_mask32(buf);
+        validate_tenths(buf, u64::from(mask))?;
+        if buf[buf.len() - 1] >= 128 {
+            return Err(ParseError::new("truncated varint"));
+        }
+        return Ok(buf.len());
+    }
     let mut remaining = buf;
     while let Some((chunk, tail)) = remaining.split_first_chunk::<16>() {
         let mask = cont_mask16(chunk);
@@ -457,63 +474,67 @@ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
     Ok(buf.len() - remaining.len())
 }
 
+/// Continuations for 16 to 32 bytes. Both loads stay in the slice.
+/// The two masks agree on the bytes shared by overlapping loads.
+#[inline]
+fn cont_mask32(buf: &[u8]) -> u32 {
+    let low = cont_mask16(buf.first_chunk::<16>().unwrap());
+    let high = cont_mask16(buf.last_chunk::<16>().unwrap());
+    u32::from(low) | (u32::from(high) << (buf.len() - 16))
+}
+
+/// A validated varint ends at every clear continuation bit. Count
+/// complete values before allocating, matching Vec's usual growth bins.
+pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
+    if buf.len() < 16 {
+        return 0;
+    }
+    if buf.len() <= 32 {
+        let count = buf.len() - cont_mask32(buf).count_ones() as usize;
+        return count.max(4).next_power_of_two();
+    }
+    // Eight independent byte counters can safely sum 255 words at once.
+    let mut count = 0usize;
+    for block in buf.chunks(8 * 255) {
+        let mut words = block.chunks_exact(8);
+        let mut lanes = 0u64;
+        for word in &mut words {
+            let value = u64::from_ne_bytes(word.try_into().unwrap());
+            lanes += (!value >> 7) & 0x0101_0101_0101_0101;
+        }
+        count += lanes
+            .to_ne_bytes()
+            .iter()
+            .map(|&b| usize::from(b))
+            .sum::<usize>();
+        count += words.remainder().iter().filter(|&&b| b < 128).count();
+    }
+    count.max(4).next_power_of_two()
+}
+
 /// Reconstruct one complete varint after its length and range are known.
 /// Each fixed length lets the compiler unroll the payload shifts.
 #[inline]
-fn packed_value<const N: usize>(chunk: &[u8; 16]) -> u64 {
+fn packed_value<const N: usize>(chunk: &[u8]) -> u64 {
     const { assert!(N >= 1 && N <= 10) };
-    // The terminator has no continuation bit. For N = 10 the caller
-    // already checked that its only possible payload bit is bit 63.
+    if N >= 8 {
+        // Compact eight seven-bit payloads into pairs, quads, then
+        // one 56-bit prefix. The caller has checked any tenth byte.
+        let word = u64::from_le_bytes(*chunk.first_chunk::<8>().unwrap());
+        let pairs = (word & 0x007f_007f_007f_007f) | ((word >> 1) & 0x3f80_3f80_3f80_3f80);
+        let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs >> 2) & 0x0fff_c000_0fff_c000);
+        let mut value = (quads & 0x0fff_ffff) | ((quads >> 32) << 28);
+        for (j, &byte) in chunk[..N].iter().enumerate().skip(8) {
+            value |= u64::from(byte & 0x7f) << (7 * j);
+        }
+        return value;
+    }
+    // The final byte has a clear continuation bit.
     let mut value = u64::from(chunk[N - 1]) << (7 * (N - 1));
     for (j, &byte) in chunk[..N - 1].iter().enumerate() {
         value |= u64::from(byte & 0x7f) << (7 * j);
     }
     value
-}
-
-/// Read the first `width` seven-bit groups of a little-endian window.
-/// Discard bits from any later values after compacting pairs and quads.
-#[inline]
-fn packed_payload(window: u128, width: u32) -> u64 {
-    debug_assert!((1..=9).contains(&width));
-    let word = window as u64;
-    let pairs = (word & 0x007f_007f_007f_007f) | ((word >> 1) & 0x3f80_3f80_3f80_3f80);
-    let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs >> 2) & 0x0fff_c000_0fff_c000);
-    let bits = (quads & 0x0fff_ffff) | ((quads >> 32) << 28) | ((window >> 64) as u64) << 56;
-    bits & ((1u64 << (7 * width)) - 1)
-}
-
-/// A wide first value can share this window with one more complete
-/// value. Append the first of a pair here and return the last value
-/// to the caller. Leave a ten-byte second value for the range check.
-#[inline(never)]
-fn decode_wide_pair<T, F: Fn(u64) -> T>(
-    buf: &[u8],
-    pos: &mut usize,
-    mask: u16,
-    out: &mut Vec<T>,
-    conv: &F,
-) -> Result<u64, ParseError> {
-    let ends = !mask;
-    let first = ends.trailing_zeros() + 1;
-    if first > 9 {
-        // The caller already consumed valid ten-byte values.
-        return Err(ParseError::new("varint overflow"));
-    }
-    // Keep the wide loads here so short values only need the mask.
-    let window = u128::from_le_bytes(*buf[*pos..].first_chunk::<16>().unwrap());
-    let a = packed_payload(window, first);
-    // Clearing the lowest terminator leaves the second, or zero.
-    let end = (ends & (ends - 1)).trailing_zeros() + 1;
-    if end <= 16 && end - first <= 9 {
-        let b = packed_payload(window >> (8 * first), end - first);
-        out.push(conv(a));
-        *pos += end as usize;
-        Ok(b)
-    } else {
-        *pos += first as usize;
-        Ok(a)
-    }
 }
 
 // Nine consecutive ten-byte values would each be pushed separately,
@@ -528,6 +549,33 @@ fn starts_with_nine_wide_varints(prefix: &[u8; 90]) -> bool {
     prefix
         .rchunks_exact(10)
         .all(|value| value[9] <= 1 && value[..9].iter().fold(0xff, |bits, &b| bits & b) >= 0x80)
+}
+
+/// Extend adjacent groups of complete, equal-width values. The extra
+/// byte after a 15-byte group belongs to the next window, so ignore
+/// its continuation bit when comparing the next group.
+#[inline(always)]
+fn extend_run<const WIDTH: usize, T>(
+    bytes: &[u8],
+    mask: u16,
+    out: &mut Vec<T>,
+    conv: &impl Fn(u64) -> T,
+) -> usize {
+    let stride = 16 / WIDTH * WIDTH;
+    let used = u16::MAX >> (16 - stride);
+    let mut len = stride;
+    while let Some(next) = bytes[len..].first_chunk::<16>() {
+        if (cont_mask16(next) ^ mask) & used != 0 {
+            break;
+        }
+        len += stride;
+    }
+    out.extend(
+        bytes[..len]
+            .chunks_exact(WIDTH)
+            .map(|part| conv(packed_value::<WIDTH>(part))),
+    );
+    len
 }
 
 /// Decode complete packed varints until fewer than 16 bytes remain.
@@ -576,30 +624,80 @@ where
             i += 16;
             continue;
         }
-        let singles = mask.trailing_zeros() as usize;
-        if singles > 0 {
+        // A nine- or ten-byte value fills more than half the window.
+        // Consume it alone so the next full run stays aligned.
+        if mask & 0xff == 0xff {
+            if chunk[8] < 128 {
+                out.push(conv(packed_value::<9>(chunk)));
+                i += 9;
+            } else {
+                if chunk[9] > 1 {
+                    return Err(ParseError::new("varint overflow"));
+                }
+                out.push(conv(packed_value::<10>(chunk)));
+                i += 10;
+            }
+            continue;
+        }
+        // A terminator in the first eight bytes is now guaranteed.
+        // Preserve bulk copies for runs of single-byte values.
+        if mask & 0x0f == 0 || mask == !VARINT_PAIRS_MASK16 {
+            let singles = mask.trailing_zeros() as usize;
             out.extend(chunk[..singles].iter().map(|b| conv(u64::from(*b))));
             i += singles;
             continue;
         }
-        // The first byte continues. Each clear bit ends the current
-        // value. A ten-byte value also needs a range check on its last byte.
-        let value = if mask & 2 == 0 {
-            i += 2;
-            packed_value::<2>(chunk)
-        } else if mask & 0x01ff == 0x01ff && chunk[9] <= 1 {
-            i += 10;
-            packed_value::<10>(chunk)
-        } else if mask & 4 == 0 {
-            i += 3;
-            packed_value::<3>(chunk)
-        } else if mask & 8 == 0 {
-            i += 4;
-            packed_value::<4>(chunk)
-        } else {
-            decode_wide_pair(buf, &mut i, mask, out, &conv)?
-        };
-        out.push(conv(value));
+        // Skip group dispatch unless every common bit continues.
+        // Three- and five-byte groups leave the last byte unused.
+        const THREE: u16 = 0x36db;
+        const FOUR: u16 = 0x7777;
+        const FIVE: u16 = 0x3def;
+        const EIGHT: u16 = 0x7f7f;
+        const SHARED: u16 = THREE & FOUR & FIVE & EIGHT;
+        if mask & SHARED == SHARED {
+            let bytes = &buf[i..];
+            let run = match mask {
+                FOUR => extend_run::<4, _>(bytes, mask, out, &conv),
+                EIGHT => extend_run::<8, _>(bytes, mask, out, &conv),
+                _ if mask & 0x7fff == THREE => extend_run::<3, _>(bytes, mask, out, &conv),
+                _ if mask & 0x7fff == FIVE => extend_run::<5, _>(bytes, mask, out, &conv),
+                _ => 0,
+            };
+            if run != 0 {
+                i += run;
+                continue;
+            }
+        }
+        let mut ends = !mask;
+        // A terminator followed by four single-byte values marks
+        // the last mixed value before the next bulk append.
+        let pairs = ends & (ends >> 1);
+        let runs = pairs & (pairs >> 2) & (ends >> 4);
+        if runs != 0 {
+            ends &= (2u16 << runs.trailing_zeros()) - 1;
+        }
+        let mut start = 0usize;
+        while ends != 0 {
+            let end = ends.trailing_zeros() as usize + 1;
+            let bytes = &chunk[start..end];
+            let value = match bytes.len() {
+                1 => u64::from(bytes[0]),
+                2 => packed_value::<2>(bytes),
+                3 => packed_value::<3>(bytes),
+                4 => packed_value::<4>(bytes),
+                5 => packed_value::<5>(bytes),
+                6 => packed_value::<6>(bytes),
+                7 => packed_value::<7>(bytes),
+                8 => packed_value::<8>(bytes),
+                9 => packed_value::<9>(bytes),
+                10 if bytes[9] <= 1 => packed_value::<10>(bytes),
+                _ => return Err(ParseError::new("varint overflow")),
+            };
+            out.push(conv(value));
+            start = end;
+            ends &= ends - 1;
+        }
+        i += start;
     }
     Ok(i)
 }
@@ -869,12 +967,12 @@ pub fn encode_zigzag64(n: i64) -> u64 {
     ((n << 1) ^ (n >> 63)) as u64
 }
 
-pub fn decode_zigzag32(n: u64) -> i32 {
+pub const fn decode_zigzag32(n: u64) -> i32 {
     let n = n as u32;
     ((n >> 1) as i32) ^ -((n & 1) as i32)
 }
 
-pub fn decode_zigzag64(n: u64) -> i64 {
+pub const fn decode_zigzag64(n: u64) -> i64 {
     ((n >> 1) as i64) ^ -((n & 1) as i64)
 }
 
@@ -1781,6 +1879,23 @@ mod tests {
         check_codec::<ZigZag32, _>(data, &values, ok, ref_zigzag32);
         check_codec::<ZigZag64, _>(data, &values, ok, ref_zigzag64);
         check_codec::<Bools, _>(data, &values, ok, |v| v != 0);
+    }
+
+    #[test]
+    fn packed_uniform_groups_stop_before_the_next_value() {
+        for width in [3, 4, 5, 8] {
+            let high_bit = 1u64 << (7 * (width - 1));
+            let mut bytes = Vec::new();
+            for value in 0..37 {
+                encode_varint(&mut bytes, high_bit | value);
+                let end = bytes.len();
+                for suffix in [&[7][..], &[0x80, 1], &[0x80], &[0xff; 10]] {
+                    bytes.extend_from_slice(suffix);
+                    check_one_varint_input(&bytes);
+                    bytes.truncate(end);
+                }
+            }
+        }
     }
 
     #[test]

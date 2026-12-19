@@ -1340,8 +1340,54 @@ fn packed_int32_writes_preserve_prefixes_and_sign_extension() {
 }
 
 #[test]
-fn single_byte_packed_integers_reuse_reserved_output() {
-    use pbrs::rt::{PackedCodec, VarintI32, VarintI64, VarintU32, VarintU64, ZigZag32, ZigZag64};
+fn short_packed_flags_share_values_until_the_first_edit() -> Result<(), pbrs::ParseError> {
+    use pbrs::rt::PackedBool;
+
+    for pattern in 0u8..=255 {
+        let bytes: [u8; 8] =
+            core::array::from_fn(|i| if pattern & (1 << i) != 0 { 127 } else { 0 });
+        for len in 1..=bytes.len() {
+            let mut field = PackedBool::new();
+            field.append_bytes(&bytes[..len])?;
+            let (flags, calls) = measure(|| black_box(&field).iter());
+            assert_eq!(calls, 0);
+            let expected = bytes[..len].iter().map(|&b| b != 0);
+            assert!(flags.copied().eq(expected.clone()));
+            field.push(true);
+            assert!(field.iter().copied().eq(expected.chain([true])));
+        }
+    }
+
+    let mut field = PackedBool::new();
+    field.append_bytes(&[0x80, 0, 0x80, 1])?;
+    assert!(field.iter().copied().eq([false, true]));
+    Ok(())
+}
+
+#[test]
+fn mixed_packed_reads_allocate_the_decoded_run_once() -> Result<(), pbrs::ParseError> {
+    use pbrs::rt::{PackedCodec, PackedU32, VarintU32};
+
+    let mixed = [0, 128, 1 << 14, 1 << 21, u32::MAX, 1, 1 << 28, 3];
+    for count in [8, 16, 64, 256, 2040, 2048, 4096] {
+        let values = mixed.repeat(count / 8);
+        let mut wire = Vec::new();
+        VarintU32::encode(&values, &mut wire);
+        let mut field = PackedU32::new();
+        field.append_bytes(&wire)?;
+        let (decoded, calls, bytes) = measure_storage(|| black_box(&field).as_view());
+        assert_eq!(calls, 1);
+        assert_eq!(bytes, count.next_power_of_two() * size_of::<u32>());
+        assert!(decoded.iter().eq(values));
+    }
+    Ok(())
+}
+
+#[test]
+fn single_byte_packed_values_read_without_extra_storage() {
+    use pbrs::rt::{
+        Bools, Packed, PackedCodec, VarintI32, VarintI64, VarintU32, VarintU64, ZigZag32, ZigZag64,
+    };
 
     fn check<C: PackedCodec>(expected: impl Fn(u8) -> C::Elem)
     where
@@ -1360,6 +1406,14 @@ fn single_byte_packed_integers_reuse_reserved_output() {
                 second.unwrap();
                 assert_eq!(fresh, [expected(byte)]);
                 assert_eq!(reserved, fresh);
+                let mut values = Packed::<C>::new();
+                values.append_bytes(&input).unwrap();
+                let (view, calls) = measure(|| black_box(&values).iter());
+                assert_eq!(calls, 0);
+                assert!(view.copied().eq([expected(byte)]));
+                values.push(expected(1));
+                assert!(values.iter().copied().eq([expected(byte), expected(1)]));
+
                 let (next, calls) = measure(|| C::decode(&[1], &mut fresh));
                 next.unwrap();
                 assert_eq!(calls, 0);
@@ -1376,6 +1430,7 @@ fn single_byte_packed_integers_reuse_reserved_output() {
         assert_eq!(output, [expected(1)]);
     }
 
+    check::<Bools>(|byte| byte != 0);
     check::<VarintI32>(i32::from);
     check::<VarintI64>(i64::from);
     check::<VarintU32>(u32::from);

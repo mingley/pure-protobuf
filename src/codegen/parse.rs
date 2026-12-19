@@ -95,6 +95,35 @@ fn emit_child_required_check(src: &mut String, field: &FieldDescriptor, owner: &
     }
 }
 
+// A short leaf can decode directly into the validated child's cache.
+// Exclude fields whose presence can allocate separate storage. Recursive
+// schemas can still use the terminal scalar case.
+fn compact_child(
+    owner: &MessageDescriptor,
+    field: &FieldDescriptor,
+    pool: &DescriptorPool,
+) -> Option<bool> {
+    let name = field_message_name(field)?.trim_start_matches('.');
+    let child = pool.get_message(name)?;
+    if child.message_set_wire_format || child.is_map_entry || is_extern_type(name) {
+        return None;
+    }
+    if child.fields.values().all(|f| {
+        f.cardinality == Cardinality::Optional
+            && !f.is_map
+            && !f.delimited
+            && !is_option(f)
+            && !matches!(
+                f.field_type,
+                FieldType::Message | FieldType::Group | FieldType::Bytes
+            )
+    }) {
+        return Some(true);
+    }
+    (name == owner.full_name.trim_start_matches('.') && borrowed_self_validation(owner, false))
+        .then_some(false)
+}
+
 pub(crate) fn uses_prevalidated_merge(desc: &MessageDescriptor) -> bool {
     desc.fields
         .values()
@@ -1176,6 +1205,17 @@ pub(crate) fn emit_merge_arm(
                         "                    if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let child = {st}.get_or_insert(); let mut ip = 0; let mut sw = wire.as_ref().map(|source| source.window(s, e)); child.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, false, ::core::option::Option::None)?;"
                     );
                 } else {
+                    let read_child = if let Some(leaf) = compact_child(desc, f, pool) {
+                        format!(
+                            "{st} = {runtime}::rt::LazyMsg::parse_child::<{leaf}>(wire, data, s..e, depth + 1, prevalidated, {t}::validate_inner, {t}::merge_bytes)?;"
+                        )
+                    } else {
+                        format!(
+                            "let child_wire = {runtime}::rt::Wire::child_window(wire, data, s, e);
+                        if !prevalidated {{ {t}::validate_inner(&child_wire, &mut 0, depth + 1)?; }}
+                        {st} = {runtime}::rt::LazyMsg::from_validated_wire(child_wire);"
+                        )
+                    };
                     let _ = writeln!(
                         src,
                         "                    if {st}.is_some() {{
@@ -1184,9 +1224,7 @@ pub(crate) fn emit_merge_arm(
                         {st}.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?;
                     }} else {{
                         if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }}
-                        let child_wire = {runtime}::rt::Wire::child_window(wire, data, s, e);
-                        if !prevalidated {{ {t}::validate_inner(&child_wire, &mut 0, depth + 1)?; }}
-                        {st} = {runtime}::rt::LazyMsg::from_validated_wire(child_wire);
+                        {read_child}
                     }}"
                     );
                 }

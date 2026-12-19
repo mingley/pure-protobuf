@@ -245,3 +245,53 @@ fn single_field_decode_keeps_protobuf_merge_and_unknown_semantics() {
     assert_eq!(empty.serialized_len(), 4);
     assert_eq!(empty.serialize().unwrap(), [8, 1, 16, 2]);
 }
+
+#[cfg(not(feature = "owned-messages"))]
+#[test]
+fn short_children_preserve_the_input_until_edited() {
+    for len in 0..=34_u8 {
+        // Non-minimal id, string and unknown field. Exercise both sides
+        // of the threshold where a short child fits in the parent slot.
+        let mut child = vec![8, 0x81, 0, 26, len];
+        child.extend(std::iter::repeat_n(b'a', usize::from(len)));
+        child.extend([48, 9]);
+        let mut wire = vec![10, len + 7];
+        wire.extend(child);
+        for message in [
+            native::Envelope::parse(&wire).unwrap(),
+            native::Envelope::parse_bytes(wire.clone().into()).unwrap(),
+        ] {
+            assert_eq!(message.meta().id(), 1);
+            assert_eq!(message.meta().trace().as_bytes().len(), usize::from(len));
+            assert_eq!(message.serialize().unwrap(), wire);
+            let mut copy = message.clone();
+            copy.meta_mut().set_id(2);
+            let edited = copy.serialize().unwrap();
+            assert_eq!(
+                peer::Envelope::decode(edited.as_slice())
+                    .unwrap()
+                    .meta
+                    .unwrap()
+                    .id,
+                2
+            );
+            assert!(edited.ends_with(&[48, 9]));
+            assert_eq!(message.serialize().unwrap(), wire);
+        }
+    }
+    let explicit_default = [18, 2, 8, 0];
+    let node = native::Node::parse(&explicit_default).unwrap();
+    assert_eq!(node.child().n(), 0);
+    assert_eq!(node.serialize().unwrap(), explicit_default);
+}
+
+#[test]
+fn malformed_short_children_fail_before_access() {
+    for wire in [&[10, 2, 8, 128][..], &[10, 3, 26, 1, 255], &[10, 2, 27, 36]] {
+        assert!(native::Envelope::parse(wire).is_err());
+        assert!(native::Envelope::parse_bytes(wire.to_vec().into()).is_err());
+    }
+    let unterminated = [18, 2, 8, 128];
+    assert!(native::Node::parse(&unterminated).is_err());
+    assert!(native::Node::parse_bytes(unterminated.to_vec().into()).is_err());
+}

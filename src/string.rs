@@ -114,9 +114,15 @@ pub(crate) const INLINE_CAP: usize = if cfg!(target_pointer_width = "64") {
 // Keep the unused tail zeroed for both string and byte storage.
 #[inline(always)]
 pub(crate) fn copy_inline<const N: usize>(s: &[u8]) -> [u8; N] {
-    let n = s.len();
     let mut buf = [0; N];
-    let dst = &mut buf[..n];
+    copy_inline_into(&mut buf[..s.len()], s);
+    buf
+}
+
+#[inline(always)]
+pub(crate) fn copy_inline_into(dst: &mut [u8], s: &[u8]) {
+    let n = s.len();
+    debug_assert_eq!(dst.len(), n);
     match n {
         0 => {}
         1 => dst[0] = s[0],
@@ -142,7 +148,6 @@ pub(crate) fn copy_inline<const N: usize>(s: &[u8]) -> [u8; N] {
         }
         _ => dst.copy_from_slice(s),
     }
-    buf
 }
 
 #[derive(Clone)]

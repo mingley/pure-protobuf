@@ -24107,11 +24107,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    A1::validate_inner(&child_wire, &mut 0, depth + 1)?;
-                                }
-                                self.a1 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
+                                self.a1 = ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    A1::validate_inner,
+                                    A1::merge_bytes,
+                                )?;
                             }
                         }
                         _ => self
@@ -24145,11 +24149,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    A2::validate_inner(&child_wire, &mut 0, depth + 1)?;
-                                }
-                                self.a2 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
+                                self.a2 = ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    A2::validate_inner,
+                                    A2::merge_bytes,
+                                )?;
                             }
                         }
                         _ => self
@@ -24183,11 +24191,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    A3::validate_inner(&child_wire, &mut 0, depth + 1)?;
-                                }
-                                self.a3 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
+                                self.a3 = ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    A3::validate_inner,
+                                    A3::merge_bytes,
+                                )?;
                             }
                         }
                         _ => self
@@ -24221,11 +24233,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    A4::validate_inner(&child_wire, &mut 0, depth + 1)?;
-                                }
-                                self.a4 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
+                                self.a4 = ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    A4::validate_inner,
+                                    A4::merge_bytes,
+                                )?;
                             }
                         }
                         _ => self
@@ -24259,11 +24275,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    A5::validate_inner(&child_wire, &mut 0, depth + 1)?;
-                                }
-                                self.a5 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
+                                self.a5 = ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    A5::validate_inner,
+                                    A5::merge_bytes,
+                                )?;
                             }
                         }
                         _ => self
