@@ -12,6 +12,10 @@ mod generated {
 }
 use generated::Batch;
 
+fn clear_first(msg: &mut Batch) {
+    msg.values_mut().set(0, b"");
+}
+
 #[cfg(feature = "count")]
 mod count;
 
@@ -52,6 +56,16 @@ fn main() {
         "parse" => measure(n, || {
             black_box(&parse());
         }),
+        "parse_edit" => {
+            let mut check = parse();
+            clear_first(&mut check);
+            assert_eq!(check.serialize().unwrap(), std::fs::read(&args[6]).unwrap());
+            measure(n, || {
+                let mut msg = parse();
+                clear_first(&mut msg);
+                black_box(&msg);
+            })
+        }
         "clone" => measure(n, || {
             black_box(&copy());
         }),

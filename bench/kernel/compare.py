@@ -32,6 +32,10 @@ def cases():
     yield "pairs1024", [v for v in values[:512] for _ in range(2)], [], b""
     yield "sentinel1024", [b"<" + v[1:-1] + b">" for v in values], [], b""
     yield "split1024", [v if i % 8 != 7 else b"" for i, v in enumerate(values)], [], b""
+    varied = [shake_256(v).digest(i % 18) for i, v in enumerate(values)]
+    varied[511] = shake_256(b"outlier").digest(128)
+    yield "varied1024", varied, [], b""
+    yield "interleaved1024", varied, [b"x" * (i % 18) for i in range(1024)], b""
     yield "long32", [shake_256(v).digest(512) for v in values[:32]], [], b""
     draws = shake_256(b"UK-07x draws").digest(1024)
     for n in (4, 16, 32):
@@ -51,6 +55,8 @@ def prepare(name, values, labels, single):
     wire = b"".join(x + y for x, y in zip(a, b, strict=True)) if a and b else canonical
     Path(name).write_bytes(wire)
     Path(name + ".canonical").write_bytes(canonical)
+    if a:
+        Path(name + ".edited").write_bytes(field(10, b"") + canonical[len(a[0]):])
     checksum = sum(1 + len(v) + sum(v) for v in values + labels) + len(single) + sum(single)
     n = max(2, min(512, 4096 // max(len(a) + len(b), len(wire) // 64, 1)))
     return n, checksum
@@ -70,12 +76,19 @@ def record_inputs():
                     yield f"{schema}_{tier}", op, n, [schema, op, str(path), str(n)]
 
 
+def batch_operations(case):
+    return (*OPERATIONS, "parse_edit") if case[1] else OPERATIONS
+
+
 def batch_inputs():
     for case in cases():
         name = case[0]
         n, checksum = prepare(*case)
-        for op in OPERATIONS:
-            yield name, op, n, [op, name, name + ".canonical", str(n), str(checksum)]
+        for op in batch_operations(case):
+            args = [op, name, name + ".canonical", str(n), str(checksum)]
+            if op == "parse_edit":
+                args.append(name + ".edited")
+            yield name, op, n, args
 
 
 def run_binary(path, args):

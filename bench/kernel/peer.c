@@ -109,11 +109,17 @@ static uint64_t record_checksum(const upb_Message* msg) {
   return bytes(upb_Message_GetString(msg, fields[0], (upb_StringView){0}));
 }
 
-enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, PARSE_READ,
+static void clear_first(upb_Message* msg) {
+  upb_Array* values = upb_Message_GetMutableArray(msg, fields[0]);
+  if (!values || !upb_Array_Size(values)) abort();
+  upb_Array_Set(values, 0, (upb_MessageValue){.str_val = {"", 0}});
+}
+
+enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, PARSE_EDIT, PARSE_READ,
                  CLONE_READ, PARSE_EQ, CLONE_EQ,
                  ENCODE, FORWARD };
 static const char* names[] = {"parse", "clone", "scan", "parse_scan",
-                              "clone_scan", "parse_read", "clone_read", "parse_eq",
+                              "clone_scan", "parse_edit", "parse_read", "clone_read", "parse_eq",
                               "clone_eq", "encode", "forward"};
 
 // An optimization barrier keeps the result observable before its arena dies.
@@ -127,7 +133,11 @@ static void batch(enum operation op, size_t n) {
       continue;
     }
     upb_Arena* arena = fresh();
-    if (op == ENCODE || op == FORWARD) {
+    if (op == PARSE_EDIT) {
+      upb_Message* msg = parse(arena);
+      clear_first(msg);
+      observe(msg);
+    } else if (op == ENCODE || op == FORWARD) {
       const upb_Message* value = op == FORWARD ? parse(arena) : source;
       upb_StringView out = encode(value, arena);
       observe(out.data);
@@ -231,7 +241,7 @@ static void init_records(char** argv, upb_DefPool* pool, upb_Arena* owner) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 5 && argc != 6) return 2;
+  if (argc < 5 || argc > 7) return 2;
   const int records = argc == 5;
   int op = PARSE;
   const char* name = argv[records ? 2 : 1];
@@ -245,7 +255,8 @@ int main(int argc, char** argv) {
     if (!strcmp(name, "clone_view")) name = "clone_eq";
   }
   while (op <= FORWARD && strcmp(names[op], name)) ++op;
-  if (op > FORWARD || (records && op >= SCAN && op <= CLONE_SCAN)) return 2;
+  if (op > FORWARD || (records && op >= SCAN && op <= PARSE_EDIT) ||
+      (argc == 7) != (op == PARSE_EDIT)) return 2;
   size_t n = strtoull(argv[4], NULL, 10);
   upb_Arena* owner = upb_Arena_New();
   upb_DefPool* pool = NULL;
@@ -254,6 +265,14 @@ int main(int argc, char** argv) {
     init_records(argv, pool, owner);
   } else {
     init_batch(argv, owner);
+    if (op == PARSE_EDIT) {
+      char expected[sizeof wire];
+      size_t len = read_file(argv[6], expected, sizeof expected);
+      upb_Message* check = parse(owner);
+      clear_first(check);
+      upb_StringView out = encode(check, owner);
+      if (out.size != len || memcmp(out.data, expected, len)) abort();
+    }
   }
   source = parse(owner);
   for (int i = 0; i < 16; ++i) batch(op, n);

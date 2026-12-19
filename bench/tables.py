@@ -79,7 +79,7 @@ def cpu(args):
 
     if kernel:
         driver = run_path("bench/kernel/compare.py")
-        batch = {(case[0], op) for case in driver["cases"]() for op in driver["OPERATIONS"]}
+        batch = {(case[0], op) for case in driver["cases"]() for op in driver["batch_operations"](case)}
         records = {(name, op) for name, op, *_ in driver["record_inputs"]()}
         check(set(data) == batch | records, "kernel workloads changed or incomplete")
         groups = [("Batch", batch), ("Mixed records", records)]
