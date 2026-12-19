@@ -368,22 +368,20 @@ impl Send {
         self.prioritize.reclaim_all_capacity(stream, counts);
     }
 
+    /// Return whether the connection can send this reset now.
+    #[must_use]
     pub fn schedule_implicit_reset(
         &mut self,
         stream: &mut store::Ptr,
         reason: Reason,
         counts: &mut Counts,
-        task: &mut Option<Waker>,
-    ) {
+    ) -> bool {
         if stream.state.is_closed() {
-            // Stream is already closed, nothing more to do
-            return;
+            return false;
         }
-
         stream.state.set_scheduled_reset(reason);
-
         self.prioritize.reclaim_reserved_capacity(stream, counts);
-        self.prioritize.schedule_send(stream, task);
+        self.prioritize.schedule_send(stream)
     }
 
     pub fn send_data<B>(

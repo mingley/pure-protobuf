@@ -1030,12 +1030,15 @@ impl Inner {
                         );
                         debug_assert!(sent.is_ok(), "oversize response should not fail");
 
-                        actions.send.schedule_implicit_reset(
+                        if actions.send.schedule_implicit_reset(
                             &mut stream,
                             Reason::PROTOCOL_ERROR,
                             counts,
-                            &mut actions.task,
-                        );
+                        ) {
+                            if let Some(task) = actions.task.take() {
+                                task.wake();
+                            }
+                        }
 
                         actions
                             .recv
@@ -1788,7 +1791,9 @@ where
             }
             if inner.refs == 1 {
                 inner.counts.mark_connection_work_pending();
-                if let Some(task) = inner.actions.task.take() {
+                let driver = inner.actions.task.take();
+                drop(inner);
+                if let Some(task) = driver {
                     task.wake();
                 }
             }
@@ -2666,7 +2671,7 @@ impl Drop for OpaqueStreamRef {
 
 // TODO: Move back in fn above
 fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
-    let mut me = match inner.lock() {
+    let mut guard = match inner.lock() {
         Ok(inner) => inner,
         Err(_) => {
             if ::std::thread::panicking() {
@@ -2678,7 +2683,7 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
         }
     };
 
-    let me = &mut *me;
+    let me = &mut *guard;
     me.refs -= 1;
     let mut stream = me.store.resolve(key);
     // The refcount, the early return, and the close check share this slot.
@@ -2692,7 +2697,7 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
         unsafe_code,
         reason = "the refcount and the close check share the slot just resolved"
     )]
-    let wake_conn = {
+    let mut wake_conn = {
         // SAFETY: `slot` is this stream. Updating the refcount does not remove it.
         let stream = unsafe { &mut *slot };
         stream.ref_dec();
@@ -2708,41 +2713,35 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
 
     tracing::trace!("drop_stream_ref; stream={:?}", stream);
 
-    if wake_conn {
-        me.counts.mark_connection_work_pending();
-    }
+    // Close, reset and window updates share one driver. Finish the
+    // transition before a reentrant executor can poll the connection.
     let actions = &mut me.actions;
-
-    // If the stream is not referenced and it is already
-    // closed (does not have to go through logic below
-    // of canceling the stream), we should notify the task
-    // (connection) so that it can close properly
-    if wake_conn {
-        if let Some(task) = actions.task.take() {
-            task.wake();
-        }
-    }
-
     let reset_pending = &me.reset_pending;
     me.counts.transition_at(stream, slot, |counts, stream| {
-        maybe_cancel(stream, actions, counts, reset_pending);
+        wake_conn |= maybe_cancel(stream, actions, counts, reset_pending);
 
         if stream.ref_count == 0 {
             // Release any recv window back to connection, no one can access
             // it anymore.
-            actions
-                .recv
-                .release_closed_capacity(stream, &mut actions.task, counts);
+            wake_conn |= actions.recv.release_closed_capacity(stream, counts);
 
             // We won't be able to reach our push promises anymore
             let mut ppp = stream.pending_push_promises.take();
             while let Some(promise) = ppp.pop(stream.store_mut()) {
                 counts.transition(promise, |counts, stream| {
-                    maybe_cancel(stream, actions, counts, reset_pending);
+                    wake_conn |= maybe_cancel(stream, actions, counts, reset_pending);
                 });
             }
         }
     });
+    if wake_conn {
+        me.counts.mark_connection_work_pending();
+        let driver = actions.task.take();
+        drop(guard);
+        if let Some(task) = driver {
+            task.wake();
+        }
+    }
 }
 
 fn maybe_cancel(
@@ -2750,7 +2749,7 @@ fn maybe_cancel(
     actions: &mut Actions,
     counts: &mut Counts,
     pending: &AtomicBool,
-) {
+) -> bool {
     if stream.is_canceled_interest() {
         // Server is allowed to early respond without fully consuming the client input stream
         // But per the RFC, must send a RST_STREAM(NO_ERROR) in such cases. https://www.rfc-editor.org/rfc/rfc7540#section-8.1
@@ -2764,12 +2763,13 @@ fn maybe_cancel(
             Reason::CANCEL
         };
 
-        actions
-            .send
-            .schedule_implicit_reset(stream, reason, counts, &mut actions.task);
+        let wake = actions.send.schedule_implicit_reset(stream, reason, counts);
         actions
             .recv
             .enqueue_reset_expiration(stream, counts, pending);
+        wake
+    } else {
+        false
     }
 }
 

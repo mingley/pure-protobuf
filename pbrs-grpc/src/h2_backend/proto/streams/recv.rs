@@ -642,6 +642,15 @@ impl Recv {
 
     /// Releases capacity of the connection
     pub fn release_connection_capacity(&mut self, capacity: WindowSize, task: &mut Option<Waker>) {
+        if self.return_capacity(capacity) {
+            if let Some(task) = task.take() {
+                task.wake();
+            }
+        }
+    }
+
+    /// Return whether the driver needs to send a connection WINDOW_UPDATE.
+    fn return_capacity(&mut self, capacity: WindowSize) -> bool {
         tracing::trace!(
             "release_connection_capacity; size={}, connection in_flight_data={}",
             capacity,
@@ -656,12 +665,11 @@ impl Recv {
         let _res = self.flow.assign_capacity(capacity);
         debug_assert!(_res.is_ok());
 
-        if self.flow.unclaimed_capacity().is_some() {
+        let update = self.flow.unclaimed_capacity().is_some();
+        if update {
             super::clear_buffer_idle(&self.buffer_idle);
-            if let Some(task) = task.take() {
-                task.wake();
-            }
         }
+        update
     }
 
     /// Releases capacity back to the connection & stream
@@ -703,15 +711,16 @@ impl Recv {
         Ok(())
     }
 
-    /// Release any unclaimed capacity for a closed stream.
+    /// Release the stream's remaining credit and report a pending connection update.
+    #[must_use]
     pub fn release_closed_capacity(
         &mut self,
         stream: &mut store::Ptr,
-        task: &mut Option<Waker>,
         counts: &mut Counts,
-    ) {
+    ) -> bool {
         debug_assert_eq!(stream.ref_count, 0);
 
+        let mut update = false;
         if stream.in_flight_recv_data != 0 {
             tracing::trace!(
                 "auto-release closed stream ({:?}) capacity: {:?}",
@@ -719,11 +728,13 @@ impl Recv {
                 stream.in_flight_recv_data,
             );
 
-            self.release_connection_capacity(stream.in_flight_recv_data, task);
+            update = self.return_capacity(stream.in_flight_recv_data);
             stream.in_flight_recv_data = 0;
         }
 
-        self.clear_recv_buffer(stream, task, counts);
+        // The entire receive window, including unread data, is accounted for.
+        self.clear_recv_buffer(stream, &mut None, counts);
+        update
     }
 
     /// Set the "target" connection window size.

@@ -208,11 +208,28 @@ fn last_connection_handle_wakes_outside_the_lock() {
 fn last_stream_wake(peer_reset: bool) {
     let (mut streams, send, probe, mut codec, output) = setup(65_535);
     complete(&mut streams, &mut codec).unwrap();
+    let id = StreamId::from(1);
     if peer_reset {
         streams
             .as_dyn()
-            .recv_reset(frame::Reset::new(StreamId::from(1), Reason::CANCEL))
+            .recv_reset(frame::Reset::new(id, Reason::CANCEL))
             .unwrap();
+    } else {
+        streams
+            .recv_headers(Box::new(frame::Headers::new(
+                id,
+                frame::Pseudo::response(http::StatusCode::OK),
+                HeaderMap::new(),
+            )))
+            .unwrap();
+        // Unread DATA exceeds half the connection window. Dropping the
+        // last handle must return its credit as well as cancel the stream.
+        for _ in 0..2 {
+            streams
+                .recv_data(frame::Data::new(id, Bytes::from(vec![0; 16_384])))
+                .unwrap();
+        }
+        assert_eq!(send.opaque.used_recv_capacity(), 32_768);
     }
     let driver = Arc::new(DriverWake {
         probe,
@@ -235,8 +252,12 @@ fn last_stream_wake(peer_reset: bool) {
     if peer_reset {
         assert_eq!(bytes.len(), before);
     } else {
-        // One RST_STREAM(CANCEL) on stream 1.
-        assert_eq!(&bytes[before..], &[0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 8]);
+        let reset = [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 8];
+        let credit = [0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 128, 0];
+        let frames = &bytes[before..];
+        assert_eq!(frames.len(), 26);
+        assert!(frames.chunks_exact(13).any(|f| f == reset));
+        assert!(frames.chunks_exact(13).any(|f| f == credit));
     }
     drop(bytes);
     streams.recv_eof(true).unwrap();
@@ -1055,12 +1076,11 @@ fn scheduled_reset_discards_queued_payload_after_both_guards() {
         let mut inner = streams.inner.lock().unwrap();
         let me = &mut *inner;
         let mut stream = me.store.resolve(send.opaque.key);
-        me.actions.send.schedule_implicit_reset(
+        assert!(me.actions.send.schedule_implicit_reset(
             &mut stream,
             Reason::CANCEL,
             &mut me.counts,
-            &mut me.actions.task,
-        );
+        ));
     }
     complete(&mut streams, &mut codec).unwrap();
     observed(&probe, 1);

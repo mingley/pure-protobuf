@@ -224,19 +224,14 @@ impl Prioritize {
         }
     }
 
-    pub fn schedule_send(&mut self, stream: &mut store::Ptr, task: &mut Option<Waker>) {
-        // If the stream is waiting to be opened, nothing more to do.
-        if stream.is_send_ready() {
-            // Before the wake, so a connection poll cannot observe idle.
-            super::clear_buffer_idle(&self.buffer_idle);
-            // Queue the stream
-            self.pending_send.push(stream);
-
-            // Notify the connection.
-            if let Some(task) = task.take() {
-                task.wake();
-            }
+    /// Return whether the caller needs to wake the connection.
+    pub fn schedule_send(&mut self, stream: &mut store::Ptr) -> bool {
+        if !stream.is_send_ready() {
+            return false;
         }
+        super::clear_buffer_idle(&self.buffer_idle);
+        self.pending_send.push(stream);
+        true
     }
 
     pub fn queue_open(&mut self, stream: &mut store::Ptr, sp: *mut Stream, counts: &mut Counts) {
