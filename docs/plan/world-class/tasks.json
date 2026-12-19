@@ -1193,6 +1193,43 @@
  ],
  "tasks": [
   {
+   "id": "PK-14ai",
+   "title": "Measure synchronization cost on the first visit to short packed fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/scheduling-20261219/packed/publication/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Measure synchronization cost on the first visit to short packed fields.",
+   "accept": [
+    "Use identical construction, decode, vector and destruction work. Compare first and repeated visits in a size-matched benchmark with checksum, allocation policy, build and order controls. Treat unsynchronized storage as a diagnostic only."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ah"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed6",
+   "evidence": []
+  },
+  {
    "id": "RX-10aq",
    "title": "Release stale wakers after clean stream retirement outside both HTTP/2 locks",
    "lane": "SV",
