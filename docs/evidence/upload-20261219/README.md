@@ -81,3 +81,30 @@ upload lost 14.6% with only the client changed. This also stays disabled.
 | Upload × 128 | −14.6% | +4.9% | +4.8% | 5/8 | +5.1% | −13.2% | −4.4% |
 | Ping-pong × 8 | +0.7% | −1.0% | +1.6% | 5/8 | −1.6% | −1.6% | +4.3% |
 | Pipeline × 128 | +1.2% | 0.0% | −3.8% | 3/8 | −0.7% | −3.9% | +11.8% |
+
+## Final receive on a closed response queue
+
+The [server experiment](eof.patch) checked whether the producer had
+closed the channel and returned all permits after a flush. It avoided
+a final receive when completion was certain. The [216 measurements](eof.csv)
+include all client and server pairs with Prost, the first validated reply
+and end-to-end latency. The two columns below hold the client fixed
+and change only the native server. Wins count blocks with higher RPC/s.
+
+| Replies | 94a5e8b8 client | Wins | Tonic client | Wins |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | +2.4% | 5/6 | +4.7% | 4/6 |
+| 4 | −11.0% | 1/6 | +2.7% | 5/6 |
+| 8 | −10.9% | 1/6 | +4.5% | 4/6 |
+| 128 | +4.3% | 4/6 | −13.9% | 1/6 |
+
+The shortcut stays disabled. Even replacing only the native client,
+whose source was unchanged, moved the four-reply result by −12.6%.
+Treat these results as a screen on a shared host.
+
+```sh
+python3 bench/rpc.py "$run/eof-rpc" "$run/eof" --before "$run/before-rpc" \
+  --cpus 1,2 3,4 --blocks 6 --warmup-rpcs 8 --shape server_stream --first-response
+python3 bench/tables.py rpc "$run/eof/samples.csv" --blocks 6 --check-runs
+python3 "$data/report.py" "$data/eof.csv"
+```

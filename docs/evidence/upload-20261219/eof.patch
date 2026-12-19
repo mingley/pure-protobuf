@@ -1,0 +1,58 @@
+diff --git a/pbrs-grpc/src/server/drain.rs b/pbrs-grpc/src/server/drain.rs
+index af27d591..3eab2469 100644
+--- a/pbrs-grpc/src/server/drain.rs
++++ b/pbrs-grpc/src/server/drain.rs
+@@ -828,6 +828,12 @@ impl ResponseWriter {
+             if !output.frames.is_empty() {
+                 output.flush(send).await?;
+             }
++            // A closed channel with all permits returned has reached EOF.
++            // Trailers still report any reset that races the final flush.
++            if stream.channel_drained() {
++                before_commit(call).await;
++                return Ok(());
++            }
+         }
+     }
+ }
+diff --git a/pbrs-grpc/src/server/terminal_send_tests.rs b/pbrs-grpc/src/server/terminal_send_tests.rs
+index 38ba11db..86cf14c8 100644
+--- a/pbrs-grpc/src/server/terminal_send_tests.rs
++++ b/pbrs-grpc/src/server/terminal_send_tests.rs
+@@ -197,6 +197,7 @@ enum Shape {
+ #[derive(Clone, Copy, Debug)]
+ enum Ending {
+     Empty,
++    Replies,
+     Metadata,
+     ProducerError,
+ }
+@@ -255,6 +256,14 @@ async fn terminal_case(shape: Shape, ending: Ending, reset: bool) {
+     let (tx, stream) = Streaming::<crate::HelloReply>::channel(2);
+     match ending {
+         Ending::ProducerError => tx.fail(Status::resource_exhausted("producer")).await,
++        Ending::Replies => {
++            for _ in 0..2 {
++                tx.send(crate::HelloReply::new())
++                    .await
++                    .expect("queue reply");
++            }
++            tx.close();
++        }
+         Ending::Empty | Ending::Metadata => drop(tx),
+     }
+     let mut reply = Response::new(stream);
+@@ -381,7 +390,12 @@ async fn terminal_case(shape: Shape, ending: Ending, reset: bool) {
+ #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+ async fn terminal_failure_updates_observer_and_channelz() {
+     tokio::time::timeout(Duration::from_secs(90), async {
+-        for ending in [Ending::Empty, Ending::Metadata, Ending::ProducerError] {
++        for ending in [
++            Ending::Empty,
++            Ending::Replies,
++            Ending::Metadata,
++            Ending::ProducerError,
++        ] {
+             terminal_case(Shape::Native, ending, true).await;
+             terminal_case(Shape::Native, ending, false).await;
+         }
