@@ -360,3 +360,82 @@ fn a_short_run_cannot_forward_padded_headers() {
         assert!(value.values().iter().eq([&[1][..], &[2, 3]]));
     }
 }
+
+#[test]
+fn interleaved_fields_keep_valid_prefixes_and_independent_edits() {
+    // The second bytes value has a padded tag and length. The same byte
+    // sequence would be invalid in the adjacent UTF-8 field.
+    let mut wire = [
+        10, 2, 255, 254, 18, 2, b'a', b'b', 0x8a, 0, 0x82, 0, 253, 252, 18, 2, b'c', b'd',
+    ];
+    let expected = [
+        10, 2, 255, 254, 10, 2, 253, 252, 18, 2, b'a', b'b', 18, 2, b'c', b'd',
+    ];
+    for tail in [&[18, 2, 255, 254][..], &[10, 2, 1], &[0x8a]] {
+        let broken = [wire.as_slice(), tail].concat();
+        assert!(Batch::parse(&broken).is_err());
+        let mut prefix = Batch::new();
+        assert!(prefix.merge_from_bytes(&broken).is_err());
+        exact(&prefix, &expected);
+    }
+
+    let mut source = Batch::parse(&wire).unwrap();
+    wire.fill(0);
+    let mut copy = source.clone();
+    source.values_mut().set(1, b"changed".as_slice());
+    source.labels_mut().clear();
+    drop(source);
+    exact(&copy, &expected);
+    copy.labels_mut().set(0, "updated");
+    assert_eq!(copy.values().get(1), Some([253, 252].as_slice()));
+    assert_eq!(copy.labels().get(1).unwrap().as_bytes(), b"cd");
+}
+
+#[test]
+fn interleaved_group_fields_survive_transfer_and_replacement() {
+    use gm2::google_message2::Group1;
+
+    let wide = [b'x'; 128];
+    let input = [
+        fixed(11, &1.0f32.to_le_bytes()),
+        len(14, b"left"),
+        scalar(15, 1),
+        vec![0xb2, 0x81, 0, 0], // padded field 22, empty string
+        len(14, b"next"),
+        len(22, &wide),
+    ]
+    .concat();
+    let child = Group1::parse(&input).unwrap();
+    drop(input);
+    let fields = [
+        len(127, b"a"),
+        len(128, b"b"),
+        len(127, b"c"),
+        len(128, b"d"),
+    ];
+    let mut parent = Grouped::parse(&fields.concat()).unwrap();
+    // Consuming the child transfers its arrays to the parent arena.
+    parent.group1_mut().push(child);
+    let copy = parent.clone();
+    let mut groups = parent.group1_mut();
+    groups.get_mut(0).unwrap().field14_mut().set(0, "new");
+    let edited = parent.group1().get(0).unwrap();
+    assert_eq!(edited.field14().get(0).unwrap().as_bytes(), b"new");
+    drop(parent);
+    let expected = [
+        vec![83],
+        fixed(11, &1.0f32.to_le_bytes()),
+        len(14, b"left"),
+        len(14, b"next"),
+        scalar(15, 1),
+        len(22, b""),
+        len(22, &wide),
+        vec![84],
+        len(127, b"a"),
+        len(127, b"c"),
+        len(128, b"b"),
+        len(128, b"d"),
+    ]
+    .concat();
+    exact(&copy, &expected);
+}
