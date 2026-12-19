@@ -217,7 +217,7 @@ fn map_len(
     remaining: u32,
 ) -> Result<u64, SerializeError> {
     let (key_type, value) = map_fields(field);
-    let entries = map.entries.borrow();
+    let entries = map.entries.read();
     let mut length = 0;
     for (key, item) in entries.iter() {
         let payload = map_key_len(key_type, key) + slot_len(&value, *item, remaining)?;
@@ -652,7 +652,7 @@ impl<'a> Encoder<'a> {
             },
             FieldKind::Map(p) if !p.is_null() => unsafe {
                 let (key_ty, val_f) = map_fields(f);
-                for (k, v) in (*p).entries.borrow().iter() {
+                for (k, v) in (*p).entries.read().iter() {
                     self.delimited(f.number, |encoder| {
                         encode_map_key(key_ty, k, encoder.out);
                         encoder.slot(&val_f, *v, remaining)

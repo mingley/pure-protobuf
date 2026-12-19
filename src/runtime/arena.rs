@@ -152,15 +152,16 @@ struct Overflow {
     bytes: Vec<Box<Vec<u8>>>,
 }
 
-// One in-place child handles a common message or array field without
+// One in-place child handles a common message or collection field without
 // allocating the overflow list. Its address is stable even after fusion.
 #[derive(Debug)]
 enum Child {
     Message(UnsafeCell<MsgData>),
     Array(RawArrayInner),
+    Map(RawMapInner),
 }
 
-// The Rc pins the first message and array. The message pointer must stay
+// The Rc pins the root and its first child. The message pointer must stay
 // writable while another field or the overflow list is being initialized.
 #[derive(Debug, Default)]
 pub struct ArenaInner {
@@ -174,6 +175,21 @@ impl ArenaInner {
         match self.child.get() {
             Some(Child::Array(array)) => Some(array),
             _ => None,
+        }
+    }
+
+    fn first_map(&self) -> Option<&RawMapInner> {
+        match self.child.get() {
+            Some(Child::Map(map)) => Some(map),
+            _ => None,
+        }
+    }
+
+    fn child_owner(&self) -> Option<&Cell<std::rc::Weak<ArenaInner>>> {
+        match self.child.get()? {
+            Child::Array(array) => Some(&array.owner),
+            Child::Map(map) => Some(&map.owner),
+            Child::Message(_) => None,
         }
     }
 
@@ -203,10 +219,10 @@ impl Drop for Arena {
             return;
         };
         if Rc::strong_count(&owner) == 1 {
-            if let Some(array) = owner.first_array() {
+            if let Some(link) = owner.child_owner() {
                 // Discard the arena's own weak link before testing
                 // exclusivity. Never cache a still-observable arena.
-                drop(array.owner.take());
+                drop(link.take());
             }
         }
         let Some(spare) = Rc::get_mut(&mut owner) else {
@@ -321,8 +337,8 @@ impl Arena {
                 map.owner.set(Rc::downgrade(&target));
             });
             for root in &source.roots {
-                if let Some(array) = root.first_array() {
-                    adopt(array);
+                if let Some(link) = root.child_owner() {
+                    link.set(Rc::downgrade(&target));
                 }
             }
             if dest.roots.is_empty() {
@@ -331,8 +347,8 @@ impl Arena {
                 dest.roots.append(&mut source.roots);
             }
         }
-        if let Some(array) = donor.first_array() {
-            adopt(array);
+        if let Some(link) = donor.child_owner() {
+            link.set(Rc::downgrade(&target));
         }
         if donor.message.get().is_some() || donor.child.get().is_some() {
             dest.roots.push(donor)
@@ -385,19 +401,21 @@ impl Arena {
     }
 
     pub(crate) fn alloc_map(&self) -> *const RawMapInner {
-        self.alloc_map_with_entries(Vec::new())
+        self.alloc_map_storage(Vec::new().into())
     }
 
-    pub(super) fn alloc_map_with_entries(
-        &self,
-        entries: Vec<(Vec<u8>, FieldKind)>,
-    ) -> *const RawMapInner {
+    pub(super) fn alloc_map_storage(&self, entries: super::map::MapStorage) -> *const RawMapInner {
         let owner = self.storage();
-        owner.overflow_mut().maps.insert(RawMapInner {
-            entries: entries.into(),
+        let data = RawMapInner {
+            entries,
             strs: RefCell::new(Vec::new()),
             owner: Rc::downgrade(&owner).into(),
-        })
+        };
+        if owner.child.get().is_none() {
+            owner.child.set(Child::Map(data)).expect("fresh map");
+            return owner.first_map().expect("installed map");
+        }
+        owner.overflow_mut().maps.insert(data)
     }
 
     pub(crate) fn alloc_bytes(&self, bytes: Vec<u8>) -> *const Vec<u8> {

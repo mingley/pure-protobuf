@@ -14,7 +14,6 @@ use crate::wire::{
     capture_unknown_with_depth, decode_tag, decode_varint, decode_zigzag32, decode_zigzag64,
     read_fixed32, read_fixed64, read_len_bytes, skip_field_with_number_and_depth,
 };
-use std::collections::HashSet;
 use std::marker::PhantomData;
 
 use super::arena::EMPTY_BYTES;
@@ -32,6 +31,24 @@ mod strings;
 use packed::{append_fixed, append_packed_varints, reserve_packed};
 use required::{check_initialized, check_map_child};
 use strings::{PendingRuns, decode_repeated_strings, finish_bytes};
+
+#[inline]
+fn consume_same_tag(number: u32, buf: &[u8], pos: &mut usize) -> bool {
+    let tag = (number << 3) | WIRE_LEN;
+    if tag < 128 {
+        if buf.get(*pos) != Some(&(tag as u8)) {
+            return false;
+        }
+        *pos += 1;
+    } else {
+        let mut next = *pos;
+        if !matches!(decode_tag(buf, &mut next), Ok((n, WIRE_LEN)) if number == n) {
+            return false;
+        }
+        *pos = next;
+    }
+    true
+}
 
 fn descend(depth: u32) -> Result<u32, ParseError> {
     if depth >= crate::RECURSION_LIMIT {
@@ -118,37 +135,8 @@ impl DecodeContext<'_> {
         for &map in &self.maps {
             // SAFETY: every recorded map belongs to the arena, which remains
             // live through this parse. No decoding or entry mutation overlaps.
-            let mut entries = unsafe { (*map).entries.borrow_mut() };
-            if entries.len() <= 8 {
-                // Keep the last occurrence of each key in wire order. For
-                // tiny maps at most 28 comparisons avoid two allocations.
-                for i in (0..entries.len().saturating_sub(1)).rev() {
-                    if entries[i + 1..].iter().any(|(key, _)| key == &entries[i].0) {
-                        let (_, value) = entries.remove(i);
-                        super::kernel_map_release_value(map, value);
-                    }
-                }
-                continue;
-            }
-            // Borrow keys until the scan finishes, then compact in place. This
-            // avoids key clones and per-entry linear searches. Default hashing
-            // protects the expected linear pass from attacker-chosen keys.
-            let mut seen = HashSet::with_capacity(entries.len());
-            let mut keep = vec![false; entries.len()];
-            for ((key, _), retain) in entries.iter().rev().zip(keep.iter_mut().rev()) {
-                *retain = seen.insert(key.as_slice());
-            }
-            drop(seen);
-            let mut keep = keep.into_iter();
-            entries.retain(|(_, value)| {
-                let retain = keep.next().unwrap_or(false);
-                if !retain {
-                    // Only the independent string-owner list is borrowed here;
-                    // releasing a value does not borrow or mutate entries.
-                    super::kernel_map_release_value(map, *value);
-                }
-                retain
-            });
+            let entries = unsafe { &(*map).entries };
+            entries.finish(|value| super::kernel_map_release_value(map, value));
         }
     }
 }
@@ -319,31 +307,49 @@ fn decode_field(
             skip_field_with_number_and_depth(buf, pos, f.number, wire, depth)?;
             return Ok(());
         }
-        let payload = read_len_bytes(buf, pos)?;
-        let entry_depth = descend(depth)?;
-        if let Some((k, v)) = decode_map_entry(f.sub, payload, context, entry_depth)? {
-            let map = unsafe { ptr.get_or_create_mutable_map_at_index(idx as u32, context.arena) }
-                .ok_or_else(|| ParseError::new("map alloc"))?;
-            // Map entries replace earlier values for this key; message values
-            // merge only inside one entry, never across separate entries. Batch
-            // duplicate removal at the root keeps insertion constant time.
-            unsafe { (*map).entries.borrow_mut().push((k, v)) };
-            if context.maps.last().copied() != Some(map) {
-                context.maps.push(map);
+        // Consecutive entries share the parent slot and a single borrow.
+        // Keep successful entries even if the last field is malformed.
+        // SAFETY: parsing has exclusive access to this live message.
+        let existing = unsafe { ptr.get_map_at_index(idx as u32) };
+        let mut fresh = Vec::new();
+        // SAFETY: the map belongs to this message. Each entry's children
+        // are newly allocated and cannot recursively access the parent.
+        let mut edits = existing.map(|map| unsafe { (*map).entries.borrow_mut() });
+        let items = edits.as_deref_mut().unwrap_or(&mut fresh);
+        let start = items.len();
+        let result = (|| loop {
+            let payload = read_len_bytes(buf, pos)?;
+            let entry_depth = descend(depth)?;
+            if let Some(entry) = decode_map_entry(f.sub, payload, context, entry_depth)? {
+                items.push(entry);
+            } else {
+                // Unknown entries, including an unrecognized closed enum,
+                // remain in the parent and never overwrite valid values.
+                ptr.data_mut()
+                    .unknown
+                    .fields
+                    .push(UnknownField::LengthDelimited {
+                        number: f.number,
+                        value: payload.to_vec(),
+                    });
             }
-        } else {
-            // An unknown field (including an unrecognized closed enum) in a
-            // map entry belongs to the parent unknown fields. It
-            // must not overwrite a valid entry for the same key.
-            ptr.data_mut()
-                .unknown
-                .fields
-                .push(UnknownField::LengthDelimited {
-                    number: f.number,
-                    value: payload.to_vec(),
-                });
+            if !consume_same_tag(f.number, buf, pos) {
+                return Ok(());
+            }
+        })();
+        if items.len() != start {
+            if let Some(map) = existing {
+                if context.maps.last().copied() != Some(map) {
+                    context.maps.push(map);
+                }
+            } else {
+                let map = context
+                    .arena
+                    .alloc_map_storage(super::map::MapStorage::parsed(fresh));
+                ptr.set_decoded_slot(idx, f, FieldKind::Map(map));
+            }
         }
-        return Ok(());
+        return result;
     }
     if f.repeated && !f.is_map {
         // The decoder already resolved the field's presence rules. Reuse

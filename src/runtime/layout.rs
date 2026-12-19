@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 use super::arena::EMPTY_BYTES;
 #[cfg(test)]
 use super::arena::{BYTE_BLOCK, MIN_BYTE_RUN};
-use super::slots::SharedSlots;
+use super::map::MapStorage;
 use super::{
     Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
     UpbGetMessagePtrMut,
@@ -220,7 +220,7 @@ impl Debug for RawArrayInner {
 }
 
 pub struct RawMapInner {
-    pub entries: SharedSlots<(Vec<u8>, FieldKind)>,
+    pub entries: MapStorage,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
     pub(crate) owner: Cell<Weak<ArenaInner>>,
 }
@@ -819,11 +819,8 @@ fn clone_field_kind(fk: FieldKind, arena: &Arena) -> FieldKind {
             // SAFETY: the source map stays live through the deep copy.
             let entries = unsafe { &*p }
                 .entries
-                .borrow()
-                .iter()
-                .map(|(k, v)| (k.clone(), clone_field_kind(*v, arena)))
-                .collect();
-            FieldKind::Map(arena.alloc_map_with_entries(entries))
+                .clone_with(|value| clone_field_kind(value, arena));
+            FieldKind::Map(arena.alloc_map_storage(entries))
         }
         other => other,
     }

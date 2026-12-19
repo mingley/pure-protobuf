@@ -1,6 +1,6 @@
 //! Collect repeated strings and bytes, including interleaved occurrences.
 use super::{
-    Arena, EMPTY_BYTES, FieldKind, MessagePtr, MiniField, ParseError, WIRE_LEN, decode_tag,
+    Arena, EMPTY_BYTES, FieldKind, MessagePtr, MiniField, ParseError, WIRE_LEN, consume_same_tag,
     read_string_bytes,
 };
 use crate::runtime::byte_run::{ArrayItems, ByteRun};
@@ -165,24 +165,6 @@ fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)>
         return None;
     }
     Some((end, ByteRun::fixed(&wire[..end], prefix, width, n)))
-}
-
-#[inline]
-fn consume_same_tag(number: u32, buf: &[u8], pos: &mut usize) -> bool {
-    let tag = (number << 3) | WIRE_LEN;
-    if tag < 128 {
-        if buf.get(*pos) != Some(&(tag as u8)) {
-            return false;
-        }
-        *pos += 1;
-    } else {
-        let mut next = *pos;
-        if !matches!(decode_tag(buf, &mut next), Ok((n, WIRE_LEN)) if number == n) {
-            return false;
-        }
-        *pos = next;
-    }
-    true
 }
 
 pub(super) fn decode_repeated_strings(

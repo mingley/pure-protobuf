@@ -79,7 +79,7 @@ fn values<const CHECK_UNKNOWN: bool>(a: FieldKind, b: FieldKind, depth: u32) -> 
             .is_some_and(|(a, b)| arrays::<CHECK_UNKNOWN>(a, b, depth)),
         // Opening a mutable collection or clearing it does not set presence.
         (Map(m), Empty) | (Empty, Map(m)) => {
-            unsafe { m.as_ref() }.is_none_or(|map| map.entries.borrow().is_empty())
+            unsafe { m.as_ref() }.is_none_or(|map| map.entries.read().is_empty())
         }
         (Repeated(r), Empty) | (Empty, Repeated(r)) => {
             unsafe { r.as_ref() }.is_none_or(|array| array.items.len() == 0)
@@ -125,8 +125,8 @@ fn item(items: &ArrayItems, index: usize) -> Option<Item<'_>> {
 fn maps<const CHECK_UNKNOWN: bool>(a: &RawMapInner, b: &RawMapInner, depth: u32) -> bool {
     let mut children = Vec::new();
     {
-        let left = a.entries.borrow();
-        let other = (!ptr::eq(a, b)).then(|| b.entries.borrow());
+        let left = a.entries.read();
+        let other = (!ptr::eq(a, b)).then(|| b.entries.read());
         let right = other.as_deref().unwrap_or(&left);
         if left.len() != right.len() {
             return false;

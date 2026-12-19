@@ -38,6 +38,11 @@ fn spare_drops_payloads_before_reusing_an_empty_root() {
     let (arena, third) = Arena::with_message(MiniTablePtr::dangling());
     assert_eq!(third.addr(), address);
     assert!(arena.storage().first_array().is_none());
+    let _ = arena.alloc_map();
+    drop(arena);
+    let (arena, fourth) = Arena::with_message(MiniTablePtr::dangling());
+    assert_eq!(fourth.addr(), address);
+    assert!(arena.storage().first_map().is_none());
 }
 
 #[test]
@@ -52,6 +57,9 @@ fn spare_excludes_observable_and_overflow_arenas() {
 
     let (arena, _) = Arena::with_message(MiniTablePtr::dangling());
     let _ = arena.alloc_map();
+    assert!(arena.storage().overflow.borrow().is_none());
+    let _ = arena.alloc_map();
+    assert!(arena.storage().overflow.borrow().is_some());
     drop(arena);
     assert!(SPARE.with(Cell::take).is_none());
 }

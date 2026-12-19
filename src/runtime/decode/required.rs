@@ -77,7 +77,7 @@ fn check_field(
                 else {
                     return Ok(());
                 };
-                for (_, value) in map.entries.borrow().iter() {
+                for (_, value) in map.entries.read().iter() {
                     check_map_child(*value, value_field, descend(depth)?)?;
                 }
             }

@@ -4,7 +4,7 @@ use crate::proxied::{AsMut, AsView, IntoMut, IntoProxied, IntoView, MutProxied, 
 use crate::rt::MemoCell as OnceLock;
 use crate::string::ProtoString;
 #[cfg(not(pbrs_std))]
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 
 /// Entry count at which lookups, unique length and iteration switch from a
@@ -193,118 +193,74 @@ pub trait MapQuery<K: MapKey> {
     }
 
     fn key_bytes(&self) -> Vec<u8>;
+
+    /// Borrow the wire key for a lookup. Custom queries may still provide
+    /// only `key_bytes`. Built-in queries can avoid a temporary allocation.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn with_key_bytes<R>(&self, f: impl FnOnce(&[u8]) -> R) -> R
+    where
+        Self: Sized,
+    {
+        f(&self.key_bytes())
+    }
 }
 
-impl MapQuery<i32> for i32 {
-    fn eq_key(&self, k: &i32) -> bool {
-        self == k
-    }
-    fn to_owned_key(&self) -> i32 {
-        *self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.to_le_bytes().to_vec()
-    }
+macro_rules! scalar_key_queries {
+    ($key:ty, $encode:expr) => {
+        impl MapQuery<$key> for $key {
+            fn eq_key(&self, k: &$key) -> bool {
+                self == k
+            }
+            fn to_owned_key(&self) -> $key {
+                *self
+            }
+            fn key_bytes(&self) -> Vec<u8> {
+                ($encode)(*self).to_vec()
+            }
+            #[inline(always)]
+            fn with_key_bytes<R>(&self, f: impl FnOnce(&[u8]) -> R) -> R {
+                f(&($encode)(*self))
+            }
+        }
+        impl MapQuery<$key> for &$key {
+            fn eq_key(&self, k: &$key) -> bool {
+                *self == k
+            }
+            fn to_owned_key(&self) -> $key {
+                **self
+            }
+            fn key_bytes(&self) -> Vec<u8> {
+                ($encode)(**self).to_vec()
+            }
+            #[inline(always)]
+            fn with_key_bytes<R>(&self, f: impl FnOnce(&[u8]) -> R) -> R {
+                f(&($encode)(**self))
+            }
+        }
+    };
 }
-impl MapQuery<i32> for &i32 {
-    fn eq_key(&self, k: &i32) -> bool {
-        *self == k
-    }
-    fn to_owned_key(&self) -> i32 {
-        **self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        (**self).to_le_bytes().to_vec()
-    }
+scalar_key_queries!(i32, i32::to_le_bytes);
+scalar_key_queries!(u32, u32::to_le_bytes);
+scalar_key_queries!(i64, i64::to_le_bytes);
+scalar_key_queries!(u64, u64::to_le_bytes);
+fn bool_wire_key(key: bool) -> [u8; 1] {
+    [u8::from(key)]
 }
-impl MapQuery<i64> for i64 {
-    fn eq_key(&self, k: &i64) -> bool {
-        self == k
-    }
-    fn to_owned_key(&self) -> i64 {
-        *self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.to_le_bytes().to_vec()
-    }
+scalar_key_queries!(bool, bool_wire_key);
+
+macro_rules! string_query_bytes {
+    () => {
+        fn key_bytes(&self) -> Vec<u8> {
+            self.as_bytes().to_vec()
+        }
+        #[inline(always)]
+        fn with_key_bytes<R>(&self, f: impl FnOnce(&[u8]) -> R) -> R {
+            f(self.as_bytes())
+        }
+    };
 }
-impl MapQuery<i64> for &i64 {
-    fn eq_key(&self, k: &i64) -> bool {
-        *self == k
-    }
-    fn to_owned_key(&self) -> i64 {
-        **self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        (**self).to_le_bytes().to_vec()
-    }
-}
-impl MapQuery<u32> for u32 {
-    fn eq_key(&self, k: &u32) -> bool {
-        self == k
-    }
-    fn to_owned_key(&self) -> u32 {
-        *self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.to_le_bytes().to_vec()
-    }
-}
-impl MapQuery<u32> for &u32 {
-    fn eq_key(&self, k: &u32) -> bool {
-        *self == k
-    }
-    fn to_owned_key(&self) -> u32 {
-        **self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        (**self).to_le_bytes().to_vec()
-    }
-}
-impl MapQuery<u64> for u64 {
-    fn eq_key(&self, k: &u64) -> bool {
-        self == k
-    }
-    fn to_owned_key(&self) -> u64 {
-        *self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.to_le_bytes().to_vec()
-    }
-}
-impl MapQuery<u64> for &u64 {
-    fn eq_key(&self, k: &u64) -> bool {
-        *self == k
-    }
-    fn to_owned_key(&self) -> u64 {
-        **self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        (**self).to_le_bytes().to_vec()
-    }
-}
-impl MapQuery<bool> for bool {
-    fn eq_key(&self, k: &bool) -> bool {
-        self == k
-    }
-    fn to_owned_key(&self) -> bool {
-        *self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        vec![*self as u8]
-    }
-}
-impl MapQuery<bool> for &bool {
-    fn eq_key(&self, k: &bool) -> bool {
-        *self == k
-    }
-    fn to_owned_key(&self) -> bool {
-        **self
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        vec![**self as u8]
-    }
-}
+
 macro_rules! string_key_queries {
     ($key:ty) => {
         impl MapQuery<$key> for alloc::string::String {
@@ -317,9 +273,7 @@ macro_rules! string_key_queries {
             fn into_owned_key(self) -> $key {
                 self.into()
             }
-            fn key_bytes(&self) -> Vec<u8> {
-                self.as_bytes().to_vec()
-            }
+            string_query_bytes!();
         }
 
         impl MapQuery<$key> for &alloc::string::String {
@@ -329,9 +283,7 @@ macro_rules! string_key_queries {
             fn to_owned_key(&self) -> $key {
                 self.as_str().into()
             }
-            fn key_bytes(&self) -> Vec<u8> {
-                self.as_bytes().to_vec()
-            }
+            string_query_bytes!();
         }
     };
 }
@@ -348,9 +300,7 @@ impl MapQuery<ProtoString> for ProtoString {
     fn into_owned_key(self) -> ProtoString {
         self
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    string_query_bytes!();
 }
 impl MapQuery<ProtoString> for &ProtoString {
     fn eq_key(&self, k: &ProtoString) -> bool {
@@ -359,9 +309,7 @@ impl MapQuery<ProtoString> for &ProtoString {
     fn to_owned_key(&self) -> ProtoString {
         (*self).clone()
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    string_query_bytes!();
 }
 impl MapQuery<ProtoString> for &str {
     fn eq_key(&self, k: &ProtoString) -> bool {
@@ -370,9 +318,7 @@ impl MapQuery<ProtoString> for &str {
     fn to_owned_key(&self) -> ProtoString {
         ProtoString::from(*self)
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    string_query_bytes!();
 }
 impl MapQuery<ProtoString> for &crate::string::ProtoStr {
     fn eq_key(&self, k: &ProtoString) -> bool {
@@ -381,9 +327,7 @@ impl MapQuery<ProtoString> for &crate::string::ProtoStr {
     fn to_owned_key(&self) -> ProtoString {
         ProtoString::from(*self)
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    string_query_bytes!();
 }
 
 /// Types allowed as map values.
@@ -824,16 +768,18 @@ impl<'msg, K: MapKey, V: MapValue> MapView<'msg, K, V> {
         unsafe { Self::from_raw(crate::internal::Private, raw) }
     }
 
+    #[inline]
     pub fn get(self, key: impl MapQuery<K>) -> Option<crate::proxied::View<'msg, V>>
     where
         V: crate::proxied::Proxied + 'static,
     {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
-            let kb = key.key_bytes();
-            return unsafe {
-                crate::runtime::kernel_map_get_bytes::<V>(raw, &kb, self.kernel_codec)
-            };
+            return key.with_key_bytes(|kb| {
+                // SAFETY: the map is borrowed for the returned view. The
+                // temporary query bytes are only used during lookup.
+                unsafe { crate::runtime::kernel_map_get_bytes::<V>(raw, kb, self.kernel_codec) }
+            });
         }
         let entries = self.inner?;
         if let Some(index) = hot_index(entries, self.index) {
@@ -1080,23 +1026,16 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
     where
         V: crate::message::Message + crate::proxied::MutProxied + 'static,
     {
-        let owned = key.to_owned_key();
         if let Some(v) = self.inner.as_mut() {
+            let owned = key.to_owned_key();
             return last_wins_pos(v, self.index.as_deref(), &owned)
                 .and_then(|i| v.get_mut(i))
                 .map(|(_, val)| crate::proxied::AsMut::as_mut(val));
         }
         #[cfg(pbrs_std)]
         if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
-            let kb = key.key_bytes();
             unsafe {
-                let entries = (*raw).entries.borrow();
-                let fk = entries
-                    .iter()
-                    .rev()
-                    .find(|(k, _)| k == &kb)
-                    .map(|(_, v)| *v);
-                drop(entries);
+                let fk = key.with_key_bytes(|kb| (*raw).entries.lookup(kb));
                 if let Some(crate::runtime::FieldKind::Msg(p)) = fk {
                     // SAFETY: this map is exclusively borrowed for the returned proxy.
                     return self.kernel_codec?.edit(p, arena);
@@ -1219,7 +1158,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             Self::drop_index(&mut self.index);
         } else if let Some(raw) = self.raw {
             unsafe {
-                (*raw).entries.borrow_mut().clear();
+                (*raw).entries.clear();
                 (*raw).strs.borrow_mut().clear();
             }
         }
@@ -1390,10 +1329,7 @@ enum MapViewIterStorage<
     Typed(MapIter<'msg, K, V>),
     // Arena storage keeps its established snapshot and lifetime handling.
     #[cfg(pbrs_std)]
-    Raw {
-        items: Vec<Option<(crate::proxied::View<'msg, K>, crate::proxied::View<'msg, V>)>>,
-        i: usize,
-    },
+    Raw(std::vec::IntoIter<(crate::proxied::View<'msg, K>, crate::proxied::View<'msg, V>)>),
 }
 
 impl<
@@ -1428,27 +1364,25 @@ impl<
     fn from_raw_view(view: MapView<'msg, K, V>, raw: crate::runtime::RawMap) -> Self {
         let mut items = Vec::new();
         unsafe {
-            let entries = (*raw).entries.borrow();
-            for (i, (kb, fk)) in entries.iter().enumerate() {
-                if entries[i + 1..].iter().any(|(k2, _)| k2 == kb) {
-                    continue;
-                }
+            let entries = (*raw).entries.read();
+            items.reserve(entries.len());
+            entries.visit(|(kb, fk)| {
                 // SAFETY: raw map views borrow their arena-owned keys for 'msg;
                 // safe callers cannot remove a key while a yielded view is live.
                 let key_bytes: &'msg [u8] = core::slice::from_raw_parts(kb.as_ptr(), kb.len());
                 let Some(k) = crate::runtime::kernel_bytes_to_view::<K>(key_bytes) else {
-                    continue;
+                    return;
                 };
                 let Some(v) =
                     crate::runtime::kernel_collection_value_to_view::<V>(*fk, view.kernel_codec)
                 else {
-                    continue;
+                    return;
                 };
-                items.push(Some((k, v)));
-            }
+                items.push((k, v));
+            });
         }
         Self {
-            storage: MapViewIterStorage::Raw { items, i: 0 },
+            storage: MapViewIterStorage::Raw(items.into_iter()),
         }
     }
 }
@@ -1469,21 +1403,14 @@ where
                 )
             }),
             #[cfg(pbrs_std)]
-            MapViewIterStorage::Raw { items, i } => {
-                let item = items.get_mut(*i)?.take();
-                *i += 1;
-                item
-            }
+            MapViewIterStorage::Raw(items) => items.next(),
         }
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         match &self.storage {
             MapViewIterStorage::Typed(iter) => iter.size_hint(),
             #[cfg(pbrs_std)]
-            MapViewIterStorage::Raw { items, i } => {
-                let remaining = items.len().saturating_sub(*i);
-                (remaining, Some(remaining))
-            }
+            MapViewIterStorage::Raw(items) => items.size_hint(),
         }
     }
 }
