@@ -85,13 +85,15 @@ with all 5,631 binary/JSON and 909 text cases passing each time.
 | [`native`](status.md#protobuf-compatibility) | 6,540 passed | 6,540 passed | Pass |
 | `rust-out` | 2,834 passed, 2,796 binary/JSON and 909 text skipped | One UTF-8 failure before text | Fail |
 | `rust-out-registered` | 2,835 passed, same skips | Same counts | Fail |
+| `rust-out-embedded` | 2,835 passed, same skips | Same counts | Fail |
 | `rust-out-formats` | 6,540 passed | 6,540 passed | Pass |
 
-The [runner summaries](status.md#protobuf-compatibility) cover native
-`2b9af70cb` and Google-generated `e987eb51b`.
+See the [runner summaries](status.md#protobuf-compatibility) for each build.
 The upstream runner accepts both required runs of the unmodified
 `conformance_rust.rs`. Registering string extensions fixes the recommended
-failure. Only the [formats adapter](../tests/rust_out_conformance/src/formats.rs)
+failure. The registered build uses a descriptor set at build time. The
+embedded build reads the generated descriptors at startup.
+Only the [formats adapter](../tests/rust_out_conformance/src/formats.rs)
 adds JSON and text to that path. Its separate request loop keeps Google's
 binary handler and converts between generated types and `DynamicMessage`
 through binary serialization using a descriptor pool.
@@ -147,16 +149,26 @@ pbrs::codegen::prepare_rust_out_with_extensions(&out_dir, &pool)?;
 The [build helper](../src/codegen/rust_out_extensions.rs) embeds the
 verified field numbers on each generated message, including nested types.
 The application needs no descriptor pool. The output directory must contain
-all the extended types that need these checks. For types from another
-crate, install [manual policies](../src/runtime/extension.rs) before the
-first parse, using each exact generated type.
+all the extended types that need these checks.
+
+For hosts in another crate, enable `reflect` and `rust-out-extensions`.
+Prepare each host with `prepare_rust_out`. Pass the embedded descriptors
+of the files declaring the extensions and register the exact host types
+before parsing. Imports are included automatically.
 
 ```rust
+let pool = pbrs::DescriptorPool::from_rust_out(&[
+    &generated::__unstable::IMPORTED_EXTENSION_DESCRIPTOR_INFO,
+])?;
 let mut registry = pbrs::RustOutUtf8Extensions::default();
-registry.register::<TestAllTypesEdition2023>(133)?;
+registry.register_from_pool::<host::Child>(&pool)?;
 registry.install()?;
 ```
 
+Use one coherent schema for each host. The pool can be dropped after
+registration. With only the runtime feature, use
+[`registry.register::<Host>(number)?`](../src/runtime/extension.rs) for
+each verified string extension.
 The first lookup freezes the registry, even if empty. Leave bytes and
 unchecked strings unregistered. Declared fields take precedence.
 [Valid extensions](../tests/rust_out_conformance/src/extensions.rs)
