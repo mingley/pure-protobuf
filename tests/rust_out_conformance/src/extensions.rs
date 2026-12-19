@@ -122,6 +122,21 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
     }
 }
 
+#[cfg(feature = "registered-extensions")]
+#[test]
+fn manual_registration_respects_compiled_extensions() {
+    use crate::extension_policy::{host::Child, Host};
+    let mut policies = protobuf::RustOutUtf8Extensions::default();
+    // Host has no verified extensions. Child has both kinds.
+    assert!(policies.register::<Host>(101).is_err()); // Unchecked string.
+    assert!(policies.register::<Host>(102).is_err()); // Bytes.
+    assert!(policies.register::<Host>(103).is_err()); // Imported bytes.
+    assert!(policies.register::<Child>(102).is_err());
+    policies.register::<Child>(101).unwrap(); // Already verified.
+    policies.register::<Host>(104).unwrap(); // No declaration.
+    policies.register::<Child>(104).unwrap();
+}
+
 // The formats profile combines prepared MiniTables with runtime reflection.
 #[cfg(feature = "formats")]
 fn check_compiled_extensions(policies: &mut protobuf::RustOutUtf8Extensions) {
@@ -129,6 +144,23 @@ fn check_compiled_extensions(policies: &mut protobuf::RustOutUtf8Extensions) {
         __unstable::IMPORTED_EXTENSION_DESCRIPTOR_INFO as ROOT, host::Child, Host,
     };
     let pool = protobuf::DescriptorPool::from_rust_out(&[&ROOT]).unwrap();
+    // Start with no runtime registrations. A stale declaration for bytes on
+    // Host or unchecked text on Child must not publish the extra tag 104.
+    let mut stale = pool.clone();
+    for (name, number) in [("policy_test.Host", 103), ("policy_test.Host.Child", 102)] {
+        let mut host = (*pool.get_message(name).unwrap()).clone();
+        let mut extra = host.fields.remove(&101).unwrap();
+        extra.number = 104;
+        extra.utf8_validate = true;
+        host.fields.insert(104, extra);
+        let field = host.fields.get_mut(&number).unwrap();
+        field.field_type = protobuf::FieldType::String;
+        field.utf8_validate = true;
+        stale.register_message(host);
+    }
+    assert!(policies.register_from_pool::<Host>(&stale).is_err());
+    assert!(policies.register_from_pool::<Child>(&stale).is_err());
+
     // Tag 103 is bytes on Host but a verified string on its nested Child.
     assert_eq!(policies.register_from_pool::<Host>(&pool), Ok(0));
     let mut partial = pool.clone();
@@ -226,6 +258,7 @@ fn nested_extension_policy() {
     let valid = field(103, "café".as_bytes());
     assert_eq!(Child::parse(&valid).unwrap().serialize().unwrap(), valid);
     let unknown = field(104, &[0xff]);
+    assert_eq!(Host::parse(&unknown).unwrap().serialize().unwrap(), unknown);
     assert_eq!(
         Child::parse(&unknown).unwrap().serialize().unwrap(),
         unknown
