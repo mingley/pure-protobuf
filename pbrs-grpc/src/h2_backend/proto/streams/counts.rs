@@ -4,6 +4,7 @@ use crate::h2_backend::frame::StreamId;
 use crate::h2_backend::tracing;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Waker;
 
 #[derive(Debug)]
 struct Budget {
@@ -32,10 +33,41 @@ impl Budget {
     }
 }
 
+/// One stream can have a reader, sender, drain waiter and push waiter.
+/// Keep those and the driver inline. Only transitions affecting multiple
+/// streams or admission waiters can spill into the vector.
+#[derive(Debug, Default)]
+pub(super) struct WakeBatch {
+    inline: [Option<Waker>; 5],
+    len: usize,
+    extra: Vec<Waker>,
+}
+
+impl WakeBatch {
+    pub(super) fn push(&mut self, task: Option<Waker>) {
+        let Some(task) = task else { return };
+        if let Some(slot) = self.inline.get_mut(self.len) {
+            *slot = Some(task);
+            self.len += 1;
+        } else {
+            self.extra.push(task);
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub(super) fn wake(self) {
+        for task in self.inline.into_iter().flatten().chain(self.extra) {
+            task.wake();
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Counts {
-    /// At least one admission waiter needs notification when the guard unlocks.
-    pub(super) notify_senders: bool,
+    pub(super) wakes: WakeBatch,
     /// Weak registrations do not retain canceled request futures or tasks.
     send_capacity_waiters: Vec<std::sync::Weak<atomic_waker::AtomicWaker>>,
     /// Acting as a client or server. This allows us to track which values to
@@ -115,7 +147,7 @@ impl Counts {
     /// Create a new `Counts` using the provided configuration values.
     pub fn new(peer: peer::Dyn, config: &Config, buffer_idle: Arc<AtomicBool>) -> Self {
         Counts {
-            notify_senders: false,
+            wakes: WakeBatch::default(),
             send_capacity_waiters: Vec::new(),
             peer,
             max_send_streams: config.initial_max_send_streams,
@@ -363,18 +395,14 @@ impl Counts {
         }
     }
 
-    // Multiple streams may close in one driver poll. Detach each current
-    // registration once, just before the engine unlocks.
+    // Multiple streams can close in one poll. Consume each registration
+    // once, under the same lock as a racing admission check.
     pub fn mark_send_capacity_change(&mut self) {
-        self.notify_senders = !self.send_capacity_waiters.is_empty();
-    }
-
-    pub(super) fn take_send_capacity_wakers(&mut self) -> Vec<std::task::Waker> {
-        self.notify_senders = false;
-        self.send_capacity_waiters
-            .drain(..)
-            .filter_map(|waiter| waiter.upgrade()?.take())
-            .collect()
+        if !self.send_capacity_waiters.is_empty() {
+            for waiter in self.send_capacity_waiters.drain(..) {
+                self.wakes.push(waiter.upgrade().and_then(|w| w.take()));
+            }
+        }
     }
 
     /// Increments the number of concurrent send streams.
@@ -652,6 +680,22 @@ mod tests {
             },
             Arc::new(AtomicBool::new(false)),
         )
+    }
+
+    #[test]
+    fn all_stream_tasks_and_the_driver_fit_inline() {
+        let mut counts = counts();
+        let mut stream = Stream::new(1.into(), 0, 0);
+        let cx = std::task::Context::from_waker(Waker::noop());
+        stream.wait_send(&cx);
+        stream.wait_drain(&cx);
+        stream.recv_task = Some(cx.waker().clone());
+        stream.push_task = Some(cx.waker().clone());
+        counts.wakes.push(Some(cx.waker().clone()));
+        stream.notify_all(&mut counts);
+        stream.notify_all(&mut counts);
+        assert_eq!(counts.wakes.len, 5);
+        assert_eq!(counts.wakes.extra.capacity(), 0);
     }
 
     #[test]

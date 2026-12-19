@@ -20,9 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::lock::{Mutex, MutexGuard};
 use std::{fmt, io};
 
-// Closing a stream can release an admission slot from the read loop,
-// the write loop, a reset or a handle destructor. Finish the transition
-// before a sender's waker can synchronously poll the same connection.
+// Callbacks may synchronously poll this connection. Detach registrations
+// during each transition and deliver them once both engine locks are free.
+// The send-buffer guard is always acquired last and released first.
 #[derive(Debug)]
 struct Shared {
     state: Mutex<Inner>,
@@ -57,22 +57,20 @@ impl std::ops::DerefMut for Locked<'_> {
 impl Drop for Locked<'_> {
     #[inline]
     fn drop(&mut self) {
-        if self.counts.notify_senders {
-            self.notify_senders();
+        if !self.counts.wakes.is_empty() {
+            self.wake_waiters();
         }
     }
 }
 
 impl Locked<'_> {
-    #[cold]
-    fn notify_senders(&mut self) {
-        // Consume registrations under the lock. A concurrent poll after
-        // unlock must keep its new waker even if it races this notification.
-        let tasks = self.counts.take_send_capacity_wakers();
+    #[inline(never)]
+    fn wake_waiters(&mut self) {
+        // Take the current registrations before unlocking. A reentrant poll
+        // can register another waker or even release and reuse a stream slot.
+        let wakes = std::mem::take(&mut self.counts.wakes);
         drop(self.0.take());
-        for task in tasks {
-            task.wake();
-        }
+        wakes.wake();
     }
 }
 
@@ -837,15 +835,8 @@ fn receive_headers<B>(
     frame: Box<frame::Headers>,
 ) -> Result<(), Error> {
     let mut discarded = Vec::new();
-    let mut wake = Vec::new();
-    let result = inner
-        .lock()
-        .unwrap()
-        .recv_headers(peer, buffer, frame, &mut discarded, &mut wake);
-    for task in wake {
-        task.wake();
-    }
-    result
+    let mut guard = inner.lock().unwrap();
+    guard.recv_headers(peer, buffer, frame, &mut discarded)
 }
 
 impl<B> DynStreams<'_, B> {
@@ -981,7 +972,6 @@ impl Inner {
         send_buffer: &SendBuffer<B>,
         frame: Box<frame::Headers>,
         discarded: &mut Vec<Frame<B>>,
-        wake: &mut Vec<Waker>,
     ) -> Result<(), Error> {
         let id = frame.stream_id();
 
@@ -1094,8 +1084,6 @@ impl Inner {
                 Err(RecvHeaderBlockError::Oversize(resp)) => {
                     if let Some(resp) = resp {
                         let mut send_buffer = send_buffer.inner.lock().unwrap();
-                        // The 431 and its reset share the same driver.
-                        wake.extend(actions.task.take());
                         let sent = actions.send.send_headers(
                             resp,
                             &mut *send_buffer,
@@ -1109,7 +1097,6 @@ impl Inner {
                             &mut stream,
                             Reason::PROTOCOL_ERROR,
                             counts,
-                            wake,
                         );
 
                         actions
@@ -1129,7 +1116,7 @@ impl Inner {
             proto_err!(stream: "recv_headers: trailers frame was not EOS; stream={:?}", stream.id);
             Err(Error::library_reset(stream.id, Reason::PROTOCOL_ERROR))
         } else {
-            actions.recv.recv_trailers(frame, &mut stream)
+            actions.recv.recv_trailers(frame, &mut stream, counts)
         };
 
         // The send buffer is only used to emit RST_STREAM. A delivered
@@ -1228,7 +1215,9 @@ impl Inner {
             } else {
                 (false, slot)
             };
-            let received = actions.recv.recv_data(frame, stream, slot, reserved);
+            let received = actions
+                .recv
+                .recv_data(frame, stream, slot, reserved, counts);
             let reserved_queued = reserved && matches!(&received, Ok(true));
             if reserved && !reserved_queued {
                 counts.release_small_response(stream);
@@ -1403,7 +1392,7 @@ impl Inner {
 
         self.store.for_each(|stream| {
             counts.transition(stream, |counts, stream| {
-                actions.recv.handle_error(&err, &mut *stream);
+                actions.recv.handle_error(&err, &mut *stream, counts);
                 actions
                     .send
                     .handle_error(send_buffer, stream, counts, discarded);
@@ -1436,7 +1425,7 @@ impl Inner {
         self.store.for_each(|stream| {
             if stream.id > last_stream_id && peer.is_local_init(stream.id) {
                 counts.transition(stream, |counts, stream| {
-                    actions.recv.handle_error(&err, &mut *stream);
+                    actions.recv.handle_error(&err, &mut *stream, counts);
                     actions
                         .send
                         .handle_error(send_buffer, stream, counts, discarded);
@@ -1523,7 +1512,7 @@ impl Inner {
             let actions = &mut self.actions;
 
             self.counts.transition(stream, |counts, stream| {
-                let stream_valid = actions.recv.recv_push_promise(frame, stream);
+                let stream_valid = actions.recv.recv_push_promise(frame, stream, counts);
 
                 match stream_valid {
                     Ok(()) => Ok(Some(stream.key())),
@@ -1550,7 +1539,7 @@ impl Inner {
 
             let parent = &mut self.store.resolve(parent_key);
             parent.pending_push_promises = ppp;
-            parent.notify_push();
+            parent.notify_push(&mut self.counts);
         };
 
         Ok(())
@@ -1581,7 +1570,7 @@ impl Inner {
 
         self.store.for_each(|stream| {
             counts.transition(stream, |counts, stream| {
-                actions.recv.recv_eof(stream);
+                actions.recv.recv_eof(stream, counts);
 
                 // This handles resetting send state associated with the
                 // stream
@@ -2173,7 +2162,6 @@ impl<B> StreamRef<B> {
         let mut ending_data = ending_data;
         let mut ending_frame = None;
         let mut discarded = Vec::new();
-        let mut wake = Vec::new();
         let result = {
             let mut locked = self.opaque.inner.lock().unwrap();
             let me = &mut *locked;
@@ -2185,10 +2173,8 @@ impl<B> StreamRef<B> {
             let mut buffer = self.send_buffer.inner.lock().unwrap();
             let buffer = &mut *buffer;
             let actions = &mut me.actions;
-            // Queueing wakes the connection through this slot. Defer that
-            // callback until neither engine lock is held.
-            wake.extend(actions.task.take());
-            wake.extend(stream.take_tasks_for_terminal().into_iter().flatten());
+            me.counts.wakes.push(actions.task.take());
+            stream.notify_all(&mut me.counts);
             if stream.state.is_send_streaming()
                 && matches!(post_header, server::DeadlineEnding::Reset)
             {
@@ -2198,7 +2184,6 @@ impl<B> StreamRef<B> {
                     &mut me.counts,
                     false,
                     &mut discarded,
-                    &mut wake,
                 );
                 actions
                     .send_reset(
@@ -2224,7 +2209,6 @@ impl<B> StreamRef<B> {
                                         counts,
                                         true,
                                         &mut discarded,
-                                        &mut wake,
                                     );
                                     let trailers =
                                         trailers.take().ok_or(UserError::UnexpectedFrameType)?;
@@ -2297,9 +2281,6 @@ impl<B> StreamRef<B> {
                     .map_err(crate::h2_backend::Error::from)
             }
         };
-        for wake in wake {
-            wake.wake();
-        }
         drop(discarded);
         result
     }
@@ -2380,9 +2361,13 @@ impl<B> StreamRef<B> {
                 request,
             )?;
 
-            actions
-                .send
-                .send_push_promise(frame, send_buffer, &mut stream, &mut actions.task)
+            actions.send.send_push_promise(
+                frame,
+                send_buffer,
+                &mut stream,
+                &mut me.counts,
+                &mut actions.task,
+            )
         };
 
         if let Err(err) = pushed {
@@ -2574,11 +2559,14 @@ impl OpaqueStreamRef {
 
         let mut stream = me.store.resolve(self.key);
 
-        me.actions.recv.poll_data(cx, &mut stream).map_ok(|data| {
-            let payload = data.into_payload(&mut me.counts, &mut stream);
-            me.counts.credit_discarded_for_consumed_data(payload.len());
-            payload
-        })
+        me.actions
+            .recv
+            .poll_data(cx, &mut stream, &mut me.counts)
+            .map_ok(|data| {
+                let payload = data.into_payload(&mut me.counts, &mut stream);
+                me.counts.credit_discarded_for_consumed_data(payload.len());
+                payload
+            })
     }
 
     /// Take the next chunk and return its window under one stream lock.
@@ -2605,7 +2593,7 @@ impl OpaqueStreamRef {
         let mut guard = self.inner.lock().unwrap();
         let me = &mut *guard;
         let mut stream = me.store.resolve(self.key);
-        let Some(first) = ready!(me.actions.recv.poll_data(cx, &mut stream)) else {
+        let Some(first) = ready!(me.actions.recv.poll_data(cx, &mut stream, &mut me.counts)) else {
             return Poll::Ready(None);
         };
         let first = first?.into_payload(&mut me.counts, &mut stream);
@@ -2793,11 +2781,10 @@ fn drop_stream_ref(inner: &Shared, key: store::Key) {
 
     // Close, reset and window updates share one driver. Finish the
     // transition before a reentrant executor can poll the connection.
-    let mut wake = Vec::new();
     let actions = &mut me.actions;
     let reset_pending = &me.reset_pending;
     me.counts.transition_at(stream, slot, |counts, stream| {
-        wake_conn |= maybe_cancel(stream, actions, counts, reset_pending, &mut wake);
+        wake_conn |= maybe_cancel(stream, actions, counts, reset_pending);
 
         if stream.ref_count == 0 {
             // Release any recv window back to connection, no one can access
@@ -2808,7 +2795,7 @@ fn drop_stream_ref(inner: &Shared, key: store::Key) {
             let mut ppp = stream.pending_push_promises.take();
             while let Some(promise) = ppp.pop(stream.store_mut()) {
                 counts.transition(promise, |counts, stream| {
-                    wake_conn |= maybe_cancel(stream, actions, counts, reset_pending, &mut wake);
+                    wake_conn |= maybe_cancel(stream, actions, counts, reset_pending);
                 });
             }
         }
@@ -2816,11 +2803,6 @@ fn drop_stream_ref(inner: &Shared, key: store::Key) {
     if wake_conn {
         me.counts.mark_connection_work_pending();
         wake_driver(guard);
-    } else {
-        drop(guard);
-    }
-    for task in wake {
-        task.wake();
     }
 }
 
@@ -2829,7 +2811,6 @@ fn maybe_cancel(
     actions: &mut Actions,
     counts: &mut Counts,
     pending: &AtomicBool,
-    wake: &mut Vec<Waker>,
 ) -> bool {
     if stream.is_canceled_interest() {
         // Server is allowed to early respond without fully consuming the client input stream
@@ -2844,9 +2825,7 @@ fn maybe_cancel(
             Reason::CANCEL
         };
 
-        let wake_conn = actions
-            .send
-            .schedule_implicit_reset(stream, reason, counts, wake);
+        let wake_conn = actions.send.schedule_implicit_reset(stream, reason, counts);
         actions
             .recv
             .enqueue_reset_expiration(stream, counts, pending);
@@ -2914,7 +2893,7 @@ impl Actions {
             );
             self.recv.enqueue_reset_expiration(stream, counts, pending);
             // if a RecvStream is parked, ensure it's notified
-            stream.notify_recv();
+            stream.notify_recv(counts);
 
             Ok(())
         })
@@ -2947,7 +2926,7 @@ impl Actions {
                 );
                 self.recv.enqueue_reset_expiration(stream, counts, pending);
                 // if a RecvStream is parked, ensure it's notified
-                stream.notify_recv();
+                stream.notify_recv(counts);
                 Ok(())
             } else {
                 tracing::warn!(

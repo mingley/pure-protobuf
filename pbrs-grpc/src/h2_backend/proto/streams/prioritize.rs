@@ -204,6 +204,7 @@ impl Prioritize {
         buffer: &mut Buffer<Frame<B>>,
         stream: &mut store::Ptr,
         sp: *mut Stream,
+        counts: &mut Counts,
         task: &mut Option<Waker>,
     ) {
         // SAFETY: `sp` is the slot the caller already resolved. Queuing the
@@ -219,9 +220,7 @@ impl Prioritize {
         super::clear_buffer_idle(&self.buffer_idle);
         // `push` would index this same slot again for the queued flag.
         self.pending_send.push_resolved(stream, sp);
-        if let Some(task) = task.take() {
-            task.wake();
-        }
+        counts.wakes.push(task.take());
     }
 
     /// Return whether the caller needs to wake the connection.
@@ -293,7 +292,7 @@ impl Prioritize {
 
                 // `try_assign_capacity` will queue the stream to `pending_capacity` if the capcaity
                 // cannot be assigned at the time it is called. `sp` is that slot.
-                self.try_assign_capacity_at(stream, sp);
+                self.try_assign_capacity_at(stream, sp, counts);
             }
 
             if frame.is_end_stream() {
@@ -315,7 +314,7 @@ impl Prioritize {
             if (*sp).send_flow.available() > 0 || (*sp).buffered_send_data == 0 {
                 // The stream currently has capacity to send the data frame, so
                 // queue it up and notify the connection task.
-                self.queue_frame(frame.into(), buffer, stream, sp, task);
+                self.queue_frame(frame.into(), buffer, stream, sp, counts, task);
             } else {
                 // The stream has no capacity to send the frame now, save it but
                 // don't notify the connection task. Once additional capacity
@@ -403,7 +402,7 @@ impl Prioritize {
                 // Try to assign additional capacity to the stream. If none is
                 // currently available, the stream will be queued to receive some
                 // when more becomes available.
-                self.try_assign_capacity(stream);
+                self.try_assign_capacity(stream, counts);
             }
         }
     }
@@ -412,6 +411,7 @@ impl Prioritize {
         &mut self,
         inc: WindowSize,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Result<(), Reason> {
         let span = tracing::trace_span!(
             "recv_stream_window_update",
@@ -432,7 +432,7 @@ impl Prioritize {
 
         // If the stream is waiting on additional capacity, then this will
         // assign it (if available on the connection) and notify the producer
-        self.try_assign_capacity(stream);
+        self.try_assign_capacity(stream, counts);
 
         Ok(())
     }
@@ -463,14 +463,8 @@ impl Prioritize {
         }
     }
 
-    /// A queued body keeps its credit until discarded. Defer sibling
-    /// wakes until cancellation or deadline processing releases both locks.
-    pub fn reclaim_reserved_capacity(
-        &mut self,
-        stream: &mut store::Ptr,
-        counts: &mut Counts,
-        wake: &mut Vec<Waker>,
-    ) {
+    /// A queued body keeps its credit until discarded.
+    pub fn reclaim_reserved_capacity(&mut self, stream: &mut store::Ptr, counts: &mut Counts) {
         let available = stream.send_flow.available().as_size();
         if available as usize <= stream.buffered_send_data {
             return;
@@ -478,26 +472,7 @@ impl Prioritize {
         let reserved = available - stream.buffered_send_data as WindowSize;
         let reclaimed = stream.send_flow.claim_capacity(reserved);
         debug_assert!(reclaimed.is_ok());
-        let assigned = self.flow.assign_capacity(reserved);
-        debug_assert!(assigned.is_ok());
-        while self.flow.available() > 0 {
-            let Some(other) = self.pending_capacity.pop(stream) else {
-                return;
-            };
-            if !(other.state.is_send_streaming() || other.buffered_send_data > 0) {
-                continue;
-            }
-            counts.transition(other, |_, other| {
-                let before = other.capacity(self.max_buffer_size);
-                let task = other.take_send_task_for_terminal();
-                self.try_assign_capacity(other);
-                if other.capacity(self.max_buffer_size) > before {
-                    wake.extend(task);
-                } else {
-                    other.restore_send_task_after_terminal(task);
-                }
-            });
-        }
+        self.assign_connection_capacity(reserved, stream, counts);
     }
 
     pub fn clear_pending_capacity(&mut self, store: &mut Store, counts: &mut Counts) {
@@ -540,19 +515,19 @@ impl Prioritize {
                 continue;
             }
 
-            counts.transition(stream, |_, stream| {
+            counts.transition(stream, |counts, stream| {
                 // Try to assign capacity to the stream. This will also re-queue the
                 // stream if there isn't enough connection level capacity to fulfill
                 // the capacity request.
-                self.try_assign_capacity(stream);
+                self.try_assign_capacity(stream, counts);
             })
         }
     }
 
     /// Request capacity to send data
-    fn try_assign_capacity(&mut self, stream: &mut store::Ptr) {
+    fn try_assign_capacity(&mut self, stream: &mut store::Ptr, counts: &mut Counts) {
         let sp = stream.stream_ptr();
-        self.try_assign_capacity_at(stream, sp);
+        self.try_assign_capacity_at(stream, sp, counts);
     }
 
     /// [`Self::try_assign_capacity`] through a slot the caller already resolved.
@@ -563,7 +538,12 @@ impl Prioritize {
         unsafe_code,
         reason = "capacity and the send-queue flags are updated through the slot the caller already resolved"
     )]
-    fn try_assign_capacity_at(&mut self, stream: &mut store::Ptr, sp: *mut Stream) {
+    fn try_assign_capacity_at(
+        &mut self,
+        stream: &mut store::Ptr,
+        sp: *mut Stream,
+        counts: &mut Counts,
+    ) {
         // SAFETY: `sp` is `stream.stream_ptr()`. Assigning capacity and linking
         // the queues do not remove the slab slot.
         unsafe {
@@ -606,7 +586,7 @@ impl Prioritize {
                 let assign = cmp::min(conn_available, additional);
 
                 // Assign the capacity to the stream
-                (*sp).assign_capacity(assign, self.max_buffer_size);
+                (*sp).assign_capacity(assign, self.max_buffer_size, counts);
 
                 // Claim the capacity from the connection
                 // TODO: proper error handling
@@ -706,7 +686,7 @@ impl Prioritize {
             if !self.pending_open.is_empty() {
                 if let Some((mut stream, sp)) = self.pop_pending_open(store, counts) {
                     self.pending_send.push_front_resolved(&mut stream, sp);
-                    self.try_assign_capacity_at(&mut stream, sp);
+                    self.try_assign_capacity_at(&mut stream, sp, counts);
                 }
             }
 
@@ -911,7 +891,7 @@ impl Prioritize {
         while let Some(mut stream) = self.pending_send.pop(store) {
             let is_pending_reset = stream.is_pending_reset_expiration();
             if let Some(reason) = stream.state.get_scheduled_reset() {
-                stream.set_reset(reason, Initiator::Library);
+                stream.set_reset(reason, Initiator::Library, counts);
             }
             counts.transition_after(stream, is_pending_reset);
         }
@@ -1097,7 +1077,8 @@ impl Prioritize {
                                 if matches!(pending.front(buffer), Some(Frame::Headers(h))
                                     if h.is_end_stream() && h.is_stock_trailers())
                                 {
-                                    let Some(Frame::Headers(header)) = pending.pop_front(buffer) else {
+                                    let Some(Frame::Headers(header)) = pending.pop_front(buffer)
+                                    else {
                                         unreachable!("inspected status frame")
                                     };
                                     status = Some(header);
@@ -1112,7 +1093,8 @@ impl Prioritize {
                                 end_of_stream: eos,
                                 stream: key,
                             });
-                            dst.buffer_data(data, len < sz, status).expect("invalid frame");
+                            dst.buffer_data(data, len < sz, status)
+                                .expect("invalid frame");
                             return true;
                         }
                         Some(Frame::PushPromise(pp)) => {
@@ -1128,7 +1110,7 @@ impl Prioritize {
                             // SAFETY: sp is the occupied slot resolved by the current send operation.
                             // Queue/flow updates do not grow the stream slab; close cleanup is last.
                             if let Some(reason) = unsafe { (*sp).state.get_scheduled_reset() } {
-                                self.emit_scheduled_reset(sp, reason)
+                                self.emit_scheduled_reset(sp, reason, counts)
                             } else {
                                 self.drop_empty_send(sp, counts, stream, is_pending_reset);
                                 continue;
@@ -1225,13 +1207,18 @@ impl Prioritize {
         unsafe_code,
         reason = "read the resolved stream slot to emit a scheduled reset"
     )]
-    fn emit_scheduled_reset<B>(&mut self, sp: *mut Stream, reason: Reason) -> Frame<Prioritized<B>>
+    fn emit_scheduled_reset<B>(
+        &mut self,
+        sp: *mut Stream,
+        reason: Reason,
+        counts: &mut Counts,
+    ) -> Frame<Prioritized<B>>
     where
         B: Buf,
     {
         // SAFETY: sp is the occupied slot resolved by the current send operation.
         // Queue/flow updates do not grow the stream slab; close cleanup is last.
-        unsafe { (*sp).set_reset(reason, Initiator::Library) };
+        unsafe { (*sp).set_reset(reason, Initiator::Library, counts) };
         // SAFETY: sp is the occupied slot resolved by the current send operation.
         // Queue/flow updates do not grow the stream slab; close cleanup is last.
         Frame::Reset(frame::Reset::new(unsafe { (*sp).id }, reason))
@@ -1275,9 +1262,9 @@ impl Prioritize {
             if let Some((stream, sp)) = self.pending_open.pop_slot(store) {
                 counts.dec_pending_send_streams();
                 counts.inc_num_send_streams_at(sp);
-                // SAFETY: `sp` is the stream `pop_slot` just resolved. Waking
+                // SAFETY: `sp` is the stream `pop_slot` just resolved. Detaching
                 // the sender does not remove it.
-                unsafe { (*sp).notify_send() };
+                unsafe { (*sp).notify_send(counts) };
                 return Some((stream, sp));
             }
         }

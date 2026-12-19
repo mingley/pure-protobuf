@@ -1333,7 +1333,6 @@ fn scheduled_reset_discards_queued_payload_after_both_guards() {
             &mut stream,
             Reason::CANCEL,
             &mut me.counts,
-            &mut Vec::new(),
         ));
     }
     complete(&mut streams, &mut codec).unwrap();

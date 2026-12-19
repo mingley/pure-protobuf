@@ -127,6 +127,7 @@ impl Send {
         frame: frame::PushPromise,
         buffer: &mut Buffer<Frame<B>>,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
         task: &mut Option<Waker>,
     ) -> Result<(), UserError> {
         if !self.is_push_enabled {
@@ -144,7 +145,7 @@ impl Send {
         // Queue the frame for sending
         let sp = stream.stream_ptr();
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, sp, task);
+            .queue_frame(frame.into(), buffer, stream, sp, counts, task);
 
         Ok(())
     }
@@ -188,14 +189,12 @@ impl Send {
         // This call expects that, since new streams are in the open queue, new
         // streams won't be pushed on pending_send.
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, sp, task);
+            .queue_frame(frame.into(), buffer, stream, sp, counts, task);
 
         // Need to notify the connection when pushing onto pending_open since
         // queue_frame only notifies for pending_send.
         if pending_open {
-            if let Some(task) = task.take() {
-                task.wake();
-            }
+            counts.wakes.push(task.take());
         }
 
         Ok(())
@@ -240,12 +239,10 @@ impl Send {
         }
 
         self.prioritize
-            .queue_frame(Frame::Headers(frame), buffer, stream, sp, task);
+            .queue_frame(Frame::Headers(frame), buffer, stream, sp, counts, task);
 
         if pending_open {
-            if let Some(task) = task.take() {
-                task.wake();
-            }
+            counts.wakes.push(task.take());
         }
 
         Ok(())
@@ -258,7 +255,7 @@ impl Send {
         frame: frame::Headers,
         buffer: &mut Buffer<Frame<B>>,
         stream: &mut store::Ptr,
-        _counts: &mut Counts,
+        counts: &mut Counts,
         task: &mut Option<Waker>,
     ) -> Result<(), UserError> {
         tracing::trace!(
@@ -283,7 +280,7 @@ impl Send {
         // This is the key difference from send_headers - we don't call stream.state.send_open()
         let sp = stream.stream_ptr();
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, sp, task);
+            .queue_frame(frame.into(), buffer, stream, sp, counts, task);
 
         Ok(())
     }
@@ -332,7 +329,7 @@ impl Send {
         }
 
         // Transition the state to reset no matter what.
-        stream.set_reset(reason, initiator);
+        stream.set_reset(reason, initiator, counts);
 
         // If closed AND the send queue is flushed, then the stream cannot be
         // reset explicitly, either. Implicit resets can still be queued.
@@ -364,7 +361,7 @@ impl Send {
         tracing::trace!("send_reset -- queueing; frame={:?}", frame);
         let sp = stream.stream_ptr();
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, sp, task);
+            .queue_frame(frame.into(), buffer, stream, sp, counts, task);
         self.prioritize.reclaim_all_capacity(stream, counts);
     }
 
@@ -375,14 +372,12 @@ impl Send {
         stream: &mut store::Ptr,
         reason: Reason,
         counts: &mut Counts,
-        wake: &mut Vec<Waker>,
     ) -> bool {
         if stream.state.is_closed() {
             return false;
         }
         stream.state.set_scheduled_reset(reason);
-        self.prioritize
-            .reclaim_reserved_capacity(stream, counts, wake);
+        self.prioritize.reclaim_reserved_capacity(stream, counts);
         self.prioritize.schedule_send(stream)
     }
 
@@ -441,7 +436,7 @@ impl Send {
         }
 
         self.prioritize
-            .queue_frame(Frame::Headers(frame), buffer, stream, sp, task);
+            .queue_frame(Frame::Headers(frame), buffer, stream, sp, counts, task);
 
         // Release any excess capacity
         self.prioritize.reserve_capacity_at(0, stream, sp, counts);
@@ -457,12 +452,10 @@ impl Send {
         counts: &mut Counts,
         preserve_headers: bool,
         discarded: &mut Vec<Frame<B>>,
-        wake: &mut Vec<Waker>,
     ) {
         self.prioritize
             .discard_queued(buffer, stream, preserve_headers, discarded);
-        self.prioritize
-            .reclaim_reserved_capacity(stream, counts, wake);
+        self.prioritize.reclaim_reserved_capacity(stream, counts);
     }
 
     pub fn take_discarded_frame<T, B>(
@@ -658,7 +651,10 @@ impl Send {
         task: &mut Option<Waker>,
         discarded: &mut Vec<Frame<B>>,
     ) -> Result<(), Reason> {
-        if let Err(e) = self.prioritize.recv_stream_window_update(sz, stream) {
+        if let Err(e) = self
+            .prioritize
+            .recv_stream_window_update(sz, stream, counts)
+        {
             tracing::debug!("recv_stream_window_update !!; err={:?}", e);
 
             self.send_reset(
