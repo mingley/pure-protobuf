@@ -537,3 +537,62 @@ async fn encoder_cancellation_is_not_a_transport_reset() {
 async fn encoder_deadline_is_not_the_client_timer() {
     encoder_failures(Code::DeadlineExceeded).await;
 }
+
+async fn single_request(case: BatchCase, stream: bool, compressed: bool) {
+    use BatchCase::*;
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (channel, peer) = tokio::join!(
+        Channel::from_io(client, "localhost"),
+        h2::server::handshake(server)
+    );
+    let mut peer = peer.expect("peer");
+    let cancellations = Arc::new(AtomicUsize::new(0));
+    let channel = channel
+        .expect("channel")
+        .observer(Cancellations(cancellations.clone()));
+    let encoded = Arc::new(AtomicUsize::new(0));
+    let handle = Arc::new(OnceLock::new());
+    let mut request = Request::new(BatchMessage {
+        case,
+        encoded: encoded.clone(),
+        handle: handle.clone(),
+    });
+    request.set_compress(compressed);
+    request.set_timeout(Duration::from_secs(1));
+    let path = "/helloworld.Greeter/Send";
+    let status = if stream {
+        let call = channel.server_streaming::<_, HelloReply>(path, request);
+        assert!(handle.set(call.handle()).is_ok());
+        call.await.err().expect("cancelled server stream")
+    } else {
+        let call = channel.unary::<_, HelloReply>(path, request);
+        assert!(handle.set(call.handle()).is_ok());
+        call.await.err().expect("cancelled unary request")
+    };
+    let cancelled = matches!(case, CancelInSharedLength);
+    let code = if cancelled {
+        Code::Cancelled
+    } else {
+        Code::DeadlineExceeded
+    };
+    let context = format!("{case:?} stream={stream} compressed={compressed}");
+    assert_eq!(status.code(), code, "{context}");
+    assert_eq!(encoded.load(Ordering::Relaxed), 0, "{context}");
+    assert_eq!(cancellations.load(Ordering::Relaxed), 1, "{context}");
+    assert_eq!(channel.byte_budget_allocated(), 0);
+    assert_eq!(channel.retry_stats().policy_retries, 0);
+    tokio::select! {
+        stream = peer.accept() => unreachable!("request opened after cancellation: {stream:?}"),
+        () = tokio::time::sleep(Duration::from_millis(1)) => {}
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn sizing_stops_single_message_requests_before_encoding() {
+    for stream in [false, true] {
+        single_request(BatchCase::ExpireInLength, stream, false).await;
+        single_request(BatchCase::ExpireInLength, stream, true).await;
+        single_request(BatchCase::CancelInSharedLength, stream, false).await;
+        single_request(BatchCase::ExpireInSharedLength, stream, false).await;
+    }
+}
