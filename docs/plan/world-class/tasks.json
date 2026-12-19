@@ -1226,9 +1226,13 @@
    "relates": [
     "RX-10am"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / coordinator",
-   "evidence": []
+   "evidence": [
+    "At 86be246f the prior registration proves membership. With 1,024 blocked requests a repoll gained 32.3× in release and 31.8× with fat LTO. The one-waiter burst lost about 1%. All 1,150 tests and strict Clippy passed. Weak slots for canceled callers persist until insertion, drain or teardown.",
+    "docs/evidence/scheduling-20261219/admission-queue/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "SV-09w",

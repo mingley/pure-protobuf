@@ -283,6 +283,12 @@ All 266 HTTP/2 tests and 1,096 library tests passed. Repeated polling
 on a saturated connection now incurs a clone and drop even for the same
 task. Uncontended admission still creates no waiter.
 
+The [queue comparison](admission-queue/) at 86be246f reuses the live
+weak slot when replacing a blocked task. At 1,024 waiters a repeated
+poll improved 32.3× in a release build and 31.8× with fat LTO. The
+one-waiter burst lost about 1%. An insertion still checks the list for
+canceled waiters. These isolated costs exclude networking and locking.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test client_upload_flow --test deadline_admission \
   --test binlog -- --test-threads=1

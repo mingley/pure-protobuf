@@ -224,6 +224,11 @@ The [earlier same-binary controls](../evidence/upload-20261219/cpu)
 show substantial shared-host variation. We cannot attribute the deltas
 to an individual change.
 
+The [blocked admission comparison](../evidence/scheduling-20261219/admission-queue/)
+uses 0d0fa722 and 86be246f. Polling the same waiter in a queue of 1,024
+took 28.8 ns against 923.9 ns. A one-waiter burst lost about 1% in
+both builds. The HTTP/2 measurements above predate this change.
+
 ### Client workers
 
 With a [fixed 94a5e8b8 server](../evidence/upload-20261219/cpu),
