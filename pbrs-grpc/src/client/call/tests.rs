@@ -298,6 +298,31 @@ async fn cached_trailers_only_classification_survives_local_reset() {
 }
 
 #[tokio::test]
+async fn only_known_non_ok_trailers_only_codes_keep_a_retry_open() {
+    let (mut response, _) = tokio::time::timeout(
+        Duration::from_secs(3),
+        response_after_closed_upload(http::StatusCode::OK, None),
+    )
+    .await
+    .expect("trailers-only response");
+    assert!(response.body().is_end_stream());
+    assert!(super::response_commits(&response));
+    for (value, committed) in [
+        ("0", true),
+        ("1", false),
+        ("16", false),
+        ("17", true),
+        ("-1", true),
+        ("bad", true),
+    ] {
+        response
+            .headers_mut()
+            .insert("grpc-status", http::HeaderValue::from_static(value));
+        assert_eq!(super::response_commits(&response), committed, "{value}");
+    }
+}
+
+#[tokio::test]
 async fn queued_peer_rejection_overrides_inactive_upload_error() {
     tokio::time::timeout(Duration::from_secs(3), async {
         let (response, send_error) =

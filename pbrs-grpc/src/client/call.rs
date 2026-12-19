@@ -65,16 +65,22 @@ pub(crate) async fn prefer_peer_rejection_after_send<T>(
     prefer_peer_rejection_with_commitment(response, send_error, &mut false, None).await
 }
 
+fn initial_grpc_code(response: &http::Response<backend::RecvStream>) -> Option<i32> {
+    response
+        .headers()
+        .get(crate::wire::headers::GRPC_STATUS)?
+        .to_str()
+        .ok()?
+        .parse()
+        .ok()
+}
+
 pub(crate) fn response_commits(response: &http::Response<backend::RecvStream>) -> bool {
-    // A valid trailers-only application rejection remains retry eligible.
+    // Only a valid trailers-only rejection can permit a retry. Ordinary
+    // response headers have no status, so avoid taking the stream lock.
     !(response.status() == http::StatusCode::OK
-        && response.body().is_end_stream()
-        && response
-            .headers()
-            .get("grpc-status")
-            .and_then(|code| code.to_str().ok())
-            .and_then(|code| code.parse::<i32>().ok())
-            .is_some_and(|code| matches!(code, 1..=16)))
+        && matches!(initial_grpc_code(response), Some(1..=16))
+        && response.body().is_end_stream())
 }
 
 /// A local cancellation/deadline cannot be replaced by peer evidence.
@@ -102,14 +108,8 @@ pub(crate) fn peer_rejection_with_metadata_from_head(
         }
         return None;
     }
-    let grpc_code = response
-        .headers()
-        .get("grpc-status")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<i32>().ok());
-    if response.status() == http::StatusCode::OK
+    if initial_grpc_code(response).is_some_and(|code| code != 0)
         && (cached_commitment == Some(false) || response.body().is_end_stream())
-        && grpc_code.is_some_and(|code| code != 0)
     {
         let status = status_from(response.headers(), None);
         let md = crate::metadata::Metadata::from_owned_headers(response.headers().clone());
