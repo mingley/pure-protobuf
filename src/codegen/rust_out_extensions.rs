@@ -20,7 +20,8 @@ struct Policy {
 /// the same inputs as `--rust_out`, including the extension declarations.
 /// Pass a dedicated output directory containing bindings for every message
 /// that owns a verified string extension in the pool. Each host must occur
-/// exactly once. Missing or ambiguous hosts are rejected before any files
+/// exactly once. A missing or ambiguous host, an illegal verified string
+/// tag or a tag outside its host's extension ranges fails before any files
 /// are rewritten. For hosts in other crates, use `RustOutUtf8Extensions` instead.
 ///
 /// Enable `rust-out-extensions` on the runtime. Only the build dependency

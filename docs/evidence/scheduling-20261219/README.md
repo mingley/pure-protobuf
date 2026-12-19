@@ -42,6 +42,24 @@ It does not reconcile distinct pools. All 430 focused tests passed.
 The [five new runner reports](extensions/conflicts/) match 94f949e9
 on counts and individual run outcomes.
 
+At 0d3abf9e both policy paths accepted a verified string at the
+exclusive end of its host's range. [898d7c01](https://github.com/mingley/pure-protobuf/commit/898d7c01baaa0c1c7381df221bdf21eb63478fb0)
+checks all selected tags against legal field numbers and the host's
+half-open ranges. The generator checks every host before writing. With
+embedded descriptors a failure at 103 left 101 unregistered on the same
+host. The child still rejected invalid UTF-8 on both tags. Manual
+registration is unchanged. Consistent but stale descriptors can still
+disagree with separately generated code. All 306 library tests and the
+embedded policy test passed. All five [official profiles](extensions/ranges/)
+matched the previous [collision checks](extensions/conflicts/) in counts
+and individual run outcomes. The unregistered failure remains open.
+
+```sh
+cargo test --locked -p pbrs --lib --features rust-out-extensions
+cargo test --locked --manifest-path tests/rust_out_conformance/Cargo.toml \
+  --features embedded-extensions extension_policy_is_scoped
+```
+
 Google's [v35.1 Rust generator](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/extension.cc#L49-L54)
 omits extension registrations in open-source output. With no declaration,
 the same wire tag can describe arbitrary bytes or a verified string.
@@ -241,6 +259,16 @@ keeps equivalent wakers in place. Replacing a reader, sender, push
 waiter, driver or a pair of reset and drain waiters now releases the old
 handles after unlocking. Only the current task gets notified. All 264
 HTTP/2 tests and 1,094 library tests passed.
+
+At 4792bddf two admission tests still failed when a blocked caller
+registered a different task. `AtomicWaker::register` dropped the previous
+handle while holding both locks. [f5511a9b](https://github.com/mingley/pure-protobuf/commit/f5511a9bacf7da5746f9bf2c14328363e3fc7e3a)
+takes the old handle and defers its release. The capacity check, take and
+registration remain under the same lock. Reentry from `Drop` can now open
+a slot and wake the new task once. Cancellation leaves no live waiter.
+All 266 HTTP/2 tests and 1,096 library tests passed. Repeated polling
+on a saturated connection now incurs a clone and drop even for the same
+task. Uncontended admission still creates no waiter.
 
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test client_upload_flow --test deadline_admission \

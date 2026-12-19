@@ -1267,9 +1267,13 @@
    "relates": [
     "UK-12f"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / extensions4",
-   "evidence": []
+   "evidence": [
+    "At 0d3abf9e both paths accepted verified extensions outside the host range. At 898d7c01 illegal tags and stale ranges are rejected before registration. All 306 library tests, embedded policy test, strict Clippy and all five runner comparisons passed. Unregistered UTF-8 validation remains unresolved.",
+    "docs/evidence/scheduling-20261219/extensions/ranges/native.json",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07as",
@@ -1347,9 +1351,12 @@
    "relates": [
     "RX-10al"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / scans",
-   "evidence": []
+   "evidence": [
+    "4792bddf failed both replacement tests. At f5511a9b the displaced admission owner can acquire both locks, cancellation leaves no live waiter, and the current waiter wakes once. All 266 HTTP/2 tests, 1,096 library tests and strict Clippy passed. Already-blocked equivalent repolls still clone and retire the handle.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10al",

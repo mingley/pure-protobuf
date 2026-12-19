@@ -55,8 +55,10 @@ mod utf8 {
         /// Use the exact host type you parse, prepared with
         /// `pbrs::codegen::prepare_rust_out`. The host may live in another
         /// crate. Include every file declaring its extensions in the pool.
-        /// A missing host is an error. The return value counts matching tags,
-        /// including any already registered for this type.
+        /// A missing host or an invalid verified string tag is an error. All
+        /// matching numbers must fall inside the host's extension ranges.
+        /// The host is checked before adding any of its tags. The return
+        /// value includes tags already registered for this type.
         ///
         /// With `reflect` enabled, use [`crate::DescriptorPool::from_rust_out`]
         /// to read the descriptors embedded in Google's bindings. A pool from

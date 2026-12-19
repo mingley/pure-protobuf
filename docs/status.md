@@ -45,9 +45,9 @@ package and protocol checks. [Release workflow](RELEASE.md)
 ### Protobuf compatibility
 
 On December 19, 2026 Google's v35.1 runner tested schemas through Edition 2023
-at [e72a21e8](https://github.com/mingley/pure-protobuf/commit/e72a21e841b87a9571cc19b9958523de5337455b).
-All results matched [94f949e9](evidence/scheduling-20261219/extensions) after
-rejecting ambiguous extension bindings. The [same-invocation descriptors](evidence/scheduling-20261219/extensions/results.csv) matched the earlier set byte for byte.
+at [898d7c01](https://github.com/mingley/pure-protobuf/commit/898d7c01baaa0c1c7381df221bdf21eb63478fb0).
+All results matched [e72a21e8](evidence/scheduling-20261219/extensions/conflicts)
+after validating verified string tags against the host's extension ranges. The [same-invocation descriptors](evidence/scheduling-20261219/extensions/results.csv) matched the earlier set byte for byte.
 All three binary-only profiles skip JSON and text and fail the complete-suite
 check. The [cross-crate test](evidence/upload-20261219/imported.sh) also
 checks that a registration affects only its generated host type.
@@ -58,11 +58,11 @@ use known descriptors. Unregistered wire extensions remain unknown fields.
 
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
-| [Native pbrs](evidence/scheduling-20261219/extensions/conflicts/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
-| [Google Rust, binary only](evidence/scheduling-20261219/extensions/conflicts/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
-| [Google Rust, registered string extensions](evidence/scheduling-20261219/extensions/conflicts/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
-| [Google Rust, embedded descriptors](evidence/scheduling-20261219/extensions/conflicts/rust-out-embedded.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
-| [Google Rust, formats adapter](evidence/scheduling-20261219/extensions/conflicts/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
+| [Native pbrs](evidence/scheduling-20261219/extensions/ranges/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
+| [Google Rust, binary only](evidence/scheduling-20261219/extensions/ranges/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
+| [Google Rust, registered string extensions](evidence/scheduling-20261219/extensions/ranges/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| [Google Rust, embedded descriptors](evidence/scheduling-20261219/extensions/ranges/rust-out-embedded.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| [Google Rust, formats adapter](evidence/scheduling-20261219/extensions/ranges/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
 
 The [shared consumer suite](codegen-compatibility.md#local-execution)
 covers 239 tests across 21 upstream suites and 15 local recursion tests.
