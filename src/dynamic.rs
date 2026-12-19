@@ -1131,6 +1131,10 @@ impl DescriptorPool {
     /// Include imports when generating the descriptor set, for example with
     /// `protoc --include_imports --descriptor_set_out=schema.fds service.proto`.
     ///
+    /// Repeated named files must agree byte for byte except for source
+    /// locations and comments. The first copy with source information wins.
+    /// Message and enum names must be unique across the resulting files.
+    ///
     /// Sharing is best effort. A process-wide cache keeps the original bytes
     /// and parsed data for up to 64 descriptor sets. Identical bytes can reuse
     /// an entry. A different set mapping to an occupied slot is parsed on
@@ -1151,16 +1155,17 @@ impl DescriptorPool {
     /// Pass the generated `__unstable::..._DESCRIPTOR_INFO` statics for the
     /// files declaring the extensions. Their imports are included automatically.
     /// Use a single coherent set of generated schemas. Conflicting definitions
-    /// of a file are an error. This does not populate the descriptor set cache.
+    /// of a file are an error. Source information alone can differ, as with
+    /// [descriptor sets](Self::from_file_descriptor_set). This does not populate
+    /// the descriptor set cache.
     /// See [`RustOutUtf8Extensions::register_from_pool`](crate::RustOutUtf8Extensions::register_from_pool).
     #[cfg(feature = "rust-out-extensions")]
     pub fn from_rust_out(
         roots: &[&crate::runtime::__unstable::DescriptorInfo],
     ) -> Result<Self, ParseError> {
-        let mut files = Vec::new();
+        let mut imports = FileImports::default();
         let mut pending = roots.to_vec();
         let mut seen = BTreeSet::new();
-        let mut definitions = BTreeMap::new();
         while let Some(info) = pending.pop() {
             // Identical descriptor bytes can come from independent crates
             // with different imports. Traverse each graph node once.
@@ -1168,27 +1173,22 @@ impl DescriptorPool {
                 continue;
             }
             pending.extend_from_slice(info.deps);
-            let file = parse_file(info.descriptor)?;
+            imports.add(info.descriptor)?;
+        }
+        for file in &imports.files {
             if file.name.is_empty() {
                 return Err(ParseError::new("missing generated file name"));
             }
-            if let Some(other) = definitions.insert(file.name.clone(), info.descriptor) {
-                if other != info.descriptor {
-                    return Err(ParseError::new("conflicting generated files"));
-                }
-            } else {
-                files.push(file);
+            if file
+                .dependencies
+                .iter()
+                .any(|dep| !imports.by_name.contains_key(dep))
+            {
+                return Err(ParseError::new("missing generated import"));
             }
         }
-        if files
-            .iter()
-            .flat_map(|f| &f.dependencies)
-            .any(|dep| !definitions.contains_key(dep))
-        {
-            return Err(ParseError::new("missing generated import"));
-        }
         Ok(Self {
-            inner: Arc::new(resolve_files(files)?),
+            inner: Arc::new(resolve_files(imports.files)?),
         })
     }
 }
@@ -1200,7 +1200,7 @@ fn parse_pool_inner(bytes: &[u8]) -> Result<PoolInner, ParseError> {
 fn resolve_files(mut files: Vec<RawFile>) -> Result<PoolInner, ParseError> {
     let mut raw = RawIndex::default();
     for file in &files {
-        raw.collect(file.features, &file.messages, &file.enums, &file.extensions);
+        raw.collect(file.features, &file.messages, &file.enums, &file.extensions)?;
     }
     let edition2024_files: BTreeSet<String> = files
         .iter()
@@ -2982,24 +2982,76 @@ fn file_name_matches(wanted: &str, file_name: &str) -> bool {
     w.file_name() == f.file_name() || wanted.ends_with(file_name) || file_name.ends_with(wanted)
 }
 
+// FileDescriptorProto.source_code_info (9) is optional tooling metadata.
+// Compare the other fields on the wire so we cannot discard a difference in
+// an option or future field that the current descriptor reader skips.
+fn same_schema(mut left: &[u8], mut right: &[u8]) -> Result<bool, ParseError> {
+    fn next<'a>(bytes: &mut &'a [u8]) -> Result<Option<&'a [u8]>, ParseError> {
+        while !bytes.is_empty() {
+            let mut pos = 0;
+            let tag = decode_tag(bytes, &mut pos)?;
+            wire::skip_field(bytes, &mut pos, tag.1)?;
+            let (field, rest) = bytes.split_at(pos);
+            *bytes = rest;
+            if tag != (9, WIRE_LEN) {
+                return Ok(Some(field));
+            }
+        }
+        Ok(None)
+    }
+    loop {
+        match (next(&mut left)?, next(&mut right)?) {
+            (None, None) => return Ok(true),
+            (Some(a), Some(b)) if a == b => {}
+            _ => return Ok(false),
+        }
+    }
+}
+
+#[derive(Default)]
+struct FileImports<'a> {
+    files: Vec<RawFile>,
+    by_name: BTreeMap<String, (usize, &'a [u8])>,
+    seen: BTreeSet<&'a [u8]>,
+}
+
+impl<'a> FileImports<'a> {
+    fn add(&mut self, bytes: &'a [u8]) -> Result<(), ParseError> {
+        if !self.seen.insert(bytes) {
+            return Ok(());
+        }
+        let file = parse_file(bytes)?;
+        if let Some(&(index, other)) = self.by_name.get(&file.name) {
+            if !same_schema(bytes, other)? {
+                return Err(ParseError::new("conflicting file descriptors"));
+            }
+            if self.files[index].source_code_info.is_none() {
+                self.files[index] = file;
+            }
+            return Ok(());
+        }
+        // Anonymous files in descriptor sets have no import identity.
+        if !file.name.is_empty() {
+            self.by_name
+                .insert(file.name.clone(), (self.files.len(), bytes));
+        }
+        self.files.push(file);
+        Ok(())
+    }
+}
+
 fn parse_file_descriptor_set(bytes: &[u8]) -> Result<Vec<RawFile>, ParseError> {
-    let mut files = Vec::new();
-    // Concatenated descriptor sets can include the same import more than
-    // once. Resolve its declarations once, as with embedded descriptors.
-    let mut seen = BTreeSet::new();
+    let mut imports = FileImports::default();
     let mut pos = 0;
     while pos < bytes.len() {
         let (n, w) = decode_tag(bytes, &mut pos)?;
         if n == 1 && w == WIRE_LEN {
-            let payload = read_len_bytes(bytes, &mut pos)?;
-            if seen.insert(payload) {
-                files.push(parse_file(payload)?);
-            }
+            imports.add(read_len_bytes(bytes, &mut pos)?)?;
         } else {
             wire::skip_field(bytes, &mut pos, w)?;
         }
     }
-    Ok(files)
+    Ok(imports.files)
 }
 
 fn descriptor_identifier_is_valid(name: &str) -> bool {
@@ -4216,17 +4268,26 @@ impl<'a> RawIndex<'a> {
         messages: &'a [RawMessage],
         enums: &'a [RawEnum],
         extensions: &'a [RawField],
-    ) {
+    ) -> Result<(), ParseError> {
         for e in enums {
-            self.enums.insert(&e.full_name, e);
+            if self.messages.contains_key(e.full_name.as_str())
+                || self.enums.insert(&e.full_name, e).is_some()
+            {
+                return Err(ParseError::new("duplicate type name"));
+            }
         }
         for ext in extensions {
             self.extensions.push((features, ext));
         }
         for m in messages {
-            self.messages.insert(&m.full_name, m);
-            self.collect(m.features, &m.nested, &m.enums, &m.extensions);
+            if self.enums.contains_key(m.full_name.as_str())
+                || self.messages.insert(&m.full_name, m).is_some()
+            {
+                return Err(ParseError::new("duplicate type name"));
+            }
+            self.collect(m.features, &m.nested, &m.enums, &m.extensions)?;
         }
+        Ok(())
     }
 }
 
@@ -4775,6 +4836,29 @@ mod tests {
                 file
             })
         });
+        // The same file emitted with --include_source_info. The comment
+        // belongs to the first top-level extension (path 7, 0).
+        static DOCUMENTED: LazyLock<Vec<u8>> = LazyLock::new(|| {
+            let mut location = Vec::new();
+            msg_field(&mut location, 1, &[7, 0]);
+            msg_field(&mut location, 2, &[2, 0, 20]);
+            str_field(&mut location, 3, "Label");
+            let mut info = Vec::new();
+            msg_field(&mut info, 1, &location);
+            let mut file = Vec::new();
+            msg_field(&mut file, 9, &info);
+            file.extend_from_slice(&FILES[0]);
+            file
+        });
+        static CHANGED: LazyLock<Vec<u8>> = LazyLock::new(|| {
+            let mut file = DOCUMENTED.clone();
+            var_field(&mut file, 42, 1); // Even unknown file fields matter.
+            file
+        });
+        // Another independently generated file defines A without the range.
+        const SECOND_HOST: &[u8] = b"\x0a\x07z.proto\x22\x03\x0a\x01A";
+        const HOST_AS_ENUM: &[u8] = b"\x0a\x07z.proto\x2a\x0a\x0a\x01A\x12\x05\x0a\x01X\x10\x00";
+        const OTHER_PACKAGE: &[u8] = b"\x0a\x07a.proto\x12\x01q";
         let [label, raw, alias, data, shadow] = FILES.each_ref().map(Vec::as_slice);
         let pool = load(&[label, data, label]).expect("repeated import and independent hosts");
         let a = pool.get_message("A").expect("host A");
@@ -4791,11 +4875,27 @@ mod tests {
             ("same name", &[label, alias]),
             ("same name reversed", &[alias, label]),
             ("ordinary field", &[shadow]),
+            ("second host", &[label, SECOND_HOST]),
+            ("second host reversed", &[SECOND_HOST, label]),
+            ("enum shadows host", &[label, HOST_AS_ENUM]),
+            ("enum shadows host reversed", &[HOST_AS_ENUM, label]),
+            ("same filename", &[label, OTHER_PACKAGE]),
+            ("unknown field", &[label, &CHANGED]),
         ]
         .into_iter()
         .filter_map(|(case, files)| load(files).is_ok().then_some(case))
         .collect();
         assert!(accepted.is_empty(), "accepted conflicts: {accepted:?}");
+        for files in [
+            [label, DOCUMENTED.as_slice()],
+            [DOCUMENTED.as_slice(), label],
+        ] {
+            let pool = load(&files).expect("source locations do not change the schema");
+            let (host, field) = pool.get_extension("p.label").expect("extension");
+            assert_eq!(field.comments.leading(), Some("Label"));
+            assert!(DynamicMessage::parse_with(host.clone(), &invalid).is_err());
+            assert!(DynamicMessage::parse_with(host, &[0xaa, 6, 1, 0xff]).is_ok());
+        }
     }
 
     #[test]
