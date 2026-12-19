@@ -66,6 +66,30 @@ class AccountingTests(unittest.TestCase):
     def test_complete_success(self):
         SMOKE.validate_metrics(self.metrics)
 
+    @unittest.skipUnless(hasattr(os, "WNOWAIT"), "Linux child accounting")
+    def test_resource_delta_excludes_previously_reaped_processes(self):
+        import resource
+
+        before = SimpleNamespace(ru_utime=5, ru_stime=2, ru_nvcsw=87, ru_nivcsw=19)
+        after = SimpleNamespace(ru_utime=5.000023, ru_stime=2.032176, ru_nvcsw=132, ru_nivcsw=22)
+        with patch.object(resource, "getrusage", side_effect=[before, after]) as get:
+            code, usage = SMOKE.reap_client(SimpleNamespace(wait=lambda timeout: 7))
+        self.assertEqual(code, 7)
+        self.assertEqual(usage, dict(user_us=23, system_us=32176, voluntary=45, involuntary=3))
+        self.assertEqual([entry.args for entry in get.call_args_list], [(resource.RUSAGE_CHILDREN,)] * 2)
+
+    @unittest.skipUnless(hasattr(os, "WNOWAIT"), "Linux child accounting")
+    def test_client_switch_count_includes_waits_before_exit(self):
+        import sys
+
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.01)"]) as child:
+            os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+            code, usage = SMOKE.reap_client(child)
+        self.assertEqual(code, 0)
+        self.assertGreater(usage["user_us"] + usage["system_us"], 0)
+        self.assertGreater(usage["voluntary"], 0)
+        self.assertGreaterEqual(usage["involuntary"], 0)
+
     def test_legacy_report_without_terminal_counts_is_rejected(self):
         for name in ["completed_rpcs", "unstarted_rpcs", "unfinished_rpcs"]:
             with self.subTest(name=name), self.assertRaises(ValueError):

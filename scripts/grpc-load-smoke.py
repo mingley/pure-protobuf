@@ -138,6 +138,23 @@ def cpu_seconds(before, after):
     return delta / os.sysconf("SC_CLK_TCK")
 
 
+def reap_client(client):
+    """Measure the exited client's entire process, including retired workers."""
+    import resource
+
+    # The single-threaded supervisor reaps exactly one child between these
+    # snapshots. The server is still running. WNOWAIT preserved the client.
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    code = client.wait(timeout=2)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return code, {
+        "user_us": round((after.ru_utime - before.ru_utime) * 1e6),
+        "system_us": round((after.ru_stime - before.ru_stime) * 1e6),
+        "voluntary": after.ru_nvcsw - before.ru_nvcsw,
+        "involuntary": after.ru_nivcsw - before.ru_nivcsw,
+    }
+
+
 def allocation_record(path):
     records = [json.loads(line[len("ALLOCATIONS "):]) for line in path.read_text().splitlines()
                if line.startswith("ALLOCATIONS ")]
@@ -334,7 +351,7 @@ def run_cell(args, cell, directory, *, server_binary=None):
                     raise TimeoutError("load child exceeded bounded wall time")
                 time.sleep(0.01)
             server_after, client_after = samples[-1]["server"], samples[-1]["client"]
-            report["client_exit_code"] = client.wait(timeout=2)
+            report["client_exit_code"], report["client_rusage"] = reap_client(client)
             report["server_exit_before_teardown"] = server.poll()
             report["resource_samples"] = samples
             report["server_cpu_before"] = server_before
