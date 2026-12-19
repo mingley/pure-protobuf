@@ -297,6 +297,14 @@ The best complete run still had median dispatch lag equal to 19.5%
 of median completion time. Across 25 complete pairs, median client CPU
 increased 96% and end-to-end p99 rose in ten. The patch stays disabled.
 
+[Independent dispatch](../evidence/scheduling-20261219/pacing) put the
+clock, admission and first poll on another thread sharing the client CPUs.
+It eliminated all 52 missed starts in the ready-task control. On actual
+RPCs the missed offers rose from 1,006 to 1,125 per 156,000. Native client
+to Tonic server at 6,500/s went from 27 to 537. Even the best complete
+candidate run spent 13.9% of median completion time in scheduling lag.
+Client CPU rose 46% across 15 complete pairs. This trial also stays disabled.
+
 ### Overload
 
 [All 54 earlier overload trials](../evidence/recovered-comparison-20261219/overload.csv)

@@ -86,6 +86,19 @@ cargo test --locked -p pbrs-grpc --test server_stream_reset --test resource_boun
 cargo clippy --locked -p pbrs -p pbrs-grpc --all-features --lib --tests -- -D warnings
 ```
 
+## Scheduled load and test coverage
+
+The [independent dispatcher](pacing/) accounts for 546,000 scheduled
+offers including ready tasks and slow replies. It remains disabled.
+The shipping baseline at 7d65afde passed 113 release binary tests, one
+fairness test and 102 worker tests. The dispatcher trial ran its 118
+release binary tests separately.
+
+```sh
+cargo test --release --locked --manifest-path rpc-bench/Cargo.toml \
+  --bin rpc-bench --test worker --test fairness -- --test-threads=1
+```
+
 ## Why vary the connection count?
 
 [R2P2 section 2](https://www.usenix.org/conference/atc19/presentation/kogias-r2p2)

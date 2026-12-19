@@ -1,0 +1,32 @@
+{
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+  "profile": "release",
+  "build_override_opt_level": 0,
+  "incremental": false,
+  "patch_sha256": "86c262090620d459a43937b7afad46c8ab5256931bc65d5905c07b89b4a78690",
+  "before": {
+    "revision": "81f6bf09dc4cdba57555f91159168395e1c0cc71",
+    "tree": "b324b5ebf12d91ff5e836cbe6f463e688d8fe8c6",
+    "cargo_unit": "857837069625e3df",
+    "compiled_rpc_bench": true,
+    "invoked_utc": "2026-12-19T15:36:39.581775+00:00",
+    "linked_utc": "2026-12-19T15:39:33.050002+00:00",
+    "copied_utc": "2026-12-19T15:39:33.138002+00:00",
+    "dispatch_source_in_dep_info": false,
+    "bytes": 18574512,
+    "sha256": "ebb233f9291ea80f5aa5408ed15f1c64c608f00bc284c13ef67670113e564f1c"
+  },
+  "dispatch": {
+    "revision": "6546ae66ab6470d47537a5b4459416130334fa3f",
+    "tree": "eb4be13e12e2cf7f2c82413d47553a70417769bf",
+    "cargo_unit": "ca74c059d57b3d85",
+    "compiled_rpc_bench": true,
+    "invoked_utc": "2026-12-19T15:44:23.850366+00:00",
+    "linked_utc": "2026-12-19T15:49:09.554660+00:00",
+    "copied_utc": "2026-12-19T15:49:09.662660+00:00",
+    "dispatch_source_in_dep_info": true,
+    "bytes": 19998392,
+    "sha256": "b645266b357a788c3642923a09f981fe34a2f9546490f88e0c0f99183a185a21"
+  }
+}

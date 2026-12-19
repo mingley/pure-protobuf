@@ -1,0 +1,737 @@
+diff --git a/rpc-bench/Cargo.lock b/rpc-bench/Cargo.lock
+index d200af4b..d6672768 100644
+--- a/rpc-bench/Cargo.lock
++++ b/rpc-bench/Cargo.lock
+@@ -565,6 +565,7 @@ dependencies = [
+  "pbrs-grpc",
+  "prost",
+  "protobuf-tonic",
++ "rustix",
+  "rustls",
+  "rustls-graviola",
+  "rustls-pemfile",
+diff --git a/rpc-bench/Cargo.toml b/rpc-bench/Cargo.toml
+index 9632871f..60fb41f6 100644
+--- a/rpc-bench/Cargo.toml
++++ b/rpc-bench/Cargo.toml
+@@ -32,6 +32,9 @@ rustls-graviola = "0.2.1"
+ rustls-pemfile = "2"
+ tonic-prost = "0.14"
+
++[target.'cfg(target_os = "linux")'.dependencies]
++rustix = { version = "1", features = ["time"] }
++
+ [build-dependencies]
+ pbrs = { path = ".." }
+ tonic-prost-build = "0.14"
+diff --git a/rpc-bench/src/fairness.rs b/rpc-bench/src/fairness.rs
+index afed566c..3cc8433b 100644
+--- a/rpc-bench/src/fairness.rs
++++ b/rpc-bench/src/fairness.rs
+@@ -1313,6 +1313,7 @@ mod tests {
+             duration: Duration::from_secs(1),
+             first_unoffered_ns: None,
+             offer_trace: None,
++            pending_handoffs: None,
+             status_errors: BTreeMap::from([
+                 ("RESOURCE_EXHAUSTED".into(), 1),
+                 ("QUEUE_OVERFLOW".into(), 1),
+diff --git a/rpc-bench/src/load.rs b/rpc-bench/src/load.rs
+index 0d58dc6a..b2f4bbb2 100644
+--- a/rpc-bench/src/load.rs
++++ b/rpc-bench/src/load.rs
+@@ -40,6 +40,9 @@ use tokio::task::JoinSet;
+
+ use crate::report::{LatencyDistribution, RpcMetrics, SchedulingLagNanos};
+
++#[cfg(target_os = "linux")]
++#[path = "load/dispatch.rs"]
++mod dispatch;
+ #[path = "load/offers.rs"]
+ mod offers;
+ #[path = "load/overflow.rs"]
+@@ -320,6 +323,8 @@ pub struct LoadRecord {
+     pub(crate) first_unoffered_ns: Option<u64>,
+     /// Optional prefix of the constant-rate schedule, excluded from comparison metrics.
+     pub(crate) offer_trace: Option<Box<offers::OfferTrace>>,
++    /// Independent dispatch only. Count futures that needed a second poll.
++    pub(crate) pending_handoffs: Option<u64>,
+     /// Breakdown of error status codes.
+     pub status_errors: BTreeMap<String, u64>,
+ }
+@@ -627,6 +632,19 @@ impl LoadGenerator {
+         Ok(())
+     }
+
++    /// SB-27x scratch path. WorkerService uses the public run methods.
++    async fn run_cli<F, Fut>(&self, invoke: F) -> Result<LoadRecord, String>
++    where
++        F: Fn(Instant) -> Fut + Send + Sync + 'static + Clone,
++        Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
++    {
++        #[cfg(target_os = "linux")]
++        if dispatch::enabled(self) {
++            return dispatch::run(self, invoke).await;
++        }
++        Ok(self.run_scheduled_with_rejections(invoke, |_| {}).await)
++    }
++
+     /// Drive the CLI workload on its connected client, including opt-in warmup.
+     pub(crate) async fn run_load<F, Fut>(&self, invoke: F) -> Result<LoadRecord, String>
+     where
+@@ -634,7 +652,7 @@ impl LoadGenerator {
+         Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
+     {
+         self.warm_up(&invoke).await?;
+-        Ok(self.run(invoke).await)
++        self.run_cli(move |_| invoke()).await
+     }
+
+     /// Supply a one-shot first-reply observation using the same scheduled start as end-to-end latency.
+@@ -645,7 +663,7 @@ impl LoadGenerator {
+     {
+         self.warm_up(|| invoke(None)).await?;
+         let Some(samples) = self.first_responses.clone() else {
+-            return Ok(self.run(move || invoke(None)).await);
++            return self.run_cli(move |_| invoke(None)).await;
+         };
+         if self.trace_overflow {
+             let mut trace = offers::Recorder::new(self.trace_offers, self.cfg.max_in_flight);
+@@ -662,12 +680,8 @@ impl LoadGenerator {
+             record.offer_trace = Some(Box::new(trace));
+             return Ok(record);
+         }
+-        Ok(self
+-            .run_scheduled_with_rejections(
+-                move |scheduled| invoke(Some((samples.clone(), scheduled))),
+-                |_| {},
+-            )
+-            .await)
++        self.run_cli(move |scheduled| invoke(Some((samples.clone(), scheduled))))
++            .await
+     }
+
+     /// Run while notifying the caller about each offered call rejected before dispatch.
+@@ -804,7 +818,7 @@ impl LoadGenerator {
+             result.expect("closed-loop load worker failed");
+         }
+
+-        self.drain_and_finalize(state, start_time, &mut handles)
++        self.drain_and_finalize(state, start_time, &mut handles, tokio::time::Instant::now())
+             .await
+     }
+
+@@ -822,98 +836,17 @@ impl LoadGenerator {
+         S: offers::TaskObserver + Send + 'static,
+         P: Send + 'static,
+     {
+-        let rate = self
+-            .cfg
+-            .rate_qps
+-            .expect("rate_qps is required for open-loop load");
+-        assert!(rate > 0.0, "rate_qps must be strictly positive");
+-        let period = ((1_000_000_000.0 / rate).round() as u64).max(1);
+-        let mut rng = SeededRng::new(self.cfg.seed);
+-        let state = Arc::new(GeneratorState::new(self.cfg.collect_samples));
+-        let semaphore = Arc::new(Semaphore::new(self.cfg.max_in_flight));
+-        let mut handles = JoinSet::new();
+-        let start_time = Instant::now();
+-        let end_time = start_time + self.cfg.duration;
+-
+-        let mut scheduled_offset_nanos = 0u64;
+-        let mut late_offers = 0;
+-        let mut first_unoffered_ns = None;
+-        for index in 0..self.cfg.max_calls.unwrap_or(u64::MAX) {
+-            // Arrival times determine membership in [start, end). A late wake
+-            // must not silently erase the remaining calls from the denominator.
+-            let gap = match self.cfg.distribution {
+-                LoadDistribution::Constant if index == 0 => 0,
+-                LoadDistribution::Constant => period,
+-                LoadDistribution::Poisson => rng.next_exponential_nanos(rate),
+-                LoadDistribution::Closed => unreachable!(),
+-            };
+-            let Some(due) = scheduled_offset_nanos.checked_add(gap) else {
+-                break;
+-            };
+-            scheduled_offset_nanos = due;
+-            let offset = Duration::from_nanos(due);
+-            if offset >= self.cfg.duration {
+-                break;
+-            }
+-
+-            reap_finished_calls(&mut handles);
+-            let t_sched = start_time + offset;
++        let mut run = OpenLoop::new(&self.cfg);
++        while let Some((due, scheduled)) = run.next(&self.cfg) {
+             let now = Instant::now();
+-            if t_sched > now {
+-                tokio::time::sleep(t_sched - now).await;
+-            }
+-            if Instant::now() >= end_time {
+-                if late_offers == MAX_LATE_OFFERS {
+-                    first_unoffered_ns = Some(due);
+-                    break;
+-                }
+-                late_offers += 1;
++            if scheduled > now {
++                tokio::time::sleep(scheduled - now).await;
+             }
+-
+-            state.offered_calls.fetch_add(1, Ordering::Relaxed);
+-            let (permit, observer) = admit(start_time, due, &semaphore);
+-            match permit {
+-                Ok(permit) => {
+-                    state.dispatched_calls.fetch_add(1, Ordering::Relaxed);
+-                    state.active_in_flight.fetch_add(1, Ordering::SeqCst);
+-
+-                    let fut = invoke(t_sched, &permit);
+-                    let state = state.clone();
+-                    let timeout = self.cfg.timeout;
+-
+-                    handles.spawn(async move {
+-                        let _permit = permit;
+-                        let t_actual = state.record_scheduling_lag(t_sched, &observer);
+-                        let (res, timed_out) = if let Some(t) = timeout {
+-                            match tokio::time::timeout(t, fut).await {
+-                                Ok(r) => (r, false),
+-                                Err(_) => (Err(RpcCallError::Timeout), true),
+-                            }
+-                        } else {
+-                            (fut.await, false)
+-                        };
+-
+-                        state.record_call_outcome(
+-                            t_sched, t_actual, res, timed_out, timeout, observer,
+-                        );
+-                    });
+-                }
+-                Err(_) => {
+-                    // Queue overflow! Do not spawn unbounded tasks
+-                    on_rejection(t_sched);
+-                    state.record_scheduling_lag(t_sched, &());
+-                    state.rejected_calls.fetch_add(1, Ordering::Relaxed);
+-                    state.unstarted_calls.fetch_add(1, Ordering::Relaxed);
+-                    state.record_status_error("QUEUE_OVERFLOW", 1);
+-                }
++            if !run.offer(due, scheduled, &invoke, on_rejection, &mut admit) {
++                break;
+             }
+         }
+-
+-        let mut record = self
+-            .drain_and_finalize(state, start_time, &mut handles)
+-            .await;
+-        record.first_unoffered_ns = first_unoffered_ns;
+-        record
++        run.finish(self, tokio::time::Instant::now()).await
+     }
+
+     async fn drain_and_finalize(
+@@ -921,10 +854,11 @@ impl LoadGenerator {
+         state: Arc<GeneratorState>,
+         start_time: Instant,
+         handles: &mut JoinSet<()>,
++        drain_started: tokio::time::Instant,
+     ) -> LoadRecord {
+         // Drain on completion notifications. A polling interval would add
+         // arbitrary latency to short runs, especially a single delayed RPC.
+-        let deadline = tokio::time::Instant::now() + self.cfg.drain_timeout;
++        let deadline = drain_started + self.cfg.drain_timeout;
+         while !handles.is_empty() && tokio::time::Instant::now() < deadline {
+             let Ok(Some(result)) = tokio::time::timeout_at(deadline, handles.join_next()).await
+             else {
+@@ -980,11 +914,167 @@ impl LoadGenerator {
+             duration,
+             first_unoffered_ns: None,
+             offer_trace: None,
++            pending_handoffs: None,
+             status_errors: state.status_errors.lock().unwrap().clone(),
+         }
+     }
+ }
+
++// Both drivers use the same schedule, admission, timeout, accounting and drain.
++struct OpenLoop {
++    state: Arc<GeneratorState>,
++    semaphore: Arc<Semaphore>,
++    handles: JoinSet<()>,
++    start_time: Instant,
++    end_time: Instant,
++    period: u64,
++    rate: f64,
++    rng: SeededRng,
++    index: u64,
++    due: u64,
++    late_offers: usize,
++    first_unoffered_ns: Option<u64>,
++    timeout: Option<Duration>,
++    pending_handoffs: Option<u64>,
++}
++
++impl OpenLoop {
++    fn new(cfg: &LoadConfig) -> Self {
++        let rate = cfg
++            .rate_qps
++            .expect("rate_qps is required for open-loop load");
++        assert!(rate > 0.0, "rate_qps must be strictly positive");
++        let state = Arc::new(GeneratorState::new(cfg.collect_samples));
++        let semaphore = Arc::new(Semaphore::new(cfg.max_in_flight));
++        let handles = JoinSet::new();
++        let start_time = Instant::now();
++        Self {
++            state,
++            semaphore,
++            handles,
++            start_time,
++            end_time: start_time + cfg.duration,
++            period: ((1_000_000_000.0 / rate).round() as u64).max(1),
++            rate,
++            rng: SeededRng::new(cfg.seed),
++            index: 0,
++            due: 0,
++            late_offers: 0,
++            first_unoffered_ns: None,
++            timeout: cfg.timeout,
++            pending_handoffs: None,
++        }
++    }
++
++    fn next(&mut self, cfg: &LoadConfig) -> Option<(u64, Instant)> {
++        if self.index == cfg.max_calls.unwrap_or(u64::MAX) {
++            return None;
++        }
++        let gap = match cfg.distribution {
++            LoadDistribution::Constant if self.index == 0 => 0,
++            LoadDistribution::Constant => self.period,
++            LoadDistribution::Poisson => self.rng.next_exponential_nanos(self.rate),
++            LoadDistribution::Closed => unreachable!(),
++        };
++        self.index += 1;
++        self.due = self.due.checked_add(gap)?;
++        // Membership in [start, end) is independent of wake time.
++        let offset = Duration::from_nanos(self.due);
++        if offset >= cfg.duration {
++            return None;
++        }
++        reap_finished_calls(&mut self.handles);
++        Some((self.due, self.start_time + offset))
++    }
++
++    fn offer<F, Fut, R, A, S, P>(
++        &mut self,
++        due: u64,
++        t_sched: Instant,
++        invoke: &F,
++        on_rejection: &R,
++        admit: &mut A,
++    ) -> bool
++    where
++        F: Fn(Instant, &P) -> Fut + Send + Sync + 'static + Clone,
++        Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
++        R: Fn(Instant),
++        A: FnMut(Instant, u64, &Arc<Semaphore>) -> (Result<P, TryAcquireError>, S),
++        S: offers::TaskObserver + Send + 'static,
++        P: Send + 'static,
++    {
++        let state = &self.state;
++        if Instant::now() >= self.end_time {
++            if self.late_offers == MAX_LATE_OFFERS {
++                self.first_unoffered_ns = Some(due);
++                return false;
++            }
++            self.late_offers += 1;
++        }
++
++        state.offered_calls.fetch_add(1, Ordering::Relaxed);
++        let (permit, observer) = admit(self.start_time, due, &self.semaphore);
++        match permit {
++            Ok(permit) => {
++                state.dispatched_calls.fetch_add(1, Ordering::Relaxed);
++                state.active_in_flight.fetch_add(1, Ordering::SeqCst);
++
++                let fut = invoke(t_sched, &permit);
++                let state = state.clone();
++                let timeout = self.timeout;
++
++                let task = async move {
++                    let _permit = permit;
++                    let t_actual = state.record_scheduling_lag(t_sched, &observer);
++                    let (res, timed_out) = if let Some(t) = timeout {
++                        match tokio::time::timeout(t, fut).await {
++                            Ok(r) => (r, false),
++                            Err(_) => (Err(RpcCallError::Timeout), true),
++                        }
++                    } else {
++                        (fut.await, false)
++                    };
++
++                    state.record_call_outcome(t_sched, t_actual, res, timed_out, timeout, observer);
++                };
++                #[cfg(target_os = "linux")]
++                if let Some(pending) = &mut self.pending_handoffs {
++                    *pending += u64::from(dispatch::start(&mut self.handles, task));
++                    return true;
++                }
++                self.handles.spawn(task);
++            }
++            Err(_) => {
++                // Queue overflow! Do not spawn unbounded tasks
++                on_rejection(t_sched);
++                state.record_scheduling_lag(t_sched, &());
++                state.rejected_calls.fetch_add(1, Ordering::Relaxed);
++                state.unstarted_calls.fetch_add(1, Ordering::Relaxed);
++                state.record_status_error("QUEUE_OVERFLOW", 1);
++            }
++        }
++        true
++    }
++
++    async fn finish(
++        mut self,
++        generator: &LoadGenerator,
++        drain_started: tokio::time::Instant,
++    ) -> LoadRecord {
++        let mut record = generator
++            .drain_and_finalize(
++                self.state,
++                self.start_time,
++                &mut self.handles,
++                drain_started,
++            )
++            .await;
++        record.first_unoffered_ns = self.first_unoffered_ns;
++        record.pending_handoffs = self.pending_handoffs;
++        record
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/rpc-bench/src/load/dispatch.rs b/rpc-bench/src/load/dispatch.rs
+new file mode 100644
+index 00000000..e3b44ab2
+--- /dev/null
++++ b/rpc-bench/src/load/dispatch.rs
+@@ -0,0 +1,273 @@
++//! SB-27x. A single Linux dispatcher owns the clock, admission and first
++//! poll. The client runtime handles the connection and any pending calls.
++
++use super::{LoadDistribution, LoadGenerator, LoadRecord, OpenLoop, RpcCallError};
++use futures_util::FutureExt;
++use rustix::time::{
++    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, timerfd_create, timerfd_settime,
++};
++use std::future::Future;
++use std::io;
++use std::thread;
++use std::time::{Duration, Instant};
++use tokio::runtime::{Handle, RuntimeFlavor};
++use tokio::sync::{OwnedSemaphorePermit, oneshot};
++use tokio::task::JoinSet;
++
++pub(super) fn enabled(generator: &LoadGenerator) -> bool {
++    generator.cfg.distribution == LoadDistribution::Constant
++        && generator
++            .cfg
++            .rate_qps
++            .is_some_and(|r| (1_000.0..=10_000.0).contains(&r))
++        && generator.cfg.collect_samples
++        && generator.trace_offers == 0
++        && !generator.trace_overflow
++        && Handle::current().runtime_flavor() == RuntimeFlavor::MultiThread
++}
++
++// The trial polls the same wrapped future as the normal JoinSet path, through
++// the timeout and into the real RPC. A first wake can race this handoff, so
++// always enqueue pending futures for a second poll with the real task waker.
++pub(super) fn start(
++    handles: &mut JoinSet<()>,
++    task: impl Future<Output = ()> + Send + 'static,
++) -> bool {
++    let mut task = Box::pin(task);
++    if task.as_mut().now_or_never().is_some() {
++        return false;
++    }
++    handles.spawn(task);
++    true
++}
++
++type Pending = (OpenLoop, tokio::time::Instant);
++
++struct Driver {
++    result: oneshot::Receiver<io::Result<Pending>>,
++    thread: Option<thread::JoinHandle<()>>,
++}
++
++impl Drop for Driver {
++    fn drop(&mut self) {
++        // Never leave an offer source behind. The sender checks closure at
++        // every offer and timer interrupt. The longest timer period is 1 ms.
++        self.result.close();
++        if let Some(thread) = self.thread.take() {
++            let _ = thread.join();
++        }
++    }
++}
++
++pub(super) async fn run<F, Fut>(generator: &LoadGenerator, invoke: F) -> Result<LoadRecord, String>
++where
++    F: Fn(Instant) -> Fut + Send + Sync + 'static + Clone,
++    Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
++{
++    let cfg = generator.cfg.clone();
++    let runtime = Handle::current();
++    let (done, result) = oneshot::channel();
++    let thread = thread::Builder::new()
++        .name("offer-dispatch".into())
++        .spawn(move || {
++            // Enter the existing reactor for I/O, RPC timeouts and spawn.
++            // The dispatcher itself never waits on a client task.
++            let _entered = runtime.enter();
++            let run = drive(
++                &cfg,
++                move |t, _: &OwnedSemaphorePermit| invoke(t),
++                || done.is_closed(),
++            );
++            let _ = done.send(run);
++        })
++        .map_err(|e| format!("start offer dispatcher: {e}"))?;
++    let mut driver = Driver {
++        result,
++        thread: Some(thread),
++    };
++    let (run, drain_started) = (&mut driver.result)
++        .await
++        .map_err(|_| "offer dispatcher stopped without a result")?
++        .map_err(|e| format!("constant-rate dispatcher: {e}"))?;
++    drop(driver);
++    Ok(run.finish(generator, drain_started).await)
++}
++
++fn drive<F, Fut>(
++    cfg: &super::LoadConfig,
++    invoke: F,
++    stopped: impl Fn() -> bool,
++) -> io::Result<Pending>
++where
++    F: Fn(Instant, &OwnedSemaphorePermit) -> Fut + Send + Sync + 'static + Clone,
++    Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
++{
++    let fd = timerfd_create(TimerfdClockId::Monotonic, TimerfdFlags::CLOEXEC)?;
++    let mut run = OpenLoop::new(cfg);
++    run.pending_handoffs = Some(0);
++    let period = Duration::from_nanos(run.period)
++        .try_into()
++        .expect("submillisecond period");
++    let spec = Itimerspec {
++        it_interval: period,
++        it_value: period,
++    };
++    timerfd_settime(&fd, TimerfdTimerFlags::empty(), &spec)?;
++
++    while let Some((due, scheduled)) = run.next(cfg) {
++        loop {
++            if stopped() {
++                return Err(io::ErrorKind::Interrupted.into());
++            }
++            if Instant::now() >= scheduled {
++                break;
++            }
++            // Ticks only wake the dispatcher. Never derive the offer index
++            // from the expiration count or lose arrivals on a delayed read.
++            let mut ticks = [0_u8; 8];
++            match rustix::io::read(&fd, &mut ticks[..]) {
++                Ok(8) | Err(rustix::io::Errno::INTR) => {}
++                Ok(_) => return Err(io::Error::other("short timerfd read")),
++                Err(e) => return Err(e.into()),
++            }
++        }
++        if !run.offer(due, scheduled, &invoke, &|_| {}, &mut |_, _, gate| {
++            (gate.clone().try_acquire_owned(), ())
++        }) {
++            break;
++        }
++    }
++    Ok((run, tokio::time::Instant::now()))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::load::LoadConfig;
++    use std::sync::{
++        Arc,
++        atomic::{AtomicUsize, Ordering},
++    };
++    use std::task::Poll;
++
++    fn config(count: u64) -> LoadConfig {
++        LoadConfig::open_constant(6_500.0, Duration::from_secs(1)).with_max_calls(count)
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn ready_calls_keep_exact_offsets_and_include_startup_delay() {
++        let (send, receive) = std::sync::mpsc::sync_channel(32);
++        let index = Arc::new(AtomicUsize::new(0));
++        let record = LoadGenerator::new(config(32))
++            .run_cli(move |scheduled| {
++                // Construction must still precede the actual start clock.
++                if index.fetch_add(1, Ordering::Relaxed) == 0 {
++                    thread::sleep(Duration::from_millis(3));
++                }
++                let send = send.clone();
++                async move {
++                    assert!(scheduled <= Instant::now());
++                    assert_eq!(thread::current().name(), Some("offer-dispatch"));
++                    send.try_send(scheduled).unwrap();
++                    Ok(())
++                }
++            })
++            .await
++            .unwrap();
++        let times: Vec<_> = receive.try_iter().collect();
++        assert_eq!(times.len(), 32);
++        for (i, time) in times.iter().enumerate() {
++            assert_eq!(*time - times[0], Duration::from_nanos(153_846 * i as u64));
++        }
++        assert_eq!(record.pending_handoffs, Some(0));
++        assert_eq!(record.scheduling_lags_nanos.len(), 32);
++        assert!(record.scheduling_lags_nanos[0] >= 3_000_000);
++        assert_eq!(record.successful_calls, 32);
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn wake_during_first_poll_is_not_lost_or_counted_twice() {
++        let record = LoadGenerator::new(config(32))
++            .run_cli(|_| {
++                let mut first = true;
++                std::future::poll_fn(move |cx| {
++                    if std::mem::take(&mut first) {
++                        assert_eq!(thread::current().name(), Some("offer-dispatch"));
++                        cx.waker().wake_by_ref();
++                        Poll::Pending
++                    } else {
++                        assert_ne!(thread::current().name(), Some("offer-dispatch"));
++                        Poll::Ready(Ok(()))
++                    }
++                })
++            })
++            .await
++            .unwrap();
++        assert_eq!(record.pending_handoffs, Some(32));
++        assert_eq!(record.successful_calls, 32);
++        assert_eq!(record.scheduling_lags_nanos.len(), 32);
++        assert_eq!(record.e2e_latencies_nanos.len(), 32);
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn stalled_call_holds_one_permit_through_drain() {
++        let mut cfg = config(32).with_max_in_flight(1).without_timeout();
++        cfg.drain_timeout = Duration::from_millis(1);
++        let record = LoadGenerator::new(cfg)
++            .run_cli(|_| std::future::pending())
++            .await
++            .unwrap();
++        assert_eq!(record.offered_calls, 32);
++        assert_eq!(record.pending_handoffs, Some(1));
++        assert_eq!(record.rejected_calls, 31);
++        assert_eq!(record.unfinished_calls, 1);
++        assert_eq!(record.scheduling_lags_nanos.len(), 32);
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn handed_off_call_keeps_original_timeout() {
++        let cfg = config(1).with_timeout(Duration::from_millis(5));
++        let record = LoadGenerator::new(cfg)
++            .run_cli(|_| std::future::pending())
++            .await
++            .unwrap();
++        assert_eq!(record.pending_handoffs, Some(1));
++        assert_eq!(record.completed_calls, 1);
++        assert_eq!(record.timed_out_calls, 1);
++        assert_eq!(record.unfinished_calls, 0);
++        assert_eq!(record.service_latencies_nanos, [5_000_000]);
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn cancellation_stops_dispatch_and_aborts_pending_tasks() {
++        let started = Arc::new(tokio::sync::Notify::new());
++        let signal = started.clone();
++        let (hold, released) = oneshot::channel::<()>();
++        let held = Arc::new(hold);
++        let cfg = LoadConfig::open_constant(1_000.0, Duration::from_secs(30));
++        let task = tokio::spawn(async move {
++            LoadGenerator::new(cfg)
++                .run_cli(move |_| {
++                    let held = held.clone();
++                    let signal = signal.clone();
++                    async move {
++                        let _held = held;
++                        signal.notify_one();
++                        std::future::pending().await
++                    }
++                })
++                .await
++        });
++        tokio::time::timeout(Duration::from_secs(3), started.notified())
++            .await
++            .unwrap();
++        task.abort();
++        assert!(task.await.unwrap_err().is_cancelled());
++        assert!(
++            tokio::time::timeout(Duration::from_secs(3), released)
++                .await
++                .unwrap()
++                .is_err()
++        );
++    }
++}
+diff --git a/rpc-bench/src/load_control.rs b/rpc-bench/src/load_control.rs
+index 71e93e9d..009d7837 100644
+--- a/rpc-bench/src/load_control.rs
++++ b/rpc-bench/src/load_control.rs
+@@ -49,12 +49,12 @@ pub(super) fn schedule(args: &[String], opts: &super::LoadCliArgs) -> Result<Loa
+
+ pub(super) async fn run(cfg: LoadConfig) -> Result<(), String> {
+     let record = LoadGenerator::new(cfg.clone())
+-        .run(|| std::future::ready(Ok(())))
+-        .await;
++        .run_load(|| std::future::ready(Ok(())))
++        .await?;
+
+     // The control is deliberately not an RpcMetrics record. No requests were
+     // sent. Preserve observed counts even when the requested run fell short.
+-    let report = serde_json::json!({
++    let mut report = serde_json::json!({
+         "kind": "generator_control",
+         "distribution": cfg.distribution.to_string(),
+         "rate": cfg.rate_qps,
+@@ -72,6 +72,11 @@ pub(super) async fn run(cfg: LoadConfig) -> Result<(), String> {
+         "first_unoffered_ns": record.first_unoffered_ns,
+         "scheduling_lag_nanos": record.scheduling_lag_summary(),
+     });
++    if let Some(pending) = record.pending_handoffs {
++        report["task_starts"] =
++            (record.scheduling_lags_nanos.len() as u64 - record.rejected_calls).into();
++        report["pending_handoffs"] = pending.into();
++    }
+     println!("{report}");
+     super::require_load_success(&record, cfg.max_calls)
+ }
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index f85c1dcc..0322e940 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -2759,6 +2759,11 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
+             }),
+         );
+     }
++    if let Some(pending) = record.pending_handoffs {
++        let starts = record.scheduling_lags_nanos.len() as u64 - record.rejected_calls;
++        workload.insert("task_starts".into(), serde_json::json!(starts));
++        workload.insert("pending_handoffs".into(), serde_json::json!(pending));
++    }
+     if let Some(trace) = &record.offer_trace {
+         workload.insert("offer_trace".into(), serde_json::json!(trace));
+     }

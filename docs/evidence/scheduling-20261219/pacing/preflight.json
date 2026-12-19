@@ -1,0 +1,235 @@
+{
+  "identity": {
+    "cpus": [
+      "1,2",
+      "3,4"
+    ],
+    "sha256": {
+      "before": "ebb233f9291ea80f5aa5408ed15f1c64c608f00bc284c13ef67670113e564f1c",
+      "dispatch": "b645266b357a788c3642923a09f981fe34a2f9546490f88e0c0f99183a185a21",
+      "harness": "9dd9a4bc47d48862c094519c81284117744d2134d3b1fd36185a6ab8f6833b98",
+      "workload": "c07ad079110cbb374ce1a5a4872ac7f40247dc33be7d88b149427ca3458c372a"
+    }
+  },
+  "cpu_max": "400000 100000",
+  "probes": [
+    {
+      "mask": "1,2",
+      "driver": "before",
+      "threads": [
+        {
+          "name": "pacing-before",
+          "cpus": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            1,
+            2
+          ]
+        }
+      ],
+      "metrics": {
+        "completed_tasks": 1024,
+        "dispatched_tasks": 1024,
+        "distribution": "constant",
+        "elapsed_nanos": 315766923,
+        "failed_tasks": 0,
+        "first_unoffered_ns": null,
+        "kind": "generator_control",
+        "max_in_flight": 128,
+        "offered_tasks": 1024,
+        "rate": 3250.0,
+        "rejected_tasks": 0,
+        "requested_tasks": 1024,
+        "scheduling_lag_nanos": {
+          "max": 4167700,
+          "p50": 669170,
+          "p99": 2938103
+        },
+        "seed": null,
+        "unfinished_tasks": 0,
+        "window_secs": 60.0
+      },
+      "exit": 0
+    },
+    {
+      "mask": "1,2",
+      "driver": "dispatch",
+      "threads": [
+        {
+          "name": "pacing-dispatch",
+          "cpus": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "offer-dispatch",
+          "cpus": [
+            1,
+            2
+          ]
+        }
+      ],
+      "metrics": {
+        "completed_tasks": 1024,
+        "dispatched_tasks": 1024,
+        "distribution": "constant",
+        "elapsed_nanos": 316012937,
+        "failed_tasks": 0,
+        "first_unoffered_ns": null,
+        "kind": "generator_control",
+        "max_in_flight": 128,
+        "offered_tasks": 1024,
+        "pending_handoffs": 0,
+        "rate": 3250.0,
+        "rejected_tasks": 0,
+        "requested_tasks": 1024,
+        "scheduling_lag_nanos": {
+          "max": 4121251,
+          "p50": 28773,
+          "p99": 2336058
+        },
+        "seed": null,
+        "task_starts": 1024,
+        "unfinished_tasks": 0,
+        "window_secs": 60.0
+      },
+      "exit": 0
+    },
+    {
+      "mask": "3,4",
+      "driver": "before",
+      "threads": [
+        {
+          "name": "pacing-before",
+          "cpus": [
+            3,
+            4
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            3,
+            4
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            3,
+            4
+          ]
+        }
+      ],
+      "metrics": {
+        "completed_tasks": 1024,
+        "dispatched_tasks": 1024,
+        "distribution": "constant",
+        "elapsed_nanos": 316040543,
+        "failed_tasks": 0,
+        "first_unoffered_ns": null,
+        "kind": "generator_control",
+        "max_in_flight": 128,
+        "offered_tasks": 1024,
+        "rate": 3250.0,
+        "rejected_tasks": 0,
+        "requested_tasks": 1024,
+        "scheduling_lag_nanos": {
+          "max": 7807131,
+          "p50": 735013,
+          "p99": 6271656
+        },
+        "seed": null,
+        "unfinished_tasks": 0,
+        "window_secs": 60.0
+      },
+      "exit": 0
+    },
+    {
+      "mask": "3,4",
+      "driver": "dispatch",
+      "threads": [
+        {
+          "name": "pacing-dispatch",
+          "cpus": [
+            3,
+            4
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            3,
+            4
+          ]
+        },
+        {
+          "name": "tokio-rt-worker",
+          "cpus": [
+            3,
+            4
+          ]
+        },
+        {
+          "name": "offer-dispatch",
+          "cpus": [
+            3,
+            4
+          ]
+        }
+      ],
+      "metrics": {
+        "completed_tasks": 1024,
+        "dispatched_tasks": 1024,
+        "distribution": "constant",
+        "elapsed_nanos": 314919626,
+        "failed_tasks": 0,
+        "first_unoffered_ns": null,
+        "kind": "generator_control",
+        "max_in_flight": 128,
+        "offered_tasks": 1024,
+        "pending_handoffs": 0,
+        "rate": 3250.0,
+        "rejected_tasks": 0,
+        "requested_tasks": 1024,
+        "scheduling_lag_nanos": {
+          "max": 3519013,
+          "p50": 28861,
+          "p99": 1060051
+        },
+        "seed": null,
+        "task_starts": 1024,
+        "unfinished_tasks": 0,
+        "window_secs": 60.0
+      },
+      "exit": 0
+    }
+  ]
+}

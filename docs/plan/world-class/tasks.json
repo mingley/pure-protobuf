@@ -1683,9 +1683,13 @@
    "relates": [
     "SB-27v"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / admission",
-   "evidence": []
+   "evidence": [
+    "81f6bf09 with and without independent timerfd admission. All 112 windows replayed and 546,000 offers counted across RPCs and controls. Rejected the patch. The best complete RPC run still had 13.9% lag, CPU rose 46% on complete pairs, and 1,125 of 156,000 ordinary offers missed dispatch.",
+    "docs/evidence/scheduling-20261219/pacing/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "SV-09t",
