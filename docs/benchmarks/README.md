@@ -1,6 +1,6 @@
 # Benchmarks
 
-[Run locally](running.md) · [All cases](../evidence/upload-20261219/cases.md) · [All samples](../evidence/upload-20261219) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
+[Run locally](running.md) · [RPC cases](../evidence/scheduling-20261219/cases.md) · [Codec and kernel cases](../evidence/upload-20261219/cases.md) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
 
 December 19, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
 
@@ -135,92 +135,87 @@ matched Before at parse, mutable access and drop.
 
 ## gRPC with the same codec
 
-[Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/41c2c2a19764dc5e10869b199115161df9f9e970) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/upload-20261219/prost.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/81f6bf09dc4cdba57555f91159168395e1c0cc71) · [pbrs](https://github.com/mingley/pure-protobuf/commit/7d65afde2f2a774a9d754d0404891ae4949841eb) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/scheduling-20261219/prost.csv)
 
 Completed RPC/s over plaintext loopback. One connection, two workers per
 endpoint, eight calls in flight and 1 KiB per message. Six blocks reverse
-order and swap CPU placements after each pair. **vs Before** gives the paired change
-in native throughput. **Pair** compares both
-native endpoints with both Tonic endpoints. **Server** uses a fixed Tonic
-client. **Client** uses a fixed Tonic server.
+order and swap CPU placements after each pair. **vs Before** is the paired
+change in native throughput. **Pair** compares both native endpoints with
+both Tonic endpoints. **Server** fixes the client at Tonic. **Client**
+fixes the server at Tonic. Ratios use matched blocks, so dividing two
+column medians can give a different answer.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 69,885 | 54,591 | 33,165 | −2.5% | 1.57× | 1.08× | 1.24× |
-| Server × 2 | 36,862 | 37,126 | 30,411 | −1.8% | 1.19× | 0.96× | 1.17× |
-| Server × 4 | 35,690 | 37,311 | 29,498 | +4.1% | 1.28× | 1.31× | 1.27× |
-| Server × 8 | 35,003 | 32,898 | 28,328 | −3.8% | 1.20× | 0.997× | 1.24× |
-| Server × 128 | 6,344 | 6,283 | 4,536 | −7.1% | 1.29× | 1.55× | 1.47× |
-| Client × 8 | 47,920 | 57,939 | 28,935 | +2.8% | 2.02× | 1.09× | 1.52× |
-| Client × 128 | 6,008 | 7,179 | 6,372 | +21.7% | 1.13× | 1.15× | 1.25× |
-| Ping-pong × 8 | 7,716 | 8,241 | 7,370 | −2.9% | 1.14× | 0.99× | 1.10× |
-| Pipelined × 128 | 4,534 | 3,957 | 3,353 | −10.2% | 1.16× | 1.21× | 1.16× |
+| Unary | 70,197 | 60,477 | 37,241 | −14.2% | 1.388× | 1.103× | 1.033× |
+| Server × 2 | 39,099 | 41,619 | 28,966 | +3.2% | 1.311× | 1.084× | 1.446× |
+| Server × 4 | 35,145 | 38,245 | 31,169 | +6.1% | 1.201× | 1.020× | 1.150× |
+| Server × 8 | 31,957 | 30,265 | 26,637 | +0.1% | 1.177× | 1.037× | 1.211× |
+| Server × 128 | 6,085 | 7,934 | 4,099 | +9.3% | 1.711× | 1.282× | 1.340× |
+| Client × 8 | 52,123 | 37,790 | 25,870 | −10.1% | 1.468× | 1.000× | 1.418× |
+| Client × 128 | 7,457 | 5,990 | 6,190 | +5.7% | 1.010× | 0.848× | 1.088× |
+| Ping-pong × 8 | 8,468 | 7,516 | 8,372 | −8.4% | 0.965× | 0.983× | 0.911× |
+| Pipelined × 128 | 4,147 | 4,082 | 3,191 | +5.5% | 1.287× | 1.198× | 1.165× |
 
 ### Native codec with pbrs-grpc
 
-[All nine endpoint pairs](../evidence/upload-20261219/pbrs.csv) · Generated pbrs messages on native endpoints and Prost on Tonic.
+[All nine endpoint pairs](../evidence/scheduling-20261219/pbrs.csv) · Generated pbrs messages on native endpoints and Prost on Tonic.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 55,079 | 48,588 | 34,828 | −8.5% | 1.39× | 1.02× | 1.25× |
-| Server × 2 | 46,572 | 48,366 | 32,648 | −3.1% | 1.55× | 1.30× | 1.22× |
-| Server × 4 | 48,181 | 40,168 | 29,778 | −14.0% | 1.35× | 1.03× | 1.20× |
-| Server × 8 | 28,833 | 35,516 | 26,046 | +14.4% | 1.38× | 1.11× | 1.32× |
-| Server × 128 | 7,109 | 5,758 | 4,161 | +1.8% | 1.37× | 1.28× | 1.12× |
-| Client × 8 | 43,913 | 51,032 | 34,626 | +1.2% | 1.34× | 0.84× | 1.18× |
-| Client × 128 | 7,320 | 8,835 | 6,080 | +2.6% | 1.62× | 1.04× | 1.26× |
-| Ping-pong × 8 | 8,451 | 8,302 | 8,536 | +2.2% | 1.03× | 0.93× | 1.11× |
-| Pipelined × 128 | 4,317 | 4,576 | 3,450 | −2.6% | 1.31× | 1.39× | 1.25× |
+| Unary | 76,427 | 50,635 | 35,607 | −26.4% | 1.453× | 1.010× | 1.258× |
+| Server × 2 | 39,447 | 41,186 | 32,369 | +8.5% | 1.343× | 1.021× | 1.253× |
+| Server × 4 | 43,472 | 35,810 | 30,808 | +4.8% | 1.267× | 0.925× | 1.117× |
+| Server × 8 | 30,298 | 29,949 | 24,875 | +5.5% | 1.196× | 1.066× | 1.418× |
+| Server × 128 | 6,571 | 5,938 | 4,139 | −13.5% | 1.484× | 1.183× | 0.976× |
+| Client × 8 | 56,528 | 42,993 | 28,646 | −20.9% | 1.327× | 1.005× | 1.300× |
+| Client × 128 | 6,214 | 6,578 | 5,600 | +12.1% | 1.218× | 1.013× | 1.124× |
+| Ping-pong × 8 | 8,082 | 7,211 | 7,353 | −9.5% | 0.948× | 0.984× | 1.092× |
+| Pipelined × 128 | 4,492 | 4,562 | 3,451 | −1.8% | 1.315× | 1.236× | 1.271× |
 
-Both native pairs had a higher median paired rate than Tonic on all
-nine workloads. With Prost, only unary and eight uploads cleared 1.5×.
-With pbrs, only two replies and 128 uploads did. The pbrs ping-pong
-result split three blocks each way. Against Before, the native pair
-improved on **three of nine** with Prost and **five of nine** with
-pbrs. Unary, two replies and pipelining lost ground in both runs.
+Both pairs trailed Tonic on ping-pong and led by paired median on the
+other eight workloads. With Prost, only 128 replies cleared 1.5×.
+With pbrs none did. Both pairs regressed against Before on unary,
+eight uploads and ping-pong.
 
-The native clients led by paired median on all nine workloads with
-a fixed Tonic server. With a fixed Tonic client the Prost server
-trailed on two replies, eight replies (0.997×) and ping-pong.
-The pbrs server lost eight uploads and ping-pong. The Tonic controls
-also varied across runs. See [all fixed-peer rates, block wins, CPU
-and latency](../evidence/upload-20261219/cases.md#grpc) before drawing
-conclusions from a small difference.
+With a fixed Tonic server the native client trailed on ping-pong with
+Prost and on 128 replies with pbrs. With a fixed Tonic client the
+native server trailed on 128 uploads and ping-pong with Prost, and on
+four replies and ping-pong with pbrs. The Prost server's eight uploads
+rounded to 1.000× with three wins in six blocks.
+[All rates, block wins, CPU and call latency](../evidence/scheduling-20261219/cases.md#grpc)
 
 ### Longer checks against the previous native build
 
-[Eight more blocks](../evidence/upload-20261219/factorial.csv) used
-Prost with 64 warmup RPCs and all four combinations of previous and
-current native peers. The first three percentages give paired rate
-changes against the previous native pair. The server-only and client-only
-columns keep the other endpoint at Before. Wins count blocks where
-changing both helped. CPU changes compare the two pairs over the same
-number of calls and include warmup. Positive CPU values mean more work.
+[Eight more blocks](../evidence/scheduling-20261219/long.csv) used Prost,
+64 warmups and four combinations of previous and current native peers.
+The first three deltas compare rates with Before. Changing just one
+endpoint leaves the opposite end at Before. Wins count blocks where
+changing both helped. CPU compares both pairs on equal call counts,
+including warmup. Positive CPU values mean more work.
 
 | Work | Calls per cell | Server only | Client only | Both | Wins | Client CPU | Server CPU |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 32,768 | −3.4% | −11.4% | −10.7% | 2/8 | +19.3% | +5.4% |
-| Server × 128 | 4,096 | +13.1% | +10.9% | −3.7% | 2/8 | +2.2% | −1.7% |
-| Client × 8 | 32,768 | +1.1% | −9.5% | +2.7% | 5/8 | −4.4% | +13.0% |
-| Client × 128 | 4,096 | +10.8% | +1.3% | −0.2% | 4/8 | −6.3% | +4.1% |
-| Ping-pong × 8 | 8,192 | +0.2% | −3.4% | +1.6% | 4/8 | +4.7% | −7.4% |
-| Pipelined × 128 | 4,096 | −8.6% | −3.4% | −9.2% | 2/8 | +32.3% | +10.5% |
+| Unary | 32,768 | +2.9% | −3.0% | −11.8% | 3/8 | +24.4% | −5.2% |
+| Server × 128 | 4,096 | +6.0% | −2.2% | +4.8% | 5/8 | −4.6% | −4.9% |
+| Client × 8 | 32,768 | −14.9% | −9.7% | +9.5% | 5/8 | −11.4% | +5.4% |
+| Client × 128 | 4,096 | −9.8% | +9.5% | +3.8% | 5/8 | −0.7% | +0.0% |
+| Ping-pong × 8 | 8,192 | +1.3% | +17.0% | +7.6% | 5/8 | −1.9% | +5.2% |
+| Pipelined × 128 | 4,096 | +1.1% | −0.7% | −2.7% | 4/8 | −8.0% | +1.4% |
 
-Unary and pipelined calls lost throughput in both runs. The short
-21.7% gain for 128 uploads disappeared in the longer test. For eight
-uploads the pair gained 2.7%, but changing only the client cost 9.5%.
-Changing just one endpoint also gave a different direction from
-changing both for 128 replies.
-
-These runs include fixes for reentrant wakes and cancellation.
-The [stream lock trials](../evidence/upload-20261219/README.md#http2-stream-lock)
-include a server with unchanged gRPC source whose rate moved by 18.9%. These shared-host
-results cannot identify the cost of an individual change.
+Unary lost throughput in both Prost runs. Eight uploads and ping-pong
+changed direction. With eight uploads, changing both peers improved
+throughput 9.5%, while updating only the client cost 9.7% and updating
+only the server cost 14.9%. Pipelining split four blocks each way.
+These runs include [correctness changes](../evidence/scheduling-20261219/README.md#http2-regression-checks).
+The [earlier same-binary controls](../evidence/upload-20261219/cpu)
+show substantial shared-host variation. We cannot attribute the deltas
+to an individual change.
 
 ### Client workers
 
-With a [fixed previous server](../evidence/upload-20261219/cpu),
-the measured client lost 10.0% on unary in a separate 12-block
+With a [fixed 94a5e8b8 server](../evidence/upload-20261219/cpu),
+the 41c2c2a1 client lost 10.0% on unary in a separate 12-block
 repeat. Even runs of the same binary differed by a median 30.4%.
 
 Another eight blocks varied only the client's worker count within

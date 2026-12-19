@@ -54,18 +54,18 @@ complete stacks with Prost on both endpoints and 1 KiB per message.
 | 1,024 distinct byte strings · parse | CPU ns | 550.6 | C upb FASTTABLE | 5,032 | 9.33× |
 | 1,024 distinct byte strings · scan | CPU ns | 1,478 | C upb FASTTABLE | 2,358 | 1.62× |
 | GoogleMessage2 · parse and edit access | CPU ns | 2,289 | C upb FASTTABLE | 624.9 | 0.27× |
-| gRPC · unary | RPC/s | 54,591 | Tonic | 33,165 | 1.57× |
-| gRPC · 4 streamed replies | RPC/s | 37,311 | Tonic | 29,498 | 1.28× |
-| gRPC · 128 streamed replies | RPC/s | 6,283 | Tonic | 4,536 | 1.29× |
-| gRPC · 128 uploads | RPC/s | 7,179 | Tonic | 6,372 | 1.13× |
-| gRPC · 8 ping-pongs | RPC/s | 8,241 | Tonic | 7,370 | 1.14× |
+| gRPC · unary | RPC/s | 60,477 | Tonic | 37,241 | 1.388× |
+| gRPC · 4 streamed replies | RPC/s | 38,245 | Tonic | 31,169 | 1.201× |
+| gRPC · 128 streamed replies | RPC/s | 7,934 | Tonic | 4,099 | 1.711× |
+| gRPC · 128 uploads | RPC/s | 5,990 | Tonic | 6,190 | 1.010× |
+| gRPC · 8 ping-pongs | RPC/s | 7,516 | Tonic | 8,372 | 0.965× |
 
-In the [full loopback matrix](docs/evidence/upload-20261219/cases.md), both
-native pairs led Tonic by paired median on nine workloads. With a fixed
-Tonic client, the native server trailed on three cases
-with Prost and two with pbrs. Against the previous native pair, the
-longer Prost run lost 10.7% on unary and 9.2% on pipelined calls.
-Scheduling lag or missed offers ruled out every scheduled latency run.
+In the [full loopback matrix](docs/evidence/scheduling-20261219/cases.md),
+both native pairs trailed Tonic on ping-pong. Fixed peers also exposed
+losses on uploads and streamed replies. Against the previous native
+pair, the longer Prost run lost 11.8% on unary and 2.7% on pipelined
+calls. Scheduling lag or missed offers ruled out every scheduled
+latency run.
 
 The experimental Google kernel led FASTTABLE in 228 of 280 cases.
 FASTTABLE still won all ten mixed-record parses followed by mutable

@@ -3,9 +3,10 @@
 [Current measurements](benchmarks/README.md) · [Run locally](benchmarks/running.md) · [Qualification rules](benchmark-contract.md)
 
 The current tables identify their dated source, peer versions and raw captures.
-Use the [December 19 samples](evidence/upload-20261219) and
-[per-case tables](evidence/upload-20261219/cases.md) to compare matching rows. A codec microbenchmark measures different work from
-a gRPC round trip.
+Compare [all fixed peers](evidence/scheduling-20261219/cases.md) and
+[longer native runs](evidence/scheduling-20261219/long.csv) from the
+[transport study](evidence/scheduling-20261219). The [codec and kernel
+tables](evidence/upload-20261219/cases.md) measure in-process operations.
 
 | Question | Start here |
 | --- | --- |
@@ -18,7 +19,8 @@ a gRPC round trip.
 
 ## Historical results
 
-The [previous comparison](evidence/kernel-rpc-20261219) includes longer uploads
+The [earlier December 19 study](evidence/upload-20261219) includes client
+worker counts and scheduled admission. The [previous comparison](evidence/kernel-rpc-20261219) includes longer uploads
 and large replies with fixed peers. The [handoff replay](evidence/recovered-comparison-20261219) includes
 the rejected whole-write experiment and its longer follow-up.
 Use the [archive](benchmarks-history.md) for studies predating the current tables.

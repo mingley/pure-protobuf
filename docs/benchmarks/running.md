@@ -13,15 +13,17 @@ Omit `--cases` to count wins by operation. Each ratio uses matched blocks.
 
 ```sh
 data=docs/evidence/upload-20261219
+rpc=docs/evidence/scheduling-20261219
 python3 bench/tables.py kernel "$data/kernel.csv.gz" --cases
-python3 "$data/report.py" "$data/scheduled.csv" "$data/factorial.csv"
+python3 "$data/report.py" "$data/scheduled.csv" "$rpc/long.csv"
 python3 -B "$data/cpu/report.py" "$data/cpu/control.csv"
 python3 -B "$data/cpu/report.py" "$data/cpu/workers.csv" --vary-client-workers
 for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed/$suite.csv" --blocks 8 --cases
 done
 for codec in prost pbrs; do
-  python3 bench/tables.py rpc "$data/$codec.csv" --blocks 6
+  python3 bench/tables.py rpc "$rpc/$codec.csv" --blocks 6
+  python3 -B "$rpc/rates.py" "$rpc/$codec.csv"
 done
 ```
 
@@ -39,6 +41,8 @@ core=3
 data=docs/evidence/upload-20261219
 base=94a5e8b813bac9bb33f4ffdcc0e353599e367a85
 current=41c2c2a19764dc5e10869b199115161df9f9e970
+stock=81f6bf09dc4cdba57555f91159168395e1c0cc71
+credit=7d65afde2f2a774a9d754d0404891ae4949841eb
 scheduled=8d143e42eecc06889c7a6dbcf983b0f4760135c4
 git cat-file -e "$base^{commit}" || git fetch origin "$base"
 ```
@@ -107,16 +111,19 @@ build_rpc() {
     --target-dir "$target" "${@:3}"
   cp "$target/release/rpc-bench" "$run/$2"
 }
-build_rpc "$base" before-rpc
-build_rpc "$current" current-rpc
+build_rpc "$stock" stock-rpc
+build_rpc "$credit" credit-rpc
 for codec in prost pbrs; do
-  python3 bench/rpc.py "$run/current-rpc" "$run/$codec" --before "$run/before-rpc" \
+  python3 bench/rpc.py "$run/credit-rpc" "$run/$codec" --before "$run/stock-rpc" \
     --cpus 1,2 3,4 --blocks 6 --warmup-rpcs 8 --native-codec "$codec"
   python3 bench/tables.py rpc "$run/$codec/samples.csv" --blocks 6 --check-runs
 done
 drivers=docs/evidence/kernel-rpc-20261219
-python3 "$drivers/factorial.py" "$run/before-rpc" "$run/current-rpc" "$run/factorial" --cpus 1,2 3,4
+python3 "$drivers/factorial.py" "$run/stock-rpc" "$run/credit-rpc" "$run/factorial" --cpus 1,2 3,4
 python3 "$data/report.py" "$run/factorial/samples.csv"
+# Earlier worker and offered-load studies use different source pins.
+build_rpc "$base" before-rpc
+build_rpc "$current" current-rpc
 python3 -B "$data/cpu/repeat.py" "$run/before-rpc" "$run/current-rpc" "$run/control"
 python3 -B "$data/cpu/report.py" "$run/control/samples.csv"
 python3 -B "$data/cpu/repeat.py" "$run/before-rpc" "$run/current-rpc" "$run/workers" --vary-client-workers
