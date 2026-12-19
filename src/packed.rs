@@ -384,10 +384,40 @@ fn canonical_single_bytes<C: PackedCodec>(buf: &[u8]) -> bool {
     }
 }
 
+// Uint32 and ZigZag32 need four preceding continuation bits to
+// detect narrowing. Check sixteen candidates at a time and overlap
+// the last window so its final lane ends at the last byte.
+fn first_u32_exception(buf: &[u8]) -> Option<usize> {
+    if let Some(i) = buf[..4].windows(2).position(|p| p[0] >= 0x80 && p[1] == 0) {
+        return Some(i + 1);
+    }
+    let mut rest = buf;
+    while let Some(block) = rest.first_chunk::<20>() {
+        let mut flags = [0u8; 16];
+        for (flag, w) in flags.iter_mut().zip(block.windows(5)) {
+            let overlong = (w[3] >= 0x80) & (w[4] == 0);
+            let four = w[0] & w[1] & w[2] & w[3];
+            *flag = u8::from(overlong | ((four >= 0x80) & (w[4] >= 16)));
+        }
+        let mask = u128::from_le_bytes(flags);
+        if mask != 0 {
+            return Some(buf.len() - rest.len() + 4 + mask.trailing_zeros() as usize / 8);
+        }
+        if rest.len() == 20 {
+            break;
+        }
+        rest = &rest[16.min(rest.len() - 20)..];
+    }
+    None
+}
+
 /// Locate a redundant zero or possible narrowing in a validated run.
 /// After four continuations, only three positive bits remain for i32
 /// and four for u32. Signed negatives need a separate sign check.
 fn first_varint_check<C: PackedCodec>(buf: &[u8]) -> Option<usize> {
+    if C::REUSE_CANONICAL_UINT32 && buf.len() >= 20 {
+        return first_u32_exception(buf);
+    }
     let limit = if C::REUSE_CANONICAL_INT32 { 8u8 } else { 16 };
     let narrow = C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32;
     const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
@@ -1165,6 +1195,41 @@ where
 mod tests {
     use super::*;
     use crate::wire::encode_varint;
+
+    #[test]
+    fn packed_checks_find_the_first_exception_across_overlapping_blocks() {
+        // Shift the affected byte through every lane and across the scalar
+        // and vector paths. A second overlong value must never mask the first.
+        for prefix in 0..40 {
+            for suffix in [0, 1, 13, 15, 16, 17, 32] {
+                for fifth in [0, 1, 7, 8, 15, 16, 127, 128, 255] {
+                    let mut bytes = vec![0; prefix];
+                    bytes.extend([0x80, 0x80, 0x80, 0x80, fifth]);
+                    if fifth >= 0x80 {
+                        bytes.push(1);
+                    }
+                    bytes.extend(core::iter::repeat_n(0, suffix));
+                    bytes.extend([0x80, 0]);
+                    let expected = |narrows: bool| {
+                        Some(if narrows || fifth == 0 {
+                            prefix + 4
+                        } else {
+                            bytes.len() - 1
+                        })
+                    };
+                    assert_eq!(
+                        first_varint_check::<VarintI32>(&bytes),
+                        expected(fifth >= 8)
+                    );
+                    assert_eq!(
+                        first_varint_check::<VarintU32>(&bytes),
+                        expected(fifth >= 16)
+                    );
+                    assert_eq!(first_varint_check::<VarintU64>(&bytes), expected(false));
+                }
+            }
+        }
+    }
 
     #[test]
     fn truncated_varint_fails() {
