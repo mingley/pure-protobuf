@@ -138,12 +138,24 @@ reset and dropping the last handle each permit the next request on
 stream 3. All 1,080 library tests and strict Clippy passed. This covers
 the admission waiters, with other per-stream callbacks still to audit.
 
+The [combined build](https://github.com/mingley/pure-protobuf/commit/d8cc6f77c91c7b6f93bbe11356d5a727e0c28da2)
+passed 1,415 tests in 22 binaries and Clippy with all features. The two
+ignored campaigns use [separate drivers](#slow-readers). All
+[180 interoperability outcomes](integrated-interop.csv) matched the
+earlier run case for case. The native, Go and Tonic peers passed 146
+cases and reported 34 unsupported. Go and native clients each completed
+seven retry calls in nine attempts.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
   --test regress_metadata --test interop_assertions --test server_stream_reset \
   --test client_upload_flow --test resource_bounds --test server_deadline --test sv09_streaming \
   --test streaming_final_status --test server_terminal_accounting --test resource_qualification \
+  --test policy_retry --test retry_deadline_boundary --test closed_upload --test closed_upload_response \
+  --test early_upload_response --test prequeued_request_failure --test retry_safety --test pump_panic \
+  --test binlog_stream_sender \
   -- --test-threads=1
+cargo clippy --locked -p pbrs-grpc --all-features --lib --tests -- -D warnings
 bash scripts/grpc-interop.sh
 bash scripts/grpc-interop.sh --use-tls
 bash scripts/grpc-interop-tonic.sh
@@ -177,6 +189,24 @@ cargo test --locked -p pbrs-grpc --no-fail-fast --test client_upload_flow --test
   --test policy_retry --test prequeued_request_failure --test streaming_final_status \
   --test retry_deadline_boundary -- --test-threads=1
 ```
+
+## Slow readers
+
+At [7d65afde](https://github.com/mingley/pure-protobuf/commit/7d65afde2f2a774a9d754d0404891ae4949841eb)
+the [same six runs](../../resource-budgets.md#http2-resource-checks) as
+[41c2c2a1](../upload-20261219/README.md#bounded-resource-checks) completed
+with zero active calls, byte permits and tracked bytes at all 297 drains.
+Peaks below cover the bytes charged by each endpoint. They exclude
+other process memory. Links lead to the raw compressed JSON reports.
+
+| Workload | Debug cycles | Release cycles | Peak server bytes | Peak client bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Paused reader, 300 ms, first run | [67](resource/debug-1.json.gz) | [72](resource/release-1.json.gz) | 24,672 | 29 |
+| Paused reader, 300 ms, repeat | [68](resource/debug-2.json.gz) | [71](resource/release-2.json.gz) | 30,840 | 29 |
+| TLS, gzip and faults, 3 s | [9](resource/debug-mixed.json.gz) | [10](resource/release-mixed.json.gz) | 1,048,585 | 1,048,585 |
+
+All six requested 30 seconds and passed the smoke checks. None qualified
+for sustained load. The earlier 300 ms failures remain unexplained.
 
 ## Scheduled load and test coverage
 

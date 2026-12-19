@@ -267,13 +267,13 @@ address space and 128 file descriptors. Both requested 30 seconds with seed
 | Reader paused for 60 ms, 128 replies of 2 KiB, 1 KiB stream window, 300 ms deadline | `DeadlineExceeded` in cycle 6 at `770d5d517` and cycles 12, 6, 11 and 36 at `93b65c91e`. A separate 5 ms sampler coincided with one 67-cycle pass. The cause remains open. |
 | Mixed payloads, TLS, gzip and faults, 3 s deadline | Nine cycles passed at `93b65c91e`. Both endpoints released tracked bytes and permits at each drain. |
 
-The [December 19 repeats](evidence/upload-20261219/README.md#bounded-resource-checks)
+The [December 19 repeats](evidence/scheduling-20261219/README.md#slow-readers)
 use the same deadline and process limits in debug and release. Each profile
 has two reader runs and a separate mixed run. The reports retain command
 lines, compiler versions, executable hashes and every recorded drain.
 
 Run from a clean Linux checkout using Rust 1.100. For the published inputs
-use [41c2c2a1](https://github.com/mingley/pure-protobuf/commit/41c2c2a19764dc5e10869b199115161df9f9e970).
+use [7d65afde](https://github.com/mingley/pure-protobuf/commit/7d65afde2f2a774a9d754d0404891ae4949841eb).
 
 ```sh
 rev=$(git rev-parse HEAD)

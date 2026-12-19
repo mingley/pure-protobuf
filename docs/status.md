@@ -70,7 +70,7 @@ See exclusions below.
 
 ### gRPC interoperability
 
-The [native endpoints](https://github.com/mingley/pure-protobuf/commit/46b439dd8e0ed517ad5eff0fcb55bb046371b013)
+The [native endpoints](https://github.com/mingley/pure-protobuf/commit/d8cc6f77c91c7b6f93bbe11356d5a727e0c28da2)
 passed 18 native and 28 cross-language cases on each of plaintext and TLS
 with the [pinned Go peer](../tests/interop/README.md). Eight compression
 cases were unsupported with Go in each matrix. Compression ran between
@@ -81,14 +81,14 @@ completed seven calls in nine attempts with each client on Go 1.25.3.
 The [Tonic 0.14.6 matrix](../scripts/grpc-interop-tonic.sh) passed 54 cases
 over plaintext with Prost and pbrs messages. The 18 unsupported cases cover
 per-message compression and midstream cancellation initiated by a Tonic
-client. [All 180 outcomes](evidence/scheduling-20261219/interop.csv) use debug
+client. [All 180 outcomes](evidence/scheduling-20261219/integrated-interop.csv) use debug
 native endpoints against the pinned Go and release Tonic peers. These
 runs measured compatibility only.
 
 ### Slow readers
 
-At 41c2c2a1 the [debug and release runs](evidence/upload-20261219/README.md#bounded-resource-checks)
-completed 280 slow-reader cycles with the original 300 ms server deadline
+At 7d65afde the [debug and release runs](evidence/scheduling-20261219/README.md#slow-readers)
+completed 278 slow-reader cycles with the original 300 ms server deadline
 and 19 mixed cycles with TLS, gzip and a 3 s deadline. Every drain reached
 zero active calls, tracked bytes and permits. These runs lasted about
 30 seconds each. [Earlier timeouts](resource-budgets.md#http2-resource-checks)
