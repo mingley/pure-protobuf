@@ -247,9 +247,10 @@ impl FrameReader {
         self.chunk = next;
     }
 
-    fn stageable_identity_frame_len(&self, next_len: usize) -> Option<usize> {
-        let flag = self.chunk.first().copied()?;
-        if flag != 0 {
+    // Skip both staging and advance reservations when the next chunk
+    // already holds a contiguous body that can be shared.
+    fn fragmented_frame_len(&self, flag: u8, next_len: usize) -> Option<usize> {
+        if self.chunk.first() != Some(&flag) {
             return None;
         }
         let encoded = self.chunk.get(1..codec::HEADER_LEN)?;
@@ -258,10 +259,18 @@ impl FrameReader {
         let payload_len = usize::try_from(u32::from_be_bytes(length)).ok()?;
         self.limits.check_decode(payload_len).ok()?;
         let frame_len = codec::HEADER_LEN.checked_add(payload_len)?;
-        if frame_len < STAGE_MIN_FRAME_BYTES || self.chunk.len() >= frame_len {
+        if self.chunk.len() >= frame_len {
             return None;
         }
         if self.chunk.len() == codec::HEADER_LEN && shareable_split_payload(payload_len, next_len) {
+            return None;
+        }
+        Some(frame_len)
+    }
+
+    fn stageable_identity_frame_len(&self, next_len: usize) -> Option<usize> {
+        let frame_len = self.fragmented_frame_len(0, next_len)?;
+        if frame_len < STAGE_MIN_FRAME_BYTES {
             return None;
         }
         let completes = self.chunk.len().saturating_add(next_len) >= frame_len;
@@ -340,19 +349,7 @@ impl FrameReader {
     // No claimed capacity is allocated until half the complete frame has
     // actually arrived across the retained chunk and the next DATA chunk.
     fn anticipated_frame_len(&self, next_len: usize) -> Option<usize> {
-        let flag = self.chunk.first().copied()?;
-        if flag != 1 {
-            return None;
-        }
-        let encoded = self.chunk.get(1..codec::HEADER_LEN)?;
-        let mut length = [0u8; 4];
-        length.copy_from_slice(encoded);
-        let payload_len = usize::try_from(u32::from_be_bytes(length)).ok()?;
-        self.limits.check_decode(payload_len).ok()?;
-        let frame_len = codec::HEADER_LEN.checked_add(payload_len)?;
-        if self.chunk.len() >= frame_len {
-            return None;
-        }
+        let frame_len = self.fragmented_frame_len(1, next_len)?;
         let observed = self.chunk.len().saturating_add(next_len).min(frame_len);
         (frame_len - observed <= observed).then_some(frame_len)
     }
@@ -430,15 +427,15 @@ impl FrameReader {
             .ok_or_else(|| Status::internal("message too large"))?;
         let needed = frame_len.saturating_sub(self.carry.len());
         if self.carry.len() == codec::HEADER_LEN
-            && self.carry.first() == Some(&0)
             && shareable_split_payload(needed, self.chunk.len())
         {
-            // Only the envelope crossed a DATA boundary. Transfer the body
-            // directly from the remaining chunk.
+            // pop_limited validated the flag and length. Only the envelope
+            // crossed a DATA boundary, so either coding can share the body.
+            let compressed = self.carry.first() == Some(&1);
             self.carry.clear();
             crate::copy_counts::note_chunk_slice(needed);
             return Ok(Some(Frame {
-                compressed: false,
+                compressed,
                 payload: self.chunk.split_to(needed),
             }));
         }
@@ -1660,10 +1657,41 @@ mod tests {
     }
 
     #[test]
-    fn small_identity_body_is_detached_from_a_large_trailing_chunk() {
-        for len in [16, 4096] {
+    fn compressed_body_remains_shared_when_only_its_header_spans_data() {
+        let body = vec![0xAB; 128 * 1024];
+        let limits = MessageLimits::default();
+        for algorithm in [CompressionAlgorithm::Gzip, CompressionAlgorithm::Deflate] {
+            let encoded = algorithm.encode_level(&body, 0).expect("store");
+            let wire = codec::encode(&encoded, true).expect("frame");
+            for split in 1..=codec::HEADER_LEN {
+                let (header, rest) = wire.split_at(split);
+                let mut last = rest.to_vec();
+                last.extend_from_slice(&framed(b"tail"));
+                let last = Bytes::from(last);
+                let pointer = last.as_ptr().wrapping_add(codec::HEADER_LEN - split);
+                let mut reader = FrameReader::new(limits);
+                reader.push(Bytes::copy_from_slice(header));
+                assert!(reader.next_frame().expect("header").is_none());
+                reader.push(last);
+                let first = reader.next_frame().expect("frame").expect("compressed");
+                assert!(first.compressed);
+                assert_eq!(first.payload.as_ptr(), pointer);
+                assert!(reader.carry.capacity() < 1024, "no body reservation");
+                let tail = reader.next_frame().expect("frame").expect("tail");
+                assert_eq!(tail.payload.as_ref(), b"tail");
+                let decoded = decode_frame::<RawMessage>(first, limits, true, Some(algorithm))
+                    .expect("decode held payload");
+                assert_eq!(decoded.message.0.as_ref(), body);
+                reader.finish().expect("complete input");
+            }
+        }
+    }
+
+    #[test]
+    fn small_body_is_detached_from_a_large_trailing_chunk() {
+        for (len, compressed) in [(16, false), (4096, false), (16, true), (4096, true)] {
             let body = vec![0xAB; len];
-            let wire = framed(&body);
+            let wire = codec::encode(&body, compressed).expect("frame");
             let (header, rest) = wire.split_at(codec::HEADER_LEN);
             let mut last = rest.to_vec();
             last.extend_from_slice(&framed(&vec![0xBC; 128 * 1024]));
@@ -1673,7 +1701,8 @@ mod tests {
             reader.push(Bytes::copy_from_slice(header));
             assert!(reader.next_frame().expect("initial DATA").is_none());
             reader.push(last);
-            let first = reader.next_frame().expect("frame").expect("identity");
+            let first = reader.next_frame().expect("frame").expect("first");
+            assert_eq!(first.compressed, compressed);
             assert_ne!(first.payload.as_ptr(), pointer);
             assert_eq!(first.payload.as_ref(), body);
             let tail = reader.next_frame().expect("frame").expect("tail");
