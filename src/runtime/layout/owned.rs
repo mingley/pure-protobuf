@@ -66,6 +66,7 @@ impl<T> OwnedMessageInner<T> {
         self.state.verified()
     }
     #[doc(hidden)]
+    #[inline]
     pub fn clone_wire(&self) -> Option<Self> {
         if self.state.root.get().is_some() {
             return None;
