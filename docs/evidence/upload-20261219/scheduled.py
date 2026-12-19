@@ -24,7 +24,8 @@ def main():
         out = csv.writer(f, lineterminator="\n")
         out.writerow(["rate", "block", "client", "server", "client_cpus", "server_cpus",
                       "offered", "completed", "rejected", "exit", "client_cpu_s", "server_cpu_s",
-                      "lag_p99_ns", "first_p99_ns", "p99_ns"])
+                      "lag_p50_ns", "lag_p99_ns", "lag_max_ns", "first_p99_ns",
+                      "p50_ns", "p90_ns", "p95_ns", "p99_ns", "p999_ns"])
         # Each client visits every position with each CPU assignment.
         # For each client, all six orders of the three servers are used.
         for block, order in enumerate(permutations(peers)):
@@ -59,15 +60,18 @@ def main():
                                 and done == m["first_response_samples"]
                                 and m["unfinished_rpcs"] == m["failed_rpcs"] == m["timeouts"] == 0):
                             raise ValueError(f"inconsistent accounting in {path}")
-                        times = ["", "", ""]
+                        lag = m["scheduling_lag_nanos"]
+                        times = [""] * 6
                         if not missed:
                             first, end = m["first_response_latency_nanos"], m["e2e_latency_nanos"]
                             if any(t["histogram"]["total_count"] != calls for t in [first, end]):
                                 raise ValueError(f"incomplete histograms in {path}")
-                            times = [m["scheduling_lag_nanos"]["p99"], first["p99_nanos"], end["p99_nanos"]]
+                            times = [first["p99_nanos"]] + [
+                                end[p + "_nanos"] for p in ("p50", "p90", "p95", "p99", "p999")]
                         out.writerow([rate, block, client, server, cc, sc, calls, done, missed,
                                       r["client_exit_code"], r["client_lifetime_cpu_seconds"],
-                                      r["server_cpu_during_client_seconds"], *times])
+                                      r["server_cpu_during_client_seconds"],
+                                      lag["p50"], lag["p99"], lag["max"], *times])
                         f.flush()
 
 

@@ -53,15 +53,26 @@ def scheduled(path):
                        for c in ("before", "native", "tonic") for s in ("before", "native", "tonic")}:
         raise ValueError("missing scheduled endpoint pair")
     for key, group in sorted(groups.items()):
-        if len(group) != 6 or len({r["block"] for r in group}) != len(group):
+        if len(group) != 6 or {int(r["block"]) for r in group} != set(range(6)):
             raise ValueError("incomplete schedule matrix")
+        for r in group:
+            missed = int(r["rejected"])
+            if (int(r["offered"]) != {3250: 5120, 6500: 10240}[key[0]]
+                    or int(r["completed"]) + missed != int(r["offered"])
+                    or int(r["exit"]) != int(missed > 0)
+                    or not 0 <= int(r["lag_p50_ns"]) <= int(r["lag_p99_ns"]) <= int(r["lag_max_ns"])):
+                raise ValueError("inconsistent scheduled run")
+            latency = [r[p + "_ns"] for p in ("first_p99", "p50", "p90", "p95", "p99", "p999")]
+            if (missed and any(latency)) or (not missed and not all(latency)):
+                raise ValueError("invalid latency coverage")
         misses = sum(int(r["rejected"]) for r in group)
         offered = sum(int(r["offered"]) for r in group)
-        if sum(int(r["completed"]) for r in group) + misses != offered:
-            raise ValueError("missing offers")
-        print(*key, f"{misses}/{offered}", *(
-            "—" if misses else round(median(int(r[k]) for r in group) / 1000)
-            for k in ("first_p99_ns", "p99_ns")))
+        full = [r for r in group if int(r["rejected"]) == 0]
+        saturated = sum(10 * int(r["lag_p50_ns"]) > int(r["p50_ns"]) for r in full)
+        print(*key, f"{misses}/{offered}", f"{saturated}/{len(full)}",
+              round(median(int(r["lag_p50_ns"]) for r in group) / 1000),
+              *("—" if misses else round(median(int(r[k]) for r in group) / 1000)
+                for k in ("p50_ns", "first_p99_ns", "p99_ns")))
 
 
 if __name__ == "__main__":
@@ -71,7 +82,7 @@ if __name__ == "__main__":
         with file.open() as source:
             paced = "rate" in next(csv.reader(source))
         if paced:
-            print("rate client server rejected/offered first-p99-us e2e-p99-us")
+            print("rate client server rejected/offered lag-over-10%/complete lag-p50-us e2e-p50-us first-p99-us e2e-p99-us")
             scheduled(file)
         else:
             print("shape count client-only server-only both wins client-CPU server-CPU p99")

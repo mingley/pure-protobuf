@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "SB-27v",
+   "title": "Check asynchronous high-resolution timers against the current offer schedule",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-driver-wakes/README.md"
+   ],
+   "write": [
+    "rpc-bench/",
+    "docs/evidence/upload-20261219/",
+    "docs/benchmarks/README.md"
+   ],
+   "deliverable": "Compare Linux timerfd on constant-rate schedules against the original generator and a fixed server.",
+   "accept": [
+    "Check both clients and servers, generator only, first reply and completion, dropped offers, slow-peer control, CPU cost and the scheduling lag threshold. Keep a failed implementation disabled."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "SB-27k"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / admission",
+   "evidence": []
+  },
+  {
    "id": "QG-06b",
    "title": "Compare slow-reader recovery at the same deadline in debug and release",
    "lane": "QG",

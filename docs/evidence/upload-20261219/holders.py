@@ -8,8 +8,10 @@ EVENTS = ["scheduled_ns", "offered_ns", "admitted_ns", "task_start_ns", "first_r
           "task_finish_ns", "permit_released_ns"]
 
 
-def check(path, limit=128):
+def check(path, rejected, limit=128):
     m = json.loads(path.read_text())
+    if m["queue_overflows"] != rejected or m["status_errors"] != ({"QUEUE_OVERFLOW": rejected} if rejected else {}):
+        raise ValueError(f"{path} rejection counts disagree")
     trace = m["offer_trace"]
     failed = trace.get("first_overflow")
     if bool(failed) != bool(m["queue_overflows"]):
@@ -59,7 +61,7 @@ def main():
             if run["client"] == "control":
                 continue
             label = [run[k] for k in keys]
-            for row in check(root / "-".join(label) / "metrics.json"):
+            for row in check(root / "-".join(label) / "metrics.json", int(run["rejected"])):
                 out.writerow([*label, *row])
 
 
