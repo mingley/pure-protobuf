@@ -2081,3 +2081,165 @@ mod stream_wake {
         streams.recv_eof(true).unwrap();
     }
 }
+
+mod replace_waiter {
+    use super::*;
+
+    struct Previous {
+        probe: Arc<Probe>,
+        woken: Arc<AtomicBool>,
+    }
+
+    impl std::task::Wake for Previous {
+        fn wake(self: Arc<Self>) {
+            self.woken.store(true, Ordering::Release);
+        }
+    }
+
+    impl Drop for Previous {
+        fn drop(&mut self) {
+            self.probe.drops.fetch_add(1, Ordering::AcqRel);
+            if (self.probe.available)() {
+                self.probe.unlocked.fetch_add(1, Ordering::AcqRel);
+            }
+        }
+    }
+
+    fn replace(probe: Arc<Probe>, mut poll: impl FnMut(&mut Context<'_>)) -> Arc<DriverWake> {
+        let woken = Arc::new(AtomicBool::new(false));
+        {
+            let previous = Waker::from(Arc::new(Previous {
+                probe: probe.clone(),
+                woken: woken.clone(),
+            }));
+            poll(&mut Context::from_waker(&previous));
+        }
+        // Only the engine owns the old registration. Its final Drop may
+        // reenter either lock synchronously.
+        observed(&probe, 0);
+        let current = Arc::new(DriverWake {
+            probe: probe.clone(),
+            unlocked: StdMutex::new(Vec::new()),
+        });
+        let waker = Waker::from(current.clone());
+        for _ in 0..2 {
+            poll(&mut Context::from_waker(&waker));
+            observed(&probe, 1);
+            assert!(!woken.load(Ordering::Acquire));
+            assert!(current.unlocked.lock().unwrap().is_empty());
+        }
+        current
+    }
+
+    #[test]
+    fn response_then_body_go_only_to_the_current_reader() {
+        let (mut streams, send, probe, mut codec, _) = setup(65_535);
+        complete(&mut streams, &mut codec).unwrap();
+        let mut response = client::ResponseFuture::from_test_stream(send.clone_to_opaque());
+        let headers = replace(probe, |cx| {
+            assert!(Pin::new(&mut response).poll(cx).is_pending())
+        });
+        streams
+            .recv_headers(frame::Headers::response_boxed(
+                1.into(),
+                http::StatusCode::OK,
+                HeaderMap::new(),
+            ))
+            .unwrap();
+        assert_eq!(*headers.unlocked.lock().unwrap(), [true]);
+        let mut cx = Context::from_waker(Waker::noop());
+        let Poll::Ready(Ok(response)) = Pin::new(&mut response).poll(&mut cx) else {
+            panic!("current reader did not receive the response");
+        };
+        let mut body = response.into_body();
+        let reader = replace(lock_probe(&streams), |cx| {
+            assert!(body.poll_data(cx).is_pending())
+        });
+        streams
+            .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"abc")))
+            .unwrap();
+        assert_eq!(*reader.unlocked.lock().unwrap(), [true]);
+        assert_eq!(body.flow_control().used_capacity(), 3);
+        assert!(
+            matches!(body.poll_data_released(&mut cx), Poll::Ready(Some(Ok(bytes))) if bytes == b"abc"[..])
+        );
+        assert_eq!(body.flow_control().used_capacity(), 0);
+        let trailers = replace(lock_probe(&streams), |cx| {
+            assert!(body.poll_trailers(cx).is_pending())
+        });
+        streams
+            .recv_headers(frame::Headers::trailers_boxed(1.into(), HeaderMap::new()))
+            .unwrap();
+        assert_eq!(*trailers.unlocked.lock().unwrap(), [true]);
+        assert!(matches!(
+            body.poll_trailers(&mut cx),
+            Poll::Ready(Ok(Some(_)))
+        ));
+        streams.recv_eof(true).unwrap();
+    }
+
+    #[test]
+    fn a_replaced_sender_keeps_its_reservation() {
+        let (mut streams, mut send, probe, mut codec, _) = setup(0);
+        complete(&mut streams, &mut codec).unwrap();
+        send.reserve_capacity(7);
+        let sender = replace(probe, |cx| assert!(send.poll_capacity(cx).is_pending()));
+        for id in [1, 0] {
+            streams
+                .as_dyn()
+                .recv_window_update(frame::WindowUpdate::new(id.into(), 7))
+                .unwrap();
+        }
+        assert_eq!(*sender.unlocked.lock().unwrap(), [true]);
+        assert_eq!(send.capacity(), 7);
+        streams.recv_eof(true).unwrap();
+    }
+
+    #[test]
+    fn drain_replaces_both_the_reset_and_drain_registrations() {
+        let (mut streams, mut send, probe, mut codec, _) = setup(65_535);
+        complete(&mut streams, &mut codec).unwrap();
+        send.send_data(
+            Body {
+                bytes: Bytes::from_static(b"abc"),
+                ..Body::default()
+            },
+            false,
+        )
+        .unwrap();
+        let drain = replace(probe, |cx| assert!(send.poll_send_drained(cx).is_pending()));
+        complete(&mut streams, &mut codec).unwrap();
+        assert_eq!(*drain.unlocked.lock().unwrap(), [true]);
+        assert!(matches!(
+            send.poll_send_drained(&Context::from_waker(Waker::noop())),
+            Poll::Ready(Ok(()))
+        ));
+        streams.recv_eof(true).unwrap();
+    }
+
+    #[test]
+    fn changing_driver_tasks_preserves_the_next_write_wake() {
+        let (mut streams, mut send, probe, mut codec, _) = setup(65_535);
+        let driver = replace(probe, |cx| {
+            assert!(matches!(
+                streams.poll_complete(cx, &mut codec, false),
+                Poll::Ready(Ok(()))
+            ));
+        });
+        send.send_data(Body::default(), true).unwrap();
+        assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+        complete(&mut streams, &mut codec).unwrap();
+        streams.recv_eof(true).unwrap();
+    }
+
+    #[test]
+    fn pending_push_reader_only_wakes_on_eof() {
+        let (mut streams, mut send, probe, mut codec, _) = setup(65_535);
+        complete(&mut streams, &mut codec).unwrap();
+        let push = replace(probe, |cx| {
+            assert!(send.opaque.poll_pushed(cx).is_pending())
+        });
+        streams.recv_eof(true).unwrap();
+        assert_eq!(*push.unlocked.lock().unwrap(), [true]);
+    }
+}

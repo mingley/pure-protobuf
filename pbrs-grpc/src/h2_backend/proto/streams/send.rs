@@ -536,6 +536,7 @@ impl Send {
         &mut self,
         cx: &Context,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Poll<Option<Result<WindowSize, Error>>> {
         if !stream.state.is_send_streaming() {
             // Match synchronous sends. A clean local end has no more
@@ -544,7 +545,7 @@ impl Send {
         }
 
         if !stream.send_capacity_inc {
-            stream.wait_send(cx);
+            stream.wait_send(cx, counts);
             return Poll::Pending;
         }
 
@@ -555,7 +556,7 @@ impl Send {
         // If capacity has been reduced to zero, for example due to a race
         // with a SETTINGS frame, return Pending instead of Ready(Ok(0)).
         if capacity == 0 {
-            stream.wait_send(cx);
+            stream.wait_send(cx, counts);
             return Poll::Pending;
         }
 
@@ -576,8 +577,9 @@ impl Send {
         &self,
         cx: &Context,
         stream: &mut Stream,
+        counts: &mut Counts,
     ) -> Poll<crate::h2_backend::Error> {
-        match self.poll_reset(cx, stream, PollReset::Streaming) {
+        match self.poll_reset(cx, stream, PollReset::Streaming, counts) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => Poll::Ready(error),
             Poll::Ready(Ok(reason)) => Poll::Ready(
@@ -594,9 +596,10 @@ impl Send {
         &mut self,
         cx: &Context,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Poll<Result<(), crate::h2_backend::Error>> {
         // Observe reset and queue state under the same connection lock.
-        if let Poll::Ready(error) = self.poll_reset_cause(cx, stream) {
+        if let Poll::Ready(error) = self.poll_reset_cause(cx, stream, counts) {
             return Poll::Ready(Err(error));
         }
         if !stream.state.is_send_streaming()
@@ -608,7 +611,7 @@ impl Send {
             return Poll::Ready(Ok(()));
         }
         self.may_have_drain_waiters = true;
-        stream.wait_drain(cx);
+        stream.wait_drain(cx, counts);
         Poll::Pending
     }
 
@@ -622,11 +625,12 @@ impl Send {
         cx: &Context,
         stream: &mut Stream,
         mode: PollReset,
+        counts: &mut Counts,
     ) -> Poll<Result<Reason, crate::h2_backend::Error>> {
         match stream.state.ensure_reason(mode)? {
             Some(reason) => Poll::Ready(Ok(reason)),
             None => {
-                stream.wait_send(cx);
+                stream.wait_send(cx, counts);
                 Poll::Pending
             }
         }

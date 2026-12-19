@@ -426,15 +426,12 @@ impl Stream {
         self.notify_push(counts);
     }
 
-    pub fn wait_send(&mut self, cx: &Context) {
-        self.send_task = Some(cx.waker().clone());
+    pub fn wait_send(&mut self, cx: &Context, counts: &mut Counts) {
+        counts.wakes.register(&mut self.send_task, cx);
     }
 
-    pub(super) fn wait_drain(&mut self, cx: &Context) {
-        match self.drain_task.as_mut() {
-            Some(waker) => waker.clone_from(cx.waker()),
-            None => self.drain_task = Some(cx.waker().clone()),
-        }
+    pub(super) fn wait_drain(&mut self, cx: &Context, counts: &mut Counts) {
+        counts.wakes.register(&mut self.drain_task, cx);
     }
 
     pub fn notify_recv(&mut self, counts: &mut Counts) {
