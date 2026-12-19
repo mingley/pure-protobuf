@@ -19,10 +19,16 @@ struct PendingBytes {
 
 impl PendingBytes {
     #[inline]
+    fn push(&mut self, buf: &[u8], pos: &mut usize) -> Result<(), ParseError> {
+        let value = read_string_bytes(buf, pos, self.verify)?;
+        self.later.push((*pos - value.len()) as u32..*pos as u32);
+        Ok(())
+    }
+
+    #[inline]
     fn append(&mut self, number: u32, buf: &[u8], pos: &mut usize) -> Result<(), ParseError> {
         loop {
-            let value = read_string_bytes(buf, pos, self.verify)?;
-            self.later.push((*pos - value.len()) as u32..*pos as u32);
+            self.push(buf, pos)?;
             if !consume_same_tag(number, buf, pos) {
                 return Ok(());
             }
@@ -70,6 +76,26 @@ impl PendingRuns {
             return Ok(false);
         };
         values.append(number, buf, pos)?;
+        // When two repeated fields interleave, keep both accumulators
+        // borrowed. Each short key selects its destination in one pass.
+        if self.rest.len() == 1 {
+            let (first_number, first) = self.first.as_mut().expect("pending field");
+            let (second_number, second) = self.rest.iter_mut().next().expect("one more field");
+            let first_tag = (*first_number << 3) | WIRE_LEN;
+            let second_tag = (*second_number << 3) | WIRE_LEN;
+            while let Some(&tag @ 0..=127) = buf.get(*pos) {
+                let values = if u32::from(tag) == first_tag {
+                    &mut *first
+                } else if u32::from(tag) == second_tag {
+                    &mut *second
+                } else {
+                    break;
+                };
+                *pos += 1;
+                values.push(buf, pos)?;
+            }
+            return Ok(true);
+        }
         // Stay in the repeated-field loop while a short LEN tag selects
         // another pending run. Leave all other keys for the frame decoder.
         while let Some(&tag @ 0..=127) = buf.get(*pos) {
@@ -332,6 +358,37 @@ fn append_owned_strings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switched_runs_keep_validation_policy_and_completed_values() {
+        // A third pending field selects the ordinary lookup loop. Both loops
+        // must reject the same next value without publishing it.
+        for numbers in [&[1, 2][..], &[2, 1], &[2, 3, 1]] {
+            for suffix in [&[18, 1, 255][..], &[10, 2, 0], &[18, 128]] {
+                let mut pending = PendingRuns::default();
+                for &number in numbers {
+                    pending.insert(
+                        number,
+                        PendingBytes {
+                            index: number as usize - 1,
+                            verify: number == 2,
+                            first: ByteRun::fixed(&[(number as u8) * 8 + 2, 0], 2, 2, 1),
+                            later: Vec::new(),
+                        },
+                    );
+                }
+                // Accept a padded length, an empty string and non-UTF8 bytes.
+                let mut wire = vec![10, 0, 18, 0x81, 0, b'A', 18, 0, 10, 1, 255];
+                wire.extend_from_slice(suffix);
+                let mut pos = 1;
+                assert!(pending.resume(1, &wire, &mut pos).is_err());
+                let bytes = pending.get_mut(&1).unwrap();
+                assert_eq!(bytes.later, [2..2, 9..10]);
+                let strings = pending.get_mut(&2).unwrap();
+                assert_eq!(strings.later, [5..6, 8..8]);
+            }
+        }
+    }
 
     #[test]
     fn pending_runs_stop_at_unrelated_keys_and_validate_each_field() {
