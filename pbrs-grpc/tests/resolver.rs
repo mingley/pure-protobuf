@@ -831,6 +831,35 @@ fn fast_bounds() -> DnsConfig {
 }
 
 #[tokio::test]
+async fn removing_a_silent_peer_restarts_the_pending_dial() {
+    for doc in [r#"{"loadBalancingConfig":[{"pick_first":{}}]}"#, RR_DOC] {
+        let stalled = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let (ready, unaries, _server) = serve_named("ready").await;
+        let (answers, current) =
+            tokio::sync::watch::channel(vec![stalled.local_addr().expect("address")]);
+        let config =
+            ResolverConfig::with_dns_provider(fast_bounds(), Arc::new(CurrentAddrs(current)))
+                .with_txt_provider(Arc::new(FixedTxt(doc)));
+        let channel = Channel::connect_uri("dns:///pending.invalid:443", config)
+            .await
+            .expect("channel");
+        let client = GreeterClient::new(channel);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut rpc = std::pin::pin!(unary_tag(&client));
+            let _silent = tokio::select! {
+                peer = stalled.accept() => peer.expect("original TCP connection"),
+                _ = &mut rpc => panic!("waiting for HTTP/2 SETTINGS"),
+            };
+            answers.send(vec![ready]).expect("refresh DNS");
+            assert_eq!(rpc.await, "ready:ada");
+            assert_eq!(unaries.load(Ordering::SeqCst), 1);
+        })
+        .await
+        .expect("a silent retired peer must not stall this RPC");
+    }
+}
+
+#[tokio::test]
 async fn removed_address_drains_without_migrating() {
     let (release_second, second_item) = tokio::sync::watch::channel(false);
     let (addr_a, _, _guard_a) = serve_named_with_second_item("A", Some(second_item)).await;

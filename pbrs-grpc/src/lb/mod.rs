@@ -51,8 +51,46 @@ pub(crate) use round_robin::{KeyedPick, KeyedRoundRobin};
 pub use round_robin::{RoundRobin, RoundRobinFactory};
 pub(crate) use subset::ensure_registered as ensure_random_subsetting_registered;
 pub use subset::{RandomSubsetting, RandomSubsettingFactory};
+pub(crate) use wrr::OobLease;
 pub(crate) use wrr::ensure_registered as ensure_weighted_round_robin_registered;
 pub use wrr::{WeightedRoundRobin, WeightedRoundRobinFactory, WrrStats};
+
+/// Capture membership while the picker already owns the corresponding
+/// policy lock. Dialing does not occupy least-request capacity.
+#[derive(Default)]
+pub(crate) struct Selection {
+    least: Option<Arc<std::sync::atomic::AtomicU64>>,
+    pub(crate) reports: CallReports,
+}
+
+impl Selection {
+    pub(crate) fn start(self) -> (LrTrack, CallReports) {
+        (LrTrack::start(self.least), self.reports)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct CallReports {
+    pub(crate) outlier: outlier::Outcome,
+    weighted: Option<wrr::ReportTarget>,
+}
+
+impl CallReports {
+    pub(crate) async fn finish(&self, code: crate::Code, trailers: &crate::Metadata) {
+        self.outlier.record(code);
+        if let Some(target) = &self.weighted {
+            if let Some(report) = crate::orca::report_from_trailers(trailers) {
+                target.record(&report).await;
+            }
+        }
+    }
+
+    pub(crate) fn take_oob(&mut self) -> Option<(std::time::Duration, OobLease)> {
+        let period = self.weighted.as_ref()?.period()?;
+        // OOB replaces per-call reporting even when another call owns the pump.
+        Some((period, self.weighted.take()?.claim()?))
+    }
+}
 
 /// Builds one LB policy's runtime from its parsed config. Only the
 /// name is needed for selection; runtimes live behind [`LbPolicy`].
@@ -260,70 +298,45 @@ impl LbPolicy {
 
     /// Pick an address. Ring children need [`Self::pick_hash`].
     pub async fn pick(&self) -> Pick {
-        match self {
-            Self::PickFirst(policy) => policy.pick().await,
-            Self::RoundRobin(policy) => policy.pick().await,
-            Self::WeightedRoundRobin(policy) => policy.pick().await,
-            Self::LeastRequest(policy) => policy.pick().await,
-            Self::RandomSubsetting(policy) => policy.pick().await,
-            Self::Priority(policy) => policy.pick().await,
-            Self::OutlierDetection(policy) => policy.pick().await,
-            Self::RingHash(policy) => policy.pick_hash(None).await,
-        }
+        self.pick_hash(None).await
     }
 
-    /// Pick with a request hash. Only ring policies (and subsets
-    /// over them) use the hash; the rest delegate to [`Self::pick`].
+    /// Pick with a request hash for ring policies and their wrappers.
     pub async fn pick_hash(&self, hash: Option<u64>) -> Pick {
+        self.pick_tracked(hash, None).await
+    }
+
+    pub(crate) async fn pick_tracked(
+        &self,
+        hash: Option<u64>,
+        selection: Option<&mut Selection>,
+    ) -> Pick {
         match self {
-            Self::RingHash(policy) => policy.pick_hash(hash).await,
-            Self::RandomSubsetting(policy) => policy.pick_hash(hash).await,
-            Self::Priority(policy) => policy.pick_hash(hash).await,
-            Self::OutlierDetection(policy) => policy.pick_hash(hash).await,
-            Self::PickFirst(policy) => policy.pick().await,
-            Self::RoundRobin(policy) => policy.pick().await,
-            Self::WeightedRoundRobin(policy) => policy.pick().await,
-            Self::LeastRequest(policy) => policy.pick().await,
+            Self::RandomSubsetting(policy) => policy.pick_tracked(hash, selection).await,
+            Self::Priority(policy) => policy.pick_tracked(hash, selection).await,
+            Self::OutlierDetection(policy) => policy.pick_tracked(hash, selection).await,
+            _ => self.pick_child(hash, selection).await,
         }
     }
 
-    /// Pick through a child policy, boxing only wrapper children.
-    /// Wrappers recurse through this enum at the type level (E0733),
-    /// so their arm boxes; leaf arms await directly and allocate
-    /// nothing. Same result as [`Self::pick`] on every child: wrapper
-    /// nesting is parse-rejected, so the box never fires at runtime.
-    pub(crate) async fn pick_direct(&self) -> Pick {
+    /// Wrapper children recurse at the type level. Box only those arms
+    /// so ordinary selection and leaf delegation stay allocation-free.
+    async fn pick_child(&self, hash: Option<u64>, selection: Option<&mut Selection>) -> Pick {
         match self {
-            Self::PickFirst(policy) => policy.pick().await,
-            Self::RoundRobin(policy) => policy.pick().await,
-            Self::WeightedRoundRobin(policy) => policy.pick().await,
-            Self::RingHash(policy) => policy.pick_hash(None).await,
-            Self::LeastRequest(policy) => policy.pick().await,
-            Self::RandomSubsetting(policy) => Box::pin(policy.pick()).await,
-            Self::Priority(policy) => Box::pin(policy.pick()).await,
-            Self::OutlierDetection(policy) => Box::pin(policy.pick()).await,
-        }
-    }
-
-    /// Hashed pick through a child policy, boxing only wrapper
-    /// children. Same result as [`Self::pick_hash`]; see
-    /// [`Self::pick_direct`] for why the box is unreachable.
-    pub(crate) async fn pick_hash_direct(&self, hash: Option<u64>) -> Pick {
-        match self {
+            Self::RandomSubsetting(_) | Self::Priority(_) | Self::OutlierDetection(_) => {
+                Box::pin(self.pick_tracked(hash, selection)).await
+            }
             Self::RingHash(policy) => policy.pick_hash(hash).await,
             Self::PickFirst(policy) => policy.pick().await,
             Self::RoundRobin(policy) => policy.pick().await,
-            Self::WeightedRoundRobin(policy) => policy.pick().await,
-            Self::LeastRequest(policy) => policy.pick().await,
-            Self::RandomSubsetting(policy) => Box::pin(policy.pick_hash(hash)).await,
-            Self::Priority(policy) => Box::pin(policy.pick_hash(hash)).await,
-            Self::OutlierDetection(policy) => Box::pin(policy.pick_hash(hash)).await,
+            Self::WeightedRoundRobin(policy) => policy.pick_tracked(selection).await,
+            Self::LeastRequest(policy) => policy.pick_tracked(selection).await,
         }
     }
 
     /// Readiness through a child policy, boxing only wrapper
     /// children. Same result as [`Self::readiness`]; see
-    /// [`Self::pick_direct`] for why the box is unreachable.
+    /// [`Self::pick_child`] for why the box is unreachable.
     pub(crate) async fn readiness_direct(&self) -> Readiness {
         match self {
             Self::PickFirst(policy) => policy.readiness().await,

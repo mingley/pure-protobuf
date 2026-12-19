@@ -288,7 +288,7 @@ where
 mod tonic_transport {
     use super::Channel;
     use crate::client::channel::RequestRouting;
-    use crate::client::pool::{LiveConn, ingest_call_status, track_least_request};
+    use crate::client::pool::LiveConn;
     use crate::transport::{Reason, RecvStream, SendRequest, SendStream, h2};
     use bytes::Bytes;
     use http::{Request, Response, Uri};
@@ -392,7 +392,6 @@ mod tonic_transport {
             )
             .await
             .map_err(status)?;
-        let load = track_least_request(live.route.resolved()).await;
         let routing = channel.local.for_attempt(live.route.balanced());
         let mut uri_parts = http::uri::Parts::default();
         uri_parts.scheme = Some(routing.request_scheme().map_err(status)?.clone());
@@ -567,7 +566,6 @@ mod tonic_transport {
                     reported: false,
                     live: Some(live),
                     rpc_permit,
-                    load: Some(load),
                 }
                 .into_tonic_body(),
             ));
@@ -603,7 +601,6 @@ mod tonic_transport {
                     reported: false,
                     live: Some(live),
                     rpc_permit,
-                    load: Some(load),
                 }
                 .into_tonic_body(),
             ));
@@ -683,7 +680,6 @@ mod tonic_transport {
                 reported: false,
                 live: Some(live),
                 rpc_permit,
-                load: Some(load),
             }
             .into_tonic_body(),
         ))
@@ -857,7 +853,6 @@ mod tonic_transport {
         reported: bool,
         live: Option<LiveConn>,
         rpc_permit: Option<OwnedSemaphorePermit>,
-        load: Option<crate::lb::LrTrack>,
     }
 
     impl ResponseBody {
@@ -878,10 +873,9 @@ mod tonic_transport {
 
         fn report(&mut self, status: &crate::Status) {
             if !self.reported {
-                ingest_call_status(
-                    self.live.as_ref().and_then(|live| live.route.resolved()),
-                    status,
-                );
+                if let Some(live) = &self.live {
+                    live.load.note_status(status.code());
+                }
                 self.reported = true;
             }
         }
@@ -892,7 +886,6 @@ mod tonic_transport {
             self.idle_send.take();
             self.live.take();
             self.rpc_permit.take();
-            self.load.take();
         }
 
         fn finish_complete(&mut self) {

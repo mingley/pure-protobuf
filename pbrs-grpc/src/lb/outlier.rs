@@ -1,21 +1,14 @@
 //! outlier_detection: heuristic ejection over a child policy (A50).
 //!
-//! The pool reports every completed call via
-//! [`OutlierDetection::note_call_status`]; each sweep interval the
-//! success-rate and failure-percentage detectors nominate outliers,
-//! the ejection cap trims them, and survivors publish to the child
-//! (ejected addresses simply disappear from its list). Ejection
-//! duration is `base * total_ejections`, capped at
-//! `maxEjectionTime`; the count accumulates per address across
-//! ejections and clears only when the address leaves the list.
-//! Unejection is lazy (evaluated on picks, observations, and
-//! sweeps), so
-//! fake-clock tests observe exact timelines with no background
-//! tasks.
+//! Each native pick captures the current address counter under the picker
+//! lock. Completion records directly into that counter.
+//! Removing an address retires the counter, so late reports cannot affect
+//! a replacement at the same address. Reordering keeps active counters.
 //!
-//! The call path never blocks: reporting uses `try_lock` and drops
-//! the sample under contention. Passive stats must never slow a
-//! call, and one lost sample never changes a sweep outcome.
+//! On each lazy sweep, success-rate and failure-percentage detectors share
+//! one snapshot. Ejections are capped in resolver order and remove those
+//! addresses from the child policy. Each ejection lasts `base × count` up
+//! to `maxEjectionTime`. Removing the address also clears its backoff.
 //!
 //! Lock order is always outlier-state then child; children never
 //! call back into the parent, so awaiting the child while holding
@@ -28,6 +21,7 @@ use crate::resolver::ResolvedAddress;
 use crate::service_config::OutlierDetectionConfig;
 use crate::status::{Code, Status};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
@@ -37,15 +31,44 @@ use tokio::time::Instant;
 /// the base time, whichever is larger.
 const DEFAULT_MAX_EJECTION: Duration = Duration::from_secs(300);
 
-/// Per-address call outcomes in the current window.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
+struct Current {
+    success: AtomicU64,
+    failure: AtomicU64,
+}
+
+/// One attempt's destination for passive health reporting.
+#[derive(Debug, Default)]
+pub(crate) struct Outcome(Option<Arc<Current>>);
+
+impl Outcome {
+    pub(crate) fn record(&self, code: Code) {
+        let Some(current) = &self.0 else { return };
+        let counter = match code {
+            Code::Cancelled => return,
+            Code::Ok => &current.success,
+            _ => &current.failure,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Reports arriving after a counter is taken belong to the next sweep.
+/// The two detectors always read the same completed window.
+#[derive(Clone, Debug, Default)]
 struct Counts {
+    current: Arc<Current>,
     success: u64,
     failure: u64,
 }
 
 impl Counts {
-    fn total(self) -> u64 {
+    fn snapshot(&mut self) {
+        self.success = self.current.success.swap(0, Ordering::Relaxed);
+        self.failure = self.current.failure.swap(0, Ordering::Relaxed);
+    }
+
+    fn total(&self) -> u64 {
         self.success.saturating_add(self.failure)
     }
 }
@@ -83,6 +106,12 @@ struct State {
     metrics: OutlierMetrics,
     /// Next sweep deadline.
     next_sweep: Instant,
+}
+
+impl State {
+    fn outcome(&self, addr: &ResolvedAddress) -> Outcome {
+        Outcome(self.counts.get(addr).map(|c| Arc::clone(&c.current)))
+    }
 }
 
 /// A50 ejection snapshot for tests and observability.
@@ -233,23 +262,12 @@ impl OutlierDetection {
         }))
     }
 
-    /// Record one completed call's outcome for the detectors. `Ok`
-    /// counts as success; `Cancelled` is dropped (a client cancel
-    /// says nothing about the backend); anything else counts as
-    /// failure. Uses `try_lock`: a contended sample is dropped
-    /// rather than slowing the call path.
+    /// Report directly against the currently listed address. Unknown
+    /// addresses, cancellations and samples racing a busy picker are ignored.
+    /// Native RPCs capture their counter at attempt start instead.
     pub fn note_call_status(&self, addr: &ResolvedAddress, status: &Status) {
-        if status.code() == Code::Cancelled {
-            return;
-        }
-        let Ok(mut state) = self.state.try_lock() else {
-            return;
-        };
-        let counts = state.counts.entry(addr.clone()).or_default();
-        if status.code() == Code::Ok {
-            counts.success = counts.success.saturating_add(1);
-        } else {
-            counts.failure = counts.failure.saturating_add(1);
+        if let Ok(state) = self.state.try_lock() {
+            state.outcome(addr).record(status.code());
         }
     }
 
@@ -259,9 +277,20 @@ impl OutlierDetection {
     pub async fn update(&self, addresses: Vec<ResolvedAddress>) {
         let mut state = self.state.lock().await;
         if addresses != state.addresses {
-            state.counts.retain(|addr, _| addresses.contains(addr));
-            state.ejected.retain(|addr, _| addresses.contains(addr));
-            state.ejections.retain(|addr, _| addresses.contains(addr));
+            if self.success_rate.is_some() || self.failure_percentage.is_some() {
+                let counts: HashMap<_, _> = addresses
+                    .iter()
+                    .map(|addr| {
+                        (
+                            addr.clone(),
+                            state.counts.get(addr).cloned().unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                state.ejected.retain(|addr, _| counts.contains_key(addr));
+                state.ejections.retain(|addr, _| counts.contains_key(addr));
+                state.counts = counts;
+            }
             state.addresses = addresses;
         }
         self.maybe_sweep(&mut state, Instant::now());
@@ -276,10 +305,22 @@ impl OutlierDetection {
 
     /// Hashed pick through the child over the live set.
     pub async fn pick_hash(&self, hash: Option<u64>) -> Pick {
+        self.pick_tracked(hash, None).await
+    }
+
+    pub(super) async fn pick_tracked(
+        &self,
+        hash: Option<u64>,
+        mut selection: Option<&mut super::Selection>,
+    ) -> Pick {
         let mut state = self.state.lock().await;
         self.maybe_sweep(&mut state, Instant::now());
         self.republish(&mut state).await;
-        self.child.pick_hash_direct(hash).await
+        let pick = self.child.pick_child(hash, selection.as_deref_mut()).await;
+        if let (Some(selection), Pick::Use(addr)) = (selection, &pick) {
+            selection.reports.outlier = state.outcome(addr);
+        }
+        pick
     }
 
     /// Sweep when the interval has elapsed. Idempotent: sets the next
@@ -291,6 +332,9 @@ impl OutlierDetection {
             return;
         }
         state.next_sweep = now + self.interval;
+        for counts in state.counts.values_mut() {
+            counts.snapshot();
+        }
         // Candidates in resolver order with their nominating
         // detector's enforcement percentage and method; an address
         // nominated by both keeps the success-rate one (first wins).
@@ -351,7 +395,6 @@ impl OutlierDetection {
             state.metrics.enforced(*method);
             enforced += 1;
         }
-        state.counts.clear();
     }
 
     /// Success-rate detector (A50): among addresses with at least
@@ -367,7 +410,7 @@ impl OutlierDetection {
             .iter()
             .filter(|addr| !state.ejected.contains_key(*addr))
             .filter_map(|addr| {
-                let counts = state.counts.get(addr).copied().unwrap_or_default();
+                let counts = state.counts.get(addr)?;
                 if counts.total() < u64::from(detector.request_volume) {
                     return None;
                 }
@@ -407,13 +450,13 @@ impl OutlierDetection {
         state: &State,
         detector: &crate::service_config::FailurePercentageEjectionConfig,
     ) -> Vec<ResolvedAddress> {
-        let qualifying: Vec<&ResolvedAddress> = state
+        let qualifying: Vec<_> = state
             .addresses
             .iter()
             .filter(|addr| !state.ejected.contains_key(*addr))
-            .filter(|addr| {
-                state.counts.get(*addr).copied().unwrap_or_default().total()
-                    >= u64::from(detector.request_volume)
+            .filter_map(|addr| {
+                let counts = state.counts.get(addr)?;
+                (counts.total() >= u64::from(detector.request_volume)).then_some((addr, counts))
             })
             .collect();
         if qualifying.len() < detector.minimum_hosts as usize {
@@ -421,12 +464,11 @@ impl OutlierDetection {
         }
         qualifying
             .into_iter()
-            .filter(|addr| {
-                let counts = state.counts.get(*addr).copied().unwrap_or_default();
+            .filter(|(_, counts)| {
                 u128::from(counts.failure) * 100
                     > u128::from(detector.threshold) * u128::from(counts.total())
             })
-            .cloned()
+            .map(|(addr, _)| addr.clone())
             .collect()
     }
 
@@ -485,11 +527,15 @@ impl OutlierDetection {
     /// Health Watch ended: forward to the child.
     pub async fn note_health_gone(&self, addr: &ResolvedAddress) {
         Box::pin(self.child.note_health_gone(addr)).await;
+        self.bump
+            .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
     /// Health report: forward to the child.
     pub async fn note_health(&self, addr: &ResolvedAddress, signal: HealthSignal) {
         Box::pin(self.child.note_health(addr, signal)).await;
+        self.bump
+            .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
     /// Latest health signal through the child.
@@ -508,7 +554,7 @@ impl OutlierDetection {
     }
 
     /// Movement notifications: ejections, unejections, and updates.
-    /// The child bumps its own watchers too; waiters hold both.
+    /// Health reports also wake callers waiting for their first Watch response.
     #[must_use]
     pub fn watch(&self) -> watch::Receiver<u64> {
         self.changed.clone()
@@ -872,6 +918,54 @@ mod tests {
         let stats = policy.outlier_stats().await;
         assert!(stats.ejected.is_empty());
         assert!(stats.ejection_counts.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn late_reports_cannot_eject_a_replacement_at_the_same_address() {
+        register_children();
+        let policy = OutlierDetection::from_config(Some(&failure_percentage())).expect("builds");
+        let lb = crate::lb::LbPolicy::OutlierDetection(policy.clone());
+        policy.update(vec![tcp(1), tcp(2)]).await;
+        async fn start(lb: &crate::lb::LbPolicy, count: usize) -> Vec<super::Outcome> {
+            let mut calls = Vec::new();
+            for _ in 0..count * 2 {
+                let mut selected = crate::lb::Selection::default();
+                let pick = lb.pick_tracked(None, Some(&mut selected)).await;
+                if matches!(pick, crate::lb::Pick::Use(addr) if addr == tcp(1)) {
+                    calls.push(selected.reports.outlier);
+                }
+            }
+            assert_eq!(calls.len(), count);
+            calls
+        }
+        let mut stale = start(&lb, 10).await;
+        policy.update(vec![tcp(2)]).await;
+        for attempt in stale.drain(..5) {
+            attempt.record(crate::Code::Internal);
+        }
+        report(&policy, &tcp(1), 0, 5);
+        policy.update(vec![tcp(1), tcp(2)]).await;
+        for attempt in stale {
+            attempt.record(crate::Code::Internal);
+        }
+        report(&policy, &tcp(2), 5, 0);
+        tokio::time::advance(Duration::from_secs(11)).await;
+        let _ = policy.pick().await;
+        assert!(policy.outlier_stats().await.ejected.is_empty());
+
+        // A reorder and a window boundary preserve the new membership.
+        let current = start(&lb, 5).await;
+        policy.update(vec![tcp(2), tcp(1)]).await;
+        tokio::time::advance(Duration::from_secs(11)).await;
+        let _ = policy.pick().await;
+        assert!(policy.outlier_stats().await.ejected.is_empty());
+        for attempt in current {
+            attempt.record(crate::Code::Internal);
+        }
+        report(&policy, &tcp(2), 5, 0);
+        tokio::time::advance(Duration::from_secs(11)).await;
+        let _ = policy.pick().await;
+        assert_eq!(policy.outlier_stats().await.ejected, vec![tcp(1)]);
     }
 
     #[tokio::test]

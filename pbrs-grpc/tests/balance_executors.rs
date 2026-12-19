@@ -492,6 +492,39 @@ async fn duplicate_full_uri_uses_the_last_endpoint_metadata() {
 }
 
 #[tokio::test]
+async fn removing_a_silent_balanced_endpoint_restarts_the_pending_dial() {
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let old = Recording::default();
+    let new = Recording::default();
+    let stalled = Endpoint::from_shared(format!("http://{}/silent", silent.local_addr().unwrap()))
+        .unwrap()
+        .executor(old.clone());
+    let (publish, endpoints) = watch::channel(vec![stalled]);
+    let channel = Endpoint::balance_channel(endpoints, ChannelConfig::new())
+        .await
+        .unwrap();
+    let peer = Peer::start("NEW", false).await;
+    let client = GreeterClient::new(channel);
+    {
+        let mut call = std::pin::pin!(unary(&client));
+        let _socket = tokio::select! {
+            peer = silent.accept() => peer.unwrap(),
+            _ = &mut call => panic!("client did not wait for the peer preface"),
+        };
+        publish
+            .send(vec![peer.endpoint("next").executor(new.clone())])
+            .unwrap();
+        assert_eq!(call.await.unwrap(), "NEW:1");
+    }
+    assert_eq!(old.0.scheduled.load(Ordering::SeqCst), 0);
+    assert_eq!(new.0.scheduled.load(Ordering::SeqCst), 1);
+    assert_authorities(&peer, &peer.addr.to_string(), 1).await;
+    drop(client);
+    count(&new.0.finished, 1).await;
+    peer.stop().await;
+}
+
+#[tokio::test]
 async fn same_uri_executor_update_drains_old_stream_without_migrating_it() {
     let peer = Peer::start("SWAP", true).await;
     let a = Recording::default();
@@ -651,6 +684,10 @@ impl pbrs_grpc::resolver::TxtLookup for OrdinaryDns {
 }
 
 async fn ordinary_dns_channel(address: SocketAddr) -> Channel {
+    ordinary_dns_channel_with(address, ChannelConfig::new()).await
+}
+
+async fn ordinary_dns_channel_with(address: SocketAddr, config: ChannelConfig) -> Channel {
     use pbrs_grpc::resolver::{DnsConfig, ResolverConfig};
     let resolver = ResolverConfig::with_dns_provider(
         DnsConfig::new(
@@ -667,11 +704,86 @@ async fn ordinary_dns_channel(address: SocketAddr) -> Channel {
     .with_txt_provider(Arc::new(OrdinaryDns(address)));
     Channel::connect_uri_with(
         "dns:///ordinary-watch.invalid:443",
-        ChannelConfig::new().health_checking(true),
+        config.health_checking(true),
         resolver,
     )
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn connection_limits_retire_balanced_and_resolved_transports() {
+    let limit = Duration::from_millis(250);
+    for balanced in [true, false] {
+        for idle in [true, false] {
+            let peer = Peer::start("TIMED", true).await;
+            let executor = Recording::default();
+            let config = if idle {
+                ChannelConfig::new().max_connection_idle(limit)
+            } else {
+                ChannelConfig::new()
+                    .max_connection_age(limit)
+                    .max_connection_age_grace(limit)
+            };
+            let channel = if balanced {
+                Endpoint::balance_list([peer.endpoint("timer").executor(executor.clone())], config)
+                    .await
+                    .unwrap()
+                    .service_config(r#"{"healthCheckConfig":{}}"#)
+                    .unwrap()
+            } else {
+                ordinary_dns_channel_with(peer.addr, config).await
+            };
+            assert!(!channel.connected());
+            let client = GreeterClient::new(channel.clone());
+            let mut stream =
+                tokio::time::timeout(BOUND, client.server_hello(Request::new(message())))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .into_inner();
+            assert_eq!(tag(&stream.message().await.unwrap().unwrap()), "TIMED:1");
+            assert!(channel.connected());
+            if idle {
+                tokio::time::sleep(limit * 2).await;
+                assert_eq!(unary(&client).await.unwrap(), "TIMED:1");
+                peer.release.send(true).unwrap();
+                assert!(
+                    tokio::time::timeout(BOUND, stream.message())
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .is_none()
+                );
+            } else {
+                assert!(
+                    tokio::time::timeout(BOUND, stream.message())
+                        .await
+                        .expect("age grace elapsed")
+                        .is_err()
+                );
+            }
+            drop(stream);
+            if balanced {
+                count(&executor.0.finished, 1).await;
+            } else {
+                tokio::time::timeout(BOUND, async {
+                    while channel.connected() {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .expect("retire the resolved connection");
+            }
+            assert!(!channel.connected());
+            assert_eq!(unary(&client).await.unwrap(), "TIMED:2");
+            assert!(channel.connected());
+            assert_eq!(peer.health.load(Ordering::SeqCst), 2);
+            drop(client);
+            drop(channel);
+            peer.stop().await;
+        }
+    }
 }
 
 #[tokio::test]
@@ -852,8 +964,10 @@ async fn invalid_full_update_is_atomic_and_empty_removal_can_repopulate() {
     let channel = Endpoint::balance_channel(endpoints, ChannelConfig::new())
         .await
         .unwrap();
+    assert!(!channel.connected());
     let client = GreeterClient::new(channel.clone());
     assert_eq!(unary(&client).await.unwrap(), "UPDATE:1");
+    assert!(channel.connected());
     let (id, _) = channel_and_subchannel_ids(&peer.addr.to_string()).await;
     publish
         .send(vec![
@@ -881,6 +995,7 @@ async fn invalid_full_update_is_atomic_and_empty_removal_can_repopulate() {
     .unwrap();
     assert_eq!(unary(&client).await.unwrap_err().code(), Code::Unavailable);
     count(&a.0.finished, 1).await;
+    assert!(!channel.connected());
     let host = format!("localhost:{}", peer.addr.port());
     let named = Endpoint::from_shared(format!("http://{host}/same")).unwrap();
     publish.send(vec![named.executor(b.clone())]).unwrap();
@@ -895,6 +1010,7 @@ async fn invalid_full_update_is_atomic_and_empty_removal_can_repopulate() {
     })
     .await
     .unwrap();
+    assert!(channel.connected());
     assert_eq!(peer.authorities.lock().await.last(), Some(&host));
     drop(publish);
     drop(client);

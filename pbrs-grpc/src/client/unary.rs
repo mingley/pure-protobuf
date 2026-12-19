@@ -818,10 +818,7 @@ impl super::Channel {
                     };
                     let (slot, r#gen, route) = (live.slot, live.r#gen, live.route);
                     let live_socket = live.channelz_socket;
-                    let _load = live.load;
-                    // A48 least-request: RAII in-flight count for this
-                    // attempt; drops (releasing) on every exit path.
-                    let _lr = super::pool::track_least_request(route.resolved()).await;
+                    let load = live.load;
                     let byte_permit = match channel.local.byte_budget.acquire(replay.total_len()) {
                         Ok(p) => p,
                         Err(status) => {
@@ -872,8 +869,7 @@ impl super::Channel {
                     .await;
                     // This HTTP/2 attempt has ended. Backoff retains the
                     // encoded frame and RPC admission, not connection load.
-                    drop(_load);
-                    drop(_lr);
+                    let reports = load.release();
                     drop(live.lease);
                     drop(live.driver);
                     match result {
@@ -921,23 +917,11 @@ impl super::Channel {
                                     global.note_messages(socket, false, 1);
                                 }
                             }
-                            // A58 per-call ORCA: every attempt's trailers
-                            // feed weights, including failed attempts.
-                            let trailers = match &result {
-                                Ok(response) => response.trailers(),
-                                Err(status) => status.metadata(),
+                            let (code, trailers) = match &result {
+                                Ok(response) => (Code::Ok, response.trailers()),
+                                Err(status) => (status.code(), status.metadata()),
                             };
-                            super::pool::ingest_orca_report(route.resolved(), trailers).await;
-                            // A50 outlier detection: every attempt's
-                            // outcome feeds the detectors.
-                            match &result {
-                                Ok(_) => {
-                                    super::pool::ingest_call_status(route.resolved(), &Status::ok())
-                                }
-                                Err(status) => {
-                                    super::pool::ingest_call_status(route.resolved(), status)
-                                }
-                            }
+                            reports.finish(code, trailers).await;
                             if let Err(status) = &result {
                                 let window = RetryWindow::current(&cancel_rx, deadline);
                                 let per_attempt_timeout = window == RetryWindow::Open

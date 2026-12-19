@@ -259,12 +259,12 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
         }
     }
 
-    /// Clear a Watch record without reporting: the Watch ended (drain,
-    /// discard, shutdown) before any terminal signal. Wakes waiters so
-    /// they re-check; a redial re-pends and spawns a fresh Watch.
+    /// Retire the watch and its last signal so a new connection can
+    /// obtain fresh health even after an unhealthy transport closed.
     pub(crate) async fn note_health_gone(&self, addr: &K) {
         let mut state = self.state.lock().await;
-        if state.health_pending.remove(addr) {
+        let pending = state.health_pending.remove(addr);
+        if state.unhealthy.remove(addr) || pending {
             self.bump
                 .send_modify(|generation| *generation = generation.wrapping_add(1));
         }

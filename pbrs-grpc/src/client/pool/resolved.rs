@@ -4,8 +4,8 @@
 use super::{
     ChannelInner, ConnSlot, HealthDirective, LbPolicy, LbPolicyConfig, LifecycleObserver, LiveConn,
     Metadata, ResolverHandle, ResolverTask, RrTable, ServiceConfig, SharedServiceConfig, Status,
-    drain_entries, empty_slot, ensure_default_policies_registered, first_registered_policy,
-    instantiate, reconcile_rr,
+    empty_slot, ensure_default_policies_registered, first_registered_policy, instantiate,
+    reconcile_rr, retire_slot, spawn_handoff_drain,
 };
 use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
 use crate::resolver::{BuiltResolver, ConfigUpdate, DnsRecovery, Resolution, ResolvedAddress};
@@ -41,30 +41,35 @@ impl ResolverPicker {
         })
     }
 
-    pub(super) async fn entry(&self, addr: &ResolvedAddress) -> Option<Arc<Mutex<ConnSlot>>> {
-        if let Some(slot) = &self.sticky {
-            return Some(Arc::clone(slot));
+    pub(super) fn connected(&self) -> bool {
+        match &self.sticky {
+            Some(slot) => super::slot_connected(slot),
+            None => super::table_connected(&self.table.conns),
         }
-        self.table.conns.lock().await.get(addr).cloned()
     }
 
-    pub(crate) fn connected(&self) -> bool {
-        let live = |slot: &Arc<Mutex<ConnSlot>>| slot.try_lock().map_or(true, |s| s.send.is_some());
-        if let Some(slot) = &self.sticky {
-            return live(slot);
+    /// Return whether a pending connection attempt may need a new pick.
+    pub(super) async fn refresh(&self, addrs: &[ResolvedAddress], grace: Duration) -> bool {
+        let Some(sticky) = &self.sticky else {
+            return reconcile_rr(&self.table, &self.policy, addrs, grace).await;
+        };
+        let mut slot = sticky.lock().await;
+        self.policy.update(addrs.to_vec()).await;
+        if slot
+            .address
+            .as_ref()
+            .is_some_and(|addr| !addrs.contains(addr))
+        {
+            slot.address = None;
+            slot.health_watch = None;
+            let old = retire_slot(&mut slot);
+            drop(slot);
+            if let Some(old) = old {
+                spawn_handoff_drain(old, grace);
+            }
         }
-        self.table
-            .conns
-            .try_lock()
-            .map_or(true, |slots| slots.values().any(live))
-    }
-
-    async fn retire(&self, grace: Duration) {
-        if let Some(slot) = &self.sticky {
-            drain_entries(vec![Arc::clone(slot)], grace).await;
-        } else {
-            reconcile_rr(&self.table, &[], grace).await;
-        }
+        // A pending pick-first race can be dialing any address in its plan.
+        true
     }
 }
 
@@ -190,12 +195,14 @@ pub(super) async fn start(
                 });
             // A caller that observes the new method config must also see
             // the new address list, even when the policy is unchanged.
-            if let Some((_, _, Some(fresh))) = &next {
+            let repick = if let Some((_, _, Some(fresh))) = &next {
                 fresh.policy.update(addrs.to_vec()).await;
+                false
             } else if let Some(active) = active.as_ref().filter(|_| addrs != previous.addresses()) {
-                active.policy.update(addrs.to_vec()).await;
-                reconcile_rr(&active.table, addrs, grace).await;
-            }
+                active.refresh(addrs, grace).await
+            } else {
+                false
+            };
             if let Some((json, config, replacement)) = next {
                 if let Some(fresh) = replacement {
                     let old = active.replace(Arc::new(fresh));
@@ -208,7 +215,7 @@ pub(super) async fn start(
                         shared.set(config);
                     });
                     if let Some(old) = old {
-                        old.retire(grace).await;
+                        old.refresh(&[], grace).await;
                     }
                 } else {
                     shared.set(config);
@@ -219,6 +226,11 @@ pub(super) async fn start(
                     TraceSeverity::Info,
                     "Service config changed (adopted new document)".to_owned(),
                 );
+            }
+            if repick {
+                // A removed peer may never complete its HTTP/2 handshake.
+                // Only pending acquisitions watch this signal.
+                publish.send_modify(|_| {});
             }
             trace_change(channel_id, previous.addresses().len(), addrs.len());
             previous = snapshot;

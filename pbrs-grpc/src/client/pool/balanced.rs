@@ -43,11 +43,11 @@ impl Snapshot {
     }
 }
 
-type Entries = Arc<Mutex<HashMap<usize, Arc<Mutex<ConnSlot>>>>>;
+type Entries = Arc<SlotTable<usize>>;
 
 pub(crate) struct Balanced {
     // Request cancellation before releasing the channel's other state.
-    _task: Option<ResolverTask>,
+    task: Option<ResolverTask>,
     pub(super) display: &'static str,
     policy: Arc<KeyedRoundRobin<usize>>,
     current: watch::Receiver<Arc<Snapshot>>,
@@ -178,7 +178,7 @@ pub(in crate::client) async fn connect(
         policy,
         current,
         entries,
-        _task: task,
+        task,
     });
     let shared = SharedServiceConfig::default();
     shared.set(ServiceConfig::parse(
@@ -267,9 +267,37 @@ async fn update_loop(
 }
 
 impl Balanced {
+    pub(super) fn connected(&self) -> bool {
+        table_connected(&self.entries)
+    }
+
     pub(super) async fn discard(&self, id: usize, generation: u64) -> Option<Displaced> {
         let entry = self.entries.lock().await.get(&id).cloned()?;
         discard_slot(&entry, generation).await
+    }
+
+    /// Do not hold a pending dial or backoff on a removed endpoint.
+    /// Preserve the attempt across reorders and unrelated changes.
+    async fn while_present<T>(
+        &self,
+        id: usize,
+        work: impl std::future::Future<Output = T>,
+    ) -> Option<T> {
+        if self.task.is_none() {
+            return Some(work.await);
+        }
+        let mut changes = self.current.clone();
+        tokio::pin!(work);
+        loop {
+            if !changes.borrow_and_update().by_id.contains_key(&id) {
+                return None;
+            }
+            tokio::select! {
+                biased;
+                Ok(()) = changes.changed() => {}
+                result = &mut work => return Some(result),
+            }
+        }
     }
 
     async fn acquire(
@@ -316,17 +344,9 @@ impl Balanced {
                 if !self.current.borrow().by_id.contains_key(&id) {
                     None
                 } else {
-                    Some(Arc::clone(entries.entry(id).or_insert_with(|| {
-                        Arc::new(Mutex::new(ConnSlot {
-                            r#gen: 0,
-                            send: None,
-                            stop: None,
-                            busy: None,
-                            address: None,
-                            channelz_socket: None,
-                            channelz_subchannel: None,
-                        }))
-                    })))
+                    Some(Arc::clone(
+                        entries.entry(id).or_insert_with(|| Arc::new(empty_slot())),
+                    ))
                 }
             };
             let Some(entry) = entry else {
@@ -351,7 +371,7 @@ impl Balanced {
                     {
                         return Ok(LiveConn {
                             send: ready,
-                            load: None,
+                            load: AttemptLoad::None,
                             lease,
                             driver,
                             slot: id,
@@ -364,18 +384,30 @@ impl Balanced {
                 }
             }
             drop(lease);
-            inner
-                .note_subchannel_dial_start(&entry, &route.tcp_target)
-                .await;
+            let Some(dials) = Dials::current(&entry, generation).await else {
+                continue;
+            };
             let started = tokio::time::Instant::now();
-            let dial = dial_tcp(&route.tcp_target, &inner.dial, None, &route.executor);
-            let result = match tokio::time::timeout(inner.dial.base.handshake_timeout(), dial).await
-            {
-                Ok(result) => result,
-                Err(_) => Err(Status::unavailable(format!(
-                    "connect {}: timed out",
-                    route.uri
-                ))),
+            let limit = inner.dial.base.handshake_timeout();
+            let dial = async {
+                inner
+                    .note_subchannel_dial_start(&entry, &route.tcp_target)
+                    .await;
+                let dial = dial_tcp(&route.tcp_target, &inner.dial, None, &route.executor);
+                tokio::time::timeout(limit, dial).await.unwrap_or_else(|_| {
+                    Err(Status::unavailable(format!(
+                        "connect {}: timed out",
+                        route.uri
+                    )))
+                })
+            };
+            let Some((result, _place)) = self
+                .while_present(id, dials.run(limit, dial))
+                .await
+                .flatten()
+            else {
+                attempt = 0;
+                continue;
             };
             match result {
                 Ok(dialed) => {
@@ -395,6 +427,9 @@ impl Balanced {
                     let driver = slot.stop.clone();
                     let generation = slot.r#gen;
                     let socket = Some(inner.note_dial_ok(&mut slot, None, peer, local));
+                    timers::arm(&mut slot, inner.dial.base, || {
+                        timers::Owner::Entry(Arc::downgrade(&entry))
+                    });
                     drop(slot);
                     self.policy.note_success(&id).await;
                     if let Some(observer) = observer {
@@ -417,7 +452,7 @@ impl Balanced {
                     }
                     return Ok(LiveConn {
                         send,
-                        load: None,
+                        load: AttemptLoad::None,
                         lease,
                         driver,
                         slot: id,
@@ -427,11 +462,13 @@ impl Balanced {
                     });
                 }
                 Err(status) => {
-                    if !self.current.borrow().by_id.contains_key(&id) {
+                    let slot = entry.lock().await;
+                    if !self.current.borrow().by_id.contains_key(&id) || slot.r#gen != generation {
                         continue;
                     }
                     self.policy.note_failure(&id, status.clone()).await;
-                    inner.note_dial_err(Some(&entry), None, &status).await;
+                    inner.note_dial_err(Some(&slot), &status);
+                    drop(slot);
                     if let Some(observer) = observer {
                         observer.on_reconnect(&ReconnectEvent {
                             target: self.display,
@@ -448,7 +485,10 @@ impl Balanced {
                         .copied()
                         .unwrap_or(1000);
                     attempt = attempt.saturating_add(1);
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                    let backoff = tokio::time::sleep(Duration::from_millis(delay));
+                    if self.while_present(id, backoff).await.is_none() {
+                        attempt = 0;
+                    }
                 }
             }
         }

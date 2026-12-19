@@ -1750,7 +1750,7 @@ impl super::Channel {
                         live.route,
                         live.channelz_socket,
                     );
-                    let mut load = pool::StreamLoad::start(&route, live.load).await;
+                    let mut load = live.load;
                     let byte_permit = match channel.local.byte_budget.acquire(replay.total_len()) {
                         Ok(p) => p,
                         Err(status) => {

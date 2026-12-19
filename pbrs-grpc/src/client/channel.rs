@@ -1039,26 +1039,12 @@ impl super::Channel {
         self.local.retry_stats.snapshot()
     }
 
-    /// Return whether a pool slot holds a live connection.
-    ///
-    /// This snapshot performs no dial and can change before the next call.
+    /// Check the direct, resolved or balanced pool without dialing or waiting.
+    /// A busy pool lock counts as connected. As with any snapshot, the peer
+    /// can close the connection before the next call.
     #[must_use]
     pub fn connected(&self) -> bool {
-        if let PoolEndpoint::Resolved { picker, .. } = &self.inner.endpoint {
-            return picker.borrow().as_ref().is_some_and(|p| p.connected());
-        }
-        let mut contended = false;
-        for slot in &self.inner.slots {
-            match slot.try_lock() {
-                Ok(guard) => {
-                    if guard.send.is_some() {
-                        return true;
-                    }
-                }
-                Err(_) => contended = true,
-            }
-        }
-        contended
+        self.inner.connected()
     }
 
     /// Cap inbound messages at `limit` bytes. Default 4 MiB.

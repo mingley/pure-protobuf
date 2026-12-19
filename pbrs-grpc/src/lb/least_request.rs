@@ -62,6 +62,13 @@ pub struct LrTrack {
 }
 
 impl LrTrack {
+    pub(super) fn start(counter: Option<Arc<AtomicU64>>) -> Self {
+        if let Some(counter) = &counter {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+        Self { counter }
+    }
+
     /// A guard that counts nothing, for non-least-request policies.
     pub(crate) fn empty() -> Self {
         Self { counter: None }
@@ -128,7 +135,15 @@ impl LeastRequest {
         if addresses == state.addresses {
             return;
         }
-        state.in_flight.retain(|addr, _| addresses.contains(addr));
+        state.in_flight = addresses
+            .iter()
+            .map(|addr| {
+                (
+                    addr.clone(),
+                    state.in_flight.get(addr).cloned().unwrap_or_default(),
+                )
+            })
+            .collect();
         state.down.retain(|addr, _| addresses.contains(addr));
         state.unhealthy.retain(|addr| addresses.contains(addr));
         state.health_pending.retain(|addr| addresses.contains(addr));
@@ -141,6 +156,10 @@ impl LeastRequest {
     /// the ready set (first sampled wins ties), or wait/fail when
     /// none is usable. Expired backoffs rejoin lazily.
     pub async fn pick(&self) -> Pick {
+        self.pick_tracked(None).await
+    }
+
+    pub(super) async fn pick_tracked(&self, selection: Option<&mut super::Selection>) -> Pick {
         let mut state = self.state.lock().await;
         if state.addresses.is_empty() {
             return Pick::Fail(Status::unavailable("least_request: no addresses"));
@@ -169,7 +188,11 @@ impl LeastRequest {
             };
         }
         let mut rng = super::SplitMix64::seed();
-        self.choose_ready(&state, ready_count, usable, || rng.next())
+        let pick = self.choose_ready(&state, ready_count, usable, || rng.next());
+        if let (Some(selection), Pick::Use(addr)) = (selection, &pick) {
+            selection.least = state.in_flight.get(addr).cloned();
+        }
+        pick
     }
 
     // Draw with replacement from the same ready set counted under the lock.
@@ -221,19 +244,8 @@ impl LeastRequest {
     /// a guard that decrements it on drop. Unknown
     /// addresses yield an empty guard (no counting).
     pub async fn track_start(&self, addr: &ResolvedAddress) -> LrTrack {
-        let mut state = self.state.lock().await;
-        if !state.addresses.contains(addr) {
-            return LrTrack { counter: None };
-        }
-        let counter = state
-            .in_flight
-            .entry(addr.clone())
-            .or_insert_with(|| Arc::new(AtomicU64::new(0)))
-            .clone();
-        counter.fetch_add(1, Ordering::SeqCst);
-        LrTrack {
-            counter: Some(counter),
-        }
+        let state = self.state.lock().await;
+        LrTrack::start(state.in_flight.get(addr).cloned())
     }
 
     /// In-flight count snapshot for tests and observability.
@@ -272,11 +284,12 @@ impl LeastRequest {
         }
     }
 
-    /// Clear a Watch record without reporting: the Watch ended (drain,
-    /// discard, shutdown) before any terminal signal.
+    /// Retire the watch and its last signal so a new connection can
+    /// obtain fresh health even after an unhealthy transport closed.
     pub async fn note_health_gone(&self, addr: &ResolvedAddress) {
         let mut state = self.state.lock().await;
-        if state.health_pending.remove(addr) {
+        let pending = state.health_pending.remove(addr);
+        if state.unhealthy.remove(addr) || pending {
             self.bump
                 .send_modify(|generation| *generation = generation.wrapping_add(1));
         }
@@ -393,6 +406,19 @@ mod tests {
 
     fn tcp(n: u8) -> ResolvedAddress {
         ResolvedAddress::Tcp(format!("10.0.0.{n}:80").parse().expect("addr"))
+    }
+
+    #[tokio::test]
+    async fn a_selected_counter_stays_retired_after_address_reuse() {
+        let lr = LeastRequest::from_config(None);
+        lr.update(vec![tcp(1)]).await;
+        let mut selection = super::super::Selection::default();
+        let _ = lr.pick_tracked(Some(&mut selection)).await;
+        assert_eq!(lr.loads_snapshot().await, vec![(tcp(1), 0)]);
+        lr.update(Vec::new()).await;
+        lr.update(vec![tcp(1)]).await;
+        let (_old, _) = selection.start();
+        assert_eq!(lr.loads_snapshot().await, vec![(tcp(1), 0)]);
     }
 
     #[tokio::test]

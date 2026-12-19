@@ -19,7 +19,8 @@ use crate::resolver::ResolvedAddress;
 use crate::service_config::WeightedRoundRobinConfig;
 use crate::status::Status;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
@@ -47,14 +48,12 @@ struct State {
     unhealthy: HashSet<ResolvedAddress>,
     /// Addresses with a Watch in flight but no report yet.
     health_pending: HashSet<ResolvedAddress>,
-    /// Per-address ORCA weight lifecycle; absent means no report yet.
+    /// One identity and weight per current resolver address.
     weights: HashMap<ResolvedAddress, EndpointWeight>,
     /// Live scheduler, rebuilt when stale (see `pick`).
     scheduler: Option<Scheduler>,
     /// Bumped on every accepted weight update.
     weights_version: u64,
-    /// Addresses with an OOB pump running (pool tracks one per address).
-    oob_running: HashSet<ResolvedAddress>,
     /// Accepted/ignored report and rebuild counters (A78 hooks).
     stats: WrrStats,
     last_error: Option<Status>,
@@ -66,17 +65,104 @@ struct Down {
     rounds: u32,
 }
 
+/// Resolver membership, independent of connection and scheduler lifetimes.
+#[derive(Debug)]
+struct Member {
+    address: ResolvedAddress,
+    pumping: AtomicBool,
+    retired: Option<watch::Receiver<()>>,
+}
+
+/// A selected WRR endpoint. Both handles are shared across calls.
+pub(super) struct ReportTarget {
+    policy: Arc<WeightedRoundRobin>,
+    member: Arc<Member>,
+}
+
+impl ReportTarget {
+    pub(super) fn period(&self) -> Option<Duration> {
+        let config = &self.policy.config;
+        config
+            .enable_oob_load_report
+            .then_some(config.oob_reporting_period)
+    }
+
+    pub(super) fn claim(self) -> Option<OobLease> {
+        if self.member.pumping.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        Some(OobLease {
+            policy: Arc::downgrade(&self.policy),
+            member: self.member,
+        })
+    }
+
+    pub(super) async fn record(&self, report: &OrcaLoadReport) -> bool {
+        self.policy
+            .record(&self.member.address, report, false, Some(&self.member))
+            .await
+    }
+}
+
+/// A pump releases only the membership it claimed. Holding a weak policy
+/// lets a deactivated child stop its pumps even on a shared transport.
+pub(crate) struct OobLease {
+    policy: Weak<WeightedRoundRobin>,
+    member: Arc<Member>,
+}
+
+impl OobLease {
+    pub(crate) async fn retired(&self) {
+        if let Some(mut retired) = self.member.retired.clone() {
+            retired.changed().await.ok();
+        }
+    }
+
+    pub(crate) async fn publish(&self, report: &OrcaLoadReport) -> bool {
+        let Some(policy) = self.policy.upgrade() else {
+            return false;
+        };
+        policy
+            .record(&self.member.address, report, true, Some(&self.member))
+            .await
+    }
+}
+
+impl Drop for OobLease {
+    fn drop(&mut self) {
+        self.member.pumping.store(false, Ordering::Release);
+    }
+}
+
 /// A58 weight lifecycle for one endpoint: `weight` from the last accepted
 /// report, `last_updated` gating expiration, `non_empty_since` gating
 /// blackout (reset on re-READY and on expiry).
-#[derive(Clone, Debug, Default)]
+#[derive(Debug)]
 struct EndpointWeight {
+    member: Arc<Member>,
+    // Its drop also wakes a pump blocked on a silent peer or in backoff.
+    _lifetime: Option<watch::Sender<()>>,
     weight: f64,
     last_updated: Option<Instant>,
     non_empty_since: Option<Instant>,
 }
 
 impl EndpointWeight {
+    fn new(addr: &ResolvedAddress, oob: bool) -> Self {
+        let (lifetime, retired) = oob.then(|| watch::channel(())).unzip();
+        Self {
+            member: Arc::new(Member {
+                address: addr.clone(),
+                pumping: AtomicBool::new(false),
+                retired,
+            }),
+            _lifetime: lifetime,
+            weight: 0.0,
+            last_updated: None,
+            non_empty_since: None,
+        }
+    }
+
     /// A58 `UpdateWeight`: fold one report into the weight. Returns
     /// whether the weight moved (drives scheduler rebuilds).
     fn update(
@@ -139,6 +225,15 @@ struct Scheduler {
     edf: Edf,
     built_at: Instant,
     weights_version: u64,
+}
+
+impl Scheduler {
+    fn pick(&mut self) -> Pick {
+        self.members
+            .get(self.edf.pick())
+            .cloned()
+            .map_or(Pick::Wait, Pick::Use)
+    }
 }
 
 /// Earliest-deadline-first scheduler (A58): each member is a job with
@@ -235,7 +330,6 @@ impl WeightedRoundRobin {
                 weights: HashMap::new(),
                 scheduler: None,
                 weights_version: 0,
-                oob_running: HashSet::new(),
                 stats: WrrStats::default(),
                 last_error: None,
             }),
@@ -268,11 +362,23 @@ impl WeightedRoundRobin {
         if addresses == state.addresses {
             return;
         }
-        state.down.retain(|addr, _| addresses.contains(addr));
-        state.unhealthy.retain(|addr| addresses.contains(addr));
-        state.health_pending.retain(|addr| addresses.contains(addr));
-        state.weights.retain(|addr, _| addresses.contains(addr));
-        state.oob_running.retain(|addr| addresses.contains(addr));
+        let mut weights = HashMap::with_capacity(addresses.len());
+        for addr in &addresses {
+            weights.entry(addr.clone()).or_insert_with(|| {
+                state.weights.remove(addr).unwrap_or_else(|| {
+                    EndpointWeight::new(addr, self.config.enable_oob_load_report)
+                })
+            });
+        }
+        state.down.retain(|addr, _| weights.contains_key(addr));
+        state.unhealthy.retain(|addr| weights.contains_key(addr));
+        state
+            .health_pending
+            .retain(|addr| weights.contains_key(addr));
+        state.weights = weights;
+        // An address can disappear and rejoin between picks. Its old
+        // schedule must expire even when the next snapshot looks identical.
+        state.scheduler = None;
         state.addresses = addresses;
         self.bump
             .send_modify(|generation| *generation = generation.wrapping_add(1));
@@ -283,6 +389,25 @@ impl WeightedRoundRobin {
     /// (A58 `OnSubchannelBecomesReady`).
     pub async fn pick(&self) -> Pick {
         let mut state = self.state.lock().await;
+        self.pick_locked(&mut state)
+    }
+
+    pub(super) async fn pick_tracked(
+        self: &Arc<Self>,
+        selection: Option<&mut super::Selection>,
+    ) -> Pick {
+        let mut state = self.state.lock().await;
+        let pick = self.pick_locked(&mut state);
+        if let (Some(selection), Pick::Use(addr)) = (selection, &pick) {
+            selection.reports.weighted = state.weights.get(addr).map(|weight| ReportTarget {
+                policy: Arc::clone(self),
+                member: Arc::clone(&weight.member),
+            });
+        }
+        pick
+    }
+
+    fn pick_locked(&self, state: &mut State) -> Pick {
         if state.addresses.is_empty() {
             return Pick::Fail(Status::unavailable("weighted_round_robin: no addresses"));
         }
@@ -296,24 +421,15 @@ impl WeightedRoundRobin {
         // no Vec. Anything degraded (or a stale scheduler) falls
         // through to the slow path below.
         if state.down.is_empty() && state.unhealthy.is_empty() && state.health_pending.is_empty() {
-            let fresh = match state.scheduler.as_ref() {
-                Some(scheduler) => {
-                    scheduler.members == state.addresses
-                        && scheduler.weights_version == state.weights_version
-                        && now.duration_since(scheduler.built_at) < update_period
+            if let Some(scheduler) = &mut state.scheduler {
+                // Updates clear the scheduler. An equally long ready
+                // subset therefore contains every address in order.
+                if scheduler.members.len() == state.addresses.len()
+                    && scheduler.weights_version == state.weights_version
+                    && now.duration_since(scheduler.built_at) < update_period
+                {
+                    return scheduler.pick();
                 }
-                None => false,
-            };
-            if fresh {
-                let index = state
-                    .scheduler
-                    .as_mut()
-                    .map(|scheduler| scheduler.edf.pick())
-                    .unwrap_or(0);
-                return match state.addresses.get(index).cloned() {
-                    Some(addr) => Pick::Use(addr),
-                    None => Pick::Wait,
-                };
             }
         }
         let expired: Vec<ResolvedAddress> = state
@@ -363,24 +479,16 @@ impl WeightedRoundRobin {
             }
         };
         if stale {
-            let weights = self.effective_weights(&mut state, &ready, now);
+            let weights = self.effective_weights(state, &ready, now);
             state.scheduler = Some(Scheduler {
-                members: ready.clone(),
+                members: ready,
                 edf: Edf::new(&weights),
                 built_at: now,
                 weights_version: state.weights_version,
             });
             state.stats.scheduler_rebuilds += 1;
         }
-        let index = state
-            .scheduler
-            .as_mut()
-            .map(|scheduler| scheduler.edf.pick())
-            .unwrap_or(0);
-        match ready.get(index).cloned() {
-            Some(addr) => Pick::Use(addr),
-            None => Pick::Wait,
-        }
+        state.scheduler.as_mut().map_or(Pick::Wait, Scheduler::pick)
     }
 
     /// A58 scheduler weights for `ready`: `GetWeight` per member, all 1.0
@@ -427,16 +535,27 @@ impl WeightedRoundRobin {
         report: &OrcaLoadReport,
         oob: bool,
     ) {
+        self.record(addr, report, oob, None).await;
+    }
+
+    async fn record(
+        &self,
+        addr: &ResolvedAddress,
+        report: &OrcaLoadReport,
+        oob: bool,
+        expected: Option<&Arc<Member>>,
+    ) -> bool {
         let mut state = self.state.lock().await;
-        if !state.addresses.contains(addr) {
+        let Some(entry) = state.weights.get_mut(addr) else {
             state.stats.reports_ignored += 1;
-            return;
-        }
-        if !oob && self.config.enable_oob_load_report {
+            return false;
+        };
+        if (!oob && self.config.enable_oob_load_report)
+            || expected.is_some_and(|member| !Arc::ptr_eq(member, &entry.member))
+        {
             state.stats.reports_ignored += 1;
-            return;
+            return false;
         }
-        let entry = state.weights.entry(addr.clone()).or_default();
         let moved = entry.update(
             report,
             &self.config.metric_names_for_computing_utilization,
@@ -449,6 +568,7 @@ impl WeightedRoundRobin {
         } else {
             state.stats.reports_ignored += 1;
         }
+        true
     }
 
     /// Effective `GetWeight` per address now, for observability (A78
@@ -502,11 +622,12 @@ impl WeightedRoundRobin {
         }
     }
 
-    /// Clear a Watch record without reporting: the Watch ended (drain,
-    /// discard, shutdown) before any terminal signal.
+    /// Retire the watch and its last signal so a new connection can
+    /// obtain fresh health even after an unhealthy transport closed.
     pub async fn note_health_gone(&self, addr: &ResolvedAddress) {
         let mut state = self.state.lock().await;
-        if state.health_pending.remove(addr) {
+        let pending = state.health_pending.remove(addr);
+        if state.unhealthy.remove(addr) || pending {
             self.bump
                 .send_modify(|generation| *generation = generation.wrapping_add(1));
         }
@@ -564,19 +685,19 @@ impl WeightedRoundRobin {
     /// Claim the OOB pump slot for an address: true when this call newly
     /// claimed it (the caller spawns the pump), false when one runs.
     pub async fn note_oob_started(&self, addr: &ResolvedAddress) -> bool {
-        let mut state = self.state.lock().await;
-        if state.addresses.contains(addr) {
-            state.oob_running.insert(addr.clone())
-        } else {
-            false
-        }
+        let state = self.state.lock().await;
+        state
+            .weights
+            .get(addr)
+            .is_some_and(|weight| !weight.member.pumping.swap(true, Ordering::AcqRel))
     }
 
     /// Release the OOB pump slot (drain, discard, shutdown, or
     /// UNIMPLEMENTED from a backend without the OOB service).
     pub async fn note_oob_gone(&self, addr: &ResolvedAddress) {
-        let mut state = self.state.lock().await;
-        state.oob_running.remove(addr);
+        if let Some(entry) = self.state.lock().await.weights.get(addr) {
+            entry.member.pumping.store(false, Ordering::Release);
+        }
     }
 
     /// Movement notifications: list updates and failures. Backoff
@@ -732,6 +853,30 @@ mod tests {
         assert!(stats.scheduler_rebuilds >= 1);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn rejoining_between_picks_clears_the_old_schedule() {
+        let wrr = WeightedRoundRobin::with_config(fast_config());
+        wrr.update(vec![tcp(1), tcp(2)]).await;
+        wrr.note_orca_report(&tcp(1), &report(0.9, 100.0), false)
+            .await;
+        wrr.note_orca_report(&tcp(2), &report(0.1, 100.0), false)
+            .await;
+        let _ = wrr.pick().await;
+        wrr.update(vec![tcp(1)]).await;
+        wrr.update(vec![tcp(1), tcp(2)]).await;
+
+        // Only the first member retains its report, so A58 falls back to
+        // equal weights even before the periodic scheduler refresh.
+        let mut rejoined = 0;
+        for _ in 0..20 {
+            if matches!(wrr.pick().await, Pick::Use(addr) if addr == tcp(2)) {
+                rejoined += 1;
+            }
+        }
+        assert_eq!(rejoined, 10);
+        assert_eq!(wrr.stats().await.scheduler_rebuilds, 2);
+    }
+
     #[tokio::test]
     async fn single_weighted_endpoint_stays_round_robin() {
         let wrr = WeightedRoundRobin::with_config(fast_config());
@@ -839,6 +984,85 @@ mod tests {
         for _ in 0..6 {
             assert!(matches!(wrr.pick().await, Pick::Use(a) if a == tcp(2)));
         }
+    }
+
+    async fn select(wrr: &std::sync::Arc<WeightedRoundRobin>) -> super::super::CallReports {
+        let mut selection = super::super::Selection::default();
+        let pick = wrr.pick_tracked(Some(&mut selection)).await;
+        assert!(matches!(pick, Pick::Use(addr) if addr == tcp(1)));
+        selection.reports
+    }
+
+    #[tokio::test]
+    async fn per_call_reports_stay_with_the_original_membership() {
+        let wrr = WeightedRoundRobin::with_config(fast_config());
+        wrr.update(vec![tcp(1)]).await;
+        let old = select(&wrr).await.weighted.expect("old target");
+        let sample = report(0.5, 5.0);
+        wrr.update(Vec::new()).await;
+        assert!(!old.record(&sample).await);
+        wrr.update(vec![tcp(1)]).await;
+        let current = select(&wrr).await.weighted.expect("new target");
+        assert!(!old.record(&sample).await);
+        wrr.update(vec![tcp(2), tcp(1)]).await;
+        assert!(current.record(&sample).await);
+        let stats = wrr.stats().await;
+        assert_eq!((stats.reports_accepted, stats.reports_ignored), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn stale_oob_pump_cannot_overwrite_or_release_its_successor() {
+        let wrr = WeightedRoundRobin::with_config(WeightedRoundRobinConfig {
+            enable_oob_load_report: true,
+            ..fast_config()
+        });
+        wrr.update(vec![tcp(1)]).await;
+        let (_, old) = select(&wrr).await.take_oob().expect("old pump");
+        let retired = std::sync::Arc::downgrade(&old.member);
+        assert!(select(&wrr).await.take_oob().is_none());
+        wrr.update(Vec::new()).await;
+        wrr.update(vec![tcp(1)]).await;
+        let (_, current) = select(&wrr).await.take_oob().expect("new pump");
+        let sample = report(0.5, 5.0);
+        assert!(!old.publish(&sample).await);
+        drop(old);
+        assert!(retired.upgrade().is_none());
+        assert!(select(&wrr).await.take_oob().is_none());
+        assert!(current.publish(&sample).await);
+        let pump = tokio::spawn(async move {
+            let _lease = current;
+            std::future::pending::<()>().await;
+        });
+        pump.abort();
+        assert!(pump.await.expect_err("aborted").is_cancelled());
+        assert!(select(&wrr).await.take_oob().is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn silent_oob_pumps_stop_when_the_member_or_child_is_removed() {
+        let wrr = WeightedRoundRobin::with_config(WeightedRoundRobinConfig {
+            enable_oob_load_report: true,
+            ..fast_config()
+        });
+        wrr.update(vec![tcp(1)]).await;
+        let (_, current) = select(&wrr).await.take_oob().expect("pump");
+        let pump = tokio::spawn(async move { current.retired().await });
+        wrr.update(vec![tcp(2), tcp(1)]).await;
+        tokio::task::yield_now().await;
+        assert!(!pump.is_finished());
+        wrr.update(vec![tcp(2)]).await;
+        tokio::time::timeout(Duration::from_secs(1), pump)
+            .await
+            .expect("membership removal wakes pump")
+            .expect("pump exits");
+
+        // A selection may still be waiting to dial at retirement.
+        wrr.update(vec![tcp(1)]).await;
+        let (_, delayed) = select(&wrr).await.take_oob().expect("replacement");
+        drop(wrr);
+        tokio::time::timeout(Duration::from_secs(1), delayed.retired())
+            .await
+            .expect("a delayed pump notices the dropped child");
     }
 
     #[tokio::test]

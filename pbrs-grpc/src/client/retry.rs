@@ -711,11 +711,7 @@ fn spawn_hedge_attempt<Resp>(
             };
             let (slot, r#gen, route) = (live.slot, live.r#gen, live.route);
             let live_socket = live.channelz_socket;
-            let _load = live.load;
-            // A48 least-request: RAII in-flight count for this
-            // attempt; drops (releasing) on every exit path and
-            // on hedged-task abort.
-            let _lr = super::pool::track_least_request(route.resolved()).await;
+            let load = live.load;
             let byte_permit = match channel.local.byte_budget.acquire(frame.total_len()) {
                 Ok(permit) => permit,
                 Err(status) => {
@@ -797,19 +793,11 @@ fn spawn_hedge_attempt<Resp>(
                     // Channelz: the hedged attempt's stream ends here
                     // (completed unaries claim one message each way).
                     stream_accounting.finish(result.is_ok());
-                    // A58 per-call ORCA: every hedged attempt's trailers
-                    // feed weights, including failed attempts.
-                    let trailers = match &result {
-                        Ok(response) => response.trailers(),
-                        Err(status) => status.metadata(),
+                    let (code, trailers) = match &result {
+                        Ok(response) => (crate::Code::Ok, response.trailers()),
+                        Err(status) => (status.code(), status.metadata()),
                     };
-                    super::pool::ingest_orca_report(route.resolved(), trailers).await;
-                    // A50 outlier detection: every hedged attempt's
-                    // outcome feeds the detectors.
-                    match &result {
-                        Ok(_) => super::pool::ingest_call_status(route.resolved(), &Status::ok()),
-                        Err(status) => super::pool::ingest_call_status(route.resolved(), status),
-                    }
+                    load.release().finish(code, trailers).await;
                     if let Err(status) = &result {
                         if status.is_transport() {
                             channel

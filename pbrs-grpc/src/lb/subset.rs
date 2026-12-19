@@ -127,12 +127,20 @@ impl RandomSubsetting {
 
     /// Pick through the child policy.
     pub async fn pick(&self) -> Pick {
-        self.child.pick_direct().await
+        self.pick_hash(None).await
     }
 
     /// Hashed pick through the child policy (ring children hash).
     pub async fn pick_hash(&self, hash: Option<u64>) -> Pick {
-        self.child.pick_hash_direct(hash).await
+        self.pick_tracked(hash, None).await
+    }
+
+    pub(super) async fn pick_tracked(
+        &self,
+        hash: Option<u64>,
+        selection: Option<&mut super::Selection>,
+    ) -> Pick {
+        self.child.pick_child(hash, selection).await
     }
 
     /// Record a successful dial through the child policy.
@@ -149,11 +157,15 @@ impl RandomSubsetting {
     /// Clear a Watch record without reporting, through the child.
     pub async fn note_health_gone(&self, addr: &ResolvedAddress) {
         Box::pin(self.child.note_health_gone(addr)).await;
+        self.bump
+            .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
     /// Record a Watch report through the child policy.
     pub async fn note_health(&self, addr: &ResolvedAddress, signal: HealthSignal) {
         Box::pin(self.child.note_health(addr, signal)).await;
+        self.bump
+            .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
     /// Last reported health, through the child policy.
@@ -193,7 +205,7 @@ impl RandomSubsetting {
         Box::pin(self.child.note_oob_gone(addr)).await;
     }
 
-    /// Start tracking one unary attempt through the child policy.
+    /// Start tracking one attempt through the child policy.
     pub async fn track_start(&self, addr: &ResolvedAddress) -> super::LrTrack {
         Box::pin(self.child.track_start(addr)).await
     }
@@ -203,8 +215,8 @@ impl RandomSubsetting {
         self.child.request_hash(md)
     }
 
-    /// Movement notifications: subset updates and failures. The
-    /// child bumps its own watchers too; waiters hold both.
+    /// Movement notifications: subset updates and failures. Health
+    /// reports also wake callers waiting for their first Watch response.
     #[must_use]
     pub fn watch(&self) -> watch::Receiver<u64> {
         self.changed.clone()

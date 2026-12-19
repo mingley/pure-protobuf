@@ -6,7 +6,7 @@ use super::{Channel, Target};
 use crate::config::ChannelConfig;
 use crate::health::{HealthCheckRequest, HealthCheckResponse};
 use crate::lb::{
-    HealthSignal, LbPolicy, Pick, PickFirst, disables_health_check,
+    CallReports, HealthSignal, LbPolicy, Pick, PickFirst, Selection, disables_health_check,
     ensure_default_policies_registered, first_registered_policy, instantiate, signal_for,
     transient_backoff,
 };
@@ -29,8 +29,8 @@ use std::future::Future;
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 use std::task::Poll;
 use std::time::Duration;
 #[cfg(unix)]
@@ -39,9 +39,12 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinSet;
 
 mod balanced;
+mod dials;
 mod resolved;
+mod timers;
 pub(crate) use balanced::Route as BalancedRoute;
 pub(super) use balanced::connect as connect_balanced;
+use dials::Dials;
 pub(crate) use resolved::{RequestMetadata, ResolverPicker};
 
 pub(super) struct BalanceInput {
@@ -56,11 +59,18 @@ pub(super) struct BalanceInput {
 /// reconnect that already landed. `send` is `None` until the first successful
 /// handshake on a lazy channel, and after a dead handle is discarded or the
 /// slot idle-closes.
+#[derive(Default)]
 pub(crate) struct ConnSlot {
     pub(crate) r#gen: u64,
     pub(crate) send: Option<backend::SendRequest>,
     /// Stops the connection driver (idle close, age close, lost-race handshake, drop).
     pub(crate) stop: Option<watch::Sender<bool>>,
+    /// One health watch per transport, including the UNIMPLEMENTED fallback.
+    /// Keyed round robin keeps its equivalent token in the policy.
+    health_watch: Option<watch::Receiver<bool>>,
+    /// Cancel the optional age/idle task when this generation retires.
+    cancel_timer: Option<tokio::sync::oneshot::Sender<()>>,
+    dials: Option<Arc<Dials>>,
     /// Outstanding RPCs; `None` when neither idle-close nor age is configured.
     pub(crate) busy: Option<Arc<crate::keepalive::Busy>>,
     /// Pinned resolver address. URI-keyed balanced entries keep their dial
@@ -72,6 +82,29 @@ pub(crate) struct ConnSlot {
     /// Channelz subchannel for the entry's resolver address or balanced TCP
     /// target. Lives with the entry across redials.
     pub(crate) channelz_subchannel: Option<crate::channelz::SubchannelHandle>,
+}
+
+impl ConnSlot {
+    fn cancel_timer(&mut self) {
+        if let Some(cancel) = self.cancel_timer.take() {
+            cancel.send(()).ok();
+        }
+    }
+
+    fn watching(&self, stop: &watch::Receiver<bool>) -> bool {
+        self.health_watch
+            .as_ref()
+            .is_some_and(|owner| owner.same_channel(stop))
+    }
+
+    async fn clear_health(&mut self, policy: &LbPolicy) {
+        if self.health_watch.is_some() {
+            if let Some(address) = &self.address {
+                policy.note_health_gone(address).await;
+            }
+            self.health_watch = None;
+        }
+    }
 }
 
 /// A finished handshake: the sender plus the handles that stop its driver.
@@ -136,19 +169,19 @@ impl Drop for SlotLoadGuard {
     }
 }
 
-/// A connection uses either a direct slot, a resolver address, or a balanced
-/// endpoint identity. Retain that owned identity through each RPC attempt.
+/// A resolver can remove and recreate a slot at the same address with the
+/// same generation. Keep its identity without retaining a retired subchannel.
 pub(crate) enum ConnectionRoute {
     Slot,
-    Resolved(ResolvedAddress, Arc<ResolverPicker>),
+    Resolved(Weak<Mutex<ConnSlot>>),
     Balanced(Arc<balanced::Route>),
 }
 
 impl ConnectionRoute {
     #[inline]
-    pub(crate) fn resolved(&self) -> Option<(&ResolvedAddress, &ResolverPicker)> {
+    pub(crate) fn resolved(&self) -> Option<&Weak<Mutex<ConnSlot>>> {
         match self {
-            Self::Resolved(address, picker) => Some((address, picker)),
+            Self::Resolved(entry) => Some(entry),
             Self::Slot | Self::Balanced(_) => None,
         }
     }
@@ -157,7 +190,7 @@ impl ConnectionRoute {
     pub(crate) fn balanced(&self) -> Option<&BalancedRoute> {
         match self {
             Self::Balanced(route) => Some(route),
-            Self::Slot | Self::Resolved(..) => None,
+            Self::Slot | Self::Resolved(_) => None,
         }
     }
 }
@@ -165,39 +198,42 @@ impl ConnectionRoute {
 /// Occupancy for one physical attempt. The response reader owns it after
 /// headers. Early drops release the counter without fabricating an outcome.
 #[derive(Default)]
-pub(crate) enum StreamLoad {
+pub(crate) enum AttemptLoad {
     #[default]
     None,
     Direct {
         _guard: SlotLoadGuard,
     },
-    LeastRequest {
+    Selected {
         _guard: crate::lb::LrTrack,
+        reports: CallReports,
     },
-    // Keep the original picker for terminal outlier and ORCA reports.
-    Reporting(Box<(ResolvedAddress, Arc<ResolverPicker>, crate::lb::LrTrack)>),
 }
 
-impl StreamLoad {
-    pub(crate) async fn start(route: &ConnectionRoute, slot: Option<SlotLoadGuard>) -> Self {
-        if let Some(guard) = slot {
-            return Self::Direct { _guard: guard };
+impl AttemptLoad {
+    fn direct(guard: SlotLoadGuard) -> Self {
+        Self::Direct { _guard: guard }
+    }
+
+    fn selected(selection: Selection) -> Self {
+        let (guard, reports) = selection.start();
+        Self::Selected {
+            _guard: guard,
+            reports,
         }
-        let ConnectionRoute::Resolved(addr, picker) = route else {
-            return Self::None;
-        };
-        match &picker.policy {
-            LbPolicy::LeastRequest(policy) => Self::LeastRequest {
-                _guard: policy.track_start(addr).await,
-            },
-            LbPolicy::WeightedRoundRobin(_)
-            | LbPolicy::OutlierDetection(_)
-            | LbPolicy::Priority(_)
-            | LbPolicy::RandomSubsetting(_) => {
-                let guard = picker.policy.track_start(addr).await;
-                Self::Reporting(Box::new((addr.clone(), Arc::clone(picker), guard)))
-            }
-            _ => Self::None,
+    }
+
+    pub(crate) fn release(self) -> CallReports {
+        match self {
+            Self::Selected { reports, .. } => reports,
+            Self::None | Self::Direct { .. } => CallReports::default(),
+        }
+    }
+
+    #[cfg(feature = "tonic")]
+    pub(crate) fn note_status(&self, code: Code) {
+        if let Self::Selected { reports, .. } = self {
+            reports.outlier.record(code);
         }
     }
 
@@ -220,27 +256,21 @@ impl StreamLoad {
     /// error. Local timeouts, codecs, forwarded input errors and dropped
     /// calls provide no evidence about the selected backend.
     pub(crate) fn finish(&mut self, result: Result<&Metadata, &Status>) {
-        let Self::Reporting(target) = std::mem::take(self) else {
+        let Self::Selected { reports, .. } = std::mem::take(self) else {
             return;
         };
-        let (address, picker, _guard) = *target;
-        let resolved = Some((&address, picker.as_ref()));
-        let trailers = match result {
-            Ok(trailers) => {
-                ingest_call_status(resolved, &Status::ok());
-                trailers
-            }
+        let (code, trailers) = match result {
+            Ok(trailers) => (Code::Ok, trailers),
             Err(status)
                 if status.is_peer_or_transport_error() && !status.is_transparent_retryable() =>
             {
-                ingest_call_status(resolved, status);
-                status.metadata()
+                (status.code(), status.metadata())
             }
             Err(_) => return,
         };
         // ORCA is advisory. A synchronous stream poll must never wait
         // for the picker or spawn a task to queue stale observations.
-        let report = ingest_orca_report(resolved, trailers);
+        let report = reports.finish(code, trailers);
         let _sample = super::call::poll_now(std::pin::pin!(report));
     }
 }
@@ -250,7 +280,7 @@ impl StreamLoad {
 /// landed.
 pub(crate) struct LiveConn {
     pub(crate) send: backend::SendRequest,
-    pub(crate) load: Option<SlotLoadGuard>,
+    pub(crate) load: AttemptLoad,
     pub(crate) lease: Option<crate::keepalive::Lease>,
     /// Clone of the slot's driver-stop sender. Held on a received
     /// [`Streaming`] so dropping the last [`Channel`] does not stop the
@@ -263,16 +293,29 @@ pub(crate) struct LiveConn {
     /// Most records resolve the ID when written. Hedged attempts can retain
     /// an entry at start so their terminal count survives unregistration.
     pub(crate) channelz_socket: Option<crate::channelz::SocketId>,
-    /// Resolver addresses and immutable balanced endpoint metadata are
-    /// mutually exclusive. Own the selected identity until this attempt ends.
+    /// The original resolver slot or immutable balanced endpoint metadata.
     pub(crate) route: ConnectionRoute,
+}
+
+type SlotTable<K> = Mutex<HashMap<K, Arc<Mutex<ConnSlot>>>>;
+
+// The public snapshot is nonblocking. Keep the optimistic answer for
+// a contended lock regardless of how the pool selects a transport.
+fn slot_connected(slot: &Mutex<ConnSlot>) -> bool {
+    slot.try_lock().map_or(true, |slot| slot.send.is_some())
+}
+
+fn table_connected<K>(table: &SlotTable<K>) -> bool {
+    table.try_lock().map_or(true, |slots| {
+        slots.values().any(|slot| slot_connected(slot))
+    })
 }
 
 /// One subchannel per resolved address, grown and shrunk with the
 /// resolver list. Entries are never reindexed, so an in-flight
 /// [`LiveConn`] keeps its address identity across churn.
 pub(crate) struct RrTable {
-    conns: Mutex<HashMap<ResolvedAddress, Arc<Mutex<ConnSlot>>>>,
+    conns: SlotTable<ResolvedAddress>,
 }
 
 /// Client-side health checking for one acquire (A17): the watched
@@ -669,8 +712,15 @@ pub(crate) fn finish_channel_with_executor(
         dial,
         channelz,
     });
-    for i in 0..inner.slots.len() {
-        spawn_slot_watches(WatchSlot::Direct(Arc::clone(&inner), i), config);
+    if config.connection_idle().is_some() || config.connection_age().is_some() {
+        // The new channel has not escaped, so these locks are uncontended.
+        for (index, entry) in inner.slots.iter().enumerate() {
+            if let Ok(mut slot) = entry.try_lock() {
+                timers::arm(&mut slot, config, || {
+                    timers::Owner::Direct(Arc::downgrade(&inner), index)
+                });
+            }
+        }
     }
     Channel {
         inner,
@@ -729,13 +779,11 @@ pub(crate) fn live_slots(
                 false,
             );
             Mutex::new(ConnSlot {
-                r#gen: 0,
                 send: Some(d.send),
                 stop: Some(d.stop),
                 busy: d.busy,
-                address: None,
                 channelz_socket: Some(guard),
-                channelz_subchannel: None,
+                ..ConnSlot::default()
             })
         })
         .collect()
@@ -746,15 +794,7 @@ pub(crate) fn empty_slots(n: usize) -> Vec<Mutex<ConnSlot>> {
 }
 
 fn empty_slot() -> Mutex<ConnSlot> {
-    Mutex::new(ConnSlot {
-        r#gen: 0,
-        send: None,
-        stop: None,
-        busy: None,
-        address: None,
-        channelz_socket: None,
-        channelz_subchannel: None,
-    })
+    Mutex::new(ConnSlot::default())
 }
 
 #[cfg(unix)]
@@ -763,6 +803,16 @@ pub(crate) fn unix_authority() -> Authority {
 }
 
 impl ChannelInner {
+    pub(super) fn connected(&self) -> bool {
+        match &self.endpoint {
+            Endpoint::Resolved { picker, .. } => {
+                picker.borrow().as_ref().is_some_and(|p| p.connected())
+            }
+            Endpoint::Balanced(state) => state.connected(),
+            _ => self.slots.iter().any(slot_connected),
+        }
+    }
+
     pub(crate) fn pick(&self) -> Result<usize, Status> {
         let n = self.slots.len();
         if n == 0 {
@@ -829,7 +879,7 @@ impl ChannelInner {
         if let std::task::Poll::Ready(Ok(())) = handle.poll_ready(&mut cx) {
             // One slot: `pick` returns it without the cap. The multi-slot
             // path still publishes the peer's max concurrent streams.
-            let load = Some(if self.slots.len() == 1 {
+            let load = AttemptLoad::direct(if self.slots.len() == 1 {
                 load.start_inflight()
             } else {
                 load.start(handle.current_max_send_streams())
@@ -916,7 +966,7 @@ impl ChannelInner {
             };
             if let Some(handle) = handle {
                 if let Ok(ready) = handle.ready().await {
-                    let load = Some(load.start(ready.current_max_send_streams()));
+                    let load = AttemptLoad::direct(load.start(ready.current_max_send_streams()));
                     return Ok(LiveConn {
                         send: ready,
                         load,
@@ -951,7 +1001,7 @@ impl ChannelInner {
     /// [`Self::acquire`].
     async fn acquire_sticky(
         self: &Arc<Self>,
-        picker: &Arc<ResolverPicker>,
+        picker: &ResolverPicker,
         policy: &PickFirst,
         sticky: &Arc<Mutex<ConnSlot>>,
         call: resolved::Call<'_>,
@@ -1004,16 +1054,18 @@ impl ChannelInner {
             if slot_addr.as_ref() == Some(&addr) {
                 if let Some(handle) = handle {
                     if let Ok(ready) = handle.ready().await {
-                        if reuse_health_ok(self, picker, &addr, &ready, &driver, health).await {
+                        if reuse_health_ok(self, picker, sticky, &addr, &ready, &driver, health)
+                            .await
+                        {
                             return Ok(LiveConn {
                                 send: ready,
-                                load: None,
+                                load: AttemptLoad::None,
                                 lease,
                                 driver,
                                 slot: 0,
                                 r#gen,
                                 channelz_socket,
-                                route: ConnectionRoute::Resolved(addr, Arc::clone(picker)),
+                                route: ConnectionRoute::Resolved(Arc::downgrade(sticky)),
                             });
                         }
                         continue;
@@ -1022,6 +1074,7 @@ impl ChannelInner {
             }
             drop(lease);
             let dial_start = tokio::time::Instant::now();
+            drop(updates.borrow_and_update());
             let plan = policy.race_plan().await;
             if plan.is_empty() {
                 // The picked address went unhealthy or pending between
@@ -1029,82 +1082,86 @@ impl ChannelInner {
                 continue;
             }
             let tried = plan.len();
-            self.note_channel_dial_start();
-            match dial_racing(display, plan, &self.dial, self.tls.as_ref()).await {
+            let Some(dials) = Dials::current(sticky, r#gen).await else {
+                continue;
+            };
+            let dial = async {
+                self.note_channel_dial_start();
+                dial_racing(display, plan, &self.dial, self.tls.as_ref()).await
+            };
+            let Some((result, _place)) = dials.run(self.dial.base.handshake_timeout(), dial).await
+            else {
+                continue;
+            };
+            // Resolution refreshes hold this slot while updating the policy.
+            // A delayed race may have used an obsolete address list.
+            let mut slot = sticky.lock().await;
+            if slot.r#gen != r#gen || updates.has_changed().unwrap_or(true) {
+                if let Ok((_, dialed)) = result {
+                    dialed.stop.send(true).ok();
+                }
+                continue;
+            }
+            match result {
                 Ok((winner, dialed)) => {
                     let addr = winner;
+                    slot.clear_health(&picker.policy).await;
                     policy.note_success(&addr).await;
-                    if let Some(obs) = observer {
-                        if r#gen > 0 || attempt > 0 {
-                            let attempt_u32 =
-                                u32::try_from(attempt).unwrap_or(u32::MAX).saturating_add(1);
-                            obs.on_reconnect(&ReconnectEvent {
-                                target: display,
-                                attempt: attempt_u32,
-                                duration: dial_start.elapsed(),
-                                status: None,
-                            });
-                        }
+                    let dial_local = dialed.local_addr.clone();
+                    let (send, displaced) = if slot.address.as_ref() != Some(&addr) {
+                        slot.address = Some(addr.clone());
+                        replace_for_handoff(&mut slot, dialed)
+                    } else {
+                        (store_dialed(&mut slot, dialed), None)
+                    };
+                    // LB slots always track busyness: handoff drains
+                    // wait on it even without idle/age configured.
+                    slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
+                    let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
+                    let driver = slot.stop.clone();
+                    let generation = slot.r#gen;
+                    let channelz_socket = Some(self.note_dial_ok(
+                        &mut slot,
+                        None,
+                        Some(crate::channelz::EndpointAddr::from(&addr)),
+                        dial_local,
+                    ));
+                    timers::arm(&mut slot, self.dial.base, || {
+                        timers::Owner::Entry(Arc::downgrade(sticky))
+                    });
+                    drop(slot);
+                    report_reconnect(observer, display, r#gen, attempt, dial_start, None);
+                    if let Some(old) = displaced {
+                        spawn_handoff_drain(old, self.dial.base.age_grace());
                     }
-                    let mut slot = sticky.lock().await;
-                    if slot.r#gen == r#gen {
-                        let dial_local = dialed.local_addr.clone();
-                        let (send, displaced) = if slot.address.as_ref() != Some(&addr) {
-                            slot.address = Some(addr.clone());
-                            replace_for_handoff(&mut slot, dialed)
-                        } else {
-                            (store_dialed(&mut slot, dialed), None)
-                        };
-                        // LB slots always track busyness: handoff drains
-                        // wait on it even without idle/age configured.
-                        slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
-                        let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
-                        let driver = slot.stop.clone();
-                        let r#gen = slot.r#gen;
-                        let channelz_socket = Some(self.note_dial_ok(
-                            &mut slot,
-                            None,
-                            Some(crate::channelz::EndpointAddr::from(&addr)),
-                            dial_local,
-                        ));
-                        drop(slot);
-                        if let Some(old) = displaced {
-                            spawn_handoff_drain(old, self.dial.base.age_grace());
-                        }
-                        spawn_slot_watches(WatchSlot::Sticky(Arc::clone(sticky)), self.dial.base);
-                        if !reuse_health_ok(self, picker, &addr, &send, &driver, health).await {
-                            // Unhealthy (failover already advanced) or
-                            // died while waiting: re-pick.
-                            continue;
-                        }
-                        return Ok(LiveConn {
-                            send,
-                            load: None,
-                            lease,
-                            driver,
-                            slot: 0,
-                            r#gen,
-                            channelz_socket,
-                            route: ConnectionRoute::Resolved(addr, Arc::clone(picker)),
-                        });
+                    if !reuse_health_ok(self, picker, sticky, &addr, &send, &driver, health).await {
+                        // Unhealthy (failover already advanced) or
+                        // died while waiting: re-pick.
+                        continue;
                     }
-                    dialed.stop.send(true).ok();
+                    return Ok(LiveConn {
+                        send,
+                        load: AttemptLoad::None,
+                        lease,
+                        driver,
+                        slot: 0,
+                        r#gen: generation,
+                        channelz_socket,
+                        route: ConnectionRoute::Resolved(Arc::downgrade(sticky)),
+                    });
                 }
                 Err(status) => {
                     policy.note_round_failed(tried, status.clone()).await;
-                    self.note_dial_err(None, None, &status).await;
-                    if let Some(obs) = observer {
-                        if r#gen > 0 || attempt > 0 {
-                            let attempt_u32 =
-                                u32::try_from(attempt).unwrap_or(u32::MAX).saturating_add(1);
-                            obs.on_reconnect(&ReconnectEvent {
-                                target: display,
-                                attempt: attempt_u32,
-                                duration: dial_start.elapsed(),
-                                status: Some(status.code()),
-                            });
-                        }
-                    }
+                    self.note_dial_err(None, &status);
+                    drop(slot);
+                    report_reconnect(
+                        observer,
+                        display,
+                        r#gen,
+                        attempt,
+                        dial_start,
+                        Some(status.code()),
+                    );
                     if wait_for_ready {
                         let delay_ms = WAIT_FOR_READY_BACKOFF_MS
                             .get(attempt)
@@ -1124,7 +1181,7 @@ impl ChannelInner {
     /// The generation owns the address table and any health or load watches.
     async fn acquire_address(
         self: &Arc<Self>,
-        picker: &Arc<ResolverPicker>,
+        picker: &ResolverPicker,
         hash: Option<u64>,
         call: resolved::Call<'_>,
     ) -> Result<LiveConn, Status> {
@@ -1139,9 +1196,14 @@ impl ChannelInner {
         let mut updates = policy.watch();
         let mut attempt = 0usize;
         loop {
-            let addr = match policy.pick_hash(hash).await {
+            let mut selection = Selection::default();
+            // Selection and lazy slot creation share a lock with refresh.
+            // A stale pick cannot put a removed address back in the table.
+            let mut conns = table.conns.lock().await;
+            let addr = match policy.pick_tracked(hash, Some(&mut selection)).await {
                 Pick::Use(addr) => addr,
                 Pick::Wait => {
+                    drop(conns);
                     if !wait_for_ready {
                         return Err(Status::unavailable(format!(
                             "resolve {display}: no ready address"
@@ -1151,6 +1213,7 @@ impl ChannelInner {
                     continue;
                 }
                 Pick::Fail(status) => {
+                    drop(conns);
                     if !wait_for_ready {
                         return Err(status);
                     }
@@ -1163,20 +1226,13 @@ impl ChannelInner {
                     continue;
                 }
             };
-            let entry = {
-                let mut conns = table.conns.lock().await;
-                Arc::clone(conns.entry(addr.clone()).or_insert_with(|| {
-                    Arc::new(Mutex::new(ConnSlot {
-                        r#gen: 0,
-                        send: None,
-                        stop: None,
-                        busy: None,
-                        address: Some(addr.clone()),
-                        channelz_socket: None,
-                        channelz_subchannel: None,
-                    }))
+            let entry = Arc::clone(conns.entry(addr.clone()).or_insert_with(|| {
+                Arc::new(Mutex::new(ConnSlot {
+                    address: Some(addr.clone()),
+                    ..ConnSlot::default()
                 }))
-            };
+            }));
+            drop(conns);
             let (handle, lease, r#gen, driver, channelz_socket) = {
                 let slot = entry.lock().await;
                 let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
@@ -1190,18 +1246,18 @@ impl ChannelInner {
             };
             if let Some(handle) = handle {
                 if let Ok(ready) = handle.ready().await {
-                    if reuse_health_ok(self, picker, &addr, &ready, &driver, health).await {
+                    if reuse_health_ok(self, picker, &entry, &addr, &ready, &driver, health).await {
                         // OOB reports are advisory and never gate reuse.
-                        spawn_oob_watch(self, policy, &addr, &ready, &driver).await;
+                        spawn_oob_watch(self, &mut selection, &ready, &driver);
                         return Ok(LiveConn {
                             send: ready,
-                            load: None,
+                            load: AttemptLoad::selected(selection),
                             lease,
                             driver,
                             slot: 0,
                             r#gen,
                             channelz_socket,
-                            route: ConnectionRoute::Resolved(addr, Arc::clone(picker)),
+                            route: ConnectionRoute::Resolved(Arc::downgrade(&entry)),
                         });
                     }
                     continue;
@@ -1209,71 +1265,79 @@ impl ChannelInner {
             }
             drop(lease);
             let dial_start = tokio::time::Instant::now();
-            self.note_dial_start(&entry, &addr).await;
-            match dial_racing(display, vec![addr.clone()], &self.dial, self.tls.as_ref()).await {
+            let Some(dials) = Dials::current(&entry, r#gen).await else {
+                continue;
+            };
+            let dial = async {
+                self.note_dial_start(&entry, &addr).await;
+                dial_racing(display, vec![addr.clone()], &self.dial, self.tls.as_ref()).await
+            };
+            let Some((result, _place)) = dials.run(self.dial.base.handshake_timeout(), dial).await
+            else {
+                continue;
+            };
+            // Publish in map → slot → policy order, as for health watches.
+            // A reorder retains a slot. Removal or a winning redial retires it.
+            let conns = table.conns.lock().await;
+            let mut slot = entry.lock().await;
+            if slot.r#gen != r#gen || !conns.get(&addr).is_some_and(|s| Arc::ptr_eq(s, &entry)) {
+                if let Ok((_, dialed)) = result {
+                    dialed.stop.send(true).ok();
+                }
+                continue;
+            }
+            match result {
                 Ok((won_addr, dialed)) => {
                     let dial_local = dialed.local_addr.clone();
+                    slot.clear_health(&picker.policy).await;
                     policy.note_success(&addr).await;
-                    if let Some(obs) = observer {
-                        if r#gen > 0 || attempt > 0 {
-                            let attempt_u32 =
-                                u32::try_from(attempt).unwrap_or(u32::MAX).saturating_add(1);
-                            obs.on_reconnect(&ReconnectEvent {
-                                target: display,
-                                attempt: attempt_u32,
-                                duration: dial_start.elapsed(),
-                                status: None,
-                            });
-                        }
+                    drop(conns);
+                    let send = store_dialed(&mut slot, dialed);
+                    slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
+                    let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
+                    let driver = slot.stop.clone();
+                    let generation = slot.r#gen;
+                    let channelz_socket = Some(self.note_dial_ok(
+                        &mut slot,
+                        Some(&addr),
+                        Some(crate::channelz::EndpointAddr::from(&won_addr)),
+                        dial_local,
+                    ));
+                    timers::arm(&mut slot, self.dial.base, || {
+                        timers::Owner::Entry(Arc::downgrade(&entry))
+                    });
+                    drop(slot);
+                    report_reconnect(observer, display, r#gen, attempt, dial_start, None);
+                    if !reuse_health_ok(self, picker, &entry, &addr, &send, &driver, health).await {
+                        // Unhealthy or died while waiting: schedule on.
+                        continue;
                     }
-                    let mut slot = entry.lock().await;
-                    if slot.r#gen == r#gen {
-                        let send = store_dialed(&mut slot, dialed);
-                        slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
-                        let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
-                        let driver = slot.stop.clone();
-                        let r#gen = slot.r#gen;
-                        let channelz_socket = Some(self.note_dial_ok(
-                            &mut slot,
-                            Some(&addr),
-                            Some(crate::channelz::EndpointAddr::from(&won_addr)),
-                            dial_local,
-                        ));
-                        drop(slot);
-                        if !reuse_health_ok(self, picker, &addr, &send, &driver, health).await {
-                            // Unhealthy or died while waiting: schedule on.
-                            continue;
-                        }
-                        // OOB reports are advisory and never gate dials.
-                        spawn_oob_watch(self, policy, &addr, &send, &driver).await;
-                        return Ok(LiveConn {
-                            send,
-                            load: None,
-                            lease,
-                            driver,
-                            slot: 0,
-                            r#gen,
-                            channelz_socket,
-                            route: ConnectionRoute::Resolved(addr, Arc::clone(picker)),
-                        });
-                    }
-                    dialed.stop.send(true).ok();
+                    // OOB reports are advisory and never gate dials.
+                    spawn_oob_watch(self, &mut selection, &send, &driver);
+                    return Ok(LiveConn {
+                        send,
+                        load: AttemptLoad::selected(selection),
+                        lease,
+                        driver,
+                        slot: 0,
+                        r#gen: generation,
+                        channelz_socket,
+                        route: ConnectionRoute::Resolved(Arc::downgrade(&entry)),
+                    });
                 }
                 Err(status) => {
                     policy.note_failure(&addr, status.clone()).await;
-                    self.note_dial_err(Some(&entry), Some(&addr), &status).await;
-                    if let Some(obs) = observer {
-                        if r#gen > 0 || attempt > 0 {
-                            let attempt_u32 =
-                                u32::try_from(attempt).unwrap_or(u32::MAX).saturating_add(1);
-                            obs.on_reconnect(&ReconnectEvent {
-                                target: display,
-                                attempt: attempt_u32,
-                                duration: dial_start.elapsed(),
-                                status: Some(status.code()),
-                            });
-                        }
-                    }
+                    drop(conns);
+                    self.note_dial_err(Some(&slot), &status);
+                    drop(slot);
+                    report_reconnect(
+                        observer,
+                        display,
+                        r#gen,
+                        attempt,
+                        dial_start,
+                        Some(status.code()),
+                    );
                     if wait_for_ready {
                         let delay_ms = WAIT_FOR_READY_BACKOFF_MS
                             .get(attempt)
@@ -1382,30 +1446,11 @@ impl ChannelInner {
 
     /// Channelz: a dial failed. Moves the subchannel (or channel) to
     /// TRANSIENT_FAILURE and traces the error (A3).
-    async fn note_dial_err(
-        &self,
-        entry: Option<&Arc<Mutex<ConnSlot>>>,
-        addr: Option<&ResolvedAddress>,
-        status: &Status,
-    ) {
+    fn note_dial_err(&self, slot: Option<&ConnSlot>, status: &Status) {
         let global = crate::channelz::Registry::global();
-        let sub = match (entry, addr) {
-            (Some(entry), Some(addr)) => {
-                let mut slot = entry.lock().await;
-                let sub = slot.channelz_subchannel.get_or_insert_with(|| {
-                    crate::channelz::Registry::global_shared()
-                        .register_subchannel(self.channelz.id(), addr_text(addr))
-                });
-                Some(sub.id())
-            }
-            (Some(entry), _) if matches!(self.endpoint, Endpoint::Balanced(_)) => entry
-                .lock()
-                .await
-                .channelz_subchannel
-                .as_ref()
-                .map(|sub| sub.id()),
-            _ => None,
-        };
+        let sub = slot
+            .and_then(|slot| slot.channelz_subchannel.as_ref())
+            .map(|sub| sub.id());
         match sub {
             Some(id) => {
                 global.set_subchannel_state(id, crate::channelz::Connectivity::TransientFailure);
@@ -1436,12 +1481,12 @@ impl ChannelInner {
         &self,
         slot: usize,
         r#gen: u64,
-        resolved: Option<(&ResolvedAddress, &ResolverPicker)>,
+        resolved: Option<&Weak<Mutex<ConnSlot>>>,
     ) {
         let old = if let Endpoint::Balanced(state) = &self.endpoint {
             state.discard(slot, r#gen).await
-        } else if let Some((addr, picker)) = resolved {
-            let Some(entry) = picker.entry(addr).await else {
+        } else if let Some(slot) = resolved {
+            let Some(entry) = slot.upgrade() else {
                 return;
             };
             discard_slot(&entry, r#gen).await
@@ -1470,49 +1515,65 @@ async fn discard_slot(lock: &Mutex<ConnSlot>, r#gen: u64) -> Option<Displaced> {
     if slot.r#gen != r#gen {
         return None;
     }
-    slot.send = None;
-    slot.r#gen = slot.r#gen.wrapping_add(1);
-    take_displaced(&mut slot)
+    retire_slot(&mut slot)
 }
 
-/// Drop subchannels for removed addresses. Live
-/// connections drain gracefully within `grace`; in-flight streams
-/// are never migrated. New addresses connect lazily on first pick.
-async fn reconcile_rr(table: &RrTable, addrs: &[ResolvedAddress], grace: Duration) {
-    let removed: Vec<Arc<Mutex<ConnSlot>>> = {
+fn retire_slot(slot: &mut ConnSlot) -> Option<Displaced> {
+    slot.send = None;
+    slot.advance();
+    take_displaced(slot)
+}
+
+fn report_reconnect(
+    observer: Option<&dyn LifecycleObserver>,
+    target: &str,
+    generation: u64,
+    attempt: usize,
+    started: tokio::time::Instant,
+    status: Option<Code>,
+) {
+    if let Some(observer) = observer.filter(|_| generation > 0 || attempt > 0) {
+        observer.on_reconnect(&ReconnectEvent {
+            target,
+            attempt: u32::try_from(attempt).unwrap_or(u32::MAX).saturating_add(1),
+            duration: started.elapsed(),
+            status,
+        });
+    }
+}
+
+/// Selection and slot ownership change together. Entries stay lazy and
+/// removed connections drain without holding the table lock.
+async fn reconcile_rr(
+    table: &RrTable,
+    policy: &LbPolicy,
+    addrs: &[ResolvedAddress],
+    grace: Duration,
+) -> bool {
+    let removed = {
         let mut conns = table.conns.lock().await;
-        let gone: Vec<ResolvedAddress> = conns
-            .keys()
-            .filter(|addr| !addrs.contains(addr))
-            .cloned()
-            .collect();
-        gone.into_iter()
-            .filter_map(|addr| conns.remove(&addr))
-            .collect()
+        policy.update(addrs.to_vec()).await;
+        let mut retained = HashMap::with_capacity(conns.len().min(addrs.len()));
+        for address in addrs {
+            if let Some((key, entry)) = conns.remove_entry(address) {
+                retained.insert(key, entry);
+            }
+        }
+        std::mem::replace(&mut *conns, retained)
     };
-    drain_entries(removed, grace).await;
+    let repick = !removed.is_empty();
+    drain_entries(removed.into_values().collect(), grace).await;
+    repick
 }
 
 async fn drain_entries(removed: Vec<Arc<Mutex<ConnSlot>>>, grace: Duration) {
     for entry in removed {
         let mut slot = entry.lock().await;
-        if let Some(stop) = slot.stop.take() {
-            let busy = slot.busy.take();
-            slot.send = None;
-            slot.r#gen = slot.r#gen.wrapping_add(1);
-            // The socket guard moves into the drain (staying
-            // registered until in-flight streams finish); the
-            // subchannel guard drops with the evicted entry.
-            let channelz_socket = slot.channelz_socket.take();
-            drop(slot);
-            spawn_handoff_drain(
-                Displaced {
-                    stop,
-                    busy,
-                    channelz_socket,
-                },
-                grace,
-            );
+        slot.health_watch = None;
+        let old = retire_slot(&mut slot);
+        drop(slot);
+        if let Some(old) = old {
+            spawn_handoff_drain(old, grace);
         }
     }
 }
@@ -1534,10 +1595,11 @@ fn addr_text(addr: &ResolvedAddress) -> String {
 }
 
 fn store_dialed(slot: &mut ConnSlot, dialed: Dialed) -> backend::SendRequest {
+    slot.cancel_timer();
     if let Some(stop) = slot.stop.take() {
         stop.send(true).ok();
     }
-    slot.r#gen = slot.r#gen.wrapping_add(1);
+    slot.advance();
     slot.send = Some(dialed.send.clone());
     slot.stop = Some(dialed.stop);
     slot.busy = dialed.busy;
@@ -1555,6 +1617,7 @@ struct Displaced {
 }
 
 fn take_displaced(slot: &mut ConnSlot) -> Option<Displaced> {
+    slot.cancel_timer();
     let busy = slot.busy.take();
     let channelz_socket = slot.channelz_socket.take();
     slot.stop.take().map(|stop| Displaced {
@@ -1575,132 +1638,19 @@ fn replace_for_handoff(
 }
 
 fn spawn_handoff_drain(old: Displaced, grace: Duration) {
-    drop(tokio::spawn(async move {
-        if let Some(busy) = old.busy {
-            tokio::select! {
-                () = busy.wait_idle() => {}
-                () = tokio::time::sleep(grace) => {}
-            }
-        }
-        old.stop.send(true).ok();
-        // Hold the old socket's registration until its drain completes so
-        // in-flight streams still attribute to a live socket.
-        drop(old.channelz_socket);
-    }));
+    drop(tokio::spawn(drain(old, grace)));
 }
 
-/// Timers must only close the slot that started them. A sticky resolver
-/// slot can outlive a policy change, independently of the direct pool.
-#[derive(Clone)]
-enum WatchSlot {
-    Direct(Arc<ChannelInner>, usize),
-    Sticky(Arc<Mutex<ConnSlot>>),
-}
-
-impl WatchSlot {
-    fn get(&self) -> Result<&Mutex<ConnSlot>, Status> {
-        match self {
-            Self::Direct(inner, i) => inner.slot(*i),
-            Self::Sticky(slot) => Ok(slot),
-        }
-    }
-}
-
-fn spawn_slot_watches(owner: WatchSlot, config: ChannelConfig) {
-    if let Some(idle) = config.connection_idle() {
-        let owner = owner.clone();
-        drop(tokio::spawn(async move {
-            let (r#gen, busy) = {
-                let Ok(slot) = owner.get() else { return };
-                let slot = slot.lock().await;
-                let Some(busy) = &slot.busy else { return };
-                (slot.r#gen, Arc::clone(busy))
-            };
-            idle_watch(owner, r#gen, busy, idle).await;
-        }));
-    }
-    if let Some(age) = config.connection_age() {
-        let grace = config.age_grace();
-        let index = match &owner {
-            WatchSlot::Direct(_, i) => *i,
-            WatchSlot::Sticky(_) => 0,
-        };
-        drop(tokio::spawn(async move {
-            let r#gen = {
-                let Ok(slot) = owner.get() else { return };
-                let slot = slot.lock().await;
-                // Lazy slots have no socket yet. Age starts at handshake.
-                if slot.send.is_none() {
-                    return;
-                }
-                slot.r#gen
-            };
-            let seed = (index as u64).wrapping_shl(32).wrapping_add(r#gen);
-            tokio::time::sleep(crate::config::jitter_age(age, seed)).await;
-            age_close(owner, r#gen, grace).await;
-        }));
-    }
-}
-
-async fn age_close(owner: WatchSlot, r#gen: u64, grace: Duration) {
-    let (old_stop, old_busy) = {
-        let Ok(lock) = owner.get() else {
-            return;
-        };
-        let mut slot = lock.lock().await;
-        if slot.r#gen != r#gen {
-            return;
-        }
-        slot.send = None;
-        slot.channelz_socket = None;
-        let busy = slot.busy.take();
-        let stop = slot.stop.take();
-        slot.r#gen = slot.r#gen.wrapping_add(1);
-        (stop, busy)
-    };
-    if let Some(busy) = old_busy {
+async fn drain(old: Displaced, grace: Duration) {
+    if let Some(busy) = old.busy {
         tokio::select! {
             () = busy.wait_idle() => {}
             () = tokio::time::sleep(grace) => {}
         }
     }
-    if let Some(stop) = old_stop {
-        stop.send(true).ok();
-    }
-}
-
-async fn idle_watch(
-    owner: WatchSlot,
-    r#gen: u64,
-    busy: Arc<crate::keepalive::Busy>,
-    idle: Duration,
-) {
-    loop {
-        busy.wait_idle().await;
-        tokio::select! {
-            () = tokio::time::sleep(idle) => {
-                let Ok(slot) = owner.get() else {
-                    return;
-                };
-                let mut slot = slot.lock().await;
-                if slot.r#gen != r#gen {
-                    return;
-                }
-                if busy.count() != 0 {
-                    continue;
-                }
-                slot.send = None;
-                slot.channelz_socket = None;
-                slot.busy = None;
-                if let Some(stop) = slot.stop.take() {
-                    stop.send(true).ok();
-                }
-                slot.r#gen = slot.r#gen.wrapping_add(1);
-                return;
-            }
-            () = busy.wait_busy() => {}
-        }
-    }
+    old.stop.send(true).ok();
+    // Keep the socket registered while in-flight streams still use it.
+    drop(old.channelz_socket);
 }
 
 enum DirectRedial {
@@ -1722,80 +1672,79 @@ fn drive_direct_redial<'a>(
     observer: Option<&'a dyn LifecycleObserver>,
 ) -> Pin<Box<impl Future<Output = DirectRedial> + 'a>> {
     Box::pin(async move {
+        let slot = match inner.slot(slot_index) {
+            Ok(slot) => slot,
+            Err(status) => return DirectRedial::Failed(status),
+        };
+        let Some(dials) = Dials::current(slot, generation).await else {
+            return DirectRedial::Retry { attempt };
+        };
         let dial_start = tokio::time::Instant::now();
-        inner.note_channel_dial_start();
-        match handshake_with_executor(
-            &inner.endpoint,
-            &inner.dial,
-            inner.tls.as_ref(),
-            &inner.executor,
-        )
-        .await
-        {
-            Ok(dialed) => {
-                if let Some(obs) = observer {
-                    if generation > 0 || attempt > 0 {
-                        let target_desc = inner.endpoint.describe();
-                        let attempt_u32 =
-                            u32::try_from(attempt).unwrap_or(u32::MAX).saturating_add(1);
-                        obs.on_reconnect(&ReconnectEvent {
-                            target: &target_desc,
-                            attempt: attempt_u32,
-                            duration: dial_start.elapsed(),
-                            status: None,
-                        });
-                    }
-                }
-                let slot = match inner.slot(slot_index) {
-                    Ok(slot) => slot,
-                    Err(status) => return DirectRedial::Failed(status),
-                };
-                let mut slot = slot.lock().await;
-                if slot.r#gen == generation {
-                    let dial_local = dialed.local_addr.clone();
-                    let dial_peer = dialed.peer_addr.clone();
-                    let (send, displaced) = replace_for_handoff(&mut slot, dialed);
-                    let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
-                    let driver = slot.stop.clone();
-                    let generation = slot.r#gen;
-                    let channelz_socket =
-                        Some(inner.note_dial_ok(&mut slot, None, dial_peer, dial_local));
-                    drop(slot);
-                    inner.retire(displaced);
-                    spawn_slot_watches(
-                        WatchSlot::Direct(Arc::clone(inner), slot_index),
-                        inner.dial.base,
-                    );
-                    let load = Some(load.start(send.current_max_send_streams()));
-                    return DirectRedial::Ready(LiveConn {
-                        send,
-                        load,
-                        lease,
-                        driver,
-                        slot: slot_index,
-                        r#gen: generation,
-                        channelz_socket,
-                        route: ConnectionRoute::Slot,
-                    });
-                }
+        let dial = async {
+            inner.note_channel_dial_start();
+            handshake_with_executor(
+                &inner.endpoint,
+                &inner.dial,
+                inner.tls.as_ref(),
+                &inner.executor,
+            )
+            .await
+        };
+        let Some((result, _place)) = dials.run(inner.dial.base.handshake_timeout(), dial).await
+        else {
+            return DirectRedial::Retry { attempt };
+        };
+        let mut slot = slot.lock().await;
+        if slot.r#gen != generation {
+            if let Ok(dialed) = result {
                 dialed.stop.send(true).ok();
-                DirectRedial::Retry { attempt }
+            }
+            return DirectRedial::Retry { attempt };
+        }
+        let notify = |status| {
+            if observer.is_some() && (generation > 0 || attempt > 0) {
+                report_reconnect(
+                    observer,
+                    &inner.endpoint.describe(),
+                    generation,
+                    attempt,
+                    dial_start,
+                    status,
+                );
+            }
+        };
+        match result {
+            Ok(dialed) => {
+                let dial_local = dialed.local_addr.clone();
+                let dial_peer = dialed.peer_addr.clone();
+                let (send, displaced) = replace_for_handoff(&mut slot, dialed);
+                let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
+                let driver = slot.stop.clone();
+                let generation = slot.r#gen;
+                let channelz_socket =
+                    Some(inner.note_dial_ok(&mut slot, None, dial_peer, dial_local));
+                timers::arm(&mut slot, inner.dial.base, || {
+                    timers::Owner::Direct(Arc::downgrade(inner), slot_index)
+                });
+                drop(slot);
+                inner.retire(displaced);
+                notify(None);
+                let load = AttemptLoad::direct(load.start(send.current_max_send_streams()));
+                DirectRedial::Ready(LiveConn {
+                    send,
+                    load,
+                    lease,
+                    driver,
+                    slot: slot_index,
+                    r#gen: generation,
+                    channelz_socket,
+                    route: ConnectionRoute::Slot,
+                })
             }
             Err(status) => {
-                if let Some(obs) = observer {
-                    if generation > 0 || attempt > 0 {
-                        let target_desc = inner.endpoint.describe();
-                        let attempt_u32 =
-                            u32::try_from(attempt).unwrap_or(u32::MAX).saturating_add(1);
-                        obs.on_reconnect(&ReconnectEvent {
-                            target: &target_desc,
-                            attempt: attempt_u32,
-                            duration: dial_start.elapsed(),
-                            status: Some(status.code()),
-                        });
-                    }
-                }
-                inner.note_dial_err(None, None, &status).await;
+                inner.note_dial_err(None, &status);
+                drop(slot);
+                notify(Some(status.code()));
                 if wait_for_ready && inner.endpoint.can_redial() {
                     let delay_ms = WAIT_FOR_READY_BACKOFF_MS
                         .get(attempt)
@@ -2141,6 +2090,7 @@ enum HealthTarget {
     Address {
         policy: LbPolicy,
         addr: ResolvedAddress,
+        slot: Weak<Mutex<ConnSlot>>,
     },
     Endpoint {
         policy: Arc<crate::lb::KeyedRoundRobin<usize>>,
@@ -2154,8 +2104,15 @@ impl HealthTarget {
             Self::Address {
                 policy: LbPolicy::RoundRobin(policy),
                 addr,
+                ..
             } => policy.health_gone_from(addr, stop).await,
-            Self::Address { policy, addr } => policy.note_health_gone(addr).await,
+            Self::Address { policy, slot, .. } => {
+                let Some(slot) = slot.upgrade() else { return };
+                let mut slot = slot.lock().await;
+                if slot.watching(stop) {
+                    slot.clear_health(policy).await;
+                }
+            }
             Self::Endpoint { policy, id } => policy.health_gone_from(id, stop).await,
         }
     }
@@ -2165,8 +2122,15 @@ impl HealthTarget {
             Self::Address {
                 policy: LbPolicy::RoundRobin(policy),
                 addr,
+                ..
             } => policy.health_report_from(addr, stop, signal).await,
-            Self::Address { policy, addr } => policy.note_health(addr, signal).await,
+            Self::Address { policy, addr, slot } => {
+                let Some(slot) = slot.upgrade() else { return };
+                let slot = slot.lock().await;
+                if slot.stop.is_some() && slot.watching(stop) && !*stop.borrow() {
+                    policy.note_health(addr, signal).await;
+                }
+            }
             Self::Endpoint { policy, id } => policy.health_report_from(id, stop, signal).await,
         }
     }
@@ -2340,9 +2304,6 @@ struct OobWatch {
     https: bool,
     wire: crate::config::Wire,
     frame: crate::wire::SegFrame,
-    addr: ResolvedAddress,
-    policy: LbPolicy,
-    stop: watch::Receiver<bool>,
     backoff_rounds: u32,
 }
 
@@ -2357,32 +2318,26 @@ enum OobEnd {
 }
 
 impl OobWatch {
-    async fn run(mut self) {
-        loop {
-            match self.once().await {
-                OobEnd::Disabled | OobEnd::Stopped => {
-                    self.policy.note_oob_gone(&self.addr).await;
-                    return;
-                }
-                OobEnd::Retry => {
-                    let delay = transient_backoff(self.backoff_rounds);
-                    self.backoff_rounds = self.backoff_rounds.saturating_add(1);
-                    tokio::select! {
-                        () = tokio::time::sleep(delay) => {}
-                        _ = self.stop.changed() => {
-                            self.policy.note_oob_gone(&self.addr).await;
-                            return;
-                        }
-                    }
-                }
-            }
+    async fn run(mut self, slot: crate::lb::OobLease, mut stop: watch::Receiver<bool>) {
+        // Membership and transport retire independently. Either ends the
+        // maintenance stream, including during handshake and retry sleep.
+        tokio::select! {
+            biased;
+            _ = stop.changed() => {}
+            _ = slot.retired() => {}
+            _ = self.pump(&slot) => {}
         }
     }
 
-    async fn once(&mut self) -> OobEnd {
-        if *self.stop.borrow() {
-            return OobEnd::Stopped;
+    async fn pump(&mut self, slot: &crate::lb::OobLease) {
+        while let OobEnd::Retry = self.once(slot).await {
+            let delay = transient_backoff(self.backoff_rounds);
+            self.backoff_rounds = self.backoff_rounds.saturating_add(1);
+            tokio::time::sleep(delay).await;
         }
+    }
+
+    async fn once(&mut self, slot: &crate::lb::OobLease) -> OobEnd {
         let md = Metadata::new();
         let routing = super::channel::DirectRouting {
             authority: &self.authority,
@@ -2391,25 +2346,23 @@ impl OobWatch {
         // Channelz: LB-internal maintenance stream, not attributed to the
         // socket's data counters. `stop` aborts the stream without sharing
         // the per-RPC cancel flag.
-        let response = tokio::select! {
-            response = run_server_stream::<OrcaLoadReport>(
-                self.send.clone(),
-                &routing,
-                "/xds.service.orca.v3.OpenRcaService/StreamCoreMetrics",
-                &md,
-                None,
-                None,
-                false,
-                self.frame.clone(),
-                crate::rpc_cancel::RpcCancel::new(),
-                self.wire,
-                crate::wire::PBRS_GRPC_UA,
-                BytePermit::empty(),
-                None,
-                None,
-            ) => response,
-            _ = self.stop.changed() => return OobEnd::Stopped,
-        };
+        let response = run_server_stream::<OrcaLoadReport>(
+            self.send.clone(),
+            &routing,
+            "/xds.service.orca.v3.OpenRcaService/StreamCoreMetrics",
+            &md,
+            None,
+            None,
+            false,
+            self.frame.clone(),
+            crate::rpc_cancel::RpcCancel::new(),
+            self.wire,
+            crate::wire::PBRS_GRPC_UA,
+            BytePermit::empty(),
+            None,
+            None,
+        )
+        .await;
         let response = match response {
             Ok(response) => response,
             Err(status) if status.code() == Code::Unimplemented => return OobEnd::Disabled,
@@ -2418,52 +2371,38 @@ impl OobWatch {
         };
         let mut stream = response.into_inner();
         loop {
-            tokio::select! {
-                biased;
-                _ = self.stop.changed() => return OobEnd::Stopped,
-                message = stream.message() => {
-                    match message {
-                        Ok(Some(report)) => {
-                            // Any message resets the retry backoff.
-                            self.backoff_rounds = 0;
-                            self.policy.note_orca_report(&self.addr, &report, true).await;
-                        }
-                        // A clean end is unexpected (OOB is
-                        // infinite): retry like a failure.
-                        Ok(None) => return OobEnd::Retry,
-                        Err(status) if status.code() == Code::Unimplemented => {
-                            return OobEnd::Disabled;
-                        }
-                        Err(status) if status.code() == Code::Cancelled => {
-                            return OobEnd::Stopped;
-                        }
-                        Err(_) => return OobEnd::Retry,
+            match stream.message().await {
+                Ok(Some(report)) => {
+                    self.backoff_rounds = 0;
+                    if !slot.publish(&report).await {
+                        return OobEnd::Stopped;
                     }
                 }
+                // A clean end is unexpected for a continuous stream.
+                Ok(None) => return OobEnd::Retry,
+                Err(status) if status.code() == Code::Unimplemented => return OobEnd::Disabled,
+                Err(status) if status.code() == Code::Cancelled => return OobEnd::Stopped,
+                Err(_) => return OobEnd::Retry,
             }
         }
     }
 }
 
-/// Spawn the OOB pump for a live subchannel connection, once per
-/// address. No-ops unless the policy (or subset child) enables OOB,
-/// the address is known, or no pump runs yet. Unlike health, OOB
-/// never gates acquisition: reports are advisory and weights start
-/// absent.
-async fn spawn_oob_watch(
+/// A selected WRR membership owns at most one pump. Its lease releases
+/// on every exit, including task cancellation and encoding failures.
+fn spawn_oob_watch(
     inner: &ChannelInner,
-    lb: &LbPolicy,
-    addr: &ResolvedAddress,
+    selection: &mut Selection,
     send: &backend::SendRequest,
     driver: &Option<watch::Sender<bool>>,
 ) {
-    let Some(period) = lb.wants_oob().await else {
+    let Some((period, slot)) = selection.reports.take_oob() else {
         return;
     };
     let Some(stop) = driver.as_ref().map(watch::Sender::subscribe) else {
         return;
     };
-    if !lb.note_oob_started(addr).await {
+    if *stop.borrow() {
         return;
     }
     let mut request = OrcaLoadReportRequest::new();
@@ -2476,10 +2415,7 @@ async fn spawn_oob_watch(
     let wire = inner.dial.base.wire();
     let frame = match crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level) {
         Ok(frame) => frame,
-        Err(_) => {
-            lb.note_oob_gone(addr).await;
-            return;
-        }
+        Err(_) => return,
     };
     let pump = OobWatch {
         send: send.clone(),
@@ -2487,12 +2423,9 @@ async fn spawn_oob_watch(
         https: inner.tls.is_some(),
         wire,
         frame,
-        addr: addr.clone(),
-        policy: lb.clone(),
-        stop,
         backoff_rounds: 0,
     };
-    drop(tokio::spawn(pump.run()));
+    drop(tokio::spawn(pump.run(slot, stop)));
 }
 
 /// Ensure a Watch runs for a live subchannel connection and wait for
@@ -2502,52 +2435,73 @@ async fn spawn_oob_watch(
 async fn ensure_health_watch(
     inner: &ChannelInner,
     picker: &ResolverPicker,
+    entry: &Arc<Mutex<ConnSlot>>,
     addr: &ResolvedAddress,
-    send: backend::SendRequest,
+    send: &backend::SendRequest,
     stop: watch::Receiver<bool>,
-    directive: Option<&HealthDirective>,
+    directive: &HealthDirective,
 ) -> Option<HealthSignal> {
-    let Some(directive) = directive else {
-        return Some(HealthSignal::Healthy);
-    };
     let policy = &picker.policy;
     let pending = match policy {
         LbPolicy::RoundRobin(policy) => {
-            let table = &picker.table;
-            admit_health_watch(&table.conns, policy.health_core(), addr, &stop).await?
+            admit_health_watch(&picker.table.conns, policy.health_core(), addr, &stop).await?
         }
-        _ => policy.note_health_pending(addr).await,
+        _ => admit_slot_watch(entry, policy, addr, &stop).await?,
     };
     if pending {
         let target = HealthTarget::Address {
             policy: policy.clone(),
             addr: addr.clone(),
+            slot: Arc::downgrade(entry),
         };
-        if spawn_health_watch(
+        if let Err(target) = spawn_health_watch(
             inner,
             &inner.authority,
             target,
-            send,
+            send.clone(),
             stop.clone(),
             directive,
-        )
-        .is_err()
-        {
-            match policy {
-                LbPolicy::RoundRobin(policy) => policy.health_gone_from(addr, &stop).await,
-                _ => policy.note_health_gone(addr).await,
-            }
+        ) {
+            target.gone(&stop).await;
             return None;
         }
     }
     wait_for_health(policy, addr, stop).await
 }
 
+/// A first report clears the pending flag, but the same Watch remains
+/// responsible for subsequent health changes until its transport retires.
+async fn admit_slot_watch(
+    entry: &Mutex<ConnSlot>,
+    policy: &LbPolicy,
+    addr: &ResolvedAddress,
+    stop: &watch::Receiver<bool>,
+) -> Option<bool> {
+    let mut slot = entry.lock().await;
+    if slot.stop.is_none() || *stop.borrow() || stop.has_changed().is_err() {
+        return None;
+    }
+    if slot.watching(stop) {
+        return Some(false);
+    }
+    let current = slot.stop.as_ref()?.subscribe();
+    if !current.same_channel(stop) {
+        return None;
+    }
+    // A wrapper may have removed this member while the dial was pending.
+    // In that case no health report for this address can release a waiter.
+    if !policy.note_health_pending(addr).await {
+        return None;
+    }
+    slot.health_watch = Some(current);
+    Some(true)
+}
+
 /// Only a currently installed driver can claim Watch ownership. The fast
 /// path needs only the policy lock; changing a token validates map -> slot ->
 /// policy in that order. Reconciliation never holds policy while taking map.
 async fn admit_health_watch<K: Clone + Eq + std::hash::Hash>(
-    entries: &Mutex<HashMap<K, Arc<Mutex<ConnSlot>>>>,
+    entries: &SlotTable<K>,
     policy: &crate::lb::KeyedRoundRobin<K>,
     key: &K,
     stop: &watch::Receiver<bool>,
@@ -2573,11 +2527,14 @@ fn spawn_health_watch(
     send: backend::SendRequest,
     stop: watch::Receiver<bool>,
     directive: &HealthDirective,
-) -> Result<(), Status> {
+) -> Result<(), HealthTarget> {
     let wire = inner.dial.base.wire();
     let mut request = HealthCheckRequest::new();
     request.set_service(directive.service.clone());
-    let frame = crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level)?;
+    let frame = match crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level) {
+        Ok(frame) => frame,
+        Err(_) => return Err(target),
+    };
     let watch = HealthWatch {
         channel_id: inner.channelz.id(),
         send,
@@ -2601,6 +2558,7 @@ fn spawn_health_watch(
 async fn reuse_health_ok(
     inner: &ChannelInner,
     picker: &ResolverPicker,
+    entry: &Arc<Mutex<ConnSlot>>,
     addr: &ResolvedAddress,
     send: &backend::SendRequest,
     driver: &Option<watch::Sender<bool>>,
@@ -2613,67 +2571,9 @@ async fn reuse_health_ok(
         return true;
     };
     matches!(
-        ensure_health_watch(inner, picker, addr, send.clone(), stop, Some(directive)).await,
+        ensure_health_watch(inner, picker, entry, addr, send, stop, directive).await,
         Some(HealthSignal::Healthy)
     )
-}
-
-/// Ingest one attempt's ORCA report (A58 per-call): parse the
-/// `endpoint-load-metrics-bin` trailer once and hand it to the LB
-/// policy. No-ops without a per-address attempt, without a resolver
-/// LB policy, or without a decodable report. Error statuses carry
-/// their trailers in [`Status::metadata`], so failed attempts feed
-/// weights too; the report's own eps/qps captures the errors.
-pub(crate) async fn ingest_orca_report(
-    resolved: Option<(&ResolvedAddress, &ResolverPicker)>,
-    trailers: &Metadata,
-) {
-    let Some((addr, picker)) = resolved else {
-        return;
-    };
-    // Only weighted round robin and policies that can wrap it use ORCA.
-    if matches!(
-        picker.policy,
-        LbPolicy::PickFirst(_)
-            | LbPolicy::RoundRobin(_)
-            | LbPolicy::RingHash(_)
-            | LbPolicy::LeastRequest(_)
-    ) {
-        return;
-    }
-    let Some(report) = crate::orca::report_from_trailers(trailers) else {
-        return;
-    };
-    picker.policy.note_orca_report(addr, &report, false).await;
-}
-
-/// Record one attempt's outcome for outlier detection (A50).
-/// No-ops without a per-address attempt or without a resolver LB
-/// policy. Sync and non-blocking; only outlier (sub)policies
-/// consume the outcome. Response streams report at their terminal
-/// status, including successful trailers-only headers.
-pub(crate) fn ingest_call_status(
-    resolved: Option<(&ResolvedAddress, &ResolverPicker)>,
-    status: &Status,
-) {
-    let Some((addr, picker)) = resolved else {
-        return;
-    };
-    picker.policy.note_call_status(addr, status);
-}
-
-/// Start least-request tracking for one attempt (A48): an
-/// RAII guard that releases the address's in-flight count on drop,
-/// so every completion path — including hedged-task aborts —
-/// balances. Empty (counting nothing) without a per-address
-/// attempt or without a least-request (sub)policy.
-pub(crate) async fn track_least_request(
-    resolved: Option<(&ResolvedAddress, &ResolverPicker)>,
-) -> crate::lb::LrTrack {
-    let Some((addr, picker)) = resolved else {
-        return crate::lb::LrTrack::empty();
-    };
-    picker.policy.track_start(addr).await
 }
 
 /// Wait for an address's first Watch report: `None` while no Watch
@@ -2796,7 +2696,7 @@ pub(crate) fn attach_conn<T>(
     reset: Option<crate::rpc_cancel::RpcCancel>,
     rpc_slot: Option<OwnedSemaphorePermit>,
     channelz_socket: Option<crate::channelz::SocketId>,
-    load: StreamLoad,
+    load: AttemptLoad,
 ) -> crate::request::Response<Streaming<T>> {
     response.map(|stream| {
         stream
@@ -3031,6 +2931,244 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_pick_waiting_for_the_table_does_not_reinsert_a_removed_address() {
+        let channel = test_channel(
+            "127.0.0.1:1".parse().expect("test address"),
+            crate::ChannelConfig::new(),
+            r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#,
+            true,
+            "removed",
+        )
+        .await;
+        let super::Endpoint::Resolved { picker, .. } = &channel.inner.endpoint else {
+            panic!("resolver")
+        };
+        let picker = picker.borrow().clone().expect("picker");
+        let entries = picker.table.conns.lock().await;
+        let mut pending = std::pin::pin!(channel.inner.acquire(false, None, None, None));
+        assert!(crate::client::call::poll_now(pending.as_mut()).is_none());
+        // Model the resolver publishing its empty snapshot while it
+        // owns the table and before the waiting acquisition can resume.
+        picker.policy.update(Vec::new()).await;
+        drop(entries);
+        assert!(pending.await.is_err());
+        assert!(picker.table.conns.lock().await.is_empty());
+    }
+
+    fn preface(socket: tokio::net::TcpStream) -> AbortBackoffPeer {
+        AbortBackoffPeer(tokio::spawn(async move {
+            if let Ok(mut conn) = ::h2::server::handshake(socket).await {
+                drop(conn.accept().await);
+            }
+        }))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_dial_group_bounds_work_and_wakes_waiters_on_release_or_install() {
+        use crate::client::call::poll_now;
+        let slot = super::empty_slot();
+        let dials = super::Dials::current(&slot, 0).await.expect("current");
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let limit = Duration::from_secs(2);
+        let start = || {
+            Box::pin(dials.run(limit, async {
+                attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                std::future::pending::<Result<(), crate::Status>>().await
+            }))
+        };
+        let mut first = start();
+        let mut second = start();
+        let mut queued = start();
+        assert!(poll_now(first.as_mut()).is_none());
+        assert!(poll_now(second.as_mut()).is_none());
+        assert!(poll_now(queued.as_mut()).is_none());
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 2);
+        drop(first);
+        assert!(poll_now(queued.as_mut()).is_none());
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 3);
+        // Two parked attempts cannot indefinitely block an RPC with no deadline.
+        let (result, _) = start().await.expect("generation still open");
+        assert_eq!(
+            result.expect_err("deadline").code(),
+            crate::Code::Unavailable
+        );
+        let mut waiting = start();
+        assert!(poll_now(waiting.as_mut()).is_none());
+        slot.lock().await.advance();
+        assert!(second.await.is_none());
+        assert!(queued.await.is_none());
+        assert!(waiting.await.is_none());
+        assert!(start().await.is_none());
+        assert!(super::Dials::current(&slot, 0).await.is_none());
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn a_concurrent_dial_reuses_the_winner_before_its_silent_peer_times_out() {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            for mode in ["direct", "balanced", "sticky", "per-address"] {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind");
+                let addr = listener.local_addr().expect("address");
+                let config = crate::ChannelConfig::new();
+                let channel = match mode {
+                    "direct" => Channel::connect_lazy(addr).expect("lazy"),
+                    "balanced" => {
+                        let endpoint = crate::Endpoint::from_shared(format!("http://{addr}/race"))
+                            .expect("endpoint");
+                        crate::Endpoint::balance_list([endpoint], config)
+                            .await
+                            .expect("balanced")
+                    }
+                    "sticky" => test_channel(addr, config, "{}", true, "sticky").await,
+                    _ => {
+                        test_channel(
+                            addr,
+                            config,
+                            r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#,
+                            true,
+                            "concurrent",
+                        )
+                        .await
+                    }
+                };
+                let acquire = || channel.inner.acquire(false, None, None, None);
+                let mut slow = std::pin::pin!(acquire());
+                let (old, _) = tokio::select! {
+                    peer = listener.accept() => peer.expect("slow TCP"),
+                    _ = &mut slow => panic!("slow handshake did not wait for SETTINGS"),
+                };
+                let mut fast = std::pin::pin!(acquire());
+                let (current, _) = tokio::select! {
+                    peer = listener.accept() => peer.expect("fast TCP"),
+                    _ = &mut fast => panic!("concurrent handshake did not wait for SETTINGS"),
+                };
+                let mut queued = std::pin::pin!(acquire());
+                assert!(crate::client::call::poll_now(queued.as_mut()).is_none());
+                let _peer = preface(current);
+                let winner = fast.await.expect("winner");
+                let (reused, third) = tokio::join!(&mut slow, &mut queued);
+                drop(old);
+                let reused =
+                    reused.unwrap_or_else(|status| panic!("{mode} discarded its winner: {status}"));
+                assert!(
+                    third
+                        .expect("queued")
+                        .driver
+                        .expect("driver")
+                        .same_channel(reused.driver.as_ref().expect("reused driver"))
+                );
+                assert!(
+                    winner
+                        .driver
+                        .expect("driver")
+                        .same_channel(&reused.driver.expect("reused driver"))
+                );
+            }
+        })
+        .await
+        .expect("bounded concurrent dials");
+    }
+
+    #[tokio::test]
+    async fn delayed_dials_cannot_replace_or_back_off_a_returning_address() {
+        let grace = Duration::from_secs(30);
+        let configs = [
+            r#"{"loadBalancingConfig":[{"pick_first":{}}]}"#,
+            r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#,
+        ];
+        tokio::time::timeout(Duration::from_secs(10), async {
+            for config in configs {
+                for succeeds in [false, true] {
+                    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                        .await
+                        .expect("bind");
+                    let addr = listener.local_addr().expect("address");
+                    let channel =
+                        test_channel(addr, crate::ChannelConfig::new(), config, true, "race").await;
+                    let super::Endpoint::Resolved { picker, .. } = &channel.inner.endpoint else {
+                        panic!("resolver")
+                    };
+                    let picker = picker.borrow().clone().expect("picker");
+                    let mut pending =
+                        std::pin::pin!(channel.inner.acquire(false, None, None, None));
+                    // Hold the first HTTP/2 SETTINGS across removal and re-add.
+                    let (old, _) = tokio::select! {
+                        peer = listener.accept() => peer.expect("first handshake"),
+                        _ = &mut pending => panic!("dial needs SETTINGS"),
+                    };
+                    picker.refresh(&[], grace).await;
+                    picker.refresh(&[ResolvedAddress::Tcp(addr)], grace).await;
+                    let _retired = succeeds.then(|| preface(old));
+                    let (current, _) = tokio::select! {
+                        peer = listener.accept() => peer.expect("redial"),
+                        _ = &mut pending => panic!("used stale dial result for {config}"),
+                    };
+                    let _live = preface(current);
+                    let conn = pending.await.expect("new membership");
+                    let mut stop = conn.driver.as_ref().expect("driver").subscribe();
+
+                    // An empty answer drains even a sticky connection. The
+                    // outstanding lease keeps it alive through the handoff.
+                    picker.refresh(&[], grace).await;
+                    assert!(!picker.connected());
+                    assert!(!*stop.borrow());
+                    drop(conn);
+                    stop.changed().await.expect("drain");
+                    assert!(*stop.borrow());
+                }
+            }
+        })
+        .await
+        .expect("bounded dial and drain");
+    }
+
+    #[tokio::test]
+    async fn stale_discard_cannot_close_a_readded_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let _server = AbortBackoffPeer(tokio::spawn(async move {
+            crate::GreeterServer::new(StreamPeer::default())
+                .serve_listener(listener)
+                .await
+                .expect("serve");
+        }));
+        let config = r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#;
+        let channel =
+            test_channel(addr, crate::ChannelConfig::new(), config, true, "discard").await;
+        let super::Endpoint::Resolved { picker, .. } = &channel.inner.endpoint else {
+            panic!("resolver")
+        };
+        let picker = picker.borrow().clone().expect("picker");
+        let acquire = || channel.inner.acquire(false, None, None, None);
+        let old = acquire().await.expect("original");
+        picker.refresh(&[], Duration::from_secs(5)).await;
+        picker
+            .refresh(&[ResolvedAddress::Tcp(addr)], Duration::from_secs(5))
+            .await;
+        let current = acquire().await.expect("reconnected");
+        assert_eq!(old.r#gen, current.r#gen);
+        let driver = current.driver.as_ref().expect("current driver");
+        assert!(!driver.same_channel(old.driver.as_ref().expect("original driver")));
+
+        channel
+            .inner
+            .discard_conn(old.slot, old.r#gen, old.route.resolved())
+            .await;
+        let reused = acquire().await.expect("reuse");
+        assert!(driver.same_channel(reused.driver.as_ref().expect("reused driver")));
+        channel
+            .inner
+            .discard_conn(current.slot, current.r#gen, current.route.resolved())
+            .await;
+        let next = acquire().await.expect("redial");
+        assert!(!driver.same_channel(next.driver.as_ref().expect("new driver")));
+    }
+
+    #[tokio::test]
     async fn streaming_load_follows_the_attempt_through_terminal_status_and_drop() {
         use crate::{ChannelConfig, HelloReply, HelloRequest, Request};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -3260,6 +3398,75 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn connection_timers_release_the_last_channel_and_preserve_age_grace() {
+        for active in [false, true] {
+            let config = crate::ChannelConfig::new()
+                .max_connection_idle(Duration::from_secs(60))
+                .max_connection_age(Duration::from_secs(10))
+                .max_connection_age_grace(Duration::from_secs(3));
+            let channel = Channel::connect_lazy_with("127.0.0.1:1", config).expect("channel");
+            let owner = Arc::downgrade(&channel.inner);
+            let busy = crate::keepalive::Busy::new();
+            let _lease = active.then(|| crate::keepalive::Busy::start(&busy));
+            let (driver, mut stop) = tokio::sync::watch::channel(false);
+            {
+                let mut slot = channel.inner.slot(0).expect("slot").lock().await;
+                slot.busy = Some(busy);
+                slot.stop = Some(driver);
+                super::timers::arm(&mut slot, config, || {
+                    super::timers::Owner::Direct(owner.clone(), 0)
+                });
+            }
+            drop(channel);
+            assert!(owner.upgrade().is_none());
+            if active {
+                // Seed zero gives 90% of 10s, then three seconds of grace.
+                tokio::time::advance(Duration::from_secs(11)).await;
+                assert_eq!(stop.has_changed().ok(), Some(false));
+                tokio::time::timeout(Duration::from_secs(2), stop.changed())
+                    .await
+                    .expect("age bound")
+                    .expect("stop");
+                assert!(*stop.borrow());
+            } else {
+                assert!(
+                    tokio::time::timeout(Duration::from_secs(1), stop.changed())
+                        .await
+                        .expect("release idle driver")
+                        .is_err()
+                );
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn late_timer_start_cannot_attach_to_a_replacement_driver() {
+        let config = crate::ChannelConfig::new().max_connection_age(Duration::from_secs(1));
+        let (driver, mut old) = tokio::sync::watch::channel(false);
+        let (next, current) = tokio::sync::watch::channel(false);
+        let entry = Arc::new(tokio::sync::Mutex::new(ConnSlot {
+            busy: Some(crate::keepalive::Busy::new()),
+            stop: Some(driver),
+            ..ConnSlot::default()
+        }));
+        {
+            let mut slot = entry.lock().await;
+            super::timers::arm(&mut slot, config, || {
+                super::timers::Owner::Entry(Arc::downgrade(&entry))
+            });
+            // Replace before the spawned timer gets its first poll.
+            slot.stop = Some(next);
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), old.changed())
+                .await
+                .expect("old timer retired")
+                .is_err()
+        );
+        assert_eq!(current.has_changed().ok(), Some(false));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn retry_discard_honors_age_grace_and_ignores_stale_generation() {
         let grace = Duration::from_secs(2);
         let config = crate::ChannelConfig::new()
@@ -3315,6 +3522,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn late_watch_updates_cannot_replace_a_new_drivers_first_report() {
+        use crate::lb::{HealthSignal, LbPolicy, WeightedRoundRobin};
+        let policy = LbPolicy::WeightedRoundRobin(WeightedRoundRobin::from_config(None));
+        let addr = tcp(1);
+        policy.update(vec![addr.clone()]).await;
+        let (driver, old) = tokio::sync::watch::channel(false);
+        let entry = Arc::new(tokio::sync::Mutex::new(ConnSlot {
+            address: Some(addr.clone()),
+            stop: Some(driver.clone()),
+            ..ConnSlot::default()
+        }));
+        let target = super::HealthTarget::Address {
+            policy: policy.clone(),
+            addr: addr.clone(),
+            slot: Arc::downgrade(&entry),
+        };
+        assert_eq!(
+            super::admit_slot_watch(&entry, &policy, &addr, &old).await,
+            Some(true)
+        );
+        target.report(&old, HealthSignal::Healthy).await;
+        assert_eq!(
+            super::admit_slot_watch(&entry, &policy, &addr, &old).await,
+            Some(false)
+        );
+
+        // Keep the old driver alive, as during a graceful handoff.
+        let (next, current) = tokio::sync::watch::channel(false);
+        {
+            let mut slot = entry.lock().await;
+            slot.clear_health(&policy).await;
+            slot.stop = Some(next);
+        }
+        assert_eq!(
+            super::admit_slot_watch(&entry, &policy, &addr, &old).await,
+            None
+        );
+        assert_eq!(
+            super::admit_slot_watch(&entry, &policy, &addr, &current).await,
+            Some(true)
+        );
+        target.report(&old, HealthSignal::Unhealthy).await;
+        target.gone(&old).await;
+        assert_eq!(policy.health_of(&addr).await, None);
+
+        target.report(&current, HealthSignal::Healthy).await;
+        target.report(&old, HealthSignal::Unhealthy).await;
+        assert_eq!(policy.health_of(&addr).await, Some(HealthSignal::Healthy));
+        target.report(&current, HealthSignal::Unhealthy).await;
+        assert_eq!(policy.health_of(&addr).await, Some(HealthSignal::Unhealthy));
+        target.gone(&current).await;
+        assert!(matches!(policy.pick().await, crate::lb::Pick::Use(_)));
+        policy.update(Vec::new()).await;
+        assert_eq!(
+            super::admit_slot_watch(&entry, &policy, &addr, &current).await,
+            None
+        );
+        drop(driver);
+    }
+
+    #[tokio::test]
     async fn watch_admission_rejects_old_slot_owner_before_and_after_new_watch() {
         let policy = crate::lb::RoundRobin::new();
         policy.update(vec![tcp(1)]).await;
@@ -3324,12 +3592,9 @@ mod tests {
             tcp(1),
             Arc::new(tokio::sync::Mutex::new(ConnSlot {
                 r#gen: 1,
-                send: None,
                 stop: Some(new_driver.clone()),
-                busy: None,
                 address: Some(tcp(1)),
-                channelz_socket: None,
-                channelz_subchannel: None,
+                ..ConnSlot::default()
             })),
         )]));
         assert_eq!(
@@ -3373,28 +3638,21 @@ mod tests {
                 tcp(1),
                 Arc::new(tokio::sync::Mutex::new(ConnSlot {
                     r#gen: 3,
-                    send: None,
                     stop: Some(stop_tx),
-                    busy: None,
                     address: Some(tcp(1)),
-                    channelz_socket: None,
-                    channelz_subchannel: None,
+                    ..ConnSlot::default()
                 })),
             );
             conns.insert(
                 tcp(2),
                 Arc::new(tokio::sync::Mutex::new(ConnSlot {
-                    r#gen: 0,
-                    send: None,
-                    stop: None,
-                    busy: None,
                     address: Some(tcp(2)),
-                    channelz_socket: None,
-                    channelz_subchannel: None,
+                    ..ConnSlot::default()
                 })),
             );
         }
-        reconcile_rr(&table, &[tcp(2)], Duration::from_millis(1)).await;
+        let policy = crate::lb::LbPolicy::RoundRobin(crate::lb::RoundRobin::new());
+        reconcile_rr(&table, &policy, &[tcp(2)], Duration::from_millis(1)).await;
         // Removed entry is gone; the survivor is untouched.
         let conns = table.conns.lock().await;
         assert!(!conns.contains_key(&tcp(1)));
@@ -3416,17 +3674,13 @@ mod tests {
             conns.insert(
                 tcp(9),
                 Arc::new(tokio::sync::Mutex::new(ConnSlot {
-                    r#gen: 0,
-                    send: None,
-                    stop: None,
-                    busy: None,
                     address: Some(tcp(9)),
-                    channelz_socket: None,
-                    channelz_subchannel: None,
+                    ..ConnSlot::default()
                 })),
             );
         }
-        reconcile_rr(&table, &[], Duration::from_millis(1)).await;
+        let policy = crate::lb::LbPolicy::RoundRobin(crate::lb::RoundRobin::new());
+        reconcile_rr(&table, &policy, &[], Duration::from_millis(1)).await;
         assert!(table.conns.lock().await.is_empty());
     }
 }

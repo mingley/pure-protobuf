@@ -216,11 +216,17 @@ impl Busy {
         }
     }
 
+    /// Observe the next idle/busy transition, even if a whole call
+    /// starts and finishes before the timer task polls again.
+    pub(crate) fn notified(&self) -> impl std::future::Future<Output = ()> + '_ {
+        self.notify.notified()
+    }
+
     /// Subscribe first so a 1→0 transition between the check and the wait is
     /// not lost.
     pub(crate) async fn wait_idle(&self) {
         loop {
-            let notified = self.notify.notified();
+            let notified = self.notified();
             if self.count() == 0 {
                 return;
             }
@@ -230,7 +236,7 @@ impl Busy {
 
     pub(crate) async fn wait_busy(&self) {
         loop {
-            let notified = self.notify.notified();
+            let notified = self.notified();
             if self.count() > 0 {
                 return;
             }

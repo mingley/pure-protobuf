@@ -433,6 +433,14 @@ impl Priority {
 
     /// Hashed pick through the chosen child (ring children hash).
     pub async fn pick_hash(&self, hash: Option<u64>) -> Pick {
+        self.pick_tracked(hash, None).await
+    }
+
+    pub(super) async fn pick_tracked(
+        &self,
+        hash: Option<u64>,
+        selection: Option<&mut super::Selection>,
+    ) -> Pick {
         let child = {
             let mut state = self.state.lock().await;
             self.choose(&mut state, Instant::now()).await;
@@ -453,7 +461,7 @@ impl Priority {
                 "priority policy has empty priority list",
             ));
         };
-        child.pick_hash_direct(hash).await
+        child.pick_child(hash, selection).await
     }
 
     /// Record a successful dial through the owning child, then
@@ -499,6 +507,8 @@ impl Priority {
             Box::pin(child.note_health_gone(addr)).await;
             let mut state = self.state.lock().await;
             self.choose(&mut state, Instant::now()).await;
+            self.bump
+                .send_modify(|generation| *generation = generation.wrapping_add(1));
         }
     }
 
@@ -509,6 +519,8 @@ impl Priority {
             Box::pin(child.note_health(addr, signal)).await;
             let mut state = self.state.lock().await;
             self.choose(&mut state, Instant::now()).await;
+            self.bump
+                .send_modify(|generation| *generation = generation.wrapping_add(1));
         }
     }
 
@@ -531,7 +543,7 @@ impl Priority {
         }
     }
 
-    /// Movement notifications: current changes and republishes.
+    /// Health reports wake waiting calls even when priority stays the same.
     /// Child-internal movement (backoff expiry) surfaces on the next
     /// pick; the pool re-polls.
     pub fn watch(&self) -> watch::Receiver<u64> {

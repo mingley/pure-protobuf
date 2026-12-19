@@ -299,6 +299,60 @@ impl tracing::Subscriber for ChannelErrors {
 }
 
 #[tokio::test]
+async fn reused_connections_own_one_watch_per_backend() {
+    let docs = [
+        PF_HEALTH_DOC,
+        RR_HEALTH_DOC,
+        r#"{"loadBalancingConfig":[{"least_request":{}}],"healthCheckConfig":{}}"#,
+        r#"{"loadBalancingConfig":[{"weighted_round_robin":{}}],"healthCheckConfig":{}}"#,
+        r#"{"loadBalancingConfig":[{"outlier_detection":{"childPolicy":[{"round_robin":{}}]}}],"healthCheckConfig":{}}"#,
+        r#"{"loadBalancingConfig":[{"random_subsetting_experimental":{"subsetSize":1,"childPolicy":[{"round_robin":{}}]}}],"healthCheckConfig":{}}"#,
+        r#"{"loadBalancingConfig":[{"priority":{"children":{"p":{"config":[{"round_robin":{}}]}},"priorities":["p"]}}],"healthCheckConfig":{}}"#,
+        r#"{"loadBalancingConfig":[{"ring_hash":{"requestHashHeader":"x-session"}}],"healthCheckConfig":{}}"#,
+    ];
+    for doc in docs {
+        let (addr, calls, reporter, _server) = serve_healthy("ready").await;
+        let channel = health_channel(vec![addr], doc, "reused.invalid").await;
+        let client = GreeterClient::new(channel);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for _ in 0..8 {
+                assert_eq!(unary_tag(&client).await, "ready:ada");
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("blocked waiting for Health/Watch with {doc}"));
+        assert_eq!(reporter.watchers(), 1, "after eight requests with {doc}");
+        let (left, right) = tokio::join!(unary_tag(&client), unary_tag(&client));
+        assert_eq!(left, "ready:ada");
+        assert_eq!(right, "ready:ada");
+        assert_eq!(calls.load(Ordering::SeqCst), 10);
+        assert_eq!(reporter.watchers(), 1, "document {doc}");
+        drop(client);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while reporter.watchers() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("client shutdown releases the server watch");
+    }
+}
+
+#[tokio::test]
+async fn pick_first_disables_unimplemented_watch_until_redial() {
+    let errors = Arc::new(AtomicUsize::new(0));
+    let _guard = tracing::subscriber::set_default(ChannelErrors(Arc::clone(&errors)));
+    let (addr, calls, _server) = serve_no_health("ready").await;
+    let channel = health_channel(vec![addr], PF_HEALTH_DOC, "disabled.invalid").await;
+    let client = GreeterClient::new(channel);
+    for _ in 0..8 {
+        assert_eq!(unary_tag(&client).await, "ready:ada");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 8);
+    assert_eq!(errors.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
 async fn backend_without_health_service_stays_healthy() {
     // Exercise both ways of opting into Watch with one scoped subscriber.
     let errors = Arc::new(AtomicUsize::new(0));

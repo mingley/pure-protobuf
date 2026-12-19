@@ -93,7 +93,7 @@ enum Source<T> {
 // queues and the HTTP/2 framing layer.
 struct WireInput<T> {
     reader: crate::wire::WireStream<T>,
-    load: crate::client::pool::StreamLoad,
+    load: crate::client::pool::AttemptLoad,
 }
 
 struct External<T> {
@@ -475,7 +475,7 @@ impl<T> Streaming<T> {
         lease: Option<crate::keepalive::Lease>,
         driver: Option<watch::Sender<bool>>,
         reset: Option<crate::rpc_cancel::RpcCancel>,
-        load: crate::client::pool::StreamLoad,
+        load: crate::client::pool::AttemptLoad,
     ) -> Self {
         if let Source::Wire(wire) = &mut self.source {
             wire.load = load;
