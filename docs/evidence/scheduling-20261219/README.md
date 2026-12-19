@@ -168,6 +168,12 @@ With five more integration binaries, [f48a6104](https://github.com/mingley/pure-
 passed 1,518 tests with the same two campaigns ignored. The [full
 interop replay](merged-interop.csv) preserved all 180 outcomes and the
 seven calls in nine attempts for each retry client.
+At [445189af](https://github.com/mingley/pure-protobuf/commit/445189af47e142f94c22d4ab99df0e0ca28bec60)
+the 27 binaries passed 1,524 tests. [Go and Tonic](current-interop.csv)
+gave the same outcomes again, including the retry counts. Strict Clippy
+reported a test-only warning about a no-op waker. At 56993b3e the test
+counts wakes and verifies single delivery. All 1,094 library tests and
+strict all-feature Clippy for the library and tests passed.
 
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
