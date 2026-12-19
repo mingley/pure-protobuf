@@ -536,6 +536,22 @@ async fn buffered_data_rejects_zero_connection_limit_despite_positive_override()
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn buffered_data_clean_local_end_returns_no_more_capacity() {
+    let mut peer = Peer::with_send_buffer(64, 8).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    send.send_data(Bytes::from_static(b"ok"), true).unwrap();
+    assert!(matches!(
+        send.poll_capacity(&mut Context::from_waker(Waker::noop())),
+        Poll::Ready(None)
+    ));
+    let mut body = bounded(response).await.unwrap().into_body();
+    assert_eq!(bounded(body.data()).await.unwrap().unwrap().as_ref(), b"ok");
+    assert!(bounded(body.data()).await.is_none());
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn buffered_data_reset_wakes_a_blocked_sender() {
     let mut peer = Peer::with_send_buffer(0, 8).await;
     let (response, mut respond) = peer.open().await;

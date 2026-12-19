@@ -546,9 +546,11 @@ impl Send {
         &mut self,
         cx: &Context,
         stream: &mut store::Ptr,
-    ) -> Poll<Option<Result<WindowSize, UserError>>> {
+    ) -> Poll<Option<Result<WindowSize, Error>>> {
         if !stream.state.is_send_streaming() {
-            return Poll::Ready(None);
+            // Match synchronous sends. A clean local end has no more
+            // capacity, but a blocked sender must see the peer's reset.
+            return Poll::Ready(stream.state.send_error().map(Err));
         }
 
         if !stream.send_capacity_inc {

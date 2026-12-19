@@ -2360,7 +2360,7 @@ impl<B> StreamRef<B> {
     }
 
     /// Request to be notified when the stream's capacity increases
-    pub fn poll_capacity(&mut self, cx: &Context) -> Poll<Option<Result<WindowSize, UserError>>> {
+    pub fn poll_capacity(&mut self, cx: &Context) -> Poll<Option<Result<WindowSize, Error>>> {
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;
 
