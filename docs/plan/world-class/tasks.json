@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "RX-10an",
+   "title": "Avoid scanning the entire saturated admission queue on repeated polls",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/counts.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Avoid scanning the entire saturated admission queue on repeated polls.",
+   "accept": [
+    "Check fresh admissions, repeated polls, task replacement, mass cancellation, new arrivals after cancellation, readiness consumed twice and reuse. Preserve at most one slot per waiter and the peak weak registration bound. Use optimized comparisons at multiple queue sizes."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10am"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / coordinator",
+   "evidence": []
+  },
+  {
    "id": "SV-09w",
    "title": "Recheck intact reply prefixes with current wakeups and smaller controls",
    "lane": "SV",
