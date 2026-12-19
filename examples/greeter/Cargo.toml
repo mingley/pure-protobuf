@@ -16,6 +16,7 @@ name = "greeter"
 path = "src/main.rs"
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 pbrs = { path = "../.." }
 pbrs-grpc = { path = "../../pbrs-grpc" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }

@@ -44,6 +44,7 @@ mod proto {
 pub mod production;
 pub mod telemetry;
 
+use futures_util::StreamExt;
 use pbrs_grpc::health::{HealthReporter, ServingStatus, service as health_service};
 use pbrs_grpc::reflection::service as reflection_service;
 pub use pbrs_grpc::{Call, Request, Response, Router, Status, StreamSender, Streaming};
@@ -88,16 +89,16 @@ impl Drop for Live {
 
 pub struct MyGreeter;
 
-fn name_of(req: &HelloRequest) -> String {
-    req.name().to_str().unwrap_or_default().to_owned()
+fn name_of(message: &HelloRequest) -> Result<&str, Status> {
+    message
+        .name()
+        .to_str()
+        .map_err(|_| Status::invalid_argument("name must be valid UTF-8"))
 }
 
 fn bounded_name(message: &HelloRequest) -> Result<&str, Status> {
     const MAX_NAME_BYTES: usize = 128;
-    let name = message
-        .name()
-        .to_str()
-        .map_err(|_| Status::invalid_argument("name must be valid UTF-8"))?;
+    let name = name_of(message)?;
     if name.is_empty() {
         return Err(Status::invalid_argument("name must not be empty"));
     }
@@ -118,11 +119,7 @@ impl Greeter for MyGreeter {
         &self,
         request: Request<HelloRequest>,
     ) -> Result<Response<HelloReply>, Status> {
-        let name = request
-            .get_ref()
-            .name()
-            .to_str()
-            .map_err(|_| Status::invalid_argument("name must be valid UTF-8"))?;
+        let name = name_of(request.get_ref())?;
         if name.is_empty() {
             return Err(Status::invalid_argument("name must not be empty"));
         }
@@ -133,23 +130,28 @@ impl Greeter for MyGreeter {
         &self,
         request: Request<Streaming<HelloRequest>>,
     ) -> Result<Response<HelloReply>, Status> {
+        // Bound the whole reply across messages, including separators.
+        const MAX_REPLY_BYTES: usize = 64 * 1024;
         let mut stream = request.into_inner();
-        let mut names = Vec::new();
+        let mut greeting = String::new();
         while let Some(req) = stream.message().await? {
-            let name = req
-                .name()
-                .to_str()
-                .map_err(|_| Status::invalid_argument("streamed name must be valid UTF-8"))?;
-            if !name.is_empty() {
-                names.push(name.to_owned());
+            let name = name_of(&req)?;
+            if name.is_empty() {
+                continue;
             }
+            let prefix = if greeting.is_empty() { "hello " } else { ", " };
+            if greeting.len() + prefix.len() + name.len() > MAX_REPLY_BYTES {
+                return Err(Status::resource_exhausted("greeting exceeds 64 KiB"));
+            }
+            greeting.push_str(prefix);
+            greeting.push_str(name);
         }
-        if names.is_empty() {
+        if greeting.is_empty() {
             return Err(Status::invalid_argument(
                 "stream must contain at least one name",
             ));
         }
-        Ok(Response::new(reply(format!("hello {}", names.join(", ")))))
+        Ok(Response::new(reply(greeting)))
     }
 
     async fn server_hello(
@@ -172,20 +174,13 @@ impl Greeter for MyGreeter {
         &self,
         request: Request<Streaming<HelloRequest>>,
     ) -> Result<Response<Streaming<HelloReply>>, Status> {
-        let mut inbound = request.into_inner();
-        let (tx, stream) = Streaming::channel(4);
-        drop(tokio::spawn(async move {
-            while let Ok(Some(req)) = inbound.message().await {
-                if tx
-                    .send(reply(format!("hello {}", name_of(&req))))
-                    .await
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        }));
-        Ok(Response::new(stream))
+        // Poll one request per reply. Dropping the stream drops the input too.
+        let replies = request.into_inner().map(|message| {
+            let request = message?;
+            let name = name_of(&request)?;
+            Ok(reply(format!("hello {name}")))
+        });
+        Ok(Response::new(Streaming::from_stream(replies)))
     }
 }
 
@@ -772,6 +767,53 @@ mod tests {
         assert_eq!(err.code(), pbrs_grpc::Code::InvalidArgument);
 
         live.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn greeter_server_bounds_the_complete_upload_reply_in_bytes() {
+        let live = serve().await.unwrap();
+        let client = greeter(live.addr).await.unwrap();
+
+        // Each name fits individually. Count UTF-8 bytes, the prefix and the separator.
+        let name = "é".repeat((64 * 1024 - "hello , ok".len()) / 2);
+        let message = client_hello(&client, [name.as_str(), "ok"]).await.unwrap();
+        assert_eq!(message, format!("hello {name}, ok"));
+        assert_eq!(message.len(), 64 * 1024);
+        let error = client_hello(&client, [name.as_str(), "ok!"])
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), pbrs_grpc::Code::ResourceExhausted);
+
+        let many = client_hello(&client, ["x"; 100]).await.unwrap();
+        assert_eq!(many, format!("hello {}", ["x"; 100].join(", ")));
+        live.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn greeter_server_forwards_bidi_input_errors_after_earlier_replies() {
+        let (tx, input) = Streaming::channel(2);
+        tx.send(request("ada")).await.unwrap();
+        tx.fail(Status::aborted("upload failed")).await;
+        let mut replies = MyGreeter
+            .stream_hello(Request::new(input))
+            .await
+            .unwrap()
+            .into_inner();
+        let first = replies.message().await.unwrap().unwrap();
+        assert_eq!(text(&first), "hello ada");
+        let error = replies.message().await.unwrap_err();
+        assert_eq!(error.code(), pbrs_grpc::Code::Aborted);
+        assert_eq!(error.message(), "upload failed");
+    }
+
+    #[tokio::test]
+    async fn greeter_server_releases_idle_bidi_input_on_drop() {
+        let (tx, input) = Streaming::channel(1);
+        let replies = MyGreeter.stream_hello(Request::new(input)).await.unwrap();
+        drop(replies);
+        tokio::time::timeout(Duration::from_secs(1), tx.closed())
+            .await
+            .expect("dropping the response must release the idle request stream");
     }
 
     #[tokio::test]
