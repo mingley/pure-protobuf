@@ -300,6 +300,24 @@ other process memory. Links lead to the raw compressed JSON reports.
 All six requested 30 seconds and passed the smoke checks. None qualified
 for sustained load. The earlier 300 ms failures remain unexplained.
 
+At [445189af](https://github.com/mingley/pure-protobuf/commit/445189af47e142f94c22d4ab99df0e0ca28bec60)
+two longer release runs also passed. All 243 drains reached zero active
+calls, tracked bytes and byte permits. The [reader](resource/current-h2-soak.json.gz)
+completed 215 cycles in 90.35 s with peaks of 32,896 server bytes and
+30 client bytes. The [mixed run](resource/grpc-resource-campaign.json.gz)
+completed 28 cycles in 91.35 s with peaks of 1,048,585 bytes at each
+endpoint. Both validators returned `qualified: false` for these short runs.
+
+```sh
+rev=$(git rev-parse HEAD)
+run=$(mktemp -d)
+for check in current-h2-soak grpc-resource-campaign; do
+  python3 "scripts/$check.py" --source "$rev" --build-profile release \
+    --duration 90 --output "$run/$check"
+  python3 "scripts/$check.py" --validate "$run/$check/report.json"
+done
+```
+
 ## Scheduled load and test coverage
 
 The [independent dispatcher](pacing/) accounts for 546,000 scheduled
