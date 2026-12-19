@@ -330,7 +330,9 @@ async fn queued_http_error_survives_cancel_reset_during_upload() {
         for (grpc_status, expected) in [
             (None, Code::Unavailable),
             (Some("8"), Code::ResourceExhausted),
-            (Some("0"), Code::Unavailable),
+            // An initial OK cannot complete the blocked upload. The
+            // transport retains the peer's RST_STREAM(CANCEL) instead.
+            (Some("0"), Code::Cancelled),
         ] {
             let status = queued_http_error_then_cancel_reset(
                 server_stream,
@@ -338,8 +340,14 @@ async fn queued_http_error_survives_cancel_reset_during_upload() {
                 EarlyResetControl::Peer,
             )
             .await;
-            assert_eq!(status.code(), expected);
-            if grpc_status != Some("0") {
+            assert_eq!(
+                status.code(),
+                expected,
+                "server_stream={server_stream}, grpc_status={grpc_status:?}"
+            );
+            if grpc_status == Some("0") {
+                assert!(std::error::Error::source(&status).is_some());
+            } else {
                 assert_eq!(status.metadata().get("x-terminal"), Some("kept"));
             }
         }
@@ -350,6 +358,7 @@ async fn queued_http_error_survives_cancel_reset_during_upload() {
         )
         .await;
         assert_eq!(cancelled.code(), Code::Cancelled);
+        assert!(std::error::Error::source(&cancelled).is_none());
         let expired = queued_http_error_then_cancel_reset(
             server_stream,
             Some("8"),
@@ -1157,7 +1166,11 @@ async fn trailers_only_cancelled_during_upload_remains_retryable() {
     }
 }
 
-async fn committed_response_during_stalled_upload(attempt_timeout: bool, server_stream: bool) {
+async fn committed_response_during_stalled_upload(
+    server_stream: bool,
+    reset: Option<h2::Reason>,
+    expected: Code,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     let executions = Arc::new(AtomicUsize::new(0));
@@ -1209,10 +1222,10 @@ async fn committed_response_during_stalled_upload(attempt_timeout: bool, server_
                         })
                         .await
                         .expect("HEADERS must reach the client before reset");
-                        if attempt_timeout {
-                            held.push((body, send));
+                        if let Some(reason) = reset {
+                            send.send_reset(reason);
                         } else {
-                            send.send_reset(h2::Reason::CANCEL);
+                            held.push((body, send));
                         }
                     } else {
                         let _ = read_request_body(&mut conn, &mut body).await;
@@ -1229,7 +1242,7 @@ async fn committed_response_during_stalled_upload(attempt_timeout: bool, server_
         }
     });
     let _guard = common::ServerGuard(server);
-    let attempt_limit = if attempt_timeout {
+    let attempt_limit = if reset.is_none() {
         r#", "perAttemptRecvTimeout":"5s""#
     } else {
         ""
@@ -1272,13 +1285,14 @@ async fn committed_response_during_stalled_upload(attempt_timeout: bool, server_
     let status = result.expect_err("committed upload failure is terminal");
     assert_eq!(
         status.code(),
-        if attempt_timeout {
-            Code::DeadlineExceeded
-        } else {
-            Code::Unavailable
-        }
+        expected,
+        "server_stream={server_stream}, reset={reset:?}"
     );
+    if reset.is_some() {
+        assert!(std::error::Error::source(&status).is_some());
+    }
     assert_eq!(channel.retry_stats().policy_retries, 0);
+    assert_eq!(channel.retry_stats().transparent_retries, 0);
     assert_eq!(channel.byte_budget_allocated(), 0);
     let follow_up = tokio::time::timeout(
         Duration::from_secs(3),
@@ -1295,14 +1309,21 @@ async fn committed_response_during_stalled_upload(attempt_timeout: bool, server_
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn response_headers_during_upload_prevent_policy_replay_after_reset() {
     for server_stream in [false, true] {
-        committed_response_during_stalled_upload(false, server_stream).await;
+        // Even REFUSED_STREAM cannot undo the commitment witnessed by
+        // the HEADERS and PING barrier on this attempt.
+        for (reason, expected) in [
+            (h2::Reason::CANCEL, Code::Cancelled),
+            (h2::Reason::REFUSED_STREAM, Code::Unavailable),
+        ] {
+            committed_response_during_stalled_upload(server_stream, Some(reason), expected).await;
+        }
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn response_headers_during_upload_prevent_policy_replay_after_attempt_timeout() {
     for server_stream in [false, true] {
-        committed_response_during_stalled_upload(true, server_stream).await;
+        committed_response_during_stalled_upload(server_stream, None, Code::DeadlineExceeded).await;
     }
 }
 

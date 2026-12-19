@@ -132,7 +132,10 @@ fn server_links_to_drain_and_flow_control() {
 #[test]
 fn request_and_response_document_deadlines_and_local_state() {
     check_links(
-        include_str!("../../src/request.rs"),
+        concat!(
+            include_str!("../../src/request.rs"),
+            include_str!("../../src/request/response.rs"),
+        ),
         &[
             "crate::Channel::send_compressed",
             "crate::Server::send_compressed",

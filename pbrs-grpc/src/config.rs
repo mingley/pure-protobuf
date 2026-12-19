@@ -929,6 +929,9 @@ impl ChannelConfig {
     /// channel resolution and load balancing in place. The next RPC redials
     /// on demand. A [`crate::Channel::from_io`] channel has no dial target,
     /// so later calls fail with [`crate::Code::Unavailable`].
+    ///
+    /// To have the server drain idle connections with GOAWAY, set
+    /// [`ServerConfig::max_connection_idle`] on the server.
     #[must_use]
     pub fn max_connection_idle(mut self, idle: Duration) -> Self {
         self.max_connection_idle = Some(idle.max(Duration::from_millis(1)));
