@@ -325,8 +325,12 @@ impl Counts {
     ) -> Result<bool, BudgetExhausted> {
         let before = self.data_frame_budget.available;
         self.record_data_frame(payload_len)?;
-        Ok(before >= self.reader_threshold
-            && self.data_frame_budget.available < self.reader_threshold)
+        let remaining = self.data_frame_budget.available;
+        // If the previous turn did not let enough readers run, try again at
+        // each lower power of two. No extra turns without a further charge.
+        Ok(remaining < self.reader_threshold
+            && (before >= self.reader_threshold
+                || before.leading_zeros() < remaining.leading_zeros()))
     }
 
     /// Charge a frame that produced no event using the same aggregate budget.
