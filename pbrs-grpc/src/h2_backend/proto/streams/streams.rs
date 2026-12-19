@@ -525,11 +525,9 @@ where
         // implicitly closes the earlier stream IDs.
         //
         // See: hyperium/h2#11
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
+        let mut inner = self.inner.lock().unwrap();
+        let me = &mut *inner;
         let mut send_buffer = self.send_buffer.inner.lock().unwrap();
-        let send_buffer = &mut *send_buffer;
 
         me.actions.ensure_no_conn_error()?;
         me.actions.send.ensure_next_stream_id()?;
@@ -567,13 +565,15 @@ where
         // Headers and the single handle share the slot the insert just wrote.
         let slot = stream.stream_ptr();
 
+        // A local request always enters pending_open on success. Keep the
+        // driver's waker registered until admission has committed.
         let sent = me.actions.send.send_headers_boxed(
             headers,
-            send_buffer,
+            &mut send_buffer,
             &mut stream,
             slot,
             &mut me.counts,
-            &mut me.actions.task,
+            &mut None,
         );
 
         // send_headers can return a UserError, if it does,
@@ -602,16 +602,20 @@ where
         }
 
         let is_full = me.counts.next_send_stream_will_reach_capacity();
-        Ok((
-            StreamRef {
-                opaque: OpaqueStreamRef {
-                    inner: self.inner.clone(),
-                    key: stream.key(),
-                },
-                send_buffer: self.send_buffer.clone(),
+        let send = StreamRef {
+            opaque: OpaqueStreamRef {
+                inner: self.inner.clone(),
+                key: stream.key(),
             },
-            is_full,
-        ))
+            send_buffer: self.send_buffer.clone(),
+        };
+        let driver = me.actions.task.take();
+        drop(send_buffer);
+        drop(inner);
+        if let Some(task) = driver {
+            task.wake();
+        }
+        Ok((send, is_full))
     }
 
     /// Check peer capacity and enqueue the original request under one lock.
@@ -635,11 +639,9 @@ where
         // implicitly closes the earlier stream IDs.
         //
         // See: hyperium/h2#11
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
+        let mut inner = self.inner.lock().unwrap();
+        let me = &mut *inner;
         let mut send_buffer = self.send_buffer.inner.lock().unwrap();
-        let send_buffer = &mut *send_buffer;
 
         me.actions.ensure_no_conn_error()?;
         let stream_id = me.actions.send.ensure_next_stream_id()?;
@@ -683,13 +685,15 @@ where
         // Headers and both handles share the slot the insert just wrote.
         let slot = stream.stream_ptr();
 
+        // A local request always enters pending_open on success. Keep the
+        // driver's waker registered until admission has committed.
         let sent = me.actions.send.send_headers_boxed(
             headers,
-            send_buffer,
+            &mut send_buffer,
             &mut stream,
             slot,
             &mut me.counts,
-            &mut me.actions.task,
+            &mut None,
         );
 
         // send_headers can return a UserError, if it does,
@@ -729,17 +733,20 @@ where
             inner: self.inner.clone(),
             key,
         };
-        Poll::Ready(Ok((
-            StreamRef {
-                opaque: OpaqueStreamRef {
-                    inner: self.inner.clone(),
-                    key,
-                },
-                send_buffer: self.send_buffer.clone(),
+        let send = StreamRef {
+            opaque: OpaqueStreamRef {
+                inner: self.inner.clone(),
+                key,
             },
-            response,
-            is_full,
-        )))
+            send_buffer: self.send_buffer.clone(),
+        };
+        let driver = me.actions.task.take();
+        drop(send_buffer);
+        drop(inner);
+        if let Some(task) = driver {
+            task.wake();
+        }
+        Poll::Ready(Ok((send, response, is_full)))
     }
 
     pub(crate) fn is_extended_connect_protocol_enabled(&self) -> bool {
