@@ -9,7 +9,27 @@ mod utf8 {
 
     type TableFor = fn() -> MiniTablePtr;
 
-    static REGISTRY: OnceLock<RustOutUtf8Extensions> = OnceLock::new();
+    // Store only the generated OnceLock getters. Match the actual
+    // MiniTable, including when two crates generate the same schema.
+    #[derive(Debug, Default)]
+    struct Hosts(BTreeMap<u32, Vec<TableFor>>);
+
+    impl Hosts {
+        fn contains(&self, table: *const MiniTable, number: u32) -> bool {
+            self.0
+                .get(&number)
+                .is_some_and(|hosts| hosts.binary_search_by_key(&table, |get| get().0).is_ok())
+        }
+
+        fn insert<M: AssociatedMiniTable>(&mut self, table: *const MiniTable, number: u32) {
+            let hosts = self.0.entry(number).or_default();
+            if let Err(index) = hosts.binary_search_by_key(&table, |get| get().0) {
+                hosts.insert(index, M::mini_table);
+            }
+        }
+    }
+
+    static REGISTRY: OnceLock<Hosts> = OnceLock::new();
 
     /// UTF-8 policies for string extensions of Google's `protoc --rust_out` types.
     ///
@@ -42,11 +62,11 @@ mod utf8 {
     /// ```
     #[derive(Debug, Default)]
     pub struct RustOutUtf8Extensions {
-        // Store the generated OnceLock getters, never addresses borrowed
-        // from a potentially short-lived table. Order each bucket by the
-        // identity of the generated table. Even a common tag needs only a
-        // binary search. No registered pointer is dereferenced.
-        by_number: BTreeMap<u32, Vec<TableFor>>,
+        verified: Hosts,
+        // Remember explicit non-verifying declarations only while building.
+        // Unknown tags stay available for registration by another library.
+        #[cfg(feature = "reflect")]
+        unchecked: Hosts,
     }
 
     impl RustOutUtf8Extensions {
@@ -57,8 +77,10 @@ mod utf8 {
         /// crate. Include every file declaring its extensions in the pool.
         /// A missing host or an invalid verified string tag is an error. All
         /// matching numbers must fall inside the host's extension ranges.
-        /// The host is checked before adding any of its tags. The return
-        /// value includes tags already registered for this type.
+        /// A declaration that disagrees with an earlier UTF-8 decision for
+        /// this host and tag fails before adding any of the pool's tags.
+        /// Missing declarations leave earlier decisions alone. The count
+        /// includes verified tags already registered for this type.
         ///
         /// With `reflect` enabled, use [`crate::DescriptorPool::from_rust_out`]
         /// to read the descriptors embedded in Google's bindings. A pool from
@@ -77,8 +99,20 @@ mod utf8 {
             let tags = host
                 .verified_string_extensions()
                 .map_err(|_| "invalid extension field number")?;
-            for &tag in &tags {
-                self.register::<M>(tag)?;
+            let unchecked = host.fields.values().filter_map(|field| {
+                (field.extension_utf8_policy() == Some(false)).then_some(field.number)
+            });
+            let table = Self::table::<M>()?;
+            if tags.iter().any(|&n| self.unchecked.contains(table, n))
+                || unchecked.clone().any(|n| self.verified.contains(table, n))
+            {
+                return Err("conflicting extension UTF-8 policy");
+            }
+            for &n in &tags {
+                self.verified.insert::<M>(table, n);
+            }
+            for n in unchecked {
+                self.unchecked.insert::<M>(table, n);
             }
             Ok(tags.len())
         }
@@ -87,7 +121,8 @@ mod utf8 {
         /// schema's UTF-8 policy and the extended message's generated type.
         /// Use the exact generated type that will be parsed. Separately
         /// generated copies of a schema have distinct MiniTables.
-        /// Repeated registration of the same pair is harmless. Declared
+        /// Repeated registration of the same pair is harmless. A pool's
+        /// explicit non-verifying extension cannot be overridden. Ordinary
         /// fields always take precedence over extension registrations.
         pub fn register<M: crate::Message + AssociatedMiniTable>(
             &mut self,
@@ -99,34 +134,35 @@ mod utf8 {
             {
                 return Err("invalid extension field number");
             }
+            let table = Self::table::<M>()?;
+            #[cfg(feature = "reflect")]
+            if self.unchecked.contains(table, number) {
+                return Err("conflicting extension UTF-8 policy");
+            }
+            self.verified.insert::<M>(table, number);
+            Ok(())
+        }
+
+        fn table<M: AssociatedMiniTable>() -> Result<*const MiniTable, &'static str> {
             let table = M::mini_table().0;
             if table.is_null() {
                 return Err("missing extendee MiniTable");
             }
-            let hosts = self.by_number.entry(number).or_default();
-            if let Err(index) = hosts.binary_search_by_key(&table, |get| get().0) {
-                hosts.insert(index, M::mini_table);
-            }
-            Ok(())
+            Ok(table)
         }
 
         /// Publish the complete registry. The first lookup freezes the policy
         /// even if empty, so later merges never reinterpret an earlier parse.
         pub fn install(self) -> Result<(), &'static str> {
             REGISTRY
-                .set(self)
+                .set(self.verified)
                 .map_err(|_| "extension policies already in use")
         }
     }
 
     pub(crate) fn verifies_utf8(table: &MiniTable, number: u32) -> bool {
-        let registry = REGISTRY.get_or_init(RustOutUtf8Extensions::default);
-        table.verifies_extension(number)
-            || registry.by_number.get(&number).is_some_and(|hosts| {
-                hosts
-                    .binary_search_by_key(&std::ptr::from_ref(table), |get| get().0)
-                    .is_ok()
-            })
+        let registry = REGISTRY.get_or_init(Hosts::default);
+        table.verifies_extension(number) || registry.contains(std::ptr::from_ref(table), number)
     }
 }
 
