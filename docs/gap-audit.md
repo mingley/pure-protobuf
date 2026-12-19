@@ -8,6 +8,7 @@ Run the scripts from [`c69e70887`](https://github.com/mingley/pure-protobuf/comm
 
 | Change | Finding | Remaining work |
 | --- | --- | --- |
+| [Generated children and packed integers](https://github.com/mingley/pure-protobuf/commit/2b9af70cb630f925724a23338a299650792cabd7) | [Allocation checks](../tests/repeated_storage.rs) include mixed widths and later appends. | Measure changing inputs, reads and edits separately. |
 | [Packed varints](https://github.com/mingley/pure-protobuf/commit/c7134a345fe436be5b1ca1f0e2f9b6fa2fe14e53) | Unedited round trips avoid decoding and re-encoding. Parse alone took 6–11 ns longer on the three new cases. | Profile the read path and code layout. A second word scan helped `sint32` writes but lost ground on read controls and was left out. |
 | [JSON descriptors](https://github.com/mingley/pure-protobuf/commit/8839499043301a5fe78a16e5a124dad8442b4af3) | [Nested ownership tests](../tests/json_nested_descriptors.rs) cover independently retained children. | Repeat escaped-name checks with both object orderings before claiming a speedup. |
 | [Kernel storage](https://github.com/mingley/pure-protobuf/commit/ddcdb2150033b92a27c38b9568e8fa4c2fdd6b5a) | Linked decode tables, inline children and [map indexes](../src/runtime/map.rs) passed 211 library and 67 kernel tests with copy counts enabled. | Compare a full read, first edit and retained heap against both C upb decoders. |

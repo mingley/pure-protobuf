@@ -238,6 +238,9 @@ Validation permits overlong encodings. Reuse requires minimal varints and
 a lossless conversion to the field's wire representation. Unsigned and
 ZigZag 32-bit values must fit 32 bits. `int32` needs correct sign extension.
 Normalize booleans to zero or one. After mutation encode the edited values.
+A single small integer or a short run of one-byte booleans can borrow a
+static slice. Editing takes the ordinary owned path and invalidates cached
+bytes. A reference to a static value can never become a mutable slot.
 See [normalization tests](../src/packed/wire_tests.rs) and §11.
 
 ### 4.4 Zeroed defaults

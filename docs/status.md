@@ -44,14 +44,18 @@ package and protocol checks. [Release workflow](RELEASE.md)
 
 ### Protobuf compatibility
 
-On December 18, Google's v35.1 conformance runner exercised the
-[updated runtime](https://github.com/mingley/pure-protobuf/commit/adc77e87ae8b822e8b52f83f101ad5fe51e61fa0)
-through Edition 2023.
+Google's v35.1 runner covered schemas through Edition 2023. The
+[native tests](https://github.com/mingley/pure-protobuf/commit/adc77e87ae8b822e8b52f83f101ad5fe51e61fa0)
+ran on December 18. The
+[Google Rust tests](https://github.com/mingley/pure-protobuf/commit/ca3153873908b2aeb953518072613daa1f3f8060)
+ran again on December 19.
 
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
 | Native pbrs | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
-| Google `--rust_out` | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend), also reproduced at `770d5d517` |
+| Google Rust, binary only | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
+| Google Rust, registered string extensions | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| Google Rust, formats adapter | Both passed all 6,540 cases | All 6,540 passed |
 
 The [shared consumer suite](codegen-compatibility.md#local-execution)
 covers 239 tests across 21 upstream suites and 15 local recursion tests.

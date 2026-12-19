@@ -6141,7 +6141,8 @@
    ],
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode.",
    "evidence": [
-    "c7134a345 · docs/benchmarks/README.md#generated-rust · tests/proof/codec_benchmark/measure.py --packed with the baseline option in docs/benchmarks/running.md. Three canonical 256-element round trips use 3 allocation requests instead of 13. Parse-only CPU rose on those inputs. Large fixed-width controls remain open."
+    "c7134a345 · docs/benchmarks/README.md#generated-rust · tests/proof/codec_benchmark/measure.py --packed with the baseline option in docs/benchmarks/running.md. Three canonical 256-element round trips use 3 allocation requests instead of 13. Parse-only CPU rose on those inputs. Large fixed-width controls remain open.",
+    "2b9af70cb · Packed integers and generated children. cargo test --locked -p pbrs --lib --test repeated_storage --test upb_kernel passed 285 + 84 + 67 cases including reads and two appends. The ordered codegen fixture, both depth tests, nine codec output tests and thumbv7em-none-eabi alloc-only check passed. Repeat measurements with changing integer widths before claiming peer wins."
    ]
   },
   {

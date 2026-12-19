@@ -39,6 +39,27 @@ Following Bonwick's object caching principle (*The Slab Allocator*, USENIX
 [ownership checks](unsafe-invariants.md#23-arena-allocation-and-ownership-transfer)
 explain when reuse is safe.
 
+### When a packed integer becomes a Rust value
+
+A protobuf varint ends at a byte whose high bit is clear. A
+[continuation mask](../src/wire.rs) records those bits across a block.
+Counting the clear bits in a validated run gives the number of slots to
+reserve. Consecutive values of equal width can share the same shifts.
+A value spanning blocks, including a ten-byte signed integer, still has
+to meet the [scalar wire rules](unsafe-invariants.md#11-simd-varints).
+
+[Masked VByte](https://arxiv.org/abs/1503.07387) also finds boundaries from
+continuation bits. [Stream VByte](https://arxiv.org/abs/1709.08990) separates
+the control bytes from the data. We derive temporary controls in registers
+so the original protobuf bytes stay available for forwarding. Compare
+[upb's packed loop](https://github.com/protocolbuffers/protobuf/blob/v35.1/upb/wire/decode_fast/field_varint.c)
+using both repeated inputs and a changing sequence of integer widths.
+
+[Storage tests](../tests/repeated_storage.rs) count bytes through the first
+read and two appends. Exact reservation can move a large allocation to the
+first edit. Above the minimum four slots the initial estimate allows up to
+one extra slot per eight values, rounded up, capped at the next power of two.
+
 ## Follow a native RPC
 
 [How an RPC runs](decisions/grpc-execution.md) covers task scheduling,

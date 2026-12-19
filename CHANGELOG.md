@@ -20,6 +20,10 @@
   The editable copy can retain a second set of keys. For manual kernel
   tables use `MiniTable::new`. Missing trailing slots mean absent fields.
   [Storage and pointer lifetimes](docs/unsafe-invariants.md#2-google-generated-runtime)
+- Decode packed integers in groups. A single small value or up to eight
+  one-byte booleans can borrow a static slice on first read. Regenerated
+  bindings can parse a short nested message during validation and forward
+  its original bytes until edited.
 - Regenerate bindings to share large fixed-width packed fields with
   `parse_bytes` input. Shared fields can keep a larger allocation alive.
   [Input lifetimes](docs/guides/bytes.md)

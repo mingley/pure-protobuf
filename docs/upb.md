@@ -88,7 +88,7 @@ with all 5,631 binary/JSON and 909 text cases passing each time.
 | `rust-out-formats` | 6,540 passed | 6,540 passed | Pass |
 
 Native results use `adc77e87a`. Google-generated results use
-[`e6ba28a81`](https://github.com/mingley/pure-protobuf/commit/e6ba28a819ddc2aba9f90c2673b82be02c22a1c4).
+[`ca3153873`](https://github.com/mingley/pure-protobuf/commit/ca3153873908b2aeb953518072613daa1f3f8060).
 The upstream runner accepts both required runs of the unmodified
 `conformance_rust.rs`. Registering string extensions fixes the recommended
 failure. Only the [formats adapter](../tests/rust_out_conformance/src/formats.rs)
