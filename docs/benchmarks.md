@@ -7,6 +7,8 @@ Compare all nine endpoint pairs with [Prost](evidence/scheduling-20261219/reader
 and [generated pbrs](evidence/scheduling-20261219/readers/pbrs.md).
 The [eight-upload repeat](evidence/scheduling-20261219/readers/uploads.md)
 keeps both fixed peers and uses 65,536 calls per sample.
+The [worker comparison](evidence/scheduling-20261219/readers/workers/)
+repeats one unchanged client to measure variation against a Tonic server.
 The [longer native runs](evidence/scheduling-20261219/endpoints/long.csv)
 cover an earlier transport revision. The [codec and kernel
 tables](evidence/upload-20261219/cases.md) measure in-process operations.

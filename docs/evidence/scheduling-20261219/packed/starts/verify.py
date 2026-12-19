@@ -43,6 +43,8 @@ def verify(folder):
 if __name__ == "__main__":
     verify(HERE)
     verify(HERE / "tail")
+    verify(HERE / "groups")
+    verify(HERE / "groups" / "single")
     layout = HERE / "layout"
     assert run(HERE / "controls.py", layout) == (layout / "controls.md").read_bytes()
     with (layout / "offsets.csv").open() as stream:

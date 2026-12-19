@@ -1,0 +1,76 @@
+diff --git a/src/wire.rs b/src/wire.rs
+index 1c1cb096..39b9a92b 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -570,16 +570,6 @@ fn extend_run<const WIDTH: usize, T>(
+     out: &mut Vec<T>,
+     conv: &impl Fn(u64) -> T,
+ ) -> usize {
+-    // Combine narrow windows that fit in the remaining capacity.
+-    // If even one window needs more room, append it alone so that
+-    // the next allocation still grows the vector one window at a time.
+-    let bytes = if WIDTH <= 2 {
+-        let spare = out.capacity() - out.len();
+-        let limit = spare.saturating_mul(WIDTH).clamp(16, bytes.len());
+-        &bytes[..limit]
+-    } else {
+-        bytes
+-    };
+     let stride = 16 / WIDTH * WIDTH;
+     let used = u16::MAX >> (16 - stride);
+     let mut len = stride;
+@@ -692,11 +682,19 @@ where
+         let chunk = buf[i..].first_chunk::<16>().unwrap();
+         let mask = cont_mask16(chunk);
+         if mask == 0 {
+-            i += extend_run::<1, _>(&buf[i..], mask, out, &conv);
++            // Combine one-byte windows only within existing capacity.
++            // If the first window needs more room, grow for it alone.
++            let len = (out.capacity() - out.len()).clamp(16, n - i);
++            i += extend_run::<1, _>(&buf[i..i + len], mask, out, &conv);
+             continue;
+         }
+         if mask == VARINT_PAIRS_MASK16 {
+-            i += extend_run::<2, _>(&buf[i..], mask, out, &conv);
++            out.extend(
++                chunk
++                    .chunks_exact(2)
++                    .map(|p| conv(u64::from(p[0] & 0x7f) | (u64::from(p[1]) << 7))),
++            );
++            i += 16;
+             continue;
+         }
+         // A nine- or ten-byte value fills more than half the window.
+@@ -2424,6 +2422,32 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn mixed_u32_windows_keep_growth_at_the_suffix_capacity_boundary() {
++        use crate::packed::{PackedCodec, VarintU32};
++
++        // The first 64 bytes fill all 32 slots. A suffix longer than
++        // the original capacity can require a second growth step.
++        for (suffix, consumed) in [(31, 64), (32, 64), (33, 0)] {
++            let mut data = [0x81, 0x92, 0x7f, 7].repeat(16);
++            data.extend(core::iter::repeat_n(5, suffix));
++            let mut out = Vec::with_capacity(32);
++            assert_eq!(decode_mixed_u32(&data, &mut out), consumed);
++            assert_eq!(out.len(), consumed / 2);
++            assert_eq!(out.capacity(), 32);
++
++            out.clear();
++            VarintU32::decode(&data, &mut out).unwrap();
++            let mut baseline = Vec::with_capacity(32);
++            let mut pos = bulk_decode_varints(&data, 0, &mut baseline, |v| v as u32).unwrap();
++            while pos < data.len() {
++                baseline.push(decode_varint(&data, &mut pos).unwrap() as u32);
++            }
++            assert_eq!(out, baseline);
++            assert_eq!(out.capacity(), baseline.capacity());
++        }
++    }
++
+     #[test]
+     fn mixed_u32_windows_respect_uniform_runs_and_caller_storage() {
+         use crate::packed::{PackedCodec, VarintU32};

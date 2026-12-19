@@ -1,0 +1,97 @@
+diff --git a/pbrs-grpc/src/h2_backend/admission_tests.rs b/pbrs-grpc/src/h2_backend/admission_tests.rs
+index 18e90854..9d6f30e4 100644
+--- a/pbrs-grpc/src/h2_backend/admission_tests.rs
++++ b/pbrs-grpc/src/h2_backend/admission_tests.rs
+@@ -385,6 +385,92 @@ async fn admission_turn_releases_capacity_without_polling_the_selected_requests(
+     }
+ }
+
++#[tokio::test(start_paused = true)]
++async fn admission_turn_repeated_overtaking_schedule() {
++    use std::pin::Pin;
++
++    // Manual polls fix the order of the three runnable tasks. Keep the
++    // duplex transport from inserting an unrelated cooperative yield.
++    tokio::task::unconstrained(async {
++        const OVERTAKES: u32 = 32;
++        let (io, mut peer) = tokio::io::duplex(65536);
++        let (mut b, mut connection): (SendRequest<Bytes>, _) = h2::client::Builder::new()
++            .initial_max_send_streams(1)
++            .handshake(io)
++            .await
++            .unwrap();
++        let task = || {
++            let count = Arc::new(AtomicUsize::new(0));
++            let waker = Waker::from(Arc::new(WakeGuard(count.clone())));
++            (count, waker)
++        };
++        let (driver, driver_task) = task();
++        let (a_wakes, a_task) = task();
++        let (b_wakes, b_task) = task();
++        let mut drive = || {
++            let mut cx = Context::from_waker(&driver_task);
++            assert!(Pin::new(&mut connection).poll(&mut cx).is_pending());
++        };
++
++        let mut active = b.send_request_when_ready(request(), true).await.unwrap();
++        peer.write_all(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1])
++            .await
++            .unwrap();
++        drive();
++        peer.read_exact(&mut [0; 24]).await.unwrap();
++        let mut a = b.clone();
++        let mut older = a.send_request_when_ready(request(), true);
++        let mut poll_a = || Pin::new(&mut older).poll(&mut Context::from_waker(&a_task));
++        assert!(poll_a().is_pending());
++
++        for turn in 0..=OVERTAKES {
++            let id = 1 + 2 * turn;
++            let (mut response, stream) = active;
++            assert_eq!(response.stream_id().as_u32(), id);
++            assert_eq!(headers(&mut peer).await, id);
++            let mut cx = Context::from_waker(&b_task);
++            assert!(Pin::new(&mut response).poll(&mut cx).is_pending());
++
++            // B's final HEADERS wake B, the older A, and the driver itself.
++            let mut end = [0, 0, 1, 1, 5, 0, 0, 0, 0, 0x88];
++            end[5..9].copy_from_slice(&id.to_be_bytes());
++            peer.write_all(&end).await.unwrap();
++            driver.store(0, Ordering::SeqCst);
++            drive();
++            assert_eq!(a_wakes.swap(0, Ordering::SeqCst), 1);
++            assert_eq!(b_wakes.swap(0, Ordering::SeqCst), 1);
++            assert_ne!(driver.swap(0, Ordering::SeqCst), 0);
++
++            // The driver's fallback sees an empty cursor and ends preference.
++            drive();
++            assert!(matches!(
++                Pin::new(&mut response).poll(&mut cx),
++                Poll::Ready(Ok(_))
++            ));
++            drop(stream);
++            if turn == OVERTAKES {
++                let Poll::Ready(Ok(last)) = poll_a() else {
++                    panic!("A could not take the slot after B stopped");
++                };
++                assert_eq!(last.0.stream_id().as_u32(), id + 2);
++                drive();
++                assert_eq!(headers(&mut peer).await, id + 2);
++                break;
++            }
++
++            // B starts a new request before A gets its poll this turn.
++            let mut younger = b.send_request_when_ready(request(), true);
++            let Poll::Ready(Ok(next)) = Pin::new(&mut younger).poll(&mut cx) else {
++                panic!("B did not overtake A on turn {turn}");
++            };
++            active = next;
++            assert!(poll_a().is_pending());
++            drive();
++        }
++    })
++    .await;
++}
++
+ #[tokio::test(start_paused = true)]
+ async fn canceled_future_releases_task_waker_while_sender_remains_live() {
+     let (mut send, driver, mut peer) = connection(Some(0)).await;

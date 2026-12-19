@@ -26,6 +26,9 @@ round trip split 6/12 at 1.000×. The `packed_256` read lost 11/12 at
 (12/12), but each mixed prefix followed by one-, two- or five-byte
 values lost all 12 blocks. Their ratios were 0.765×, 0.748× and 0.885×. No eight-value input takes the new path.
 
+The [follow-up trials](groups/) use capacity to skip the mixed probe
+and try combining adjacent windows. Both were tested separately.
+
 ## Check the tail first
 
 The [second patch](tail.patch) inspects the last 32 bytes of fields at

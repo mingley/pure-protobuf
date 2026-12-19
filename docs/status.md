@@ -78,12 +78,12 @@ the native endpoints. The separate
 [retry check](../tests/interop/README.md#retry-replay-and-throttling)
 completed seven calls in nine attempts with each client on Go 1.25.3.
 
-The [Tonic 0.14.6 matrix](../scripts/grpc-interop-tonic.sh) passed 54 cases
-over plaintext with Prost and pbrs messages. The 18 unsupported cases cover
-per-message compression and midstream cancellation initiated by a Tonic
-client. [All 180 outcomes](evidence/scheduling-20261219/candidate-interop.csv) use debug
-native endpoints against the pinned Go and release Tonic peers. These
-runs measured compatibility only.
+The [Tonic 0.14.6 matrix](evidence/scheduling-20261219/tonic-cancel/)
+passed 56 plaintext cases with Prost and pbrs messages. The 16
+unsupported cases cover per-message compression. Canceling an upload
+after one reply uses test-only request middleware. A separate test
+checks the reset at the server. The [earlier 180 outcomes](evidence/scheduling-20261219/candidate-interop.csv)
+predate this coverage. These runs measure compatibility only.
 
 ### Slow readers
 

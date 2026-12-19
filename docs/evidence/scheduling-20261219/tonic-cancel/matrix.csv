@@ -1,0 +1,73 @@
+peer,direction,case,status,attempt_count,exit_code,notes
+tonic,native_client_to_tonic_server,empty_unary,passed,1,0,
+tonic,native_client_to_tonic_server,large_unary,passed,1,0,
+tonic,native_client_to_tonic_server,client_streaming,passed,1,0,
+tonic,native_client_to_tonic_server,server_streaming,passed,1,0,
+tonic,native_client_to_tonic_server,ping_pong,passed,1,0,
+tonic,native_client_to_tonic_server,empty_stream,passed,1,0,
+tonic,native_client_to_tonic_server,cancel_after_begin,passed,1,0,
+tonic,native_client_to_tonic_server,cancel_after_first_response,passed,1,0,
+tonic,native_client_to_tonic_server,timeout_on_sleeping_server,passed,1,0,
+tonic,native_client_to_tonic_server,custom_metadata,passed,1,0,
+tonic,native_client_to_tonic_server,status_code_and_message,passed,1,0,
+tonic,native_client_to_tonic_server,special_status_message,passed,1,0,
+tonic,native_client_to_tonic_server,unimplemented_method,passed,1,0,
+tonic,native_client_to_tonic_server,unimplemented_service,passed,1,0,
+tonic,native_client_to_tonic_server,client_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic,native_client_to_tonic_server,server_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic,native_client_to_tonic_server,client_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic,native_client_to_tonic_server,server_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic,tonic_client_to_native_server,empty_unary,passed,1,0,
+tonic,tonic_client_to_native_server,large_unary,passed,1,0,
+tonic,tonic_client_to_native_server,client_streaming,passed,1,0,
+tonic,tonic_client_to_native_server,server_streaming,passed,1,0,
+tonic,tonic_client_to_native_server,ping_pong,passed,1,0,
+tonic,tonic_client_to_native_server,empty_stream,passed,1,0,
+tonic,tonic_client_to_native_server,cancel_after_begin,passed,1,0,
+tonic,tonic_client_to_native_server,cancel_after_first_response,passed,1,0,Test-only upload middleware requests HTTP/2 CANCEL after one verified reply. Tonic must receive CANCELLED from a local stream reset and complete a follow-up EmptyCall. Tonic has no built-in mid-stream cancel handle.
+tonic,tonic_client_to_native_server,timeout_on_sleeping_server,passed,1,0,
+tonic,tonic_client_to_native_server,custom_metadata,passed,1,0,
+tonic,tonic_client_to_native_server,status_code_and_message,passed,1,0,
+tonic,tonic_client_to_native_server,special_status_message,passed,1,0,
+tonic,tonic_client_to_native_server,unimplemented_method,passed,1,0,
+tonic,tonic_client_to_native_server,unimplemented_service,passed,1,0,
+tonic,tonic_client_to_native_server,client_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic,tonic_client_to_native_server,server_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic,tonic_client_to_native_server,client_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic,tonic_client_to_native_server,server_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,native_client_to_tonic_server,empty_unary,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,large_unary,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,client_streaming,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,server_streaming,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,ping_pong,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,empty_stream,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,cancel_after_begin,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,cancel_after_first_response,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,timeout_on_sleeping_server,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,custom_metadata,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,status_code_and_message,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,special_status_message,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,unimplemented_method,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,unimplemented_service,passed,1,0,
+tonic-pbrs-adapter,native_client_to_tonic_server,client_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,native_client_to_tonic_server,server_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,native_client_to_tonic_server,client_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,native_client_to_tonic_server,server_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,tonic_client_to_native_server,empty_unary,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,large_unary,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,client_streaming,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,server_streaming,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,ping_pong,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,empty_stream,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,cancel_after_begin,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,cancel_after_first_response,passed,1,0,Test-only upload middleware requests HTTP/2 CANCEL after one verified reply. Tonic must receive CANCELLED from a local stream reset and complete a follow-up EmptyCall. Tonic has no built-in mid-stream cancel handle.
+tonic-pbrs-adapter,tonic_client_to_native_server,timeout_on_sleeping_server,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,custom_metadata,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,status_code_and_message,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,special_status_message,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,unimplemented_method,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,unimplemented_service,passed,1,0,
+tonic-pbrs-adapter,tonic_client_to_native_server,client_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,tonic_client_to_native_server,server_compressed_unary,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,tonic_client_to_native_server,client_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
+tonic-pbrs-adapter,tonic_client_to_native_server,server_compressed_streaming,unsupported,1,1,"tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"

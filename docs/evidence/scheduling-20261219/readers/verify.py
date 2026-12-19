@@ -81,7 +81,7 @@ def check_load(folder, revision, baseline=OLD, label="candidate"):
     with gzip.open(peer / "reports.jsonl.gz") as stream:
         identity = json.loads(next(stream))["identity"]
     assert [identity["before"], identity["indexed"]] == [sha for sha, _ in arms]
-    if label == "ordered":
+    if label in ("ordered", "probe"):
         return
     trace = folder / "trace"
     with gzip.open(trace / "reports.jsonl.gz") as stream:
@@ -178,20 +178,26 @@ def main():
     for folder, revision in ((ROOT / "single", SINGLE), (ROOT, NEW)):
         check_load(folder, revision)
         check_tests(folder, revision)
-    ordered = ROOT / "ordered"
-    check_load(ordered, "trial.patch", NEW, "ordered")
-    with (ordered / "allocations.csv").open() as stream:
-        counts = list(csv.DictReader(stream))
-    assert len(counts) == 98
     with (SCRIPT / "allocations.csv").open() as stream:
         reference = [x for x in csv.DictReader(stream) if x["arm"] == "reuse"]
-    assert [dict(x, arm="reuse") for x in counts if x["arm"] == "before"] == reference
-    for old, trial in zip(counts[:49], counts[49:], strict=True):
-        assert old["arm"] == "before" and trial["arm"] == "reuse"
-        assert all(old[k] == trial[k] for k in ("waiters", "phase", "token_bytes", "calls"))
-        if old["phase"] != "cold":
-            assert old["requested_bytes"] == trial["requested_bytes"]
+    assert len(reference) == 49
+    for folder, label in (("ordered", "ordered"), ("probes", "probe")):
+        trial = ROOT / folder
+        check_load(trial, "trial.patch", NEW, label)
+        with (trial / "allocations.csv").open() as stream:
+            costs = list(csv.DictReader(stream))
+        assert len(costs) == 2 * len(reference)
+        for old, new, expected in zip(costs[:49], costs[49:], reference, strict=True):
+            assert old == dict(expected, arm="before")
+            assert new["arm"] == "reuse"
+            assert all(old[k] == new[k] for k in ("waiters", "phase", "token_bytes", "calls"))
+            if old["phase"] != "cold":
+                assert old["requested_bytes"] == new["requested_bytes"]
     print("Fixed-peer, first-rejection and queue allocation tables matched.")
+    trial = ROOT / "probes"
+    assert "1119 passed; 0 failed" in gzip.decompress((trial / "tests.log.gz").read_bytes()).decode()
+    assert "admission_turn_repeated_overtaking_schedule ... ok" in (trial / "repeated.log").read_text()
+    print("The wider probes and repeated overtakes matched.")
     probe = ROOT / "overtakes"
     subprocess.run([sys.executable, "-B", probe / "admission_trace.py", "--self-test"], check=True)
     output = subprocess.check_output([sys.executable, "-B", probe / "summary.py",
@@ -214,6 +220,11 @@ def main():
     uploads = subprocess.check_output([sys.executable, "-B", ROOT / "uploads.py"])
     assert uploads == (ROOT / "uploads.md").read_bytes()
     print("All longer upload comparisons matched.")
+    workers = ROOT / "workers"
+    repeat = subprocess.check_output([sys.executable, "-B", workers / "report.py",
+                                      workers / "samples.csv"])
+    assert repeat == (workers / "cases.md").read_bytes()
+    print("All 256 worker runs matched.")
     if args.current:
         check_overview()
 

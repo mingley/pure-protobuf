@@ -3,7 +3,15 @@
 set -euo pipefail
 files=$(cd "$(dirname "$0")" && pwd)
 run=$(cd "$1" && pwd)
-dest="$run/tail"
+variant=${2:-tail}
+patches=(trial.patch tail.patch)
+case "$variant" in
+    tail) ;;
+    groups) patches+=(groups/trial.patch) ;;
+    single) patches+=(groups/trial.patch groups/single.patch) ;;
+    *) echo "expected tail, groups or single" >&2; exit 2 ;;
+esac
+dest="$run/$variant"
 mkdir "$dest"
 cd "$run/src"
 test "$(git rev-parse HEAD)" = 9561e10120e3a81f6d4b37bf705421830df9aaa3
@@ -22,8 +30,7 @@ build() {
     grep -F 'Compiling pbrs-codec-proof ' "$dest/$label.log"
     cp "$run/target/release/pbrs-codec-proof" "$dest/$label"
 }
-git apply "$files/trial.patch"
-git apply "$files/tail.patch"
+for patch in "${patches[@]}"; do git apply "$files/$patch"; done
 touch src/packed.rs src/wire.rs
 git apply "$files/controls.patch"
 build control-trial
@@ -34,8 +41,7 @@ build view-counts --features allocations
 git apply "$files/../view/visits.patch"
 build view-visits
 git apply -R "$files/../view/visits.patch"
-git apply -R "$files/tail.patch"
-git apply -R "$files/trial.patch"
+for ((i=${#patches[@]}-1; i>=0; --i)); do git apply -R "$files/${patches[i]}"; done
 git diff --quiet HEAD --
 (cd "$dest"; sha256sum {before,view}-{cpu,counts,visits} >binaries.sha256; sha256sum control-{before,trial} >controls.sha256)
 flock -u 9

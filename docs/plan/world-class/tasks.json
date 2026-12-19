@@ -1227,9 +1227,13 @@
    "relates": [
     "RX-10aw"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / coordinator",
-   "evidence": []
+   "evidence": [
+    "Checked 256 upload runs against one Tonic server build. Fewer client workers helped both revisions and Tonic on the paired medians. The old revision loss varied with codec, placement and repetitions of one binary.",
+    "docs/evidence/scheduling-20261219/readers/workers/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14ak",
@@ -1265,9 +1269,13 @@
    "relates": [
     "PK-14aj"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / packed6",
-   "evidence": []
+   "evidence": [
+    "Two disabled trials retained the mixed uint32 gain. Grouping only one-byte windows reached 1.099× on uniform input but lost all 12 blocks on both narrow tails and the ascending int64 control. Ten of 24 reads lost to Prost in both trials. Each passed wire, allocation and scalar checks.",
+    "docs/evidence/scheduling-20261219/packed/starts/groups/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ay",
@@ -1303,9 +1311,11 @@
    "relates": [
     "RX-10av"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / scans",
-   "evidence": []
+   "status": "pending",
+   "evidence": [
+    "The wider wakeup patch passed 1,119 library tests. A separate manual schedule lets 32 younger requests overtake a caller polled every cycle. The six-poll fallback bounds the number of driver polls before a broadcast. The wait bound remains open. The patch remains disabled.",
+    "docs/evidence/scheduling-20261219/readers/probes/README.md"
+   ]
   },
   {
    "id": "RX-10az",
@@ -1342,9 +1352,13 @@
    "relates": [
     "RX-10at"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / rpc6",
-   "evidence": []
+   "evidence": [
+    "a4d00040. A Tonic request body resets the stream after the verified first reply. The native server witnesses cancellation with both codecs. Five harness tests, 100 paired repetitions and all four focused rows passed. The matrix passed 56 of 72 with 16 compression cases unsupported.",
+    "docs/evidence/scheduling-20261219/tonic-cancel/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-12i",
@@ -1378,9 +1392,13 @@
    "relates": [
     "UK-12h"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / ext6",
-   "evidence": []
+   "evidence": [
+    "Reproduced a cross-pool conflict in 52f1ce6c. At e4d70c62, the same builder rejects contradictory UTF-8 decisions before inserting any policy for the host. All five conformance profiles reproduced prior results, including the unregistered field 133 failure.",
+    "docs/evidence/scheduling-20261219/extensions/registry/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10aw",

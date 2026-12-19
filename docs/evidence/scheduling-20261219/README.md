@@ -64,8 +64,10 @@ cargo test --locked --manifest-path tests/rust_out_conformance/Cargo.toml \
 also checks type identity across imports. Previously a duplicate message
 could replace the host in the index. Both loaders now reject repeated
 type names, including a message and enum sharing one name. Repeated
-named imports may differ only in top-level source information. Neither
-loader can detect a consistently stale schema or compare separate pools.
+named imports may differ only in top-level source information.
+The [registration check](extensions/registry/) at e4d70c62 also rejects
+conflicting UTF-8 policies from separate pools passed to the same builder.
+A consistently stale schema can still go undetected.
 
 The [five v35.1 reports](extensions/imports/) reproduce the previous
 counts and outcomes in each pass. Native and formats passed 6,540 each.
@@ -210,13 +212,23 @@ See [fixed-peer load](admission-queue/indexed/RESULTS.md) for the
 distinction between time in registration and RPC latency.
 
 The [uint32 trials](packed/starts/) cut full-read time on 256 shuffled
-values by about two thirds. Neither passes the ascending int64 control.
+values by about two thirds. [Combining one-byte runs](packed/starts/groups/)
+also helped on uniform input. Every version still lost the ascending
+int64 control.
 
 [Reader scheduling](readers/) at 9561e101 gives ready tasks a chance
 to drain small replies as the default framing budget falls. Its
 [separate admission trace](readers/overtakes/) follows each waiting
 request from the first capacity check to its stream ID and first reply.
 The trace code stays out of both the library and the scored binaries.
+[Wider wakeups](readers/probes/) limit driver polls before a broadcast.
+The same blocked caller can still be passed on every cycle.
+[Worker counts](readers/workers/) isolate eight uploads against a
+Tonic server, including a repeat of the identical client binary.
+
+With the [Tonic cancellation test](tonic-cancel/), both codecs now
+exercise a reset after the first streamed response in both directions.
+The remaining 16 unsupported cases require compression.
 
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \

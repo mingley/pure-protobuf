@@ -107,6 +107,10 @@ To isolate one upload length, pass `--uploads 8` or `--uploads 128` to
 both `bench/rpc.py` and `bench/tables.py rpc`. Each keeps all endpoint
 combinations for that length.
 Set `SERVER_CPUS` and `CLIENT_CPUS` to equal, disjoint CPU lists.
+The [worker study](../evidence/scheduling-20261219/readers/workers/#replay)
+reuses those builds with a fixed Tonic server. The separate
+[admission trial](../evidence/scheduling-20261219/readers/probes/#replay)
+rebuilds a disabled patch and runs a deterministic overtake test.
 
 ### Earlier transport runs
 

@@ -40,9 +40,9 @@ At 17,000 offers/s the driver rejected no offers for the trial vs
 563 before. At 25,000 it rejected 51,021 vs 47,443. All 54 scheduled
 runs missed the completion or dispatch lag requirement. No scheduled
 latency comparison qualifies. This trial leaves the order of later
-retries to the executor. Measuring how often the next driver poll
-expires the preference before the chosen task runs would help explain
-the 1,024-caller result.
+retries to the executor. The [next experiment](../probes/) keeps each
+waiter's age and expands the set of tasks notified before falling back
+to a full wakeup. Repeated overtakes remain possible.
 
 ## Cost of maintaining order
 

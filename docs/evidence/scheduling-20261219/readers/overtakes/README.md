@@ -54,6 +54,8 @@ do not describe this closed population of streams.
 The [ordered queue experiment](../ordered/) tests notifying older waiters
 first, with a fallback on the next driver poll if capacity remains.
 It measures tail time, CPU and throughput on uninstrumented builds.
+[Increasing the fallback delay](../probes/) still allowed one waiting
+caller to lose 32 consecutive chances to open a stream.
 
 ## Reproduce
 

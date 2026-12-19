@@ -59,7 +59,7 @@ streams. All six orders run once per case. There are three warmups,
 two seconds of offers per client, a drain and separate CPUs for each
 endpoint. Client CPU includes warmup and shutdown.
 
-[Raw metrics](peer/reports.jsonl.gz) · [Per run](peer/calls.csv) · [First rejection](trace/cases.md) · [Separate ordered-wakeup experiment](ordered/)
+[Raw metrics](peer/reports.jsonl.gz) · [Per run](peer/calls.csv) · [First rejection](trace/cases.md) · [Ordered wakeups](ordered/) · [Wider wakeups](probes/)
 
 With the 10 ms pause the candidate stayed within 1% of the previous
 client by paired median RPC/s. Without the pause it fell to 0.930×
@@ -142,8 +142,10 @@ and call p99 up 3.8%. Replacing the client against Tonic cost 6.4%.
 Replacing the server with a fixed Tonic client cost 9.4%. Both
 native pairs beat the Tonic pair in all eight longer blocks. Keep the
 short and long comparisons separate. They change both run length and
-warmup and share the same host. Repeat on independent hardware and
-compare one and two client workers before attributing these losses.
+warmup and share the same host. The [worker comparison](workers/)
+changed one client setting at a time and repeated the same binary.
+The previous losses varied. Repeat on independent hardware before
+attributing them to a revision.
 
 ## Verification
 
@@ -153,7 +155,8 @@ cover 9561e101. The 27 default binaries passed 1,545 tests and ignored
 two standalone campaigns. All 1,181 all-feature library tests and 93
 targeted Miri checks passed. Interop passed 155 cases. The 34
 unsupported cases comprise 32 compression combinations and two
-Tonic-client cancellations after the first reply. Both retry clients
+Tonic-client cancellations after the first reply. The [newer Tonic
+harness](../tonic-cancel/) covers both cancellation cases. Both retry clients
 made seven calls in nine attempts against the Go peer, covering ordered
 replay, pushback, throttling, recovery and overflow.
 

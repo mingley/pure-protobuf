@@ -1,0 +1,101 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 9f240977..54477046 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -299,9 +299,16 @@ macro_rules! varint_codec {
+                 // Keep short runs inlinable by handling large fields separately.
+                 let mut i = 0;
+                 if buf.len() >= 16 {
+-                    $(if buf.len() >= 32 + 7 && out.is_empty() && out.capacity() > 8 {
+-                        i = $mixed(buf, out);
+-                    })?
++                    $(
++                        // A cached run of one-byte values has at least one slot
++                        // per byte. Avoid the mixed-width probe on such runs.
++                        if buf.len() >= 32 + 7
++                            && out.is_empty()
++                            && (9..buf.len()).contains(&out.capacity())
++                        {
++                            i = $mixed(buf, out);
++                        }
++                    )?
+                     i = bulk_decode_varints(buf, i, out, |$raw| $from)?;
+                 }
+                 $(else if buf.len() >= 8 {
+diff --git a/src/wire.rs b/src/wire.rs
+index 56908d26..1c1cb096 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -570,6 +570,16 @@ fn extend_run<const WIDTH: usize, T>(
+     out: &mut Vec<T>,
+     conv: &impl Fn(u64) -> T,
+ ) -> usize {
++    // Combine narrow windows that fit in the remaining capacity.
++    // If even one window needs more room, append it alone so that
++    // the next allocation still grows the vector one window at a time.
++    let bytes = if WIDTH <= 2 {
++        let spare = out.capacity() - out.len();
++        let limit = spare.saturating_mul(WIDTH).clamp(16, bytes.len());
++        &bytes[..limit]
++    } else {
++        bytes
++    };
+     let stride = 16 / WIDTH * WIDTH;
+     let used = u16::MAX >> (16 - stride);
+     let mut len = stride;
+@@ -682,17 +692,11 @@ where
+         let chunk = buf[i..].first_chunk::<16>().unwrap();
+         let mask = cont_mask16(chunk);
+         if mask == 0 {
+-            out.extend(chunk.iter().map(|b| conv(u64::from(*b))));
+-            i += 16;
++            i += extend_run::<1, _>(&buf[i..], mask, out, &conv);
+             continue;
+         }
+         if mask == VARINT_PAIRS_MASK16 {
+-            out.extend(
+-                chunk
+-                    .chunks_exact(2)
+-                    .map(|p| conv(u64::from(p[0] & 0x7f) | (u64::from(p[1]) << 7))),
+-            );
+-            i += 16;
++            i += extend_run::<2, _>(&buf[i..], mask, out, &conv);
+             continue;
+         }
+         // A nine- or ten-byte value fills more than half the window.
+@@ -2325,6 +2329,35 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn narrow_runs_keep_caller_growth_and_stop_on_width_changes() {
++        // Use a distinct prefix and payload bits in every block. The
++        // malformed tail must leave all prior values intact.
++        let mut input = Vec::new();
++        for value in 0..256 {
++            encode_varint(&mut input, value);
++        }
++        input.extend([0xff; 16]);
++        for spare in [0, 7, 8, 15, 16, 31, 32, 63, 64, 127, 128, 196, 255, 256] {
++            let mut actual = Vec::with_capacity(1 + spare);
++            let mut expected = Vec::<i64>::with_capacity(1 + spare);
++            actual.push(-1);
++            expected.push(-1);
++            // Model the previous 16-byte appends, first 16 one-byte
++            // values at a time, then eight two-byte values at a time.
++            for first in (0..128).step_by(16) {
++                expected.extend(first..first + 16);
++            }
++            for first in (128..256).step_by(8) {
++                expected.extend(first..first + 8);
++            }
++            assert!(bulk_decode_varints(&input, 0, &mut actual, |v| v as i64).is_err());
++            assert_eq!(actual, expected);
++            assert_eq!(actual.capacity(), expected.capacity());
++        }
++        check_one_varint_input(&input);
++    }
++
+     #[test]
+     fn mixed_u32_windows_stop_at_the_last_terminator() {
+         for width in [32, 64] {

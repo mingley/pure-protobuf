@@ -281,7 +281,34 @@ Tonic. None of the 54 scheduled runs qualified for a latency comparison.
 
 [All cases, CPU and paired wins](../evidence/scheduling-20261219/readers/peer/cases.md) · [Method, overload and replay](../evidence/scheduling-20261219/readers/) · [Admission order](../evidence/scheduling-20261219/readers/overtakes/)
 
+A separate [disabled patch](../evidence/scheduling-20261219/readers/probes/)
+woke progressively more waiting requests. At 1,024 in flight it cut
+first-reply p99 from 172.471 to 50.983 ms in its own comparison,
+with Tonic at 56.107 ms. It lost on median latency and throughput
+against the default. Throughput fell 23.7% without the pause. The
+same waiting request could still lose 32 stream openings in a row.
+
 ### Client workers
+
+With a [fixed Tonic server](../evidence/scheduling-20261219/readers/workers/)
+and eight 1 KiB uploads per call, one client worker improved both
+clients over two. Each row compares the same build on the same two
+CPUs over 16 blocks. The server always ran two workers. Rates are
+paired medians. CPU and p99 are medians in µs per call.
+
+| Client | One / two RPC rate | Wins | CPU one | CPU two | p99 one | p99 two |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 9561e101 with Prost | 1.226× | 14/16 | 15.11 | 35.02 | 369.4 | 442.9 |
+| Tonic with Prost | 1.257× | 16/16 | 25.02 | 51.80 | 440.8 | 584.9 |
+| 9561e101 with pbrs | 1.210× | 15/16 | 14.88 | 34.26 | 380.9 | 457.1 |
+| Tonic with Prost in the pbrs blocks | 1.275× | 16/16 | 25.94 | 50.58 | 498.3 | 639.7 |
+
+The [full comparison](../evidence/scheduling-20261219/readers/workers/cases.md)
+includes eb064ec5 and a second run of the same 9561e101 binary. At
+two workers, 9561e101 reached 0.998× eb064ec5 with Prost and 1.015×
+with pbrs. Identical builds differed by a median 17.1% and 11.1%.
+The previous fixed-server losses did not repeat consistently. The
+endpoint tables continue to use equal worker counts.
 
 With a [fixed 94a5e8b8 server](../evidence/upload-20261219/cpu),
 the 41c2c2a1 client lost 10.0% on unary in a separate 12-block
