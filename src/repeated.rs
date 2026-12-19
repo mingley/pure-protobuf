@@ -259,6 +259,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
         self.len() == 0
     }
 
+    #[inline]
     pub fn get(self, index: usize) -> Option<crate::proxied::View<'msg, T>>
     where
         T: crate::proxied::Proxied + 'static,
