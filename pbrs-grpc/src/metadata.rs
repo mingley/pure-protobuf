@@ -278,7 +278,9 @@ impl Metadata {
         }
         let name = header_name(key)?;
         let value = ascii_header_value(value.as_ref())?;
-        self.headers_mut().append(name, value);
+        self.headers_mut()
+            .try_append(name, value)
+            .map_err(too_many_headers)?;
         Ok(())
     }
 
@@ -302,7 +304,11 @@ impl Metadata {
         }
         let name = header_name(key)?;
         let value = ascii_header_value(value.as_ref())?;
-        drop(self.headers_mut().insert(name, value));
+        drop(
+            self.headers_mut()
+                .try_insert(name, value)
+                .map_err(too_many_headers)?,
+        );
         Ok(())
     }
 
@@ -330,7 +336,9 @@ impl Metadata {
         let encoded = STANDARD_NO_PAD.encode(value.as_ref());
         let value = HeaderValue::try_from(encoded)
             .map_err(|e| Status::internal(format!("base64 metadata: {e}")))?;
-        self.headers_mut().append(name, value);
+        self.headers_mut()
+            .try_append(name, value)
+            .map_err(too_many_headers)?;
         Ok(())
     }
 
@@ -357,7 +365,11 @@ impl Metadata {
         let encoded = STANDARD_NO_PAD.encode(value.as_ref());
         let value = HeaderValue::try_from(encoded)
             .map_err(|e| Status::internal(format!("base64 metadata: {e}")))?;
-        drop(self.headers_mut().insert(name, value));
+        drop(
+            self.headers_mut()
+                .try_insert(name, value)
+                .map_err(too_many_headers)?,
+        );
         Ok(())
     }
 
@@ -687,6 +699,15 @@ impl Metadata {
         }
     }
 
+    /// HeaderMap reserves its hash table by distinct name. Repeated values
+    /// share one entry, and forwarded protocol fields are never copied.
+    pub(crate) fn outgoing_headers(&self, fixed: usize) -> Result<HeaderMap, Status> {
+        let keys = self.map.as_ref().map_or(0, |store| store.get().keys_len());
+        HeaderMap::try_with_capacity(fixed + keys)
+            .or_else(|_| HeaderMap::try_with_capacity(fixed + self.keys().count()))
+            .map_err(too_many_headers)
+    }
+
     pub(crate) fn write_to(&self, headers: &mut HeaderMap) -> Result<(), Status> {
         let Some(store) = &self.map else {
             return Ok(());
@@ -695,10 +716,16 @@ impl Metadata {
             if is_reserved(name.as_str()) {
                 continue;
             }
-            headers.append(name.clone(), value.clone());
+            headers
+                .try_append(name.clone(), value.clone())
+                .map_err(too_many_headers)?;
         }
         Ok(())
     }
+}
+
+fn too_many_headers(_: http::header::MaxSizeReached) -> Status {
+    Status::resource_exhausted("too many metadata fields")
 }
 
 fn header_name(key: &str) -> Result<HeaderName, Status> {

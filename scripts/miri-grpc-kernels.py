@@ -18,7 +18,7 @@ GROUPS = (
     "rpc_cancel::tests::",
     "lazy_ext::tests::",
     "request::tests::publishing_connect_info_does_not_clone_user_extensions",
-    "static_copy::tests::",
+    "wire::tests::standard_post_",
     "server::http_name::tests::",
     "grpc_prefix::tests::",
 )

@@ -279,10 +279,8 @@ impl BytesStr {
         BytesStr(Bytes::copy_from_slice(value.as_bytes()))
     }
 
-    /// Copy `value` once per thread, then share that allocation.
-    ///
-    /// A connection repeats the same `:path` and `:authority`. The first
-    /// request allocates; the rest clone the `Bytes` instead of copying.
+    /// Keep one short value per component across workers and one recent
+    /// alternative per worker. Long values live only as long as their frame.
     pub(crate) fn reused(slot: ReusedStr, value: &str) -> Self {
         if value.len() > 128 {
             return BytesStr::from(value);
@@ -292,7 +290,7 @@ impl BytesStr {
             ReusedStr::Authority => &reuse_cache::AUTH,
         };
         if let Some(text) = cached.get() {
-            if *text == value {
+            if text.as_ref() == value {
                 return BytesStr::from_static(text);
             }
         }
@@ -347,8 +345,8 @@ fn reused_miss(slot: ReusedStr, value: &str) -> BytesStr {
         ReusedStr::Authority => &reuse_cache::AUTH,
     };
     // Only the winning initializer allocates process-lifetime storage.
-    let text = first.get_or_init(|| Box::leak(value.to_owned().into_boxed_str()));
-    if *text == value {
+    let text = first.get_or_init(|| value.to_owned().into_boxed_str());
+    if text.as_ref() == value {
         return BytesStr::from_static(text);
     }
     thread_local! {
@@ -372,19 +370,9 @@ fn reused_miss(slot: ReusedStr, value: &str) -> BytesStr {
     })
 }
 
-/// Leaked `:path` text from the first repeated request, if one was saved.
-pub(crate) fn leaked_reused_path() -> Option<&'static str> {
-    reuse_cache::PATH.get().copied()
-}
-
-/// Leaked `:authority` text from the first repeated request, if one was saved.
-pub(crate) fn leaked_reused_authority() -> Option<&'static str> {
-    reuse_cache::AUTH.get().copied()
-}
-
 mod reuse_cache {
-    pub(super) static PATH: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-    pub(super) static AUTH: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    pub(super) static PATH: std::sync::OnceLock<Box<str>> = std::sync::OnceLock::new();
+    pub(super) static AUTH: std::sync::OnceLock<Box<str>> = std::sync::OnceLock::new();
 }
 
 #[cfg(test)]

@@ -611,9 +611,11 @@ where
         ))
     }
 
+    /// Check peer capacity and enqueue the original request under one lock.
+    #[inline(always)]
     pub fn poll_send_request(
         &mut self,
-        request: &mut Option<Request<()>>,
+        request: &mut client::PendingRequest<'_>,
         end_of_stream: bool,
         cx: &Context<'_>,
         waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
@@ -643,27 +645,33 @@ where
             me.counts.wait_send_capacity(cx, waiter);
             return Poll::Pending;
         }
-        let mut request = request
-            .take()
-            .expect("request future polled after completion");
-        std::mem::swap(request.extensions_mut(), &mut deferred_extensions);
-        let protocol = deferred_extensions.remove::<Protocol>();
-
-        // The peer is a type parameter. The client build drops this branch.
         if P::r#dyn().is_server() {
-            // Servers cannot open streams. PushPromise must first be reserved.
             return Poll::Ready(Err(UserError::UnexpectedFrameType.into()));
         }
-
-        // The id was checked before the request was taken. Bump it once.
+        let (headers, head) = match request {
+            client::PendingRequest::Standard(post) => {
+                debug_assert!(!end_of_stream);
+                (frame::Headers::standard_post(stream_id, *post), false)
+            }
+            client::PendingRequest::Explicit(request) => {
+                let mut request = request
+                    .take()
+                    .expect("request future polled after completion");
+                std::mem::swap(request.extensions_mut(), &mut deferred_extensions);
+                let protocol = deferred_extensions.remove::<Protocol>();
+                let head = *request.method() == Method::HEAD;
+                let headers = client::Peer::convert_send_message(
+                    stream_id,
+                    request,
+                    protocol,
+                    end_of_stream,
+                )?;
+                (headers, head)
+            }
+        };
         me.actions.send.commit_open_id(stream_id);
-        let head = *request.method() == Method::HEAD;
         let send_window = me.actions.send.init_window_sz();
         let recv_window = me.actions.recv.init_window_sz();
-
-        // Convert the message
-        let headers =
-            client::Peer::convert_send_message(stream_id, request, protocol, end_of_stream)?;
 
         let mut stream = me.store.insert_new(stream_id, send_window, recv_window);
         if head {
@@ -700,99 +708,6 @@ where
 
         // The response future and the send stream each own a handle. Building
         // both here avoids a second lock and slab lookup in `clone_to_opaque`.
-        me.refs += 2;
-        #[allow(
-            unsafe_code,
-            reason = "both new handles share the slot the insert just wrote"
-        )]
-        // SAFETY: slot was resolved from this live stream while its store mutex
-        // is held. No slab insertion or stream removal precedes this access.
-        unsafe {
-            (*slot).ref_inc();
-            (*slot).ref_inc();
-        }
-        let key = stream.key();
-
-        let is_full = me.counts.next_send_stream_will_reach_capacity();
-        let response = OpaqueStreamRef {
-            inner: self.inner.clone(),
-            key,
-        };
-        Poll::Ready(Ok((
-            StreamRef {
-                opaque: OpaqueStreamRef {
-                    inner: self.inner.clone(),
-                    key,
-                },
-                send_buffer: self.send_buffer.clone(),
-            },
-            response,
-            is_full,
-        )))
-    }
-
-    /// [`poll_send_request`] for a repeated stock POST.
-    ///
-    /// The caller already matched the saved pseudos. Taking a `Request<()>`
-    /// here copied 216 bytes out of the admission future and then dropped it.
-    /// The admission poll wraps this result immediately. Out of line, the
-    /// stream handles were copied into the return slot and back out.
-    #[inline(always)]
-    pub fn poll_send_stock(
-        &mut self,
-        _end_of_stream: bool,
-        cx: &Context<'_>,
-        waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
-    ) -> Poll<Result<(StreamRef<B>, OpaqueStreamRef, bool), crate::h2_backend::Error>> {
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
-        let mut send_buffer = self.send_buffer.inner.lock().unwrap();
-        let send_buffer = &mut *send_buffer;
-
-        me.actions.ensure_no_conn_error()?;
-        let stream_id = me.actions.send.ensure_next_stream_id()?;
-
-        if !me.counts.can_reserve_send_stream() {
-            me.counts.wait_send_capacity(cx, waiter);
-            return Poll::Pending;
-        }
-
-        // The peer is a type parameter. The client build drops this branch.
-        if P::r#dyn().is_server() {
-            return Poll::Ready(Err(UserError::UnexpectedFrameType.into()));
-        }
-
-        me.actions.send.commit_open_id(stream_id);
-        let Some(headers) = frame::Headers::cached_stock_post(stream_id) else {
-            return Poll::Ready(Err(UserError::MissingUriSchemeAndAuthority.into()));
-        };
-        // gRPC sends a body after the headers. END_STREAM would be a different frame.
-        debug_assert!(!_end_of_stream);
-        let send_window = me.actions.send.init_window_sz();
-        let recv_window = me.actions.recv.init_window_sz();
-
-        let mut stream = me.store.insert_new(stream_id, send_window, recv_window);
-        let slot = stream.stream_ptr();
-
-        let sent = me.actions.send.send_headers_boxed(
-            headers,
-            send_buffer,
-            &mut stream,
-            slot,
-            &mut me.counts,
-            &mut me.actions.task,
-        );
-
-        if let Err(err) = sent {
-            stream.unlink();
-            stream.remove();
-            return Poll::Ready(Err(err.into()));
-        }
-
-        debug_assert!(stream.is_pending_open);
-        debug_assert!(!stream.state.is_closed());
-
         me.refs += 2;
         #[allow(
             unsafe_code,

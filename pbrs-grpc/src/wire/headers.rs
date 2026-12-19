@@ -6,7 +6,6 @@ use crate::status::Status;
 use crate::transport::h2::RecvStream;
 use http::uri::{Authority, PathAndQuery, Scheme};
 use http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 pub(crate) const GRPC_STATUS: HeaderName = HeaderName::from_static("grpc-status");
@@ -38,9 +37,6 @@ pub(crate) const STATUS_OK: HeaderValue = HeaderValue::from_static("0");
 /// [`crate::Channel::user_agent`].
 pub(crate) const DEFAULT_UA: &str = concat!("pbrs-grpc/", env!("CARGO_PKG_VERSION"));
 pub(crate) const PBRS_GRPC_UA: HeaderValue = HeaderValue::from_static(DEFAULT_UA);
-// One address. A `const` HeaderValue is rebuilt per codegen unit, so the
-// channel's copy does not share bytes with the value `grpc_request` compares.
-pub(crate) static STOCK_UA: HeaderValue = HeaderValue::from_static(DEFAULT_UA);
 
 /// `"{prefix} pbrs-grpc/<version>"`, matching grpc-go `WithUserAgent`.
 pub(crate) fn user_agent_value(prefix: &str) -> Result<HeaderValue, Status> {
@@ -76,383 +72,98 @@ pub(crate) fn encoding_value(codec: CompressionAlgorithm) -> HeaderValue {
 #[cfg(feature = "grpc-web")]
 pub(crate) const HEADER_CAPACITY: usize = 10;
 
-/// One `:path` per process. Callers pass a `'static` method path, so a hit
-/// is two atomics and a copy of the static path. Parsing stays off this path.
-fn cached_static_path(path: &'static str) -> PathAndQuery {
-    use std::sync::atomic::Ordering;
-    let ptr = path.as_ptr();
-    if std::ptr::eq(static_path::PTR.load(Ordering::Acquire), ptr)
-        && static_path::LEN.load(Ordering::Relaxed) == path.len()
-    {
-        if let Some(parsed) = static_path::PARSED.get() {
-            return crate::static_copy::copy_static_path(parsed);
-        }
-    }
-    cached_static_path_miss(path)
+/// Inputs shared by the compact HTTP/2 POST and ordinary request builder.
+pub(crate) struct RequestHeaders<'a> {
+    pub(crate) scheme: &'a Scheme,
+    pub(crate) authority: &'a Authority,
+    pub(crate) path: &'static str,
+    pub(crate) metadata: &'a Metadata,
+    pub(crate) timeout: Option<Duration>,
+    pub(crate) send_codec: Option<CompressionAlgorithm>,
+    pub(crate) accept_gzip: bool,
+    pub(crate) user_agent: &'a HeaderValue,
+    pub(crate) previous_attempts: u32,
 }
 
-#[cold]
-#[inline(never)]
-fn cached_static_path_miss(path: &'static str) -> PathAndQuery {
-    use std::cell::RefCell;
-    use std::sync::atomic::Ordering;
-    thread_local! {
-        static LAST: RefCell<Option<(&'static str, PathAndQuery)>> = const { RefCell::new(None) };
-    }
-    LAST.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        if let Some((prev, parsed)) = slot.as_ref() {
-            if std::ptr::eq(*prev, path) {
-                return parsed.clone();
-            }
+/// A call using the four default gRPC headers. The target travels with the
+/// admission future. The encoder can regenerate the four fields independently.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StandardPost<'a> {
+    pub(crate) https: bool,
+    pub(crate) authority: &'a str,
+    pub(crate) path: &'static str,
+}
+
+impl<'a> RequestHeaders<'a> {
+    fn checked_path(&self) -> Result<PathAndQuery, Status> {
+        let path = PathAndQuery::from_maybe_shared(bytes::Bytes::from_static(self.path.as_bytes()))
+            .map_err(|err| Status::invalid_argument(err.to_string()))?;
+        if path.as_str() != self.path {
+            return Err(Status::invalid_argument("invalid gRPC request path"));
         }
-        let parsed = PathAndQuery::from_static(path);
-        *slot = Some((path, parsed.clone()));
-        if static_path::PTR.load(Ordering::Relaxed).is_null()
-            && static_path::PARSED.set(parsed.clone()).is_ok()
+        Ok(path)
+    }
+
+    pub(crate) fn standard(&self) -> Result<Option<StandardPost<'a>>, Status> {
+        if self.previous_attempts != 0
+            || self.timeout.is_some()
+            || !self.metadata.is_empty()
+            || self.send_codec.is_some()
+            || !self.accept_gzip
+            || self.user_agent.is_sensitive()
+            || *self.user_agent != PBRS_GRPC_UA
+            || (*self.scheme != Scheme::HTTPS && *self.scheme != Scheme::HTTP)
         {
-            static_path::LEN.store(path.len(), Ordering::Relaxed);
-            static_path::PTR.store(path.as_ptr() as *mut u8, Ordering::Release);
+            return Ok(None);
         }
-        parsed
-    })
-}
-
-mod static_path {
-    use std::sync::atomic::{AtomicPtr, AtomicUsize};
-
-    pub(super) static PTR: AtomicPtr<u8> = AtomicPtr::new(std::ptr::null_mut());
-    pub(super) static LEN: AtomicUsize = AtomicUsize::new(0);
-    pub(super) static PARSED: std::sync::OnceLock<super::PathAndQuery> = std::sync::OnceLock::new();
-}
-
-/// One `:authority` per process. The channel keeps its own `Authority`; a hit
-/// copies the leaked static one instead of cloning the `Bytes`.
-fn cached_authority(authority: &Authority) -> Authority {
-    use std::sync::atomic::Ordering;
-    let text = authority.as_str();
-    if std::ptr::eq(static_authority::PTR.load(Ordering::Acquire), text.as_ptr())
-        && static_authority::LEN.load(Ordering::Relaxed) == text.len()
-    {
-        if let Some(entry) = static_authority::ENTRY.get() {
-            return crate::static_copy::copy_static_authority(&entry.parsed);
-        }
+        self.checked_path()?;
+        Ok(Some(StandardPost {
+            https: *self.scheme == Scheme::HTTPS,
+            authority: self.authority.as_str(),
+            path: self.path,
+        }))
     }
-    cached_authority_miss(authority)
-}
 
-#[cold]
-#[inline(never)]
-fn cached_authority_miss(authority: &Authority) -> Authority {
-    use std::sync::atomic::Ordering;
-    let entry = static_authority::ENTRY.get_or_init(|| {
-        let leaked: &'static str = Box::leak(authority.as_str().to_owned().into_boxed_str());
-        static_authority::Entry {
-            original: authority.clone(),
-            parsed: Authority::from_static(leaked),
-        }
-    });
-    let original = entry.original.as_str();
-    static_authority::LEN.store(original.len(), Ordering::Relaxed);
-    static_authority::PTR.store(original.as_ptr() as *mut u8, Ordering::Release);
-    if std::ptr::eq(original.as_ptr(), authority.as_str().as_ptr())
-        && original.len() == authority.as_str().len()
-    {
-        crate::static_copy::copy_static_authority(&entry.parsed)
-    } else {
-        authority.clone()
-    }
-}
+    pub(crate) fn into_request(self) -> Result<Request<()>, Status> {
+        let uri = http::Uri::builder()
+            .scheme(self.scheme.clone())
+            .authority(self.authority.clone())
+            .path_and_query(self.checked_path()?)
+            .build()
+            .map_err(|err| Status::invalid_argument(err.to_string()))?;
+        let mut req = Request::new(());
+        *req.method_mut() = http::Method::POST;
+        *req.uri_mut() = uri;
 
-mod static_authority {
-    use std::sync::atomic::{AtomicPtr, AtomicUsize};
-
-    pub(super) static PTR: AtomicPtr<u8> = AtomicPtr::new(std::ptr::null_mut());
-    pub(super) static LEN: AtomicUsize = AtomicUsize::new(0);
-    pub(super) struct Entry {
-        // Retain the allocation used as the pointer key after channel drop.
-        pub(super) original: super::Authority,
-        pub(super) parsed: super::Authority,
-    }
-    pub(super) static ENTRY: std::sync::OnceLock<Entry> = std::sync::OnceLock::new();
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "gRPC request headers: routing, timeout, gzip offer, identity"
-)]
-#[inline(never)]
-pub(crate) fn grpc_request(
-    authority: &Authority,
-    path: &'static str,
-    md: &Metadata,
-    timeout: Option<Duration>,
-    send_codec: Option<CompressionAlgorithm>,
-    accept_gzip: bool,
-    user_agent: &HeaderValue,
-    https: bool,
-) -> Result<Request<()>, Status> {
-    let stock = is_stock_request(md, timeout, send_codec, accept_gzip, user_agent);
-    if stock
-        && crate::h2_backend::header_pool::is_parked(crate::h2_backend::header_pool::Slot::Request)
-    {
-        if let Some(req) = cached_stock_post(https, path, authority) {
-            crate::h2_backend::header_pool::set_pending_stock(
-                crate::h2_backend::header_pool::STOCK_REQUEST,
-            );
-            return Ok(req);
-        }
-    }
-    grpc_request_miss(
-        authority,
-        path,
-        md,
-        timeout,
-        send_codec,
-        accept_gzip,
-        user_agent,
-        https,
-        stock,
-    )
-}
-
-/// Custom logical schemes and policy replays require an uncached request.
-#[cold]
-#[inline(never)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "cold custom-origin headers mirror ordinary request wire options"
-)]
-pub(crate) fn grpc_request_uncached(
-    authority: &Authority,
-    path: &'static str,
-    md: &Metadata,
-    timeout: Option<Duration>,
-    send_codec: Option<CompressionAlgorithm>,
-    accept_gzip: bool,
-    user_agent: &HeaderValue,
-    scheme: &Scheme,
-    previous_attempts: u32,
-) -> Result<Request<()>, Status> {
-    let https = *scheme == Scheme::HTTPS;
-    let mut request = grpc_request_miss(
-        authority,
-        path,
-        md,
-        timeout,
-        send_codec,
-        accept_gzip,
-        user_agent,
-        https,
-        false,
-    )?;
-    if !https && *scheme != Scheme::HTTP {
-        let mut parts = std::mem::take(request.uri_mut()).into_parts();
-        parts.scheme = Some(scheme.clone());
-        *request.uri_mut() = http::Uri::from_parts(parts)
-            .map_err(|error| Status::invalid_argument(error.to_string()))?;
-    }
-    if previous_attempts != 0 {
-        request.headers_mut().insert(
-            "grpc-previous-rpc-attempts",
-            HeaderValue::from(previous_attempts),
-        );
-    }
-    Ok(request)
-}
-
-fn is_stock_request(
-    md: &Metadata,
-    timeout: Option<Duration>,
-    send_codec: Option<CompressionAlgorithm>,
-    accept_gzip: bool,
-    user_agent: &HeaderValue,
-) -> bool {
-    md.is_empty()
-        && timeout.is_none()
-        && send_codec.is_none()
-        && accept_gzip
-        && (std::ptr::eq(user_agent.as_bytes(), STOCK_UA.as_bytes()) || user_agent == STOCK_UA)
-}
-
-/// A repeated stock POST whose pseudos are already saved.
-///
-/// Returns `true` without copying the 216-byte request. The frame is built
-/// from the saved pseudos, so this does not mark the header pool. A deadline
-/// still needs that request so a relative timeout can be written into it.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "check the complete outgoing request against the stock-header template"
-)]
-pub(crate) fn begin_stock_request(
-    authority: &Authority,
-    path: &'static str,
-    md: &Metadata,
-    timeout: Option<Duration>,
-    send_codec: Option<CompressionAlgorithm>,
-    accept_gzip: bool,
-    user_agent: &HeaderValue,
-    https: bool,
-) -> bool {
-    if !is_stock_request(md, timeout, send_codec, accept_gzip, user_agent) {
-        return false;
-    }
-    let auth = authority.as_str();
-    // The pointer hit already passed the parked-map check. The stock frame
-    // is built from the saved pseudos and does not read that map.
-    if crate::h2_backend::header_pool::stock_caller_hit(https, path, auth) {
-        return true;
-    }
-    crate::h2_backend::header_pool::stock_post_cached(https, path, auth)
-}
-
-/// First request, or one that is not the cached stock POST.
-#[cold]
-#[inline(never)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "cold request construction mirrors grpc_request's wire options"
-)]
-fn grpc_request_miss(
-    authority: &Authority,
-    path: &'static str,
-    md: &Metadata,
-    timeout: Option<Duration>,
-    send_codec: Option<CompressionAlgorithm>,
-    accept_gzip: bool,
-    user_agent: &HeaderValue,
-    https: bool,
-    stock: bool,
-) -> Result<Request<()>, Status> {
-    let mut parts = http::uri::Parts::default();
-    parts.scheme = Some(if https { Scheme::HTTPS } else { Scheme::HTTP });
-    parts.authority = Some(cached_authority(authority));
-    parts.path_and_query = Some(cached_static_path(path));
-    let uri = match http::Uri::from_parts(parts) {
-        Ok(uri) => uri,
-        Err(e) => {
-            crate::h2_backend::header_pool::clear_pending_stock();
-            return Err(Status::internal(e.to_string()));
-        }
-    };
-    let mut req = Request::new(());
-    *req.method_mut() = http::Method::POST;
-    // `Request::new` installs `Uri::default()` (`/` plus empty scheme and
-    // authority, all static). Forgetting it skips that drop; nothing is freed.
-    let _empty_uri = std::mem::ManuallyDrop::new(std::mem::replace(req.uri_mut(), uri));
-    // The benchmark and the default client repeat the same four headers.
-    // Cloning that block skips four hashed inserts. That path only sets the
-    // stock flag; clearing it first would write the thread slot twice.
-    if stock {
-        // Cache the empty template, then give this request its own fields.
-        // Admission can suspend after the thread-local stock hint was cleared.
-        remember_stock_post(&req, https, path, authority);
-        crate::h2_backend::header_pool::replace_map(
-            req.headers_mut(),
-            crate::h2_backend::header_pool::take(
-                crate::h2_backend::header_pool::Slot::Request,
-                || standard_request_headers().clone(),
-            ),
-        );
-        crate::h2_backend::header_pool::set_pending_stock(
-            crate::h2_backend::header_pool::STOCK_REQUEST,
-        );
-        return Ok(req);
-    }
-    crate::h2_backend::header_pool::clear_pending_stock();
-    // Exact sizing: the fixed headers plus user metadata. A minimal table
-    // for the common no-metadata call, and never a rehash past it.
-    let capacity =
-        4 + md.len() + usize::from(send_codec.is_some()) + usize::from(timeout.is_some());
-    crate::h2_backend::header_pool::replace_map(
-        req.headers_mut(),
-        HeaderMap::with_capacity(capacity),
-    );
-    let headers = req.headers_mut();
-    headers.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
-    headers.insert(http::header::TE, TRAILERS);
-    headers.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(accept_gzip));
-    if let Some(codec) = send_codec {
-        headers.insert(GRPC_ENCODING, encoding_value(codec));
-    }
-    if let Some(d) = timeout {
-        headers.insert(GRPC_TIMEOUT, crate::timeout::timeout_header(d)?);
-    }
-    md.write_to(headers)?;
-    // After user metadata so a `user-agent` smuggled in metadata cannot win.
-    headers.insert(USER_AGENT, user_agent.clone());
-    Ok(req)
-}
-
-struct StockPost {
-    https: bool,
-    path: usize,
-    path_len: usize,
-    auth: usize,
-    auth_len: usize,
-    req: &'static http::Request<()>,
-}
-
-fn cached_stock_post(
-    https: bool,
-    path: &'static str,
-    authority: &Authority,
-) -> Option<http::Request<()>> {
-    let slot = STOCK_POST.get()?;
-    let auth = authority.as_str();
-    if slot.https == https
-        && slot.path == path.as_ptr() as usize
-        && slot.path_len == path.len()
-        && slot.auth == auth.as_ptr() as usize
-        && slot.auth_len == auth.len()
-    {
-        let mut request = crate::static_copy::clone_http_request(slot.req);
-        crate::h2_backend::header_pool::replace_map(
-            request.headers_mut(),
-            crate::h2_backend::header_pool::take(
-                crate::h2_backend::header_pool::Slot::Request,
-                || standard_request_headers().clone(),
-            ),
-        );
-        Some(request)
-    } else {
-        None
-    }
-}
-
-fn remember_stock_post(
-    req: &http::Request<()>,
-    https: bool,
-    path: &'static str,
-    authority: &Authority,
-) {
-    STOCK_POST.get_or_init(|| {
-        let auth = authority.as_str();
-        let owned = Box::leak(Box::new(crate::static_copy::clone_http_request(req)));
-        StockPost {
-            https,
-            path: path.as_ptr() as usize,
-            path_len: path.len(),
-            auth: auth.as_ptr() as usize,
-            auth_len: auth.len(),
-            req: owned,
-        }
-    });
-}
-
-static STOCK_POST: std::sync::OnceLock<StockPost> = std::sync::OnceLock::new();
-
-/// `content-type`, `te`, `grpc-accept-encoding`, and the default user-agent.
-fn standard_request_headers() -> &'static HeaderMap {
-    static HEADERS: OnceLock<HeaderMap> = OnceLock::new();
-    HEADERS.get_or_init(|| {
-        let mut headers = HeaderMap::with_capacity(4);
+        let fixed = 4
+            + usize::from(self.send_codec.is_some())
+            + usize::from(self.timeout.is_some())
+            + usize::from(self.previous_attempts != 0);
+        let mut headers = self.metadata.outgoing_headers(fixed)?;
         headers.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
         headers.insert(http::header::TE, TRAILERS);
-        headers.insert(GRPC_ACCEPT_ENCODING, IDENTITY_GZIP_DEFLATE);
-        headers.insert(USER_AGENT, PBRS_GRPC_UA.clone());
-        headers
-    })
+        headers.insert(
+            GRPC_ACCEPT_ENCODING,
+            accept_encoding_value(self.accept_gzip),
+        );
+        if let Some(codec) = self.send_codec {
+            headers.insert(GRPC_ENCODING, encoding_value(codec));
+        }
+        if let Some(d) = self.timeout {
+            headers.insert(GRPC_TIMEOUT, crate::timeout::timeout_header(d)?);
+        }
+        self.metadata.write_to(&mut headers)?;
+        // Channel and retry policy take precedence over user metadata.
+        headers.insert(USER_AGENT, self.user_agent.clone());
+        if self.previous_attempts != 0 {
+            headers.insert(
+                "grpc-previous-rpc-attempts",
+                HeaderValue::from(self.previous_attempts),
+            );
+        }
+        *req.headers_mut() = headers;
+        Ok(req)
+    }
 }
 
 /// Content-coding token in `grpc-encoding`: trim whitespace and a trailing

@@ -136,25 +136,9 @@ const ALL: u8 = END_STREAM | END_HEADERS | PADDED | PRIORITY;
 
 // ===== impl Headers =====
 
-fn bare_ok_trailer(fields: &HeaderMap) -> bool {
-    if fields.len() != 1 {
-        return false;
-    }
-    let Some((name, value)) = fields.iter().next() else {
-        return false;
-    };
-    let bytes = value.as_bytes();
-    name == GRPC_STATUS_NAME && bytes.len() == 1 && bytes[0] == b'0'
-}
-
-/// Stock trailers, including the empty block left when the map stays parked.
 fn trailer_stock(fields: &HeaderMap) -> StandardMap {
-    if bare_ok_trailer(fields)
-        || (fields.is_empty()
-            && crate::h2_backend::header_pool::is_parked(
-                crate::h2_backend::header_pool::Slot::Trailers,
-            ))
-    {
+    use crate::h2_backend::header_pool::{OkTrailer, ok_trailer_kind};
+    if ok_trailer_kind(fields) == Some(OkTrailer::StatusOnly) {
         StandardMap::Trailers
     } else {
         StandardMap::None
@@ -435,117 +419,6 @@ fn box_post_request(
     }
 }
 
-struct PostKey {
-    https: bool,
-    path: usize,
-    path_len: usize,
-    auth: usize,
-    auth_len: usize,
-}
-
-struct StockPseudos {
-    // Own the URI storage addressed by key, even after the original is dropped.
-    _uri: http::Uri,
-    key: PostKey,
-    scheme: BytesStr,
-    authority: BytesStr,
-    path: BytesStr,
-}
-
-fn stock_post_key(uri: &http::Uri) -> Option<PostKey> {
-    let path = uri.path();
-    let auth = uri.authority()?.as_str();
-    // The cache key contains only the path, not the query string.
-    if uri.query().is_some() || path.is_empty() || auth.is_empty() {
-        return None;
-    }
-    let https = match uri.scheme_str() {
-        Some("https") => true,
-        Some("http") => false,
-        _ => return None,
-    };
-    Some(PostKey {
-        https,
-        path: path.as_ptr() as usize,
-        path_len: path.len(),
-        auth: auth.as_ptr() as usize,
-        auth_len: auth.len(),
-    })
-}
-
-#[allow(
-    unsafe_code,
-    reason = "copy static pseudo-header strings that do not own a heap buffer"
-)]
-fn copy_stock_pseudos(key: &PostKey) -> Option<(BytesStr, BytesStr, BytesStr)> {
-    let slot = STOCK_PSEUDOS.get()?;
-    if slot.key.https != key.https
-        || slot.key.path != key.path
-        || slot.key.path_len != key.path_len
-        || slot.key.auth != key.auth
-        || slot.key.auth_len != key.auth_len
-    {
-        return None;
-    }
-    // SAFETY: each string was built with `BytesStr::from_static`. Drop of a
-    // copy does not free those bytes.
-    unsafe {
-        Some((
-            std::ptr::read(&slot.scheme),
-            std::ptr::read(&slot.authority),
-            std::ptr::read(&slot.path),
-        ))
-    }
-}
-
-fn remember_stock_pseudos(key: &PostKey, uri: &http::Uri) {
-    if STOCK_PSEUDOS.get().is_some() {
-        return;
-    }
-    let Some(path) = crate::h2_backend::hpack::header::leaked_reused_path() else {
-        return;
-    };
-    let Some(auth) = crate::h2_backend::hpack::header::leaked_reused_authority() else {
-        return;
-    };
-    if path != uri.path() || uri.authority().map(|value| value.as_str()) != Some(auth) {
-        return;
-    }
-    let scheme = if key.https {
-        BytesStr::from_static("https")
-    } else {
-        BytesStr::from_static("http")
-    };
-    let _ = STOCK_PSEUDOS.set(StockPseudos {
-        _uri: uri.clone(),
-        key: PostKey {
-            https: key.https,
-            path: key.path,
-            path_len: key.path_len,
-            auth: key.auth,
-            auth_len: key.auth_len,
-        },
-        scheme,
-        authority: BytesStr::from_static(auth),
-        path: BytesStr::from_static(path),
-    });
-}
-
-static STOCK_PSEUDOS: std::sync::OnceLock<StockPseudos> = std::sync::OnceLock::new();
-
-#[derive(Clone, Copy)]
-struct StockCallerHit {
-    https: bool,
-    path: usize,
-    path_len: usize,
-    auth: usize,
-    auth_len: usize,
-}
-
-thread_local! {
-    static STOCK_CALLER: std::cell::Cell<Option<StockCallerHit>> = const { std::cell::Cell::new(None) };
-}
-
 /// A trailer block, initialized in the heap allocation.
 ///
 /// The pseudo-header set is empty. Writing those `None`s in place avoids
@@ -653,204 +526,34 @@ impl Headers {
         }
     }
 
-    /// POST request with no `:protocol`, written straight into the returned frame.
-    ///
-    /// `Pseudo::request_post` returned a 160-byte value that the client then
-    /// moved into `Headers::new` and again into the `Result`. Building the
-    /// frame here lets those fields land in the caller's return slot.
-    ///
-    /// The caller has already rejected HTTP/2 when both scheme and authority
-    /// are missing. A relative HTTP/1 URI still gets scheme `http`.
-    #[inline(always)]
-    pub(crate) fn post_request(
+    /// Build the frame directly from this admission's target. The default
+    /// fields can be materialized by any encoder, including a cold one.
+    pub(crate) fn standard_post(
         stream_id: StreamId,
-        uri: Uri,
-        fields: HeaderMap,
-        end_of_stream: bool,
-        stock_request: bool,
-    ) -> Self {
-        let has_authority = uri.authority().is_some();
-        let path = if let Some(v) = uri.path_and_query() {
-            let raw = v.as_str();
-            if raw.is_empty() {
-                Pseudo::post_empty_path()
-            } else {
-                BytesStr::reused(crate::h2_backend::hpack::header::ReusedStr::Path, raw)
-            }
-        } else {
-            Pseudo::post_empty_path()
-        };
-        let scheme = match uri.scheme() {
-            Some(scheme) if *scheme == uri::Scheme::HTTP => Some(BytesStr::from_static("http")),
-            Some(scheme) => Some(Pseudo::post_scheme(scheme.clone())),
-            None if !has_authority => Some(BytesStr::from_static("http")),
-            None => None,
-        };
-        let authority = if has_authority {
-            uri.authority().map(|authority| {
-                BytesStr::reused(
-                    crate::h2_backend::hpack::header::ReusedStr::Authority,
-                    authority.as_str(),
-                )
-            })
-        } else {
-            None
-        };
-        let mut flags = HeadersFlag::default();
-        if end_of_stream {
-            flags.set_end_stream();
-        }
-        Headers {
+        post: crate::wire::headers::StandardPost<'_>,
+    ) -> Box<Self> {
+        use crate::h2_backend::hpack::header::ReusedStr;
+        box_post_request(
             stream_id,
-            stream_dep: None,
-            header_block: HeaderBlock {
-                field_size: 0,
-                fields,
-                is_over_size: false,
-                has_content_length: false,
-                stock: if stock_request {
-                    StandardMap::Request
-                } else {
-                    StandardMap::None
-                },
-                stock_facts: None,
-                cached_post: None,
-                pristine: false,
-                pseudo: Pseudo {
-                    method: Some(Method::POST),
-                    scheme,
-                    authority,
-                    path: Some(path),
-                    protocol: None,
-                    status: None,
-                },
-            },
-            flags,
-        }
+            HeadersFlag::default(),
+            Some(BytesStr::from_static(if post.https {
+                "https"
+            } else {
+                "http"
+            })),
+            Some(BytesStr::reused(ReusedStr::Authority, post.authority)),
+            BytesStr::from_static(post.path),
+            HeaderMap::new(),
+            StandardMap::Request,
+        )
     }
 
-    /// [`post_request`](Self::post_request) already in the queue box.
-    ///
-    /// `send_headers` boxes the returned frame and copies all 288 bytes.
-    /// The fields are stored into the allocation instead.
     pub(crate) fn post_request_boxed(
         stream_id: StreamId,
         uri: Uri,
         fields: HeaderMap,
         end_of_stream: bool,
-        stock_request: bool,
     ) -> Box<Self> {
-        // The first admission owns all four stock fields so it can wait for
-        // capacity. Keep those fields on its frame while caching the URI
-        // pseudo-headers for subsequent matching requests.
-        if stock_request && !end_of_stream {
-            if let Some(key) = stock_post_key(&uri) {
-                if let Some((scheme, authority, path)) = copy_stock_pseudos(&key) {
-                    return box_post_request(
-                        stream_id,
-                        HeadersFlag::default(),
-                        Some(scheme),
-                        Some(authority),
-                        path,
-                        fields,
-                        StandardMap::Request,
-                    );
-                }
-                return Self::post_request_boxed_miss(
-                    stream_id,
-                    uri,
-                    fields,
-                    end_of_stream,
-                    stock_request,
-                    Some(key),
-                );
-            }
-        }
-        Self::post_request_boxed_miss(stream_id, uri, fields, end_of_stream, stock_request, None)
-    }
-
-    /// A repeated stock POST. The pseudos were saved with the first request,
-    /// so this does not rebuild them from a copied `http::Request`.
-    pub(crate) fn cached_stock_post(stream_id: StreamId) -> Option<Box<Self>> {
-        let slot = STOCK_PSEUDOS.get()?;
-        let (scheme, authority, path) = copy_stock_pseudos(&slot.key)?;
-        Some(box_post_request(
-            stream_id,
-            HeadersFlag::default(),
-            Some(scheme),
-            Some(authority),
-            path,
-            HeaderMap::new(),
-            StandardMap::Request,
-        ))
-    }
-
-    /// A matching caller must still have the same text if its address was reused.
-    pub(crate) fn stock_caller_hit(https: bool, path: &str, authority: &str) -> bool {
-        let path_ptr = path.as_ptr() as usize;
-        let auth_ptr = authority.as_ptr() as usize;
-        let path_len = path.len();
-        let auth_len = authority.len();
-        STOCK_CALLER.with(|cell| {
-            cell.get().is_some_and(|hit| {
-                hit.https == https
-                    && hit.path == path_ptr
-                    && hit.path_len == path_len
-                    && hit.auth == auth_ptr
-                    && hit.auth_len == auth_len
-                    && STOCK_PSEUDOS.get().is_some_and(|slot| {
-                        slot.path.as_str() == path && slot.authority.as_str() == authority
-                    })
-            })
-        })
-    }
-
-    /// `true` when `cached_stock_post` can build this authority and path.
-    pub(crate) fn stock_post_cached(https: bool, path: &str, authority: &str) -> bool {
-        // A repeated caller is done before the saved-block load.
-        if Self::stock_caller_hit(https, path, authority) {
-            return true;
-        }
-        let Some(slot) = STOCK_PSEUDOS.get() else {
-            return false;
-        };
-        if slot.key.https != https {
-            return false;
-        }
-        // The saved block is fixed for the process. Remember the caller to
-        // reject a different address or length before comparing the text.
-        let path_ptr = path.as_ptr() as usize;
-        let auth_ptr = authority.as_ptr() as usize;
-        let path_len = path.len();
-        let auth_len = authority.len();
-        if slot.path.as_str() == path && slot.authority.as_str() == authority {
-            STOCK_CALLER.with(|cell| {
-                cell.set(Some(StockCallerHit {
-                    https,
-                    path: path_ptr,
-                    path_len,
-                    auth: auth_ptr,
-                    auth_len,
-                }));
-            });
-            return true;
-        }
-        false
-    }
-}
-
-impl Headers {
-    /// First POST, or a request that is not the cached stock block.
-    #[cold]
-    #[inline(never)]
-    fn post_request_boxed_miss(
-        stream_id: StreamId,
-        uri: http::Uri,
-        fields: HeaderMap,
-        end_of_stream: bool,
-        stock_request: bool,
-        key: Option<PostKey>,
-    ) -> Box<Headers> {
         let has_authority = uri.authority().is_some();
         let path = if let Some(v) = uri.path_and_query() {
             let raw = v.as_str();
@@ -882,16 +585,15 @@ impl Headers {
         if end_of_stream {
             flags.set_end_stream();
         }
-        let stock = if stock_request {
-            StandardMap::Request
-        } else {
-            StandardMap::None
-        };
-        let frame = box_post_request(stream_id, flags, scheme, authority, path, fields, stock);
-        if let Some(key) = &key {
-            remember_stock_pseudos(key, &uri);
-        }
-        frame
+        box_post_request(
+            stream_id,
+            flags,
+            scheme,
+            authority,
+            path,
+            fields,
+            StandardMap::None,
+        )
     }
 
     /// [`new`](Self::new) with the frame already in its queue box.
@@ -1079,23 +781,13 @@ impl Headers {
     #[cold]
     #[inline(never)]
     pub(crate) fn note_stock_fields(&mut self) -> bool {
-        // The gRPC layer built this block from the stock pool and marked it.
-        // The names and values are the ones `fields_match` would accept.
-        if self.header_block.stock != StandardMap::None {
-            return true;
+        let block = &mut self.header_block;
+        let kind = StandardMap::from_pseudo(&block.pseudo);
+        if !kind.matches(&block.fields) {
+            return false;
         }
-        let kind = match self.header_block.fields.len() {
-            4 if fields_match(&self.header_block.fields, REQUEST_BITS, 4) => StandardMap::Request,
-            2 if fields_match(&self.header_block.fields, RESPONSE_BITS, 2) => StandardMap::Response,
-            1 if fields_match(&self.header_block.fields, STATUS, 1) => StandardMap::Trailers,
-            _ => return false,
-        };
-        self.header_block.stock = kind;
+        block.stock = kind;
         true
-    }
-
-    pub(crate) fn preset_stock_request(&mut self) {
-        self.header_block.stock = StandardMap::Request;
     }
 
     pub(crate) fn preset_stock_response(&mut self) {
@@ -2045,6 +1737,37 @@ const ACCEPT_VALUE: &[u8] = b"identity,gzip,deflate,zstd";
 const UA_VALUE: &[u8] = concat!("pbrs-grpc/", env!("CARGO_PKG_VERSION")).as_bytes();
 
 impl StandardMap {
+    /// Method, authority and status determine which defaults can apply.
+    /// Matching the regular fields alone could turn a HEAD into a POST.
+    fn from_pseudo(pseudo: &Pseudo) -> Self {
+        if pseudo.protocol.is_some() {
+            return Self::None;
+        }
+        if let Some(method) = &pseudo.method {
+            return if method == Method::POST && pseudo.status.is_none() {
+                Self::Request
+            } else {
+                Self::None
+            };
+        }
+        if pseudo.scheme.is_some() || pseudo.authority.is_some() || pseudo.path.is_some() {
+            Self::None
+        } else if pseudo.status.is_some() {
+            Self::Response
+        } else {
+            Self::Trailers
+        }
+    }
+
+    fn matches(self, fields: &HeaderMap) -> bool {
+        match self {
+            Self::None => false,
+            Self::Request => fields_match(fields, REQUEST_BITS, 4),
+            Self::Response => fields_match(fields, RESPONSE_BITS, 2),
+            Self::Trailers => fields_match(fields, STATUS, 1),
+        }
+    }
+
     fn slot(self) -> Option<crate::h2_backend::header_pool::Slot> {
         match self {
             StandardMap::Request => Some(crate::h2_backend::header_pool::Slot::Request),
@@ -2118,80 +1841,30 @@ fn replayed_standard<'a>(
     fields: &HeaderMap,
     stock: StandardMap,
 ) -> Option<(StandardMap, &'a [u8])> {
-    // The gRPC layer already classified this block. Replay from the pseudo
-    // values and skip the method, protocol, and field-bit checks.
-    match stock {
+    let kind = if stock == StandardMap::None {
+        StandardMap::from_pseudo(pseudo)
+    } else {
+        stock
+    };
+    let bytes = match kind {
+        StandardMap::None => return None,
         StandardMap::Request => {
-            let https = match pseudo.scheme.as_ref().map(|scheme| scheme.as_str()) {
-                Some("https") => true,
-                Some("http") => false,
+            let https = match pseudo.scheme.as_deref()? {
+                "https" => true,
+                "http" => false,
                 _ => return None,
             };
             let path = pseudo.path.as_ref()?.as_str().as_bytes();
             let authority = pseudo.authority.as_ref()?.as_str().as_bytes();
-            if let Some(bytes) = encoder.replay_request(https, path, authority) {
-                return Some((StandardMap::Request, bytes));
-            }
+            encoder.replay_request(https, path, authority)?
         }
-        StandardMap::Response => {
-            if let Some(status) = pseudo.status {
-                if let Some(bytes) = encoder.replay_response(status.as_u16()) {
-                    return Some((StandardMap::Response, bytes));
-                }
-            }
-        }
-        StandardMap::Trailers => {
-            if let Some(bytes) = encoder.replay_trailers() {
-                return Some((StandardMap::Trailers, bytes));
-            }
-        }
-        StandardMap::None => {}
-    }
-    if let Some(method) = pseudo.method.as_ref() {
-        if method != Method::POST || pseudo.protocol.is_some() || pseudo.status.is_some() {
-            return None;
-        }
-        let https = match pseudo.scheme.as_ref().map(|scheme| scheme.as_str()) {
-            Some("https") => true,
-            Some("http") => false,
-            _ => return None,
-        };
-        let path = pseudo.path.as_ref()?.as_str().as_bytes();
-        let authority = pseudo.authority.as_ref()?.as_str().as_bytes();
-        let bytes = encoder.replay_request(https, path, authority)?;
-        if stock != StandardMap::Request && !fields_match(fields, REQUEST_BITS, 4) {
-            return None;
-        }
-        return Some((StandardMap::Request, bytes));
-    }
-
-    if let Some(status) = pseudo.status {
-        if pseudo.scheme.is_some()
-            || pseudo.authority.is_some()
-            || pseudo.path.is_some()
-            || pseudo.protocol.is_some()
-        {
-            return None;
-        }
-        let bytes = encoder.replay_response(status.as_u16())?;
-        if stock != StandardMap::Response && !fields_match(fields, RESPONSE_BITS, 2) {
-            return None;
-        }
-        return Some((StandardMap::Response, bytes));
-    }
-
-    if pseudo.scheme.is_some()
-        || pseudo.authority.is_some()
-        || pseudo.path.is_some()
-        || pseudo.protocol.is_some()
-    {
+        StandardMap::Response => encoder.replay_response(pseudo.status?.as_u16())?,
+        StandardMap::Trailers => encoder.replay_trailers()?,
+    };
+    if stock == StandardMap::None && !kind.matches(fields) {
         return None;
     }
-    let bytes = encoder.replay_trailers()?;
-    if stock != StandardMap::Trailers && !fields_match(fields, STATUS, 1) {
-        return None;
-    }
-    Some((StandardMap::Trailers, bytes))
+    Some((kind, bytes))
 }
 
 /// Copies a previously encoded stock block into `dst`.
@@ -2208,15 +1881,12 @@ fn copy_stable_standard(
 }
 
 fn stable_standard_id(kind: StandardMap, pseudo: &Pseudo) -> Option<StableStandard> {
+    if kind == StandardMap::None || kind != StandardMap::from_pseudo(pseudo) {
+        return None;
+    }
     match kind {
         StandardMap::None => None,
         StandardMap::Request => {
-            if pseudo.method.as_ref() != Some(&Method::POST)
-                || pseudo.protocol.is_some()
-                || pseudo.status.is_some()
-            {
-                return None;
-            }
             let https = match pseudo.scheme.as_ref().map(|scheme| scheme.as_str()) {
                 Some("https") => true,
                 Some("http") => false,
@@ -2233,31 +1903,10 @@ fn stable_standard_id(kind: StandardMap, pseudo: &Pseudo) -> Option<StableStanda
                 authority: authority.to_vec(),
             })
         }
-        StandardMap::Response => {
-            if pseudo.scheme.is_some()
-                || pseudo.authority.is_some()
-                || pseudo.path.is_some()
-                || pseudo.protocol.is_some()
-                || pseudo.method.is_some()
-            {
-                return None;
-            }
-            Some(StableStandard::Response {
-                status: pseudo.status?.as_u16(),
-            })
-        }
-        StandardMap::Trailers => {
-            if pseudo.method.is_some()
-                || pseudo.scheme.is_some()
-                || pseudo.authority.is_some()
-                || pseudo.path.is_some()
-                || pseudo.protocol.is_some()
-                || pseudo.status.is_some()
-            {
-                return None;
-            }
-            Some(StableStandard::Trailers)
-        }
+        StandardMap::Response => Some(StableStandard::Response {
+            status: pseudo.status?.as_u16(),
+        }),
+        StandardMap::Trailers => Some(StableStandard::Trailers),
     }
 }
 
@@ -2624,7 +2273,7 @@ impl HeaderBlock {
 
     /// Writes the cache key into `key`, which the caller has cleared.
     ///
-    /// Returns false when the headers do not fit in the 256-byte key. Those
+    /// Sensitive fields and headers exceeding the 256-byte key return false. Those
     /// blocks are encoded normally and not cached. `recycle` is set when
     /// `fields` is one of the three maps the pool reuses.
     fn fill_encoding_key(
@@ -2693,6 +2342,11 @@ impl HeaderBlock {
         let mut count = 0u8;
         let mut ordinary = true;
         for (name, value) in fields {
+            // The cache key contains only name and value bytes. Sensitive
+            // fields require the HPACK never-indexed representation.
+            if value.is_sensitive() {
+                return false;
+            }
             if ordinary {
                 let bit = standard_header_bit(name, value);
                 if bit == 0 {
@@ -2911,19 +2565,21 @@ mod test {
                 };
                 header_pool::recycle(slot, fields);
                 let mut frame = match kind {
-                    StandardMap::Request => Headers::post_request_boxed(
+                    StandardMap::Request => Headers::standard_post(
                         StreamId::from(1),
-                        "http://handoff.example.test/handoff.Service/Call"
-                            .parse()
-                            .unwrap(),
-                        HeaderMap::new(),
-                        false,
-                        true,
+                        crate::wire::headers::StandardPost {
+                            authority: "handoff.example.test",
+                            path: "/handoff.Service/Call",
+                            https: false,
+                        },
                     ),
                     StandardMap::Response => {
                         Headers::response_boxed(StreamId::from(1), StatusCode::OK, HeaderMap::new())
                     }
-                    _ => Headers::trailers_boxed(StreamId::from(1), HeaderMap::new()),
+                    _ => Headers::trailers_boxed(
+                        StreamId::from(1),
+                        header_pool::take(slot, HeaderMap::new),
+                    ),
                 };
                 if kind == StandardMap::Response {
                     frame.preset_stock_response();
@@ -2970,38 +2626,83 @@ mod test {
     }
 
     #[test]
+    fn cache_respects_the_complete_http_head() {
+        let target = Uri::from_static("http://localhost/echo.Echo/Echo");
+        let mut encoder = Encoder::default();
+        for _ in 0..3 {
+            encode_standard(&mut encoder, "http://localhost/echo.Echo/Echo");
+        }
+        for method in [Method::HEAD, Method::GET] {
+            let mut request = Headers::new(
+                StreamId::from(3),
+                Pseudo::request(method, target.clone(), None),
+                standard_request_map(),
+            );
+            assert!(!request.note_stock_fields());
+            assert!(
+                replayed_standard(
+                    &encoder,
+                    request.pseudo(),
+                    request.fields(),
+                    StandardMap::None
+                )
+                .is_none()
+            );
+        }
+        let mut status = HeaderMap::new();
+        status.insert(GRPC_STATUS_NAME, HeaderValue::from_static("0"));
+        let mut initial = Headers::new(StreamId::from(5), Pseudo::response(StatusCode::OK), status);
+        assert!(!initial.note_stock_fields());
+    }
+
+    #[test]
+    fn cache_never_turns_empty_or_sensitive_trailers_into_public_success() {
+        use crate::h2_backend::header_pool::{self, Slot};
+        header_pool::recycle(Slot::Trailers, header_pool::make_stock(Slot::Trailers));
+        let empty = Headers::trailers_boxed(StreamId::from(1), HeaderMap::new());
+        assert!(!empty.is_known_stock());
+        let mut fields = header_pool::take(Slot::Trailers, HeaderMap::new);
+        fields
+            .get_mut(GRPC_STATUS_NAME)
+            .expect("cached status")
+            .set_sensitive(true);
+        let private = Headers::trailers_boxed(StreamId::from(3), fields);
+        assert!(!private.is_known_stock());
+        assert!(private.fields()[GRPC_STATUS_NAME].is_sensitive());
+    }
+
+    #[test]
     fn cache_caller_validates_text_after_input_address_reuse() {
-        use crate::h2_backend::hpack::header::{BytesStr, ReusedStr};
-        BytesStr::reused(ReusedStr::Path, "/cache.Service/Call");
-        BytesStr::reused(ReusedStr::Authority, "cache.example.test");
-        let path = crate::h2_backend::hpack::header::leaked_reused_path().unwrap();
-        let authority = crate::h2_backend::hpack::header::leaked_reused_authority().unwrap();
-        let uri: Uri = format!("http://{authority}{path}").parse().unwrap();
-        // Exercise the actual first POST. Manually seeding the cache would
-        // hide a miss caused by this request carrying its own header map.
-        let frame = Headers::post_request_boxed(
-            StreamId::from(1),
-            uri,
-            standard_request_map(),
-            false,
-            true,
-        );
-        assert_eq!(frame.header_block.fields, standard_request_map());
-        drop(frame);
-        let https = STOCK_PSEUDOS
-            .get()
-            .expect("first POST seeds stock pseudos")
-            .key
-            .https;
-        let mut caller = String::with_capacity(authority.len() + 8);
-        caller.push_str(authority);
-        assert!(Headers::stock_post_cached(https, path, &caller));
+        use crate::wire::headers::StandardPost;
+        let mut caller = String::from("first.example.test");
         let address = caller.as_ptr();
-        let replacement = if caller.starts_with('x') { "y" } else { "x" };
-        caller.replace_range(0..1, replacement);
+        let frame = Headers::standard_post(
+            StreamId::from(1),
+            StandardPost {
+                authority: &caller,
+                path: "/service/First",
+                https: false,
+            },
+        );
+        caller.replace_range(0..5, "other");
         assert_eq!(address, caller.as_ptr());
-        assert!(!Headers::stock_caller_hit(https, path, &caller));
-        assert!(!Headers::stock_post_cached(https, path, &caller));
+        let second = Headers::standard_post(
+            StreamId::from(3),
+            StandardPost {
+                authority: &caller,
+                path: "/service/Next",
+                https: true,
+            },
+        );
+        drop(caller);
+        let first = frame.into_parts().0;
+        let next = second.into_parts().0;
+        assert_eq!(first.scheme.as_deref(), Some("http"));
+        assert_eq!(first.authority.as_deref(), Some("first.example.test"));
+        assert_eq!(first.path.as_deref(), Some("/service/First"));
+        assert_eq!(next.scheme.as_deref(), Some("https"));
+        assert_eq!(next.authority.as_deref(), Some("other.example.test"));
+        assert_eq!(next.path.as_deref(), Some("/service/Next"));
     }
 
     #[test]
@@ -3015,9 +2716,8 @@ mod test {
             let frame = Headers::post_request_boxed(
                 StreamId::from(1 + index * 2),
                 uri,
-                HeaderMap::new(),
+                standard_request_map(),
                 false,
-                true,
             );
             assert_eq!(
                 frame

@@ -393,13 +393,7 @@ fn send_ok_headers_slow(
     send_codec: Option<CompressionAlgorithm>,
     accept_gzip: bool,
 ) -> Result<backend::SendStream, Status> {
-    // Exact sizing: the fixed headers plus response metadata. A minimal
-    // table for the common no-metadata call, and never a rehash past it.
-    let capacity = 2 + md.len() + usize::from(send_codec.is_some());
-    crate::h2_backend::header_pool::replace_map(
-        res.headers_mut(),
-        HeaderMap::with_capacity(capacity),
-    );
+    *res.headers_mut() = md.outgoing_headers(2 + usize::from(send_codec.is_some()))?;
     let headers = res.headers_mut();
     headers.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
     headers.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(accept_gzip));

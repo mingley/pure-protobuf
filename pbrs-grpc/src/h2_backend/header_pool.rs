@@ -1,8 +1,8 @@
 //! Thread-local caches for canonical gRPC header maps.
 //!
-//! Requests and trailers own their fields while queued. A frame with an
-//! explicit stock kind can reconstruct its fields on a cold encoder or a
-//! different worker. Pool availability changes allocation cost, not headers.
+//! A queued frame owns its fields or names a complete set of defaults.
+//! An encoder can reconstruct the defaults on any worker, even with an
+//! empty pool.
 
 use http::HeaderMap;
 use std::cell::Cell;
@@ -66,25 +66,6 @@ pub(crate) fn make_stock(slot: Slot) -> HeaderMap {
         );
     }
     map
-}
-
-/// The slot already holds the stock block.
-///
-/// A replayed frame does not read that map. Callers leave it parked and send
-/// an empty block instead of moving the map into the frame and back.
-#[inline]
-#[allow(
-    unsafe_code,
-    reason = "the header slot is a thread-local cell; the read does not re-enter it"
-)]
-pub(crate) fn is_parked(slot: Slot) -> bool {
-    let ptr = match slot {
-        Slot::Request => REQUEST_MAP.with(Cell::as_ptr),
-        Slot::Response => RESPONSE_MAP.with(Cell::as_ptr),
-        Slot::Trailers => TRAILER_MAP.with(Cell::as_ptr),
-    };
-    // SAFETY: the cell is thread-local and this read does not re-enter it.
-    unsafe { (*ptr).is_some() }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -339,56 +320,6 @@ pub(crate) fn replace_map(dst: &mut HeaderMap, src: HeaderMap) {
     if old.capacity() == 0 {
         let _empty = std::mem::ManuallyDrop::new(old);
     }
-}
-
-pub(crate) const STOCK_REQUEST: u8 = 1;
-
-thread_local! {
-    static PENDING_STOCK: Cell<u8> = const { Cell::new(0) };
-    static NEXT_STOCK: Cell<u8> = const { Cell::new(0) };
-}
-
-/// The header block just built is stock, but it has not been handed to h2 yet.
-pub(crate) fn set_pending_stock(kind: u8) {
-    PENDING_STOCK.set(kind);
-}
-
-pub(crate) fn clear_pending_stock() {
-    PENDING_STOCK.set(0);
-}
-
-/// The next `convert_send_message` / trailer build on this worker sends that block.
-pub(crate) fn promote_pending_stock() {
-    let kind = PENDING_STOCK.replace(0);
-    if kind != 0 {
-        NEXT_STOCK.set(kind);
-    }
-}
-
-/// `true` once, when the pending send was marked `kind`.
-pub(crate) fn take_next_stock(kind: u8) -> bool {
-    NEXT_STOCK.with(|cell| {
-        if cell.get() == kind {
-            cell.set(0);
-            true
-        } else {
-            false
-        }
-    })
-}
-
-pub(crate) fn clear_next_stock() {
-    NEXT_STOCK.set(0);
-}
-
-/// The saved stock POST matches this target. The caller can skip copying the
-/// `http::Request` and build the header frame from the saved pseudos.
-pub(crate) fn stock_caller_hit(https: bool, path: &str, authority: &str) -> bool {
-    super::frame::Headers::stock_caller_hit(https, path, authority)
-}
-
-pub(crate) fn stock_post_cached(https: bool, path: &str, authority: &str) -> bool {
-    super::frame::Headers::stock_post_cached(https, path, authority)
 }
 
 #[cfg(test)]

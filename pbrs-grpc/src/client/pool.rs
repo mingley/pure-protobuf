@@ -680,7 +680,7 @@ pub(crate) fn finish_channel_with_executor(
             response_interceptors: Arc::from([]),
             rpc_slots: rpc_slots_from(config),
             byte_budget: ByteBudgetTracker::default(),
-            user_agent: crate::wire::STOCK_UA.clone(),
+            user_agent: crate::wire::PBRS_GRPC_UA,
             https,
             origin: None,
             authority,

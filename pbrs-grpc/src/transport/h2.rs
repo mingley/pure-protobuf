@@ -632,9 +632,12 @@ impl super::SendRequest for SendRequest {
         }
     }
 
-    fn send_stock_when_ready(&mut self, end_of_stream: bool) -> Admission<'_> {
+    fn send_stock_when_ready<'a>(
+        &'a mut self,
+        post: crate::wire::headers::StandardPost<'a>,
+    ) -> Admission<'a> {
         Admission {
-            inner: self.inner.send_stock_when_ready(end_of_stream),
+            inner: self.inner.send_stock_when_ready(post),
             recorder: self.recorder.clone(),
         }
     }

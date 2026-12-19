@@ -343,7 +343,6 @@ mod rt;
 mod server;
 #[forbid(unsafe_code)]
 pub mod service_config;
-mod static_copy;
 #[forbid(unsafe_code)]
 mod status;
 #[forbid(unsafe_code)]

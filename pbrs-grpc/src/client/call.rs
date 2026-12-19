@@ -11,10 +11,7 @@ use crate::transport::{
     Error as TransportError, Reason, RecvStream, SendRequest, SendStream, h2 as backend,
 };
 use crate::wire::frame_reader::status_from_http_error;
-use crate::wire::{
-    ImmediateSend, SegFrame, begin_stock_request, grpc_request, grpc_request_uncached, send_frame,
-    send_frame_if_ready, status_from,
-};
+use crate::wire::{ImmediateSend, SegFrame, send_frame, send_frame_if_ready, status_from};
 use futures_util::future::Either;
 use http::HeaderValue;
 use std::future::{Future, poll_fn};
@@ -431,10 +428,6 @@ pub(crate) async fn open_in<R: Runtime>(
     previous_attempts: u32,
 ) -> Result<(backend::ResponseFuture, backend::SendStream), Status> {
     let scheme = routing.request_scheme()?;
-    let https = *scheme == http::uri::Scheme::HTTPS;
-    // The pre-encoded stock HEADERS block has no A6 attempt header.
-    let allow_stock = previous_attempts == 0 && (https || *scheme == http::uri::Scheme::HTTP);
-    let authority = routing.authority();
     if timeout.is_some_and(|d| d.is_zero()) {
         return Err(Status::deadline_exceeded());
     }
@@ -442,58 +435,34 @@ pub(crate) async fn open_in<R: Runtime>(
         return Err(Status::cancelled());
     }
     let remaining = outgoing_timeout(timeout, remaining_timeout(deadline)?);
-    // No deadline: the stock block does not carry grpc-timeout, so the
-    // request head is not needed. Copying it only to throw it away costs
-    // two 216-byte moves.
-    let stock_admission = allow_stock
-        && deadline.is_none()
-        && begin_stock_request(
-            authority,
-            path,
-            md,
-            remaining,
-            send_codec,
-            accept_gzip,
-            user_agent,
-            https,
-        );
-    let mut admission = if stock_admission {
-        send_req.send_stock_when_ready(false)
+    let headers = crate::wire::headers::RequestHeaders {
+        scheme,
+        authority: routing.authority(),
+        path,
+        metadata: md,
+        timeout: remaining,
+        send_codec,
+        accept_gzip,
+        user_agent,
+        previous_attempts,
+    };
+    let standard = if deadline.is_none() {
+        headers.standard()?
     } else {
-        let http_req = if allow_stock {
-            grpc_request(
-                authority,
-                path,
-                md,
-                remaining,
-                send_codec,
-                accept_gzip,
-                user_agent,
-                https,
-            )?
-        } else {
-            grpc_request_uncached(
-                authority,
-                path,
-                md,
-                remaining,
-                send_codec,
-                accept_gzip,
-                user_agent,
-                scheme,
-                previous_attempts,
-            )?
-        };
-        send_req.send_request_when_ready(http_req, false)
+        None
+    };
+    let mut admission = match standard {
+        Some(post) => send_req.send_stock_when_ready(post),
+        None => send_req.send_request_when_ready(headers.into_request()?, false),
     };
     // Stock admission has no deadline and no grpc-timeout, and cancel was
     // checked above. A ready stream does not need the poll wrapper.
-    if stock_admission {
+    if standard.is_some() {
         if let Some(result) = poll_now(std::pin::Pin::new(&mut admission)) {
             return result.map_err(Status::from_h2_pre_headers);
         }
     }
-    // grpc_request already encoded this duration. In particular, the existing
+    // The initial request already carries this duration. In particular, the existing
     // sub-20ms policy leaves it unchanged on a warm call's first guarded poll.
     let mut last_timeout = remaining;
     // Every possible admission poll checks the same biased order as the outer
@@ -519,30 +488,10 @@ pub(crate) async fn open_in<R: Runtime>(
     tokio::pin!(guarded);
     // Preserve the optimistic warm path, but never poll admission without the
     // cancellation/deadline/header checks above.
-    // A copied request is marked only for this poll. A pending admission has
-    // not built the HEADERS frame, so the mark must not leak to a later send.
-    // The stock frame is built from the saved pseudos and does not use it.
-    if !stock_admission {
-        crate::h2_backend::header_pool::promote_pending_stock();
-    }
     let raced = match poll_now(guarded.as_mut()) {
-        Some(result) => {
-            if !stock_admission {
-                crate::h2_backend::header_pool::clear_next_stock();
-            }
-            // No deadline: return the halves from this arm so they are not
-            // stored and moved again after the match.
-            if deadline.is_none() {
-                return result;
-            }
-            result
-        }
-        None => {
-            if !stock_admission {
-                crate::h2_backend::header_pool::clear_next_stock();
-            }
-            first_of_in::<R, _>(guarded, cancel_rx, deadline).await
-        }
+        Some(result) if deadline.is_none() => return result,
+        Some(result) => result,
+        None => first_of_in::<R, _>(guarded, cancel_rx, deadline).await,
     };
     // The warm poll above already returned. This is the path that waited,
     // still with no deadline, so `prefer_deadline_in` would only move the pair.

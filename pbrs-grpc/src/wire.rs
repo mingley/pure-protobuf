@@ -12,10 +12,9 @@ pub(crate) use frame_reader::{
     WireStream, finish_stream, finish_unary, read_one_message, status_from,
 };
 pub(crate) use headers::{
-    DEFAULT_UA, PBRS_GRPC_UA, RequestReject, STOCK_UA, accepts_gzip, begin_stock_request,
-    check_request, effective_timeout, grpc_encoding, grpc_request, grpc_request_uncached,
-    inbound_codec_from_token, preferred_codec, select_outbound_codec, select_stream_codec, soonest,
-    timeout_from_headers, user_agent_value,
+    DEFAULT_UA, PBRS_GRPC_UA, RequestReject, accepts_gzip, check_request, effective_timeout,
+    grpc_encoding, inbound_codec_from_token, preferred_codec, select_outbound_codec,
+    select_stream_codec, soonest, timeout_from_headers, user_agent_value,
 };
 pub(crate) use out_batch::{OutBatch, let_producer_catch_up};
 pub(crate) use send::{
@@ -35,8 +34,8 @@ pub(crate) use send::{percent_encode, wrap_timeout};
 mod tests {
     use super::{
         DEFAULT_UA, FrameReader, PBRS_GRPC_UA, accepts_gzip, effective_timeout, grpc_content_type,
-        grpc_encoding, grpc_encoding_supported, grpc_request, percent_decode, percent_encode,
-        preferred_codec, select_outbound_codec, select_stream_codec, soonest,
+        grpc_encoding, grpc_encoding_supported, percent_decode, percent_encode, preferred_codec,
+        select_outbound_codec, select_stream_codec, soonest,
     };
     use crate::codec;
     use crate::compression::CompressionAlgorithm;
@@ -47,20 +46,115 @@ mod tests {
     use bytes::{Bytes, BytesMut};
     use http::uri::Authority;
 
+    static AGENT: http::HeaderValue = PBRS_GRPC_UA;
+
+    fn request_headers<'a>(
+        authority: &'a Authority,
+        metadata: &'a Metadata,
+        accept_gzip: bool,
+        https: bool,
+    ) -> super::headers::RequestHeaders<'a> {
+        super::headers::RequestHeaders {
+            scheme: if https {
+                &http::uri::Scheme::HTTPS
+            } else {
+                &http::uri::Scheme::HTTP
+            },
+            authority,
+            path: "/svc/Method",
+            metadata,
+            timeout: None,
+            send_codec: None,
+            accept_gzip,
+            user_agent: &AGENT,
+            previous_attempts: 0,
+        }
+    }
+
+    #[test]
+    fn standard_post_matches_explicit_request_fields() {
+        let authority = Authority::from_static("example.test:1234");
+        let metadata = Metadata::new();
+        for https in [false, true] {
+            let headers = request_headers(&authority, &metadata, true, https);
+            let post = headers.standard().expect("valid").expect("standard");
+            let request = headers.into_request().expect("request");
+            assert_eq!(post.https, https);
+            assert_eq!(request.uri().path(), post.path);
+            assert_eq!(
+                request.uri().authority().expect("authority").as_str(),
+                post.authority
+            );
+            use crate::h2_backend::header_pool::{Slot, make_stock};
+            assert_eq!(request.headers(), &make_stock(Slot::Request));
+        }
+    }
+
+    #[test]
+    fn standard_post_requires_default_headers() {
+        let authority = Authority::from_static("example.test");
+        let mut md = Metadata::new();
+        md.insert("x-call", "hello").expect("metadata");
+        assert!(
+            request_headers(&authority, &md, true, false)
+                .standard()
+                .expect("valid")
+                .is_none()
+        );
+        let empty = Metadata::new();
+        let mut headers = request_headers(&authority, &empty, false, false);
+        assert!(headers.standard().expect("valid").is_none());
+        headers.accept_gzip = true;
+        headers.previous_attempts = 1;
+        assert!(headers.standard().expect("valid").is_none());
+        headers.previous_attempts = 0;
+        headers.timeout = Some(std::time::Duration::from_secs(1));
+        assert!(headers.standard().expect("valid").is_none());
+        headers.timeout = None;
+        headers.send_codec = Some(CompressionAlgorithm::Gzip);
+        assert!(headers.standard().expect("valid").is_none());
+        headers.send_codec = None;
+        let mut private = PBRS_GRPC_UA;
+        private.set_sensitive(true);
+        headers.user_agent = &private;
+        assert!(headers.standard().expect("valid").is_none());
+        headers.user_agent = &AGENT;
+        let custom = "custom".parse().expect("scheme");
+        headers.scheme = &custom;
+        assert!(headers.standard().expect("valid").is_none());
+        headers.scheme = &http::uri::Scheme::HTTP;
+        headers.path = "/svc/Method#wrong";
+        assert!(headers.standard().is_err());
+        headers.path = "/invalid path";
+        assert!(headers.standard().is_err());
+        assert!(headers.into_request().is_err());
+    }
+
+    #[test]
+    fn repeated_metadata_reserves_by_name_and_keeps_value_order() {
+        let mut md = Metadata::new();
+        for i in 0..128 {
+            md.insert("x-step", i.to_string()).expect("value");
+        }
+        let authority = Authority::from_static("example.test");
+        let request = request_headers(&authority, &md, true, false)
+            .into_request()
+            .expect("request");
+        let headers = request.headers();
+        assert_eq!(headers.keys_len(), 5);
+        assert!(headers.capacity() < 128);
+        let values = headers.get_all("x-step");
+        assert_eq!(values.iter().count(), 128);
+        assert_eq!(values.iter().next().expect("first"), "0");
+        assert_eq!(values.iter().last().expect("last"), "127");
+    }
+
     #[test]
     fn outbound_requests_identify_the_kernel() {
         let authority: Authority = "127.0.0.1:1".parse().expect("authority");
-        let req = grpc_request(
-            &authority,
-            "/svc/Method",
-            &Metadata::new(),
-            None,
-            None,
-            true,
-            &PBRS_GRPC_UA,
-            false,
-        )
-        .expect("request");
+        let req = request_headers(&authority, &Metadata::new(), true, false)
+            .into_request()
+            .expect("request");
         assert_eq!(req.uri().scheme_str(), Some("http"));
         assert_eq!(
             req.headers()
@@ -73,17 +167,9 @@ mod tests {
     #[test]
     fn outbound_tls_requests_use_the_https_scheme() {
         let authority: Authority = "127.0.0.1:1".parse().expect("authority");
-        let req = grpc_request(
-            &authority,
-            "/svc/Method",
-            &Metadata::new(),
-            None,
-            None,
-            true,
-            &PBRS_GRPC_UA,
-            true,
-        )
-        .expect("request");
+        let req = request_headers(&authority, &Metadata::new(), true, true)
+            .into_request()
+            .expect("request");
         assert_eq!(req.uri().scheme_str(), Some("https"));
     }
 
@@ -149,17 +235,9 @@ mod tests {
     #[test]
     fn outbound_requests_can_omit_gzip_from_accept_encoding() {
         let authority: Authority = "127.0.0.1:1".parse().expect("authority");
-        let gzip = grpc_request(
-            &authority,
-            "/svc/Method",
-            &Metadata::new(),
-            None,
-            None,
-            true,
-            &PBRS_GRPC_UA,
-            false,
-        )
-        .expect("gzip accept");
+        let gzip = request_headers(&authority, &Metadata::new(), true, false)
+            .into_request()
+            .expect("gzip accept");
         #[cfg(feature = "zstd")]
         let expected_accept_encoding = "identity,gzip,deflate,zstd";
         #[cfg(not(feature = "zstd"))]
@@ -170,17 +248,9 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some(expected_accept_encoding)
         );
-        let identity = grpc_request(
-            &authority,
-            "/svc/Method",
-            &Metadata::new(),
-            None,
-            None,
-            false,
-            &PBRS_GRPC_UA,
-            false,
-        )
-        .expect("identity accept");
+        let identity = request_headers(&authority, &Metadata::new(), false, false)
+            .into_request()
+            .expect("identity accept");
         assert_eq!(
             identity
                 .headers()

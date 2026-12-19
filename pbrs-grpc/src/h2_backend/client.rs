@@ -141,15 +141,15 @@ use crate::h2_backend::frame::{Headers, Pseudo, Settings, StreamId};
 use crate::h2_backend::proto::{self, Error};
 use crate::h2_backend::{FlowControl, PingPong, RecvStream, SendStream};
 
+use crate::h2_backend::tracing::{self, Instrument};
 use bytes::{Buf, Bytes};
-use http::{uri, HeaderMap, Method, Request, Response, Version};
+use http::{HeaderMap, Method, Request, Response, Version, uri};
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use crate::h2_backend::tracing::{self, Instrument};
 
 /// Initializes new HTTP/2 streams on a connection by sending a request.
 ///
@@ -558,20 +558,21 @@ where
     ) -> SendRequestWhenReady<'_, B> {
         SendRequestWhenReady {
             sender: self,
-            request: Some(request),
-            stock: false,
+            request: PendingRequest::Explicit(Some(request)),
             end_of_stream,
             waiter: None,
         }
     }
 
-    /// Admit a repeated stock POST without copying its `http::Request`.
-    pub fn send_stock_when_ready(&mut self, end_of_stream: bool) -> SendRequestWhenReady<'_, B> {
+    /// Admit a gRPC POST with the four standard fields and a request body.
+    pub(crate) fn send_stock_when_ready<'a>(
+        &'a mut self,
+        post: crate::wire::headers::StandardPost<'a>,
+    ) -> SendRequestWhenReady<'a, B> {
         SendRequestWhenReady {
             sender: self,
-            request: None,
-            stock: true,
-            end_of_stream,
+            request: PendingRequest::Standard(post),
+            end_of_stream: false,
             waiter: None,
         }
     }
@@ -648,13 +649,22 @@ where
     }
 }
 
+/// Both variants stay in the admission future until the peer has capacity.
+#[derive(Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "keep the HTTP head inline while waiting for capacity"
+)]
+pub(crate) enum PendingRequest<'a> {
+    Standard(crate::wire::headers::StandardPost<'a>),
+    Explicit(Option<Request<()>>),
+}
+
 /// A request waiting for a real connection-wide stream slot.
 #[derive(Debug)]
 pub struct SendRequestWhenReady<'a, B: Buf> {
     sender: &'a mut SendRequest<B>,
-    request: Option<Request<()>>,
-    /// The header frame comes from the saved stock POST, not `request`.
-    stock: bool,
+    request: PendingRequest<'a>,
     end_of_stream: bool,
     waiter: Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
 }
@@ -664,7 +674,10 @@ impl<B: Buf> SendRequestWhenReady<'_, B> {
     /// Callers may refresh a relative timeout before polling admission; this
     /// accessor does not acquire the connection's stream lock.
     pub(crate) fn request_mut(&mut self) -> Option<&mut Request<()>> {
-        self.request.as_mut()
+        match &mut self.request {
+            PendingRequest::Standard(_) => None,
+            PendingRequest::Explicit(request) => request.as_mut(),
+        }
     }
 }
 
@@ -673,20 +686,12 @@ impl<B: Buf> Future for SendRequestWhenReady<'_, B> {
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
-        let (stream, response, _is_full) = if this.stock {
-            ready!(this.sender.inner.poll_send_stock(
-                this.end_of_stream,
-                cx,
-                &mut this.waiter,
-            ))?
-        } else {
-            ready!(this.sender.inner.poll_send_request(
-                &mut this.request,
-                this.end_of_stream,
-                cx,
-                &mut this.waiter,
-            ))?
-        };
+        let (stream, response, _is_full) = ready!(this.sender.inner.poll_send_request(
+            &mut this.request,
+            this.end_of_stream,
+            cx,
+            &mut this.waiter,
+        ))?;
         // This request owns quota in pending_open until the writer transfers
         // that quota to the active count. Preserve idle-stream reset handling.
         this.waiter = None;
@@ -1352,7 +1357,8 @@ impl Builder {
     pub fn handshake<T, B>(
         &self,
         io: T,
-    ) -> impl Future<Output = Result<(SendRequest<B>, Connection<T, B>), crate::h2_backend::Error>> + use<T, B>
+    ) -> impl Future<Output = Result<(SendRequest<B>, Connection<T, B>), crate::h2_backend::Error>>
+    + use<T, B>
     where
         T: AsyncRead + AsyncWrite + Unpin,
         B: Buf,
@@ -1402,7 +1408,9 @@ impl Default for Builder {
 /// #
 /// # pub fn main() {}
 /// ```
-pub async fn handshake<T>(io: T) -> Result<(SendRequest<Bytes>, Connection<T, Bytes>), crate::h2_backend::Error>
+pub async fn handshake<T>(
+    io: T,
+) -> Result<(SendRequest<Bytes>, Connection<T, Bytes>), crate::h2_backend::Error>
 where
     T: AsyncRead + AsyncWrite + Unpin,
 {
@@ -1422,7 +1430,9 @@ where
     tracing::debug!("binding client connection");
 
     let msg: &'static [u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
-    io.write_all(msg).await.map_err(crate::h2_backend::Error::from_io)?;
+    io.write_all(msg)
+        .await
+        .map_err(crate::h2_backend::Error::from_io)?;
 
     tracing::debug!("client connection bound");
 
@@ -1621,7 +1631,10 @@ impl fmt::Debug for ResponseFuture {
 
 #[cold]
 #[inline(never)]
-#[allow(clippy::panic, reason = "a completed response future must reject further access")]
+#[allow(
+    clippy::panic,
+    reason = "a completed response future must reject further access"
+)]
 fn response_future_completed() -> ! {
     panic!("response future already completed");
 }
@@ -1835,16 +1848,7 @@ impl Peer {
         if uri.scheme().is_none() && uri.authority().is_none() && version == Version::HTTP_2 {
             return Err(UserError::MissingUriSchemeAndAuthority.into());
         }
-        let stock = crate::h2_backend::header_pool::take_next_stock(
-            crate::h2_backend::header_pool::STOCK_REQUEST,
-        );
-        Ok(Headers::post_request_boxed(
-            id,
-            uri,
-            headers,
-            end_of_stream,
-            stock,
-        ))
+        Ok(Headers::post_request_boxed(id, uri, headers, end_of_stream))
     }
 
     #[cold]
@@ -1904,12 +1908,6 @@ impl Peer {
 
         // Create the HEADERS frame
         let mut frame = Headers::new(id, pseudo, headers);
-        if crate::h2_backend::header_pool::take_next_stock(
-            crate::h2_backend::header_pool::STOCK_REQUEST,
-        ) {
-            frame.preset_stock_request();
-        }
-
         if end_of_stream {
             frame.set_end_stream()
         }
@@ -1934,27 +1932,10 @@ pub(crate) fn stock_response_map(
     }
 }
 
-/// HTTP/2 200 with an empty map. Stock responses copy this, then install headers.
-#[allow(
-    unsafe_code,
-    reason = "a stock HTTP/2 200 holds an empty map and no extensions"
-)]
-fn copy_h2_ok() -> Response<()> {
-    static OK: std::sync::OnceLock<Response<()>> = std::sync::OnceLock::new();
-    let proto = OK.get_or_init(|| {
-        let mut response = Response::new(());
-        *response.version_mut() = Version::HTTP_2;
-        *response.status_mut() = http::StatusCode::OK;
-        response
-    });
-    // SAFETY: status and version are `Copy`. The header map is empty and
-    // extensions are absent, so a bitwise copy does not alias a heap buffer.
-    unsafe { std::ptr::read(proto) }
-}
-
 /// Response built around a stock header map that was queued by itself.
 pub(crate) fn response_from_stock(fields: HeaderMap) -> Response<()> {
-    let mut response = copy_h2_ok();
+    let mut response = Response::new(());
+    *response.version_mut() = Version::HTTP_2;
     crate::h2_backend::header_pool::replace_map(response.headers_mut(), fields);
     response
 }
