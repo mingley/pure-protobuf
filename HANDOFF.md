@@ -1,6 +1,9 @@
 # Runtime and gRPC handoff · December 19, 2026
 
 This handoff describes [`b9cba930c`](https://github.com/mingley/pure-protobuf/commit/b9cba930c76e5b804f35cc17a978ac4ef580233e). See the [current comparison](docs/benchmarks/README.md) for subsequent results.
+The [longer DATA trials](docs/benchmarks/README.md#http2-data-fragmentation)
+confirmed the reduction in copied bytes but lost throughput with both
+fixed clients. The whole-write experiment remains disabled.
 
 The work from `ca3153873` through `c9fd3ea92` and the integrated source at
 `c39a8b47b` is in the history of `main`. If you have edits based on the old

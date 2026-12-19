@@ -3,7 +3,8 @@
 [Current measurements](benchmarks/README.md) · [Run locally](benchmarks/running.md) · [Qualification rules](benchmark-contract.md)
 
 The current tables identify their dated source, peer versions and raw captures.
-Compare matching rows. A codec microbenchmark measures different work from
+Use the [December 19 samples](evidence/recovered-comparison-20261219) and
+[per-case tables](benchmarks/running.md#inspect-the-published-data) to compare matching rows. A codec microbenchmark measures different work from
 a gRPC round trip.
 
 | Question | Start here |
@@ -11,6 +12,7 @@ a gRPC round trip.
 | How much does a generated message cost? | [Generated Rust](benchmarks/README.md#generated-rust) |
 | What happens with Google's bindings? | [Wire kernel](benchmarks/README.md#google-wire-kernel) |
 | How do the transports compare with one codec? | [gRPC](benchmarks/README.md#grpc-with-the-same-codec) |
+| How much does the client reassemble? | [HTTP/2 DATA](benchmarks/README.md#http2-data-fragmentation) |
 | What needs more work? | [Open comparisons](gap-audit.md) |
 
 ## Historical results

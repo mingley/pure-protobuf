@@ -1,0 +1,14 @@
+8839b7a0fcff8fdc6d595a5d965b15bb34425581
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-unknown-linux-gnu
+release: 1.100.0
+LLVM version: 23.1.5
+gcc (Debian 14.2.0-19) 14.2.0
+libprotoc 35.1
+35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03
+ad14fdcd0da6fa09632443356f797d124e70f3f11cb6b4f12ced3318e0258505  protobuf-4.35.1-release/libupb/upb/upb.c
+f564d1f3bb9e1a477a30e683c4d994a113fb6efcd98b51b6ae95cbe9ee4c936b  protobuf-4.35.1-release/libupb/third_party/utf8_range/utf8_range.c
+b9cba930c76e5b804f35cc17a978ac4ef580233e

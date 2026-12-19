@@ -42,22 +42,26 @@ cargo run --locked -p pbrs-grpc-example-greeter
 
 ## Benchmarks
 
-Local medians on shared x86-64 Linux, December 18, 2026. Above 1× favors
-pbrs. CPU times include drop. gRPC compares complete stacks over loopback
-with Prost on both sides and 1 KiB per message.
+Local medians on shared x86-64 Linux, December 19, 2026. Ratios use
+paired runs. Above 1× favors pbrs. CPU times include drop. gRPC compares
+complete stacks with Prost on both endpoints and 1 KiB per message.
 
 | Workload | Unit | pbrs | Peer | Peer result | Relative speed |
 | --- | --- | ---: | --- | ---: | ---: |
-| 256 packed `uint64` · full read | CPU ns | 232 | Prost | 723 | 3.11× |
-| 256 packed `uint64` · round trip | CPU ns | 156 | Prost | 1,641 | 10.51× |
-| 1,024 distinct byte strings · parse | CPU ns | 22,766 | C upb | 9,812 | 0.43× |
-| 1,024 distinct byte strings · clone | CPU ns | 1,124 | C upb | 6,369 | 5.67× |
-| gRPC · unary | RPC/s | 87,476 | Tonic | 44,522 | 1.96× |
-| gRPC · 4 streamed replies | RPC/s | 40,985 | Tonic | 39,009 | 1.05× |
-| gRPC · 128 streamed replies | RPC/s | 4,774 | Tonic | 8,097 | 0.59× |
+| 256 shuffled `uint64` · parse and read | CPU ns | 567 | Prost | 1,228 | 2.14× |
+| 256 shuffled `uint32` · parse and read | CPU ns | 2,104 | Prost | 1,919 | 0.91× |
+| 256 shuffled `uint32` · round trip | CPU ns | 207 | Prost | 4,326 | 20.88× |
+| 1,024 distinct byte strings · parse | CPU ns | 531 | C upb FASTTABLE | 5,221 | 10.26× |
+| 1,024 distinct byte strings · scan | CPU ns | 2,529 | C upb FASTTABLE | 2,390 | 0.93× |
+| gRPC · unary | RPC/s | 84,558 | Tonic | 46,150 | 1.85× |
+| gRPC · 4 streamed replies | RPC/s | 55,993 | Tonic | 42,799 | 1.32× |
+| gRPC · 128 streamed replies | RPC/s | 10,073 | Tonic | 7,467 | 1.26× |
 
-The experimental Google kernel can share immutable data across clones.
-C upb deep-copies the payloads. Streaming results vary with CPU placement.
+The experimental Google kernel can defer editable storage. FASTTABLE
+won all ten mixed-record comparisons that requested mutable access.
+With a fixed Tonic server, the native client reached 0.74× Tonic's
+throughput on 128-message uploads in the short run and 1.04× in the
+longer check. See the endpoint tables for fixed-peer comparisons.
 
 [Full results, versions and allocation counts](docs/benchmarks/README.md) ·
 [Run locally](docs/benchmarks/running.md)

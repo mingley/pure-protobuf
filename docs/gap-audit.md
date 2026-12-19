@@ -4,17 +4,18 @@
 
 The [benchmark tables](benchmarks/README.md) include before and after results,
 cross-implementation comparisons, raw data and [replay commands](benchmarks/running.md).
-Run the scripts from [`c69e70887`](https://github.com/mingley/pure-protobuf/commit/c69e7088776fea73af1dbc3b97a31aeaf91b31ac) or a later checkout.
+The [replay](benchmarks/running.md) pins separate source revisions for each comparison.
 
 | Change | Finding | Remaining work |
 | --- | --- | --- |
 | [Generated children and packed integers](https://github.com/mingley/pure-protobuf/commit/2b9af70cb630f925724a23338a299650792cabd7) | [Allocation checks](../tests/repeated_storage.rs) include mixed widths and later appends. | Measure changing inputs, reads and edits separately. |
-| [Packed varints](https://github.com/mingley/pure-protobuf/commit/c7134a345fe436be5b1ca1f0e2f9b6fa2fe14e53) | Unedited round trips avoid decoding and re-encoding. Parse alone took 6–11 ns longer on the three new cases. | Profile the read path and code layout. A second word scan helped `sint32` writes but lost ground on read controls and was left out. |
+| [Packed varints](https://github.com/mingley/pure-protobuf/commit/7e0375416b77fd087c695393e01f34b1d2864144) | [Shuffled](evidence/recovered-comparison-20261219/shuffled.csv) 32-bit unsigned and ZigZag round trips improved in six of six blocks. | Improve short and wide reads. Check scalar tails, partial errors and allocation counts alongside throughput. |
 | [JSON descriptors](https://github.com/mingley/pure-protobuf/commit/8839499043301a5fe78a16e5a124dad8442b4af3) | [Nested ownership tests](../tests/json_nested_descriptors.rs) cover independently retained children. | Repeat escaped-name checks with both object orderings before claiming a speedup. |
-| [Kernel storage](https://github.com/mingley/pure-protobuf/commit/e987eb51b87e89e34b3ab24f406a4c728de8e7e6) | [Verified messages](upb.md) passed 17 generated consumer tests with each of protoc 35.1 and 36.1 using the [updated driver](../bench/kernel.sh). | Compare a full read, first edit and retained heap against both C upb decoders. |
-| [Kernel clones](https://github.com/mingley/pure-protobuf/commit/adc77e87ae8b822e8b52f83f101ad5fe51e61fa0) | A matching clone needs six requests. The [owner checks](../src/runtime/decode.rs) passed strict-provenance Miri. | Reduce parse allocations for distinct values. C upb still wins on short arrays. |
-| [HTTP/2 admission](https://github.com/mingley/pure-protobuf/commit/dcaa5d856) | [Client and server requests](decisions/grpc-execution.md) keep their fields across worker changes. All 1,002 gRPC library tests passed with `cargo test --locked -p pbrs-grpc --lib`. | Repeat short and long streams with a fixed peer. Check p99, early cancellation and buffers under load. |
-| [Server responses](https://github.com/mingley/pure-protobuf/commit/91b012c87b7bd2753be5500c5a8489869f1cff25) | One response path covers all four call shapes. Two and eight replies use fewer requested bytes. | Investigate long streams, mixed-size batches and the cost of the first reply under a common offered rate. |
+| [Kernel storage](https://github.com/mingley/pure-protobuf/commit/8839b7a0fcff8fdc6d595a5d965b15bb34425581) | [Fixed-size interleaved records](benchmarks/README.md#google-wire-kernel) now reuse canonical headers. The 1,024-pair case used four fewer allocation requests. | Measure retained storage after edits, fusion and donor drop. Mutable access and small edits still need work. |
+| [Kernel clones](upb.md) | Cloning 1,024 distinct eight-byte strings used [zero new allocations](evidence/recovered-comparison-20261219/kernel-alloc.csv). A first edit required five, including parse. | Measure how long shared data stays live across repeated replacements. C upb FASTTABLE still wins 20 of 22 standalone scans. |
+| [HTTP/2 admission](https://github.com/mingley/pure-protobuf/commit/51195f6bc9f89a65cef46977403b021110c4ce53) | [Waiting for queue space](benchmarks/README.md#http2-data-fragmentation) cut reassembly by 98.9% on 64 × 128 KiB replies. The [long repeat](evidence/recovered-comparison-20261219/edge-fixed.csv) lost 12–15% throughput, so the change stays out. | Profile socket writes, credit stalls and server CPU with one fixed peer. |
+| [Client and server](https://github.com/mingley/pure-protobuf/commit/8839b7a0fcff8fdc6d595a5d965b15bb34425581) | [Mixed endpoint runs](benchmarks/README.md#grpc-with-the-same-codec) keep the Tonic client or server fixed. Every [overload run](evidence/recovered-comparison-20261219/overload.csv) dropped offers before dispatch. | Repeat on dedicated cores. Include queue delay, time to first reply, CPU and failed offers. |
+| [Blocked senders](https://github.com/mingley/pure-protobuf/commit/ca5ead46a00bee61299a662e9d8eaa595d788277) | A remote reset now propagates its cause through the capacity wait. The clean-close, preclosed upload and [resource tests](evidence/recovered-comparison-20261219/README.md#resource-checks) passed. | Repeat slow readers and small peer windows under sustained load. Monitor earlier scheduling misses. |
 
 ## Start the next task
 
@@ -35,7 +36,7 @@ Only close a comparison when the public path passes its controls.
 | --- | --- | --- |
 | Server · SV-09 and RX-10 | Four replies with a fixed client, then vary the stream length | Measure time to first reply and completion, server CPU and allocated bytes. Keep slow readers and cancellation tests. |
 | Client · CL-09p | Deadline behavior on isolated cores with a fixed server | Separate generator lag, client scheduling and decode. Count rejected and unfinished offers. |
-| HTTP/2 · RX-13 | [Replay the stream copy counts](../HANDOFF.md) and compare buffer growth at a common offered rate | Retain TLS, plaintext and overload controls. Reject latency regressions even if allocations fall. |
+| HTTP/2 · RX-13 | Measure small echoes and the cost of holding the previous frame across a read | Keep fragmented headers, zero credit, TLS and overload controls. Track allocations separately from copied bytes. |
 
 ## Compatibility and release
 

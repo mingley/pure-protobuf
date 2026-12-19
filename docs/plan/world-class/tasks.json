@@ -6141,6 +6141,8 @@
    ],
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode.",
    "evidence": [
+    "7e037541 · tests/proof/codec_benchmark/measure.py --shuffled --pairs 6 --samples 2 · direct one- and two-byte reader with the singleton cutoff. See docs/benchmarks/README.md#generated-rust. Keep wide and short input controls.",
+    "b1f61c06 · tests/proof/codec_benchmark/measure.py --shuffled --pairs 6 --samples 2 · 128 orders per distribution. Both 32-bit round trips improved in all six blocks. Full reads trail Prost on ten of eleven inputs. See docs/benchmarks/running.md#message-codecs.",
     "c7134a345 · docs/benchmarks/README.md#generated-rust · tests/proof/codec_benchmark/measure.py --packed with the baseline option in docs/benchmarks/running.md. Three canonical 256-element round trips use 3 allocation requests instead of 13. Parse-only CPU rose on those inputs. Large fixed-width controls remain open.",
     "2b9af70cb · Packed integers and generated children. cargo test --locked -p pbrs --lib --test repeated_storage --test upb_kernel passed 285 + 84 + 67 cases including reads and two appends. The ordered codegen fixture, both depth tests, nine codec output tests and thumbv7em-none-eabi alloc-only check passed. Repeat measurements with changing integer widths before claiming peer wins.",
     "2b9af70cb · bash scripts/conformance.sh passed all 6,540 cases twice in required mode and once in recommended mode. See docs/evidence/handoff-20261219/native.json. Mixed-width read and first-edit comparisons remain open."
@@ -13038,6 +13040,8 @@
    ],
    "status": "pending",
    "evidence": [
+    "8839b7a0 · bash bench/kernel.sh with b9cba930c · traverse mixed-length payload ranges once per field. See docs/benchmarks/README.md#google-wire-kernel.",
+    "6f40bae6 · bash bench/kernel.sh with b9cba930c and paired FASTTABLE controls. Rebuilt fixed records reduce parse allocations and speed up encoding. Mutable trees, scans and first edits of a singleton trail C upb. See docs/benchmarks/running.md#google-wire-kernel.",
     "adc77e87a · docs/benchmarks/README.md#google-wire-kernel · bash bench/kernel.sh as in docs/benchmarks/running.md. Independent clones can share matching pinned byte runs. The strict-provenance Miri checks in runtime::decode::tests::byte_runs passed. Parsing costs one additional allocation on the distinct 1024-value input. Profile retention after edits and the short-run crossover.",
     "ddcdb2150. Linked scalar dispatch, sparse slots, arena reuse and indexed decoded maps passed cargo test --locked -p pbrs --lib --test upb_kernel --no-default-features --features copy-counts (211 + 67 tests). Compare first edits and retained bytes on short inputs with both C upb decoders.",
     "e987eb51b · bash scripts/conformance.sh --testee rust-out-formats passed 6,540 cases in each run. See docs/evidence/handoff-20261219/rust-out-formats.json. With 2e9b0d891, bash bench/kernel.sh \"$PWD/target/verified-test\" --test passed 17 generated consumer tests each with protoc 35.1 and 36.1. Compare verified and materialized reads and retained memory separately."
@@ -20590,6 +20594,8 @@
    ],
    "notes": " 2026-10-03 current-source audit: historical Tokio self/context-switch figures are not current per-side wake measurements. First bounded leaf RX-10a qualifies side/site-labelled library spawn counts only; parent wake/channel/migration/context-switch and <=5% instruction-attribution acceptance remains open. Frozen original workload worker counts and failed inline-dispatch controls must remain unchanged.",
    "evidence": [
+    "5f938750 · docs/evidence/recovered-comparison-20261219/fixed.py · whole writes lost 12.2% and 14.7% with the fixed native and Tonic clients. f204dffe retains chunked credit, post-lock DATA wakes and queue caps. See docs/benchmarks/running.md#grpc.",
+    "51195f6b · bench/rpc.py --copy-client with a fixed 8b9cd665 client · 64 × 128 KiB replies reduced median reassembly from 135,077,940 to 1,441,880 bytes over six blocks. Keep independent timing, peer-window and cancellation checks. See docs/benchmarks/running.md#grpc.",
     "91b012c87 · docs/benchmarks/rpc.csv and docs/benchmarks/rpc-allocations.csv · run bench/rpc.py per docs/benchmarks/running.md. The closed-loop server swap measures CPU and bytes. Scheduler attribution and equal-rate first-response checks remain open.",
     "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf.",
     "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture.",
@@ -22481,6 +22487,8 @@
     "CL-09"
    ],
    "evidence": [
+    "ca5ead46 · cargo test --locked -p pbrs-grpc --lib buffered_data_ · peer cancellation reaches blocked sends while clean local closure returns no capacity. See docs/evidence/recovered-comparison-20261219/README.md for fairness repeats.",
+    "51195f6b · docs/evidence/recovered-comparison-20261219/offered.py · 54 one-second runs with the 8b9cd665 client reported queue overflows. Account for every offer. Repeat on an isolated host and separate generator delay from client admission.",
     "The 5b2f316 shared-host control retained 90,000 attempts and measured submission and admission separately. The queue rejected 45 during a 26.524 ms gap. The original and identical datagram controls admitted 60,000/60,000. All nine windows missed the submission p99 limit before handoff. No quota throttles.",
     "Six queue replay tests and nine original controls passed. docs/evidence/cl-09p/ has all attempts and the reproduction commands. Pinned CPUs were shared. No deadline RPC, Tonic or timeout claim. Isolation and downstream checks remain open.",
     "03ec568. docs/evidence/cl-09p/submit.py found 1,399 of 2,336 missed submissions with both the prior submission and timer read on time. Timer read p99 failed in five of nine windows. All nine missed at submission. The observed phase pattern is exploratory.",
@@ -30359,6 +30367,7 @@
    ],
    "status": "pending",
    "evidence": [
+    "22be6a32 · cargo test --locked -p pbrs-grpc --lib an_exhausted_short_tail · hold and release a prior frame at several split lengths. The decoder defers large reservations. A held prefix can still cost an extra allocation. See docs/benchmarks/running.md#grpc for the independent write-side comparison.",
     "docs/evidence/sx-frame-growth/README.md",
     "At 7f04d1d line information identified tokio-util framed_impl.rs:220 reserving one byte with the preceding frame held. The 68-byte frame exhausted the buffer 15 times per 30,000 messages at seven offsets. A try_reclaim prototype before split_to reduced requested bytes from 126 to 59 for one plaintext stream. Throughput fell 4.8–11.8% and p99 rose in all four local cells. Rejected. Measure copies and instructions before any new change. Preserve the full cross-peer and resource checks.",
     "docs/evidence/sx-frame-growth/reserve/ attributes the two reserves and screens 42 cases. At d8f0a51 a disposable incomplete-read patch reduced bytes in all four live streaming cells with 19,384,023 timed exchanges and zero errors. Saturated plaintext p99 rose in every pair despite +7.31% paired median throughput. Keep production unchanged. No new Tonic comparison.",
