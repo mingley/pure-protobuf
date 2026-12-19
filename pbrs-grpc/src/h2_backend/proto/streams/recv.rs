@@ -695,12 +695,23 @@ impl Recv {
         let connection_update = self.release_connection_capacity(capacity);
 
         if queue_update {
-            // Queue the stream for sending the WINDOW_UPDATE frame.
-            super::clear_buffer_idle(&self.buffer_idle);
-            self.pending_window_updates.push(stream);
+            self.queue_window_update(stream);
         }
 
         Ok(queue_update || connection_update)
+    }
+
+    fn queue_window_update(&mut self, stream: &mut store::Ptr) {
+        super::clear_buffer_idle(&self.buffer_idle);
+        self.pending_window_updates.push(stream);
+    }
+
+    // DATA and a smaller initial window can lower the threshold past credit
+    // the reader already returned. The driver is polling, so no wake is needed.
+    fn update_due_after_shrink(stream: &Stream) -> bool {
+        stream.recv_flow.unclaimed_capacity().is_some()
+            && !stream.is_pending_window_update
+            && stream.state.is_recv_streaming()
     }
 
     /// Release the stream's remaining credit and report a pending connection update.
@@ -809,6 +820,9 @@ impl Recv {
                             .recv_flow
                             .dec_recv_window(dec)
                             .map_err(proto::Error::library_go_away)?;
+                        if Self::update_due_after_shrink(&stream) {
+                            self.queue_window_update(&mut stream);
+                        }
                         Ok::<_, proto::Error>(())
                     })?;
                 }
@@ -962,9 +976,14 @@ impl Recv {
             slot
         };
         // SAFETY: this is the current slot, derived after any padding reborrow.
-        unsafe {
-            (*slot).pending_recv.push_back(&mut self.buffer, event);
-            (*slot).notify_recv();
+        let queue_update = unsafe {
+            let stream = &mut *slot;
+            stream.pending_recv.push_back(&mut self.buffer, event);
+            stream.notify_recv();
+            Self::update_due_after_shrink(stream)
+        };
+        if queue_update {
+            self.queue_window_update(stream);
         }
 
         Ok(true)
