@@ -107,7 +107,7 @@ impl<T> OwnedMessageInner<T> {
         let frame = self.state.wire.as_ref()?;
         match frame {
             Frame::Repeated { field, run, .. } if u32::from(*field) == index => {
-                crate::RepeatedView::run(run)
+                Some(crate::RepeatedView::run(run))
             }
             _ if self.lookup(index)?.is_some() => None,
             _ => Some(crate::RepeatedView::from_slice(&[])),

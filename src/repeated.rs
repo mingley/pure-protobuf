@@ -182,16 +182,7 @@ enum Source<'a, T> {
         Option<crate::runtime::KernelCodec<'a, T>>,
     ),
     #[cfg(pbrs_std)]
-    Fixed {
-        wire: &'a [u8],
-        width: u16,
-        prefix: u8,
-    },
-    #[cfg(pbrs_std)]
-    Ranges {
-        wire: &'a [u8],
-        ranges: &'a [core::ops::Range<u32>],
-    },
+    Bytes(&'a crate::runtime::ByteRun),
 }
 
 impl<T> Clone for Source<'_, T> {
@@ -214,16 +205,8 @@ impl<'msg, T> RepeatedView<'msg, T> {
     }
 
     #[cfg(pbrs_std)]
-    pub(crate) fn run(run: &'msg crate::runtime::ByteRun) -> Option<Self> {
-        if let Some((wire, width, prefix)) = run.fixed_records() {
-            return Some(Self(Source::Fixed {
-                wire,
-                width,
-                prefix,
-            }));
-        }
-        let (wire, ranges) = run.ranges()?;
-        Some(Self(Source::Ranges { wire, ranges }))
+    pub(crate) fn run(run: &'msg crate::runtime::ByteRun) -> Self {
+        Self(Source::Bytes(run))
     }
 
     #[doc(hidden)]
@@ -268,9 +251,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
                 unsafe { (*raw).items.len() }
             }
             #[cfg(pbrs_std)]
-            Source::Fixed { wire, width, .. } => wire.len() / usize::from(width),
-            #[cfg(pbrs_std)]
-            Source::Ranges { ranges, .. } => ranges.len(),
+            Source::Bytes(run) => run.len(),
         }
     }
 
@@ -290,71 +271,47 @@ impl<'msg, T> RepeatedView<'msg, T> {
                 unsafe { crate::runtime::kernel_repeated_get::<T>(raw, index, codec) }
             }
             #[cfg(pbrs_std)]
-            Source::Ranges { wire, ranges } => {
-                let range = ranges.get(index)?;
-                crate::runtime::bytes_to_view::<T>(
-                    wire.get(range.start as usize..range.end as usize)?,
-                )
-            }
-            #[cfg(pbrs_std)]
-            Source::Fixed {
-                wire,
-                width,
-                prefix,
-            } => {
-                let width = usize::from(width);
-                let tail = wire.get(index.checked_mul(width)?..)?;
-                crate::runtime::bytes_to_view::<T>(tail.get(usize::from(prefix)..width)?)
-            }
+            Source::Bytes(run) => crate::runtime::bytes_to_view::<T>(run.get(index)?),
         }
     }
 
     #[inline]
     pub fn iter(self) -> RepeatedIter<'msg, T> {
-        match self.0 {
-            Source::Slice(v) => RepeatedIter(IterSource::Slice(v.iter())),
-            #[cfg(pbrs_std)]
-            Source::Fixed {
-                wire,
-                width,
-                prefix,
-            } => RepeatedIter(IterSource::Fixed {
-                wire,
-                width,
-                prefix,
-            }),
-            #[cfg(pbrs_std)]
-            Source::Ranges { wire, ranges } => RepeatedIter(IterSource::Ranges {
-                wire,
-                ranges: ranges.iter(),
-            }),
-            #[cfg(pbrs_std)]
-            Source::Kernel(raw, kernel_codec) => {
-                // SAFETY: the view borrows this array and its payloads for 'msg.
-                let items = unsafe { &(*raw).items };
-                if let Some(run) = items.untouched() {
-                    if let Some((wire, width, prefix)) = run.fixed_records() {
-                        return RepeatedIter(IterSource::Fixed {
-                            wire,
-                            width,
-                            prefix,
-                        });
-                    }
-                    if let Some((wire, ranges)) = run.ranges() {
-                        return RepeatedIter(IterSource::Ranges {
-                            wire,
-                            ranges: ranges.iter(),
-                        });
-                    }
+        #[cfg(not(pbrs_std))]
+        {
+            let Source::Slice(values) = self.0;
+            RepeatedIter(IterSource::Slice(values.iter()))
+        }
+        #[cfg(pbrs_std)]
+        {
+            let records = match self.0 {
+                Source::Slice(v) => return RepeatedIter(IterSource::Slice(v.iter())),
+                Source::Bytes(run) => Some(run),
+                Source::Kernel(raw, _) => {
+                    // SAFETY: this view keeps the array and all its payloads live.
+                    unsafe { &(*raw).items }.untouched()
                 }
-                // Small indexed runs contain at most three values. Their
-                // ordinary indexed read needs no extra iterator state.
-                RepeatedIter(IterSource::Slots {
-                    raw,
-                    kernel_codec,
-                    index: 0,
-                })
+            };
+            if let Some(run) = records {
+                if let Some((wire, width, prefix)) = run.fixed_records() {
+                    return RepeatedIter(IterSource::Fixed {
+                        wire,
+                        width,
+                        prefix,
+                    });
+                }
+                if let Some((wire, ranges)) = run.ranges() {
+                    return RepeatedIter(IterSource::Ranges {
+                        wire,
+                        ranges: ranges.iter(),
+                    });
+                }
             }
+            // The ordinary indexed getter also covers short runs and edited slots.
+            RepeatedIter(IterSource::Indexed {
+                view: self,
+                index: 0,
+            })
         }
     }
 }
@@ -737,9 +694,8 @@ enum IterSource<'a, T> {
         ranges: core::slice::Iter<'a, core::ops::Range<u32>>,
     },
     #[cfg(pbrs_std)]
-    Slots {
-        raw: crate::runtime::RawRepeatedField,
-        kernel_codec: Option<crate::runtime::KernelCodec<'a, T>>,
+    Indexed {
+        view: RepeatedView<'a, T>,
         index: usize,
     },
 }
@@ -768,15 +724,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
                 crate::runtime::bytes_to_view::<T>(wire.get(r.start as usize..r.end as usize)?)
             }
             #[cfg(pbrs_std)]
-            IterSource::Slots {
-                raw,
-                kernel_codec,
-                index,
-            } => {
-                // SAFETY: the source view keeps the array live for 'msg.
-                let item = unsafe {
-                    crate::runtime::kernel_repeated_get::<T>(*raw, *index, *kernel_codec)
-                }?;
+            IterSource::Indexed { view, index } => {
+                let item = view.get(*index)?;
                 *index += 1;
                 Some(item)
             }
@@ -801,7 +750,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
                     ranges.nth(n - 1)?;
                 }
                 #[cfg(pbrs_std)]
-                IterSource::Slots { index, .. } => *index = index.saturating_add(n),
+                IterSource::Indexed { index, .. } => *index = index.saturating_add(n),
             }
         }
         self.next()
@@ -824,10 +773,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
             #[cfg(pbrs_std)]
             IterSource::Ranges { ranges, .. } => ranges.len(),
             #[cfg(pbrs_std)]
-            IterSource::Slots { raw, index, .. } => {
-                // SAFETY: the source view keeps the array live for 'msg.
-                unsafe { (**raw).items.len() }.saturating_sub(*index)
-            }
+            IterSource::Indexed { view, index } => view.len().saturating_sub(*index),
         };
         (n, Some(n))
     }

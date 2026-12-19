@@ -288,10 +288,7 @@ fn variable_views_original_copy_and_mutation() {
                 wire.extend(field(tag, &payload));
                 items.push(payload);
             }
-            let is_pending = compare::<Batch>(&wire).unwrap();
-            if n >= 4 {
-                assert!(is_pending);
-            }
+            assert_eq!(compare::<Batch>(&wire), Some(true));
             let mut source = Batch::parse(&wire).unwrap();
             let mut dest = Batch::new();
             if tag == 10 {
@@ -346,4 +343,20 @@ fn equality_with_different_map_orders_uses_semantic_comparison() {
     assert!(pending(&first));
     assert!(protobuf::message_eq(&first.as_view(), &second.as_view()));
     assert!(!protobuf::message_eq(&first.as_view(), &changed.as_view()));
+}
+
+#[test]
+fn a_short_run_cannot_forward_padded_headers() {
+    let expected = [10, 1, 1, 10, 2, 2, 3];
+    for wire in [
+        &[138, 0, 1, 1, 10, 2, 2, 3][..],
+        &[10, 129, 0, 1, 10, 2, 2, 3],
+        &[10, 1, 1, 138, 0, 2, 2, 3],
+        &[10, 1, 1, 10, 130, 0, 2, 3],
+    ] {
+        let value = Batch::parse(wire).unwrap();
+        assert!(!pending(&value));
+        exact(&value, &expected);
+        assert!(value.values().iter().eq([&[1][..], &[2, 3]]));
+    }
 }

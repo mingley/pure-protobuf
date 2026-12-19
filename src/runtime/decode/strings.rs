@@ -267,7 +267,7 @@ pub(in crate::runtime) fn parse_byte_run(
     };
     *pos = cursor;
     let bytes = if ranges.is_empty() && n > 0 {
-        Some(ByteRun::short(&buf[start..], small, n))
+        Some(ByteRun::short(&buf[start..], small, n, canonical))
     } else {
         ByteRun::variable(
             &buf[start..],
