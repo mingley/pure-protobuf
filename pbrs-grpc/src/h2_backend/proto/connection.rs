@@ -14,6 +14,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 use tokio::io::AsyncRead;
+use tokio_util::sync::ReusableBoxFuture;
 
 /// An H2 connection
 #[derive(Debug)]
@@ -28,6 +29,38 @@ where
 
     /// Identifies the task whose waker was registered with the streams.
     driver_waker: Option<Waker>,
+
+    /// Give ready response readers a turn before consuming more buffered DATA.
+    readers: ReaderTurn,
+}
+
+/// Only clients with a backlog of small responses need this allocation.
+/// Keep the pending yield alive across polls, including a change of driver.
+#[derive(Debug, Default)]
+struct ReaderTurn {
+    task: Option<ReusableBoxFuture<'static, ()>>,
+    pending: bool,
+}
+
+impl ReaderTurn {
+    fn start(&mut self) {
+        debug_assert!(!self.pending);
+        let task = tokio::task::yield_now();
+        match &mut self.task {
+            Some(slot) => slot.set(task),
+            None => self.task = Some(ReusableBoxFuture::new(task)),
+        }
+        self.pending = true;
+    }
+
+    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        if self.pending {
+            let task = self.task.as_mut().expect("pending reader turn");
+            ready!(task.poll(cx));
+            self.pending = false;
+        }
+        Poll::Ready(())
+    }
 }
 
 // Extracted part of `Connection` which does not depend on `T`. Reduces the amount of duplicated
@@ -159,6 +192,7 @@ where
         Connection {
             codec,
             driver_waker: None,
+            readers: ReaderTurn::default(),
             inner: ConnectionInner {
                 state: State::Open,
                 error: None,
@@ -386,6 +420,7 @@ where
         // check and then comparison of the queue possibly multiple times a
         // second (and thus, the clock wouldn't have changed enough to matter).
         self.clear_expired_reset_streams();
+        ready!(self.readers.poll(cx));
 
         loop {
             // First, ensure that the `Connection` is able to receive a frame
@@ -416,7 +451,12 @@ where
             // Building that view copied five references on every frame.
             match ready!(Pin::new(&mut self.codec).poll_next(cx)?) {
                 Some(crate::h2_backend::frame::Frame::Data(frame)) => {
-                    self.inner.streams.recv_data(frame)?;
+                    if self.inner.streams.recv_data(frame)? {
+                        // Poll only after both stream locks are released.
+                        // The outer poll still flushes writes and window updates.
+                        self.readers.start();
+                        ready!(self.readers.poll(cx));
+                    }
                 }
                 Some(crate::h2_backend::frame::Frame::Headers(frame)) => {
                     self.inner.streams.recv_headers(frame)?;

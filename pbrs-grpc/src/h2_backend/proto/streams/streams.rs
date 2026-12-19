@@ -878,6 +878,7 @@ impl<B> DynStreams<'_, B> {
         let mut discarded = Vec::new();
         let mut me = self.inner.lock().unwrap();
         me.recv_data(self.peer, self.send_buffer, frame, &mut discarded)
+            .map(|_| ())
     }
 
     pub fn recv_reset(&mut self, frame: frame::Reset) -> Result<(), Error> {
@@ -1163,7 +1164,7 @@ impl Inner {
         send_buffer: &SendBuffer<B>,
         frame: frame::Data,
         discarded: &mut Vec<Frame<B>>,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let id = frame.stream_id();
 
         let mut stream = if let Some(stream) = self.store.sole_hit(id) {
@@ -1187,7 +1188,7 @@ impl Inner {
                         let sz = sz as WindowSize;
                         self.actions.recv.ignore_data(sz)?;
 
-                        return Ok(());
+                        return Ok(false);
                     }
 
                     if self.actions.may_have_forgotten_stream(peer, id) {
@@ -1215,6 +1216,7 @@ impl Inner {
         // looks it up twice around this body.
         let slot = stream.stream_ptr();
 
+        let mut yield_to_readers = false;
         self.counts.transition_at(stream, slot, |counts, stream| {
             let sz = frame.flow_controlled_len();
             let is_end_stream = frame.is_end_stream();
@@ -1248,7 +1250,11 @@ impl Inner {
             let res = match received {
                 Ok(queued) if !is_end_stream && !reserved_queued => {
                     let recorded = if queued {
-                        counts.record_data_frame(payload_len)
+                        let result = counts.record_data_frame(payload_len);
+                        // Only default clients can have reserved response events.
+                        yield_to_readers = stream.has_reserved_small_data
+                            && counts.crossed_response_threshold(payload_len);
+                        result
                     } else {
                         counts.record_discarded_data_frame(payload_len)
                     };
@@ -1281,7 +1287,8 @@ impl Inner {
             } else {
                 res
             }
-        })
+        })?;
+        Ok(yield_to_readers)
     }
 
     fn recv_reset<B>(
@@ -1751,7 +1758,8 @@ where
 {
     /// DATA on the steady path. Skips building a [`DynStreams`] just to pass
     /// the peer and the send buffer into the lock.
-    pub(crate) fn recv_data(&mut self, frame: frame::Data) -> Result<(), Error> {
+    /// Returns true when the connection should yield to response readers.
+    pub(crate) fn recv_data(&mut self, frame: frame::Data) -> Result<bool, Error> {
         let mut discarded = Vec::new();
         let mut me = self.inner.lock().unwrap();
         me.recv_data(P::r#dyn(), &self.send_buffer, frame, &mut discarded)

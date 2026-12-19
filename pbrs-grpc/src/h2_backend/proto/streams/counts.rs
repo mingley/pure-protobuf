@@ -306,6 +306,19 @@ impl Counts {
         }
     }
 
+    /// A second small response can arrive before the task woken by the first
+    /// gets a turn. Yield once when the charge crosses the last quarter of
+    /// the connection budget. Continued input without reads still hits the
+    /// same limit, without a self-wake per frame.
+    pub(super) fn crossed_response_threshold(&self, payload_len: usize) -> bool {
+        let available = self.data_frame_budget.available;
+        let threshold = self.data_frame_budget.max / 4;
+        payload_len > 0
+            && payload_len < DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD
+            && available < threshold
+            && threshold - available <= DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD - payload_len
+    }
+
     /// Charge a frame that produced no event using the same aggregate budget.
     pub fn record_discarded_data_frame(
         &mut self,
