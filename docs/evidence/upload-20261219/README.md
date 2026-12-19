@@ -21,7 +21,7 @@ The [32-probe experiment](spin.patch) uses relaxed loads and a single
 acquire attempt on release. Once a waiter may have consumed a wake, it
 retains the contended state to pass the wake to any sleepers. Compare
 [Rust's futex mutex](https://github.com/rust-lang/rust/blob/1.95.0/library/std/src/sys/sync/mutex/futex.rs)
-and [Drepper, ``5–6](https://www.akkadia.org/drepper/futex.pdf).
+and [Drepper, pages 5–6](https://www.akkadia.org/drepper/futex.pdf).
 
 [Eight blocks](spin.csv) swap one native endpoint at a time relative to
 [94a5e8b8](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85).
