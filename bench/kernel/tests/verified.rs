@@ -100,6 +100,26 @@ fn repeated_getters_distinguish_absent_fields_from_mixed_frames() {
 }
 
 #[test]
+fn merging_after_verified_runs_still_checks_text_and_retains_the_valid_prefix() {
+    // The first two frames straddle the inline capacity. Both have a
+    // scalar followed by a contiguous run of repeated UTF-8 fields.
+    for n in [20, 21, 128, 4096] {
+        let keys = [field(26, &vec![b'x'; n]), field(26, b"")].concat();
+        let wire = [&[8, 1][..], &keys].concat();
+        let mut request = grpc::LoadBalancerStatsRequest::parse(&wire).unwrap();
+        assert!(pending(&request));
+        assert_eq!(request.metadata_keys().len(), 2);
+        assert!(!pending(&request));
+        exact(&request, &wire);
+
+        let extra = field(26, "λ".as_bytes());
+        let edit = [&extra[..], &[8, 2, 26, 1, 0xff]].concat();
+        assert!(request.merge_from_bytes(&edit).is_err());
+        exact(&request, &[&[8, 2][..], &keys, &extra].concat());
+    }
+}
+
+#[test]
 fn fixed_width_iterators_skip_by_record_and_stay_exhausted() {
     for width in [0, 1, 8, 127, 128, 16383] {
         let wire: Vec<_> = (1..=5).flat_map(|n| field(10, &vec![n; width])).collect();

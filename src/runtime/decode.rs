@@ -80,7 +80,7 @@ pub(super) fn materialize(
     }
     // The fresh target cannot contain a map from a previous merge.
     // Verification already established unique, contiguous map entries.
-    decode_into(data, frame.bytes(), &mut context, 0)?;
+    decode_fields::<true>(data, frame.bytes(), &mut 0, None, &mut context, 0)?;
     debug_assert!(context.maps.is_empty());
     Ok(())
 }
@@ -182,6 +182,24 @@ fn decode_frame(
     context: &mut DecodeContext<'_>,
     depth: u32,
 ) -> Result<(), ParseError> {
+    if context.frame.is_some() {
+        decode_fields::<true>(data, buf, pos, end_group, context, depth)
+    } else {
+        decode_fields::<false>(data, buf, pos, end_group, context, depth)
+    }
+}
+
+// Canonical fields are ordered and contiguous throughout a verified
+// frame. Their arrays can be installed immediately. Keep the pending-run
+// storage and merge bookkeeping out of that decoder's stack frame.
+fn decode_fields<const VERIFIED: bool>(
+    data: *mut MsgData,
+    buf: &[u8],
+    pos: &mut usize,
+    end_group: Option<u32>,
+    context: &mut DecodeContext<'_>,
+    depth: u32,
+) -> Result<(), ParseError> {
     // SAFETY: the decoder owns this arena-backed message and its linked table
     // throughout decoding. A null table still requires valid group framing.
     let table = unsafe { (*data).mt.0.as_ref() };
@@ -207,7 +225,11 @@ fn decode_frame(
                     Err(ParseError::new("mismatched end-group"))
                 };
             }
-            if wire == WIRE_LEN && !pending.is_empty() && pending.resume(num, buf, pos)? {
+            if !VERIFIED
+                && wire == WIRE_LEN
+                && !pending.is_empty()
+                && pending.resume(num, buf, pos)?
+            {
                 continue;
             }
             let Some(table) = table else {
@@ -243,7 +265,7 @@ fn decode_frame(
                 && matches!(f.ty, FieldType::Bytes | FieldType::String)
             {
                 // Text in a verified frame already passed UTF-8 validation.
-                let verify = context.frame.is_none() && table.verifies_utf8(f);
+                let verify = !VERIFIED && table.verifies_utf8(f);
                 if f.repeated {
                     decode_repeated_strings(
                         ptr,
@@ -252,7 +274,7 @@ fn decode_frame(
                         buf,
                         pos,
                         context.arena,
-                        context.frame.is_none().then_some(&mut pending),
+                        (!VERIFIED).then_some(&mut pending),
                     )?;
                 } else {
                     let start = *pos;
@@ -274,7 +296,7 @@ fn decode_frame(
         Ok(())
     })();
     // Commit valid prefixes, including from a partially successful merge.
-    if let Some(table) = table.filter(|_| !pending.is_empty()) {
+    if let Some(table) = table.filter(|_| !VERIFIED && !pending.is_empty()) {
         finish_bytes(ptr, table, context.arena, pending, buf);
     }
     result
