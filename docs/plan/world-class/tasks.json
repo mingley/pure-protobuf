@@ -1270,9 +1270,13 @@
    "relates": [
     "SV-09v"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads4",
-   "evidence": []
+   "evidence": [
+    "At b299e3c2, both fixed clients lost throughput on zeros and verified noise for 128 KiB replies. Median copied bytes fell by 78% and 86%. Only the native client improved in the smaller cases. Disabled after 288 timings, 36 copy checks, 1,534 tests and peer comparisons.",
+    "docs/evidence/scheduling-20261219/intact/repeat/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14ag",

@@ -9,8 +9,8 @@ and 1.18 MB. With counters off, server throughput rose 10.3% with
 the fixed native client and 5.9% with Tonic. The native client used
 17.2% less CPU. Tonic first-response p50 rose 0.3%. Only eight of the
 twelve Tonic blocks gained throughput. These results cover large replies
-on d8cc6f77. Keep the patch separate pending a repeat with the current
-wakeup logic and smaller controls.
+on d8cc6f77. The [repeat with newer wakeups](repeat/) lost all four
+128 KiB comparisons. Both versions stay disabled.
 
 The [original experiment](../../recovered-comparison-20261219/) waited
 for enough capacity to submit a whole message. This version sends the

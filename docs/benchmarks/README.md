@@ -276,6 +276,12 @@ lost throughput with both fixed clients. The writer still sends a prefix
 when the full message cannot fit. See the [full earlier study](https://github.com/mingley/pure-protobuf/blob/779b6093ae08327239da3fb09d7148b4aa01823d/docs/benchmarks/README.md#http2-data-fragmentation)
 for the original patch, TLS, compression and alternate sizes.
 
+[Rejoining an untouched prefix](../evidence/scheduling-20261219/intact/repeat/)
+preserves progress under partial credit. On 0d0fa722 it cut reassembly
+from 136.1 to 29.4 MB for zeros and from 130.6 to 19.9 MB for verified
+noise. The four 128 KiB throughput ratios ranged from 0.957× to 0.982×
+against stock. Smaller replies improved only with the native client.
+
 ### Scheduled calls
 
 **No valid latency ranking.** [108 untraced runs](../evidence/upload-20261219/scheduled.csv)

@@ -502,6 +502,11 @@ noise. In separate timings, 128 KiB replies gained 10.3% with a fixed
 native client and 5.9% with a fixed Tonic client. The trial predates
 the stream wakeup changes.
 
+With the [updated patch](intact/repeat/) on 0d0fa722, median appends
+fell to 29.36 MB on zeros and 19.92 MB on noise. Both fixed clients lost
+throughput on both 128 KiB inputs. Only the native client improved at
+16 KiB and 1 KiB. The patch stays disabled.
+
 The [queue probe](rejoin/) measured whether the first part of a split
 reply still occupied the tail when the second part arrived. Matching
 payloads accounted for 51.86% of copied bytes on zeros and 51.43% on

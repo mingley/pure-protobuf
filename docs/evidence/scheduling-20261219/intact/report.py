@@ -53,7 +53,7 @@ def col(rows, key):
     return [float(row[key]) for row in rows.values()]
 
 
-def report(directory):
+def report_copies(directory):
     print("| Input | Server | Median appended bytes | Min | Max | Direct slices | Change |")
     print("| --- | --- | ---: | ---: | ---: | ---: | ---: |")
     for kind in ("zero", "noise"):
@@ -64,6 +64,10 @@ def report(directory):
             delta = change(rows, table["native", "before"], "carry_bytes")
             print(f"| {kind} | {server} | {median(carry):,.1f} | {min(carry):,.0f} | "
                   f"{max(carry):,.0f} | {slices:,.1f} | {delta} |")
+
+
+def report(directory):
+    report_copies(directory)
     print()
     print("| Client | Server | RPC/s | Rate | Wins | Server CPU | Client CPU | First p50 | End p50 |")
     print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
@@ -78,4 +82,7 @@ def report(directory):
 
 
 if __name__ == "__main__":
-    report(Path(sys.argv[1]))
+    if sys.argv[2:] == ["--copies"]:
+        report_copies(Path(sys.argv[1]))
+    else:
+        report(Path(sys.argv[1]))
