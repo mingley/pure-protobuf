@@ -273,6 +273,21 @@ pub async fn say_hello(client: &GreeterClient, name: &str) -> Result<String, Sta
     Ok(text.to_owned())
 }
 
+// Queue capacity can be smaller than the input. Drive this future alongside
+// the RPC so the HTTP/2 writer can drain the queue and send the half-close.
+async fn send_names<'a>(
+    tx: StreamSender<HelloRequest>,
+    names: impl IntoIterator<Item = &'a str>,
+) -> Result<(), Status> {
+    for name in names {
+        let mut req = HelloRequest::new();
+        req.set_name(name);
+        tx.send(req).await?;
+    }
+    tx.close();
+    Ok(())
+}
+
 /// 2. Client-streaming RPC (`SayHelloStream` / `ClientHello`):
 ///    client streams requests into a bounded sender, half-closes via `tx.close()`,
 ///    and awaits the single server response.
@@ -281,17 +296,7 @@ pub async fn say_hello_stream<'a>(
     names: impl IntoIterator<Item = &'a str>,
 ) -> Result<String, Status> {
     let (tx, call) = client.say_hello_stream(Request::new(()));
-    for name in names {
-        let mut req = HelloRequest::new();
-        req.set_name(name);
-        tx.send(req)
-            .await
-            .map_err(|e| Status::unavailable(format!("failed to send to stream: {e}")))?;
-    }
-    // Half-close: signal end of stream to server
-    tx.close();
-
-    let reply = call.await?;
+    let (reply, ()) = tokio::try_join!(call, send_names(tx, names))?;
     let text = reply
         .get_ref()
         .message()
@@ -316,10 +321,14 @@ pub async fn say_hello_server_stream(
 ) -> Result<Vec<String>, Status> {
     let mut req = HelloRequest::new();
     req.set_name(name);
-    let mut stream = client
-        .say_hello_server_stream(Request::new(req))
-        .await?
-        .into_inner();
+    collect_replies(client.say_hello_server_stream(Request::new(req))).await
+}
+
+// For this finite example, keep the replies and read through the final status.
+async fn collect_replies(
+    call: Call<Response<Streaming<HelloReply>>>,
+) -> Result<Vec<String>, Status> {
+    let mut stream = call.await?.into_inner();
     let mut replies = Vec::new();
     while let Some(reply) = stream.message().await? {
         let text = reply
@@ -342,27 +351,9 @@ pub async fn say_hello_bidi_stream<'a>(
     client: &GreeterClient,
     names: impl IntoIterator<Item = &'a str>,
 ) -> Result<Vec<String>, Status> {
+    // The server can wait for input before sending response headers.
     let (tx, call) = client.say_hello_bidi_stream(Request::new(()));
-    let mut inbound = call.await?.into_inner();
-
-    for name in names {
-        let mut req = HelloRequest::new();
-        req.set_name(name);
-        tx.send(req)
-            .await
-            .map_err(|e| Status::unavailable(format!("failed to send bidi message: {e}")))?;
-    }
-    // Half-close client sender
-    tx.close();
-
-    let mut replies = Vec::new();
-    while let Some(reply) = inbound.message().await? {
-        let text = reply
-            .message()
-            .to_str()
-            .map_err(|_| Status::internal("bidi reply was not valid UTF-8"))?;
-        replies.push(text.to_owned());
-    }
+    let (replies, ()) = tokio::try_join!(collect_replies(call), send_names(tx, names))?;
     Ok(replies)
 }
 
@@ -521,6 +512,57 @@ mod tests {
         );
         tx.close();
         assert!(bidi.message().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn upload_drains_a_one_message_queue_while_sending() {
+        let live = serve().await.unwrap();
+        let client = greeter(live.addr).await.unwrap();
+        let client = GreeterClient::new(client.channel().clone().stream_buffer(1));
+        let reply = tokio::time::timeout(
+            Duration::from_secs(5),
+            say_hello_stream(&client, ["a", "b", "c"]),
+        )
+        .await
+        .expect("the call must drain the queue before the second send")
+        .unwrap();
+        assert_eq!(reply, "hello a, b, c");
+        live.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn bidi_upload_can_finish_before_response_headers() {
+        struct AfterUpload;
+
+        impl Greeter for AfterUpload {
+            async fn stream_hello(
+                &self,
+                mut request: Request<Streaming<HelloRequest>>,
+            ) -> Result<Response<Streaming<HelloReply>>, Status> {
+                let mut count = 0;
+                while request.get_mut().message().await?.is_some() {
+                    count += 1;
+                }
+                let (tx, replies) = Streaming::channel(1);
+                tx.send(reply(format!("received {count}"))).await?;
+                Ok(Response::new(replies))
+            }
+        }
+
+        let router = Router::new().add_service(GreeterServer::new(AfterUpload));
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let upload = async {
+            let channel = pbrs_grpc::Channel::from_io(client_io, "greeter").await?;
+            let client = GreeterClient::new(channel.stream_buffer(1));
+            say_hello_bidi_stream(&client, ["a", "b", "c"]).await
+        };
+        tokio::select! {
+            result = router.serve_connection(server_io) => panic!("early server exit: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), upload) => {
+                let replies = result.expect("the server waits for half-close").unwrap();
+                assert_eq!(replies, ["received 3"]);
+            }
+        }
     }
 
     #[tokio::test]
