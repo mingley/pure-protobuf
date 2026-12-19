@@ -839,6 +839,39 @@ fn queued_owner_panic_drops_remaining_payloads_with_engine_unlocked() {
 }
 
 #[test]
+fn settings_shrink_after_capacity_check_delays_the_write_until_credit_returns() {
+    let (mut streams, mut send, probe, mut codec, output) = setup(3);
+    complete(&mut streams, &mut codec).unwrap();
+    send.reserve_capacity(8);
+    let granted = send.capacity();
+    assert_eq!(granted, 3);
+
+    // A peer can reduce its window between observing capacity and queueing.
+    let mut settings = frame::Settings::default();
+    settings.set_initial_window_size(Some(0));
+    streams.apply_remote_settings(&settings, false).unwrap();
+    assert_eq!(send.capacity(), 0);
+    send.send_data(Body::tracked(granted as usize, &probe), true)
+        .unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    assert!(data(&output).is_empty());
+    observed(&probe, 0);
+
+    settings.set_initial_window_size(Some(1));
+    streams.apply_remote_settings(&settings, false).unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    assert_eq!(data(&output), [(0, vec![b'x'])]);
+    observed(&probe, 0);
+
+    settings.set_initial_window_size(Some(3));
+    streams.apply_remote_settings(&settings, false).unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    assert_eq!(data(&output), [(0, vec![b'x']), (1, vec![b'x'; 2])]);
+    observed(&probe, 1);
+    streams.recv_eof(true).unwrap();
+}
+
+#[test]
 fn settings_window_error_discards_queued_payload_after_both_guards() {
     let (mut streams, mut send, probe, mut codec, _) = setup(65_535);
     complete(&mut streams, &mut codec).unwrap();

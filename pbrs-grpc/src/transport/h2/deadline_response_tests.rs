@@ -473,7 +473,7 @@ async fn buffered_data_wakes_a_capacity_waiter_after_unlock() {
         let first = bounded(body.data()).await.unwrap().unwrap();
         assert_eq!(first.as_ref(), b"abcdefgh");
         assert_eq!(observed.load(Ordering::Acquire), 1);
-        bounded(waiting).await.unwrap();
+        assert_eq!(bounded(waiting).await.unwrap(), 3);
         body.flow_control().release_capacity(first.len()).unwrap();
     }
     send.send_data(Bytes::new(), true).unwrap();

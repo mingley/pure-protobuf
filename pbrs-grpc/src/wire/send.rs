@@ -26,7 +26,11 @@ pub(crate) fn zero_send_buffer() -> Status {
     Status::invalid_argument("HTTP/2 send buffer size must be nonzero")
 }
 
-pub(crate) async fn wait_capacity(send: &mut backend::SendStream, n: usize) -> Result<(), Status> {
+/// Return the capacity observed when the writer can make progress.
+pub(crate) async fn wait_capacity(
+    send: &mut backend::SendStream,
+    n: usize,
+) -> Result<usize, Status> {
     // A positive per-call override cannot enlarge a zero-byte queue on
     // an existing connection. A WINDOW_UPDATE will never unblock it.
     let (available, limit) = send.capacity_and_limit();
@@ -35,17 +39,17 @@ pub(crate) async fn wait_capacity(send: &mut backend::SendStream, n: usize) -> R
     }
     let n = n.min(limit);
     if available >= n {
-        return Ok(());
+        return Ok(available);
     }
     send.reserve_capacity(n);
-    while send.capacity() == 0 {
-        match std::future::poll_fn(|cx| send.poll_capacity(cx)).await {
-            Some(Ok(_)) => {}
-            Some(Err(e)) => return Err(Status::from_h2_send(e)),
-            None => return Err(Status::stream_closed()),
-        }
+    let available = send.capacity();
+    if available > 0 {
+        return Ok(available);
     }
-    Ok(())
+    match std::future::poll_fn(|cx| send.poll_capacity(cx)).await {
+        Some(credit) => credit.map_err(Status::from_h2_send),
+        None => Err(Status::stream_closed()),
+    }
 }
 
 /// Queue one gRPC frame in chunks no larger than the HTTP/2 send budget.
@@ -75,8 +79,11 @@ pub(crate) async fn send_bytes(
                 Err(unsent) => frame = unsent,
             }
         }
-        wait_capacity(send, frame.len().min(send_buffer)).await?;
-        let n = frame.len().min(send.capacity()).min(send_buffer);
+        let wanted = frame.len().min(send_buffer);
+        // Only this writer fills the queue. SETTINGS can shrink the peer
+        // window after the check, but the driver still applies the current
+        // window when it stages DATA. Avoid locking again for a second sample.
+        let n = wanted.min(wait_capacity(send, wanted).await?);
         let last = n == frame.len();
         // Advance the retained tail in place. Two slices would clone its
         // shared owner twice and then immediately release the old tail.
