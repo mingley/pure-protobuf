@@ -4,6 +4,9 @@
 
 ### pbrs
 
+- With `reflect` and `rust-out-extensions`, Google Rust bindings can
+  [register verified string extensions](docs/upb.md#validate-strings-and-extensions)
+  from embedded descriptors, including extensions of types in another crate.
 - Dynamic JSON and text parsing checks bracketed extension names against
   the containing message. Replacing a descriptor retires stale registrations.
 - The experimental Google kernel skips redundant lookups while scanning
@@ -50,6 +53,9 @@
 
 ### pbrs-grpc
 
+- Client request admission releases both HTTP/2 locks before waking
+  the connection. Server observers and binary logs now record a peer
+  reset while waiting for a reply or for DATA credit.
 - Uploads check cancellation and deadlines between encoding callbacks.
   Cancelling a queued HTTP/2 stream sends its opening headers and reset
   without waiting for DATA credit or sending its queued body.
