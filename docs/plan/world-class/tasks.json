@@ -1514,9 +1514,13 @@
    "relates": [
     "PK-14ac"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / packed",
-   "evidence": []
+   "evidence": [
+    "94a5e8b8 plus packed/window.patch · CORE=3 bash docs/evidence/upload-20261219/packed/replay.sh. Eight blocks, 1,728 timings, equal requested bytes and allocation counts in 72 cases. The 256-element shuffled uint32 full read sped up 2.74×, but fixed int32 at 8 and 256 slowed to 0.98× and shuffled uint64 lost all eight blocks. The alternative stays disabled.",
+    "PBRS_VARINT_BULK_N=500000 cargo test --locked -p pbrs --lib --test repeated_storage --test upb_kernel passed 449 tests including shared input, release on edit and forwarding. The focused Miri test, Clippy and thumb build also passed.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "UK-13b",
@@ -1556,9 +1560,13 @@
    "relates": [
     "UK-13a"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "3d7b081a · python3 bench/tables.py kernel docs/evidence/upload-20261219/kernel.csv.gz --cases. Nine of ten mixed-record mutable parses improved over 94a5e8b8 but all ten trail FASTTABLE. Cloning and encoding untouched messages beat FASTTABLE on all ten. Cloning with mutable access beat it only three times.",
+    "python3 docs/evidence/upload-20261219/held.py on the kernel build compares retained heap across all ten fixtures and two batch sizes. Typical GoogleMessage2 required 592,608 live bytes after making 128 owners mutable, unchanged against 94a5e8b8. All deltas returned to zero after drop. See docs/benchmarks/running.md.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07al",
@@ -1600,9 +1608,13 @@
    "relates": [
     "UK-07aj"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / scans",
-   "evidence": []
+   "evidence": [
+    "857d6c35 and 3d7b081a · python3 bench/tables.py kernel on kernel-first.csv.gz and kernel.csv.gz with --cases. At 3d7b081a 17 of 22 scans beat 94a5e8b8, 15 beat FASTTABLE. The 16-label scan gained 20% over the previous build and 14% over FASTTABLE. Empty, long32 and single8 lost all ten blocks against the previous build. Mixed-length parse lost all ten despite a faster scan.",
+    "26 generated tests passed including edits, cursor boundaries, nth and partial merges. The shared consumer suite passed 254 tests on 857d6c35. Three focused Miri tests passed. See docs/status.md for repeat conformance results.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "UK-12c",

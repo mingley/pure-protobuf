@@ -4,7 +4,7 @@
 
 The current tables identify their dated source, peer versions and raw captures.
 Use the [December 19 samples](evidence/upload-20261219) and
-[per-case tables](benchmarks/running.md#inspect-the-published-data) to compare matching rows. A codec microbenchmark measures different work from
+[per-case tables](evidence/upload-20261219/cases.md) to compare matching rows. A codec microbenchmark measures different work from
 a gRPC round trip.
 
 | Question | Start here |
