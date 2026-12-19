@@ -48,6 +48,12 @@ pub unsafe trait UpbGetArena {
 pub unsafe trait UpbGetMessagePtr {
     type Msg;
     fn get_ptr(&self, _private: Private) -> MessagePtr<Self::Msg>;
+    fn verified(&self, _: Private) -> Option<(MiniTablePtr, &[u8])> {
+        None
+    }
+    fn canonical_wire(&self, p: Private) -> Option<&[u8]> {
+        self.verified(p).map(|x| x.1)
+    }
 }
 
 /// Mutable pointer to the kernel message.
@@ -57,6 +63,9 @@ pub unsafe trait UpbGetMessagePtr {
 pub unsafe trait UpbGetMessagePtrMut {
     type Msg;
     fn get_ptr_mut(&mut self, _private: Private) -> MessagePtr<Self::Msg>;
+    fn try_load_fresh(&mut self, _: Private, _: &[u8]) -> bool {
+        false
+    }
 
     /// Prepare for a replacement parse. Mutable proxies and raw wrappers
     /// clear in place because their arena can also own siblings. Generated

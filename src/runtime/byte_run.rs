@@ -190,6 +190,17 @@ impl ByteRun {
         }
     }
 
+    // Fixed and short runs retain all headers. Gathered variable runs
+    // hold only payloads. Require canonical(number) before forwarding.
+    #[inline]
+    pub(super) fn storage(&self) -> &[u8] {
+        match &self.0 {
+            Run::Variable(v) => &v.wire,
+            Run::Fixed { wire, .. } | Run::Short { wire, .. } => wire,
+            Run::Inline { wire, len, .. } => &wire[..usize::from(*len)],
+        }
+    }
+
     pub(super) fn canonical(&self, number: u32) -> Option<&[u8]> {
         let wire: &[u8] = match &self.0 {
             Run::Variable(v) => {

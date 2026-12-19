@@ -780,15 +780,30 @@ where
     Self: SealedInternal + UpbGetMessagePtr,
 {
     fn serialize(&self) -> Result<Vec<u8>, SerializeError> {
+        if let Some(wire) = self.canonical_wire(Private) {
+            return Ok(wire.to_vec());
+        }
         let mut out = Vec::new();
         encode_msg(self.get_ptr(Private).raw, &mut out, ROOT_BUDGET)?;
         Ok(out)
     }
+    fn encode(&self, out: &mut impl crate::wire::WireOut) -> Result<(), SerializeError> {
+        if let Some(raw) = self.canonical_wire(Private) {
+            out.put_slice(raw);
+        } else {
+            out.put_slice(&self.serialize()?);
+        }
+        Ok(())
+    }
+
     fn __message_eq(&self, other: &Self) -> bool {
         super::compare::equal(self, other)
     }
 
     fn serialized_len(&self) -> usize {
+        if let Some(wire) = self.canonical_wire(Private) {
+            return wire.len();
+        }
         // An unencodable tree has no representable payload length. Preserve
         // the existing sentinel for callers checking a frame or size limit.
         message_len(self.get_ptr(Private).raw, ROOT_BUDGET)

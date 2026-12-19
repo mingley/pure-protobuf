@@ -16,6 +16,10 @@ name = "records"
 path = "records.rs"
 required-features = ["records"]
 
+[[test]]
+name = "verified"
+required-features = ["native", "records"]
+
 [features]
 default = ["native"]
 native = ["dep:protobuf"]

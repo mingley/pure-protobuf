@@ -26,7 +26,7 @@ use super::{
 
 mod packed;
 mod required;
-mod strings;
+pub(super) mod strings;
 
 use packed::{append_fixed, append_packed_varints, reserve_packed};
 use required::{check_initialized, check_map_child};
@@ -68,7 +68,7 @@ fn field_wire_type(ty: FieldType) -> u32 {
     }
 }
 
-fn parse_into(
+pub(super) fn parse_into(
     data: *mut MsgData,
     buf: &[u8],
     arena: &Arena,
@@ -745,6 +745,17 @@ impl<T> ClearAndParse for T
 where
     Self: SealedInternal + UpbGetMessagePtrMut + UpbGetArena,
 {
+    #[inline]
+    fn __parse_fresh(data: &[u8]) -> Result<Self, ParseError>
+    where
+        Self: Default,
+    {
+        let mut result = Self::default();
+        if !result.try_load_fresh(Private, data) {
+            result.merge_from_bytes(data)?;
+        }
+        Ok(result)
+    }
     fn clear_and_parse(&mut self, data: &[u8]) -> Result<(), ParseError> {
         UpbGetMessagePtrMut::reset_for_parse(self, Private);
         self.merge_from_bytes(data)

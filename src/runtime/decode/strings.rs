@@ -214,7 +214,7 @@ pub(super) fn decode_repeated_strings(
 // Decode one consecutive run. Publish only the successfully validated
 // prefix on a malformed merge, even when the cursor advanced.
 #[inline(never)]
-fn parse_byte_run(
+pub(in crate::runtime) fn parse_byte_run(
     number: u32,
     buf: &[u8],
     pos: &mut usize,

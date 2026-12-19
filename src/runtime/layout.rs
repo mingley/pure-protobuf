@@ -5,6 +5,9 @@
     reason = "null MiniTable/MessagePtr is a rust_out kernel invariant, not a user Result"
 )]
 
+mod owned;
+pub use owned::{ChildMutPtr, MessageMutInner, MessageViewInner, OwnedMessageInner};
+
 use super::byte_run::ArrayItems;
 use crate::internal::{Private, SealedInternal};
 use crate::message::{Clear, CopyFrom};
@@ -20,7 +23,6 @@ use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 use std::slice;
 use std::sync::Arc;
-use std::sync::OnceLock;
 
 use super::arena::EMPTY_BYTES;
 #[cfg(test)]
@@ -874,182 +876,6 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
         }
         d.strs = strings;
         d.slots = slots;
-    }
-}
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct OwnedMessageInner<T> {
-    ptr: MessagePtr<T>,
-    arena: Arena,
-}
-
-impl<T: AssociatedMiniTable> Default for OwnedMessageInner<T> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
-    pub fn new() -> Self {
-        let (arena, raw) = Arena::with_message(T::mini_table());
-        let ptr = MessagePtr {
-            raw,
-            _phantom: PhantomData,
-        };
-        Self { ptr, arena }
-    }
-
-    /// Clear an owned root before a replacement parse. Child allocations
-    /// stay alive until arena drop, even after their slots have been cleared.
-    #[doc(hidden)]
-    pub fn reset_for_parse(&mut self) {
-        if self.arena.has_child_allocations() {
-            *self = Self::new();
-        } else {
-            self.ptr.data_mut().clear();
-        }
-    }
-
-    pub fn ptr_mut(&mut self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn ptr(&self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn raw(&self) -> RawMessage {
-        self.ptr.raw()
-    }
-    pub fn arena(&mut self) -> &Arena {
-        &self.arena
-    }
-}
-
-/// A child prepared by the generated mutable accessor. A general
-/// [`MessagePtr`] may be shared or no longer live.
-#[repr(transparent)]
-pub struct ChildMutPtr<T>(MessagePtr<T>);
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct MessageMutInner<'msg, T> {
-    pub(super) ptr: MessagePtr<T>,
-    pub(super) arena: &'msg Arena,
-}
-
-impl<'msg, T> MessageMutInner<'msg, T> {
-    pub fn mut_of_owned(msg: &'msg mut OwnedMessageInner<T>) -> Self {
-        Self {
-            ptr: msg.ptr,
-            arena: &msg.arena,
-        }
-    }
-    pub fn from_parent<ParentT>(
-        parent_msg: MessageMutInner<'msg, ParentT>,
-        child: ChildMutPtr<T>,
-    ) -> Self {
-        Self {
-            ptr: child.0,
-            arena: parent_msg.arena,
-        }
-    }
-
-    /// # Safety
-    /// `ptr` must point to a live message of type `T` in `arena`. The caller
-    /// must have exclusive access to the message for all of `'msg` and must
-    /// prevent concurrent mutation of the arena.
-    pub unsafe fn wrap(ptr: MessagePtr<T>, arena: &'msg Arena) -> Self {
-        Self { ptr, arena }
-    }
-    pub fn ptr_mut(&mut self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn ptr(&self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn raw(&self) -> RawMessage {
-        self.ptr.raw()
-    }
-    pub fn arena(&self) -> &Arena {
-        self.arena
-    }
-    pub fn as_view(&self) -> MessageViewInner<'_, T> {
-        MessageViewInner {
-            ptr: self.ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn into_view(self) -> MessageViewInner<'msg, T> {
-        MessageViewInner {
-            ptr: self.ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn reborrow(&mut self) -> MessageMutInner<'_, T> {
-        Self {
-            ptr: self.ptr,
-            arena: self.arena,
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct MessageViewInner<'msg, T> {
-    pub(crate) ptr: MessagePtr<T>,
-    pub(crate) _phantom: PhantomData<&'msg ()>,
-}
-
-impl<T> Copy for MessageViewInner<'_, T> {}
-impl<T> Clone for MessageViewInner<'_, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<'msg, T> MessageViewInner<'msg, T> {
-    pub unsafe fn wrap(ptr: MessagePtr<T>) -> Self {
-        Self {
-            ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn view_of_owned(owned: &'msg OwnedMessageInner<T>) -> Self {
-        Self {
-            ptr: owned.ptr,
-            _phantom: PhantomData,
-        }
-    }
-    pub fn ptr(&self) -> MessagePtr<T> {
-        self.ptr
-    }
-    pub fn raw(&self) -> RawMessage {
-        self.ptr.raw()
-    }
-}
-
-struct EmptyMsg(MsgData);
-unsafe impl Sync for EmptyMsg {}
-unsafe impl Send for EmptyMsg {}
-
-impl<T: AssociatedMiniTable> Default for MessageViewInner<'static, T> {
-    fn default() -> Self {
-        static EMPTY: OnceLock<EmptyMsg> = OnceLock::new();
-        let raw = EMPTY.get_or_init(|| {
-            EmptyMsg(MsgData {
-                slots: Vec::new().into(),
-                strs: Default::default(),
-                unknown: UnknownFields::default(),
-                mt: MiniTablePtr::dangling(),
-            })
-        });
-        MessageViewInner {
-            ptr: MessagePtr {
-                raw: (&raw.0 as *const MsgData as *mut MsgData),
-                _phantom: PhantomData,
-            },
-            _phantom: PhantomData,
-        }
     }
 }
 

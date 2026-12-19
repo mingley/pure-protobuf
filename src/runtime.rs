@@ -4,6 +4,7 @@
 mod arena;
 mod array;
 mod byte_run;
+mod canonical;
 mod collection;
 mod compare;
 mod decode;
