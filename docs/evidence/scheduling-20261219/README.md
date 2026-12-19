@@ -192,3 +192,45 @@ The [TailBench methodology, section IV](https://people.csail.mit.edu/sanchez/pap
 separates arrival generation from waiting for responses. Closed-loop
 comparisons here do wait for available concurrency. They cannot establish
 scheduled latency or overload behavior.
+
+## Reassembly with a fixed client
+
+These six-block [zero-filled](copy-zero.csv) and [deterministic noise](copy-noise.csv)
+replays used one [instrumented client](https://github.com/mingley/pure-protobuf/commit/8b9cd665556cab53712d79c20551779702a84075)
+for three servers. Each cell made 36 calls with four in flight and no
+warmup. Each call streamed 64 replies with 128 KiB payloads. The
+client received 302,008,320 protobuf bytes. The counter sums bytes
+appended to the reassembly buffer, including any split gRPC prefixes.
+It excludes copies during buffer growth. Direct slices count only
+payload. These are copy diagnostics, separate from throughput tests.
+
+| Server | Input | Median bytes appended | Min | Max | Median direct slices |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 7d65afde | Zeros | 137,830,622.5 | 110,107,200 | 244,727,470 | 1,252.5 |
+| 51195f6b | Zeros | 1,704,040 | 1,441,880 | 1,966,200 | 2,291 |
+| Tonic | Zeros | 983,100 | 655,400 | 1,704,040 | 2,296.5 |
+| 7d65afde | Noise | 93,525,580 | 75,895,325 | 122,297,670 | 1,590.5 |
+| 51195f6b | Noise | 1,769,580 | 1,572,960 | 1,835,120 | 2,290.5 |
+| Tonic | Noise | 1,638,500 | 1,179,720 | 2,097,280 | 2,291.5 |
+
+The original [whole-write server](https://github.com/mingley/pure-protobuf/commit/51195f6bc9f89a65cef46977403b021110c4ce53)
+cut median appended bytes by 98.8% and 98.1%. That server also predates
+other changes. The [matched original controls](../recovered-comparison-20261219)
+isolate the experiment and show throughput losses in longer runs.
+It stays disabled.
+
+Use the build function above and the same credit binary. In these two
+files alone, `before` means the whole-write server and `native` means
+7d65afde.
+
+```bash
+build_rpc 8b9cd665556cab53712d79c20551779702a84075 copy-client --features copy-counts
+build_rpc 51195f6bc9f89a65cef46977403b021110c4ce53 whole
+for mode in zero noise; do
+  opts=()
+  if [[ "$mode" == noise ]]; then opts+=(--noise); fi
+  python3 -B bench/rpc.py "$run/credit" "$run/copy-$mode" --before "$run/whole" \
+    --cpus 1,2 3,4 --blocks 6 --copy-client "$run/copy-client" --first-response \
+    --bytes 131072 --replies 64 --in-flight 4 --calls 36 "${opts[@]}"
+done
+```

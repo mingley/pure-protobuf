@@ -248,11 +248,13 @@ native server trailed Tonic with both fixed clients.
 
 ### HTTP/2 DATA fragmentation
 
-**Earlier experiment, still disabled.** Waiting to fit an entire write
-reduced client reassembly from 135,077,940 to 1,441,880 bytes for
-[36 calls with 64 × 128 KiB replies](../evidence/recovered-comparison-20261219/copy-128k.csv).
-This counts bytes appended to the client buffer. The
-[longer controls](../evidence/recovered-comparison-20261219/edge-fixed.csv)
+**Still disabled.** A [fixed client](../evidence/scheduling-20261219/README.md#reassembly-with-a-fixed-client)
+received 302 MB per run across 36 calls with 64 × 128 KiB replies.
+Waiting to fit an entire write reduced median reassembly from 137.8 to
+1.7 MB for zero-filled payloads and from 93.5 to 1.8 MB with noise.
+Tonic used 1.0 and 1.6 MB respectively. These server revisions also
+differ in other code. The [original comparison](../evidence/recovered-comparison-20261219/copy-128k.csv)
+isolated the write change. Its [longer controls](../evidence/recovered-comparison-20261219/edge-fixed.csv)
 lost throughput with both fixed clients. The writer still sends a prefix
 when the full message cannot fit. See the [full earlier study](https://github.com/mingley/pure-protobuf/blob/779b6093ae08327239da3fb09d7148b4aa01823d/docs/benchmarks/README.md#http2-data-fragmentation)
 for the original patch, TLS, compression and alternate sizes.
