@@ -1193,6 +1193,43 @@
  ],
  "tasks": [
   {
+   "id": "SB-27w",
+   "title": "Keep client-only worker experiments out of matched endpoint rankings",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "bench/tables.py",
+    "tests/test_bench_rpc.py",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Keep client-only worker experiments out of matched endpoint rankings.",
+   "accept": [
+    "Refuse unequal client and server worker counts in ordinary tables. Check captured worker settings against each sample. Replay the two complete matrices and the separate diagnostic controls."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "SB-27v"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "RX-10ac",
    "title": "Separate client CPU variation from revision effects on unchanged endpoints",
    "lane": "RX",
