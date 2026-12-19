@@ -1226,9 +1226,13 @@
    "relates": [
     "RX-10am"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / rpc6",
-   "evidence": []
+   "evidence": [
+    "ffc1b77b reproduced stale task destruction under both locks. At f26165ce all three releases ran unlocked and no stale task woke. The combined tree passed 1,529 gRPC tests in 27 binaries and matched the previous 180 peer outcomes.",
+    "docs/evidence/scheduling-20261219/retirement-interop.csv",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ao",
@@ -1306,9 +1310,13 @@
    "relates": [
     "PK-14ag"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / packed6",
-   "evidence": []
+   "evidence": [
+    "Disabled after eight paired blocks. The trial preserved allocation counts across 72 cases and sped up shuffled int32 and uint32 reads of eight values. Both lost to Prost and fixed int32 reads of 256 values lost 8/8 to the original.",
+    "docs/evidence/scheduling-20261219/packed/reserved/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-12h",
@@ -1344,9 +1352,13 @@
    "relates": [
     "UK-12g"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / ext6",
-   "evidence": []
+   "evidence": [
+    "At 0471c1b0 both loaders coalesced source-only imports and rejected duplicate types. All 431 focused checks passed. At ba8cfc0c all five conformance profiles matched prior results including the known unregistered failure.",
+    "docs/evidence/scheduling-20261219/extensions/imports/native.json",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10an",

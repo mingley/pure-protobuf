@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check PK-14af allocation deltas on all packed and shuffled fixtures."""
+"""Verify allocation deltas and wire identities for the packed and shuffled fixtures."""
 import argparse
 import csv
 import json
@@ -11,12 +11,15 @@ args = argparse.ArgumentParser()
 args.add_argument("before", type=Path)
 args.add_argument("candidate", type=Path)
 args.add_argument("--out", type=Path, required=True)
+args.add_argument("--same-allocations", action="store_true", help="require zero allocation deltas on every input")
 a = args.parse_args()
 a.out.mkdir(exist_ok=True, parents=True)
 d = runpy.run_path("tests/proof/codec_benchmark/measure.py")
 inputs = {**d["PACKED_CASES"], **d["SHUFFLED_CASES"]}
 n = 1024
 target = {f"{order}_{k}_8" for order in ("packed", "shuffled") for k in ("int32", "uint32")}
+if a.same_allocations:
+    target.clear()
 records = []
 errors = []
 with (a.out / "counts.csv").open("w", newline="") as output:

@@ -60,6 +60,23 @@ cargo test --locked --manifest-path tests/rust_out_conformance/Cargo.toml \
   --features embedded-extensions extension_policy_is_scoped
 ```
 
+[ba8cfc0c](https://github.com/mingley/pure-protobuf/commit/ba8cfc0cc0ddc6c6407f6b33edaee9a77a3ab7eb)
+also checks type identity across imports. Previously a duplicate message
+could replace the host in the index. Both loaders now reject repeated
+type names, including a message and enum sharing one name. Repeated
+named imports may differ only in top-level source information. Neither
+loader can detect a consistently stale schema or compare separate pools.
+
+The [five v35.1 reports](extensions/imports/) reproduce the previous
+counts and outcomes in each pass. Native and formats passed 6,540 each.
+Registered and embedded passed 2,835 each, leaving 3,705 unsupported.
+Unregistered still misses the recommended UTF-8 check. All 431 focused
+tests passed. For an independent check, protoc emitted
+`imported_extension.proto` with `--include_imports` both with and without
+`--include_source_info` (1,363 and 498 bytes). Both import orders through
+both loaders retained source information. Invalid UTF-8 in field 103
+failed only on `Host.Child`. Field 104 remained opaque there.
+
 Google's [v35.1 Rust generator](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/extension.cc#L49-L54)
 omits extension registrations in open-source output. With no declaration,
 the same wire tag can describe arbitrary bytes or a verified string.
@@ -297,6 +314,26 @@ canceled waiters. These isolated costs exclude networking and locking.
 cargo test --locked -p pbrs-grpc --lib --test client_upload_flow --test deadline_admission \
   --test binlog -- --test-threads=1
 cargo clippy --locked -p pbrs-grpc --lib --test client_upload_flow --all-features -- -D warnings
+```
+
+### Releasing tasks on clean stream retirement
+
+Two [regression tests](../../../pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs)
+failed at ffc1b77b. The last handle could destroy a reset, drain or push
+registration inside the engine. Neither client probe nor the server
+probe could acquire both locks. [f26165ce](https://github.com/mingley/pure-protobuf/commit/f26165ce030e018ccff8486d8f7ca944e9caf776)
+moves the remaining handles to the release batch before removing the
+stream. All three probes observed unlocked state and no stale task woke.
+
+At ba8cfc0c, 1,529 gRPC tests passed in 27 binaries with two ignored
+campaigns. [Interop](retirement-interop.csv) matched the previous run
+in every case. Go plaintext and TLS each passed 46 with eight unsupported.
+Tonic passed 54 with 18 unsupported. Each retry client completed seven
+calls in nine attempts.
+
+```sh
+cargo test --locked -p pbrs-grpc --lib -- clean_client_retirement clean_server_retirement --test-threads=1
+cargo test --locked -p pbrs-grpc --all-features --lib --tests -- --test-threads=1
 ```
 
 ## Slow readers

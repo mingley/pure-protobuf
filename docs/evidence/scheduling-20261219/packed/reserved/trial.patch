@@ -1,0 +1,146 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 8261005234a1f13fd2bd3dfa42eafe5835f851d4..f4f674a1d23337569c134c4386c8f794fbb9d633 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -299,6 +299,13 @@ macro_rules! varint_codec {
+                 // Keep short runs inlinable by handling large fields separately.
+                 let mut i = 0;
+                 if buf.len() >= 16 {
++                    if (Self::REUSE_CANONICAL_INT32 || Self::REUSE_CANONICAL_UINT32)
++                        && buf.len() <= 32
++                        && out.capacity() != 0
++                        && crate::wire::decode_reserved_32(buf, out, |$raw| $from)
++                    {
++                        return Ok(());
++                    }
+                     i = bulk_decode_varints(buf, 0, out, |$raw| $from)?;
+                 }
+                 $(else if buf.len() >= 8 {
+diff --git a/src/wire.rs b/src/wire.rs
+index 4350575f7f4a6bde22ce0ca1bb494636d325dad8..ca4b28842c74d7c047ec2a6c6ef2f28a6ef4e757 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -483,6 +483,45 @@ fn cont_mask32(buf: &[u8]) -> u32 {
+     u32::from(low) | (u32::from(high) << (buf.len() - 16))
+ }
+
++/// Decode a short mixed-width run into existing space. The conversion
++/// must use only the low 32 bits, even for valid ten-byte values.
++/// Leave growth, uniform runs and malformed prefixes to the bulk decoder.
++#[inline(never)]
++pub(crate) fn decode_reserved_32<T>(buf: &[u8], out: &mut Vec<T>, conv: impl Fn(u64) -> T) -> bool {
++    let n = buf.len();
++    debug_assert!((16..=32).contains(&n));
++    let mask = cont_mask32(buf);
++    let valid = u32::MAX >> (32 - n);
++    // Each value starts at byte zero or just after a terminator.
++    let mut starts = (!(mask << 1)) & valid;
++    // Require both a single byte and a value at least three bytes long.
++    if starts & !mask == 0 || mask & (mask >> 1) == 0 {
++        return false;
++    }
++    let count = starts.count_ones() as usize;
++    if count > out.capacity() - out.len()
++        || buf[n - 1] >= 128
++        || validate_tenths(buf, u64::from(mask)).is_err()
++    {
++        return false;
++    }
++
++    out.extend((0..count).map(|_| {
++        let start = starts.trailing_zeros() as usize;
++        starts &= starts - 1;
++        // Keep the load in bounds even at the last byte of the slice.
++        let at = start.min(n - 8);
++        let word = u64::from_le_bytes(*buf[at..].first_chunk::<8>().unwrap()) >> (8 * (start - at));
++        // Subtracting one fills all bits below the first terminator.
++        // Higher set bits are zero in word. Without a terminator the
++        // eight available groups already contain every required bit.
++        let ends = !word & 0x8080_8080_8080_8080;
++        let lane = word & ends.wrapping_sub(1);
++        conv(packed_value::<8>(&lane.to_le_bytes()))
++    }));
++    true
++}
++
+ /// A validated varint ends at every clear continuation bit. Count
+ /// complete values once before allocating. Keep room for appends without
+ /// rounding a large run just above a power of two to nearly twice its size.
+@@ -1816,6 +1855,34 @@ mod tests {
+             "{} values {data:?}",
+             core::any::type_name::<C>()
+         );
++        if (C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32)
++            && (16..=32).contains(&data.len())
++        {
++            let mut reserved = Vec::with_capacity(data.len() + 1);
++            reserved.push(conv(7));
++            assert_eq!(C::decode(data, &mut reserved).is_ok(), ok);
++            assert_eq!(reserved[0], conv(7));
++            assert_eq!(&reserved[1..], &expect, "reserved {data:?}");
++        }
++    }
++
++    #[test]
++    fn reserved_mixed_values_stop_at_their_own_terminators() {
++        // Cover every position relative to the overlapping loads and all
++        // final-word shifts. Include ten-byte overflow and an unfinished tail.
++        for len in 16..=32 {
++            for width in 3..=10 {
++                for start in 0..=len - width {
++                    let mut bytes = [0x7f; 32];
++                    let end = start + width - 1;
++                    bytes[start..end].fill(0xff);
++                    for last in [0, 1, 2, 0x7f, 0x80] {
++                        bytes[end] = last;
++                        check_one_varint_input(&bytes[..len]);
++                    }
++                }
++            }
++        }
+     }
+
+     #[test]
+diff --git a/tests/repeated_storage.rs b/tests/repeated_storage.rs
+index 0e0022c71462b132fa9ce5e45093ba3bf0c1137f..9705a4bd5053761a092d6fbea9e92c485d551e44 100644
+--- a/tests/repeated_storage.rs
++++ b/tests/repeated_storage.rs
+@@ -1385,6 +1385,38 @@ fn mixed_packed_reads_allocate_the_decoded_run_once() -> Result<(), pbrs::ParseE
+     Ok(())
+ }
+
++#[test]
++fn short_mixed_uint32_reads_keep_the_vector_through_edits() -> Result<(), pbrs::ParseError> {
++    use pbrs::rt::{PackedCodec, PackedU32, VarintU32};
++
++    // Five values need six slots in the bounded cache. The public
++    // decoder starts with an ordinary vector and grows to eight slots.
++    let values = [u32::MAX, u32::MAX, 1 << 21, 1, 1];
++    let mut bytes = Vec::new();
++    VarintU32::encode(&values, &mut bytes);
++    assert_eq!(bytes.len(), 16);
++    let mut direct = Vec::new();
++    VarintU32::decode(&bytes, &mut direct)?;
++    assert_eq!(direct, values);
++    let ((), calls) = measure(|| direct.extend([8, 9]));
++    assert_eq!(calls, 0);
++
++    let mut field = PackedU32::new();
++    field.append_bytes(&bytes)?;
++    let (_, calls, bytes) = measure_storage(|| black_box(&field).as_view());
++    assert_eq!((calls, bytes), (1, 6 * size_of::<u32>()));
++    let ((), calls) = measure(|| {
++        for _ in 0..8 {
++            assert!(black_box(&field).iter().copied().eq(values));
++        }
++        field.push(8);
++    });
++    assert_eq!(calls, 0);
++    field.push(9);
++    assert_eq!(field.iter().copied().collect::<Vec<_>>(), direct);
++    Ok(())
++}
++
+ #[test]
+ fn single_byte_packed_values_read_without_extra_storage() {
+     use pbrs::rt::{

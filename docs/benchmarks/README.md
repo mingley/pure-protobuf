@@ -56,6 +56,11 @@ A [direct view](../evidence/scheduling-20261219/packed/view) beat Prost
 1.13–1.27× on the same four reads. Both singletons slowed. Reading the
 field eight times lost all six blocks to both peers. It stays disabled.
 
+[Decoding into reserved space](../evidence/scheduling-20261219/packed/reserved/)
+kept allocation counts unchanged and gained 22–32% on shuffled eight-value
+reads. The fixed 256-value `int32` read lost every block. This trial also
+stays disabled.
+
 ## Google wire kernel
 
 [Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · [Peer versions](../evidence/upload-20261219/kernel-versions.txt) · [14,000 samples](../evidence/upload-20261219/kernel.csv.gz) · [Allocation requests](../evidence/upload-20261219/kernel-alloc.csv)

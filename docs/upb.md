@@ -172,8 +172,12 @@ registry.install()?;
 
 Use one coherent schema for each host. Within a pool, duplicate extension
 names and a second use of the same host and field number are errors.
-Byte-identical imports are read once. Imports with different source
-metadata can still conflict. Both descriptor-based paths reject a verified
+Both loaders reject duplicate message or enum names. Repeated named
+imports must agree byte for byte outside `source_code_info`. The first
+copy with comments or locations supplies that metadata. Options and
+unknown fields still count when comparing files.
+
+Both descriptor-based paths reject a verified
 string tag outside the host's extension ranges. The build helper checks
 all hosts before writing. `register_from_pool` checks the selected host
 before adding any of its tags. The pool can be dropped after registration.
