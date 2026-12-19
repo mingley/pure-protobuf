@@ -360,11 +360,17 @@ impl Counts {
         }
     }
 
+    pub(super) fn take_send_capacity_wakers(
+        &mut self,
+    ) -> impl Iterator<Item = std::task::Waker> + '_ {
+        self.send_capacity_waiters
+            .drain(..)
+            .filter_map(|waiter| waiter.upgrade()?.take())
+    }
+
     pub fn wake_send_capacity(&mut self) {
-        for waiter in self.send_capacity_waiters.drain(..) {
-            if let Some(waiter) = waiter.upgrade() {
-                waiter.wake();
-            }
+        for task in self.take_send_capacity_wakers() {
+            task.wake();
         }
     }
 
@@ -445,7 +451,6 @@ impl Counts {
             None if is_initial => self.max_send_streams = usize::MAX,
             None => {}
         }
-        self.wake_send_capacity();
     }
 
     /// Run a block of code that could potentially transition a stream's state.
