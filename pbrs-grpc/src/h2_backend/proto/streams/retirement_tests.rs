@@ -205,16 +205,26 @@ fn last_connection_handle_wakes_outside_the_lock() {
     }
 }
 
-fn last_stream_wake(peer_reset: bool) {
-    let (mut streams, send, probe, mut codec, output) = setup(65_535);
+#[derive(Clone, Copy)]
+enum Credit {
+    PeerReset,
+    Cancel,
+    Read,
+    Manual,
+    Discard,
+    Resize,
+}
+
+fn credit_wake(mode: Credit) {
+    let (mut streams, mut send, probe, mut codec, output) = setup(65_535);
     complete(&mut streams, &mut codec).unwrap();
     let id = StreamId::from(1);
-    if peer_reset {
+    if matches!(mode, Credit::PeerReset) {
         streams
             .as_dyn()
             .recv_reset(frame::Reset::new(id, Reason::CANCEL))
             .unwrap();
-    } else {
+    } else if !matches!(mode, Credit::Resize) {
         streams
             .recv_headers(Box::new(frame::Headers::new(
                 id,
@@ -222,8 +232,7 @@ fn last_stream_wake(peer_reset: bool) {
                 HeaderMap::new(),
             )))
             .unwrap();
-        // Unread DATA exceeds half the connection window. Dropping the
-        // last handle must return its credit as well as cancel the stream.
+        // Exceed half the window to force a connection update.
         for _ in 0..2 {
             streams
                 .recv_data(frame::Data::new(id, Bytes::from(vec![0; 16_384])))
@@ -242,22 +251,43 @@ fn last_stream_wake(peer_reset: bool) {
         Poll::Ready(Ok(()))
     ));
     let before = output.bytes.lock().unwrap().len();
-    drop(send);
+    match mode {
+        Credit::PeerReset | Credit::Cancel => drop(send),
+        Credit::Read => {
+            assert!(matches!(send.opaque.poll_response(&cx), Poll::Ready(Ok(_))));
+            for _ in 0..2 {
+                assert!(matches!(send.opaque.poll_data_released(&cx),
+                    Poll::Ready(Some(Ok(bytes))) if bytes.len() == 16_384));
+            }
+            assert_eq!(send.opaque.used_recv_capacity(), 0);
+        }
+        Credit::Manual => {
+            assert!(send.opaque.release_capacity(32_769).is_err());
+            assert!(driver.unlocked.lock().unwrap().is_empty());
+            send.opaque.release_capacity(32_768).unwrap();
+        }
+        Credit::Discard => send.opaque.clear_recv_buffer(),
+        Credit::Resize => streams.set_target_connection_window_size(98_303).unwrap(),
+    }
     assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
     assert!(matches!(
         streams.poll_complete(&mut cx, &mut codec, true),
         Poll::Ready(Ok(()))
     ));
     let bytes = output.bytes.lock().unwrap();
-    if peer_reset {
-        assert_eq!(bytes.len(), before);
-    } else {
-        let reset = [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 8];
-        let credit = [0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 128, 0];
-        let frames = &bytes[before..];
-        assert_eq!(frames.len(), 26);
-        assert!(frames.chunks_exact(13).any(|f| f == reset));
-        assert!(frames.chunks_exact(13).any(|f| f == credit));
+    let frames = &bytes[before..];
+    let reset = [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 8];
+    let connection = [0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 128, 0];
+    let stream = [0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 128, 0];
+    let expected: &[_] = match mode {
+        Credit::PeerReset => &[],
+        Credit::Cancel => &[connection, reset],
+        Credit::Read | Credit::Manual => &[connection, stream],
+        Credit::Discard | Credit::Resize => &[connection],
+    };
+    assert_eq!(frames.len(), 13 * expected.len());
+    for wanted in expected {
+        assert!(frames.chunks_exact(13).any(|f| f == wanted), "{frames:?}");
     }
     drop(bytes);
     streams.recv_eof(true).unwrap();
@@ -265,12 +295,32 @@ fn last_stream_wake(peer_reset: bool) {
 
 #[test]
 fn last_closed_stream_wakes_outside_the_lock() {
-    last_stream_wake(true);
+    credit_wake(Credit::PeerReset);
 }
 
 #[test]
 fn last_cancelled_stream_wakes_outside_the_lock() {
-    last_stream_wake(false);
+    credit_wake(Credit::Cancel);
+}
+
+#[test]
+fn credit_wake_read() {
+    credit_wake(Credit::Read);
+}
+
+#[test]
+fn credit_wake_manual() {
+    credit_wake(Credit::Manual);
+}
+
+#[test]
+fn credit_wake_discard() {
+    credit_wake(Credit::Discard);
+}
+
+#[test]
+fn credit_wake_resize() {
+    credit_wake(Credit::Resize);
 }
 
 #[test]
