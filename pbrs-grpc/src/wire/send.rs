@@ -22,7 +22,7 @@ use std::task::{Context, Poll};
 #[cfg(test)]
 use std::time::Duration;
 
-fn zero_send_buffer() -> Status {
+pub(crate) fn zero_send_buffer() -> Status {
     Status::invalid_argument("HTTP/2 send buffer size must be nonzero")
 }
 
