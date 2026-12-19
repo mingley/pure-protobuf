@@ -74,3 +74,35 @@ All 1,150 library and integration tests passed. The queue test exercises
 64 slots across three rounds, drops 63 callers, repolls the survivor
 and admits another waiter. Two successive drains deliver one notification
 per live waiter and no duplicate.
+
+## Verification with the queue change
+
+The [combined revision](https://github.com/mingley/pure-protobuf/commit/3678399d7c01c1cdef9c21873b599721f3aeb6de)
+passed 1,527 tests in 27 binaries and strict Clippy. Two resource
+campaigns use separate drivers. [CI passed](https://github.com/mingley/pure-protobuf/actions/runs/50529669857).
+The [peer results](interop.csv) match the [previous 180 outcomes](../candidate-interop.csv)
+case for case. Of these, 146 passed and 34 remain unsupported. The
+mixed-peer runners lack per-message compression checks in 32 cases.
+Two Tonic client cases lack an explicit cancel handle after the first
+response. Both retry clients completed seven calls in nine attempts.
+
+Nine additional checks used local peers. The client passed GOAWAY,
+three reset positions, PING, stream limits and two padding cases. The
+server negotiated h2 over TLS 1.3, rejected HTTP/1.1 alone, presented a
+certificate and served a TLS unary call. The local TLS check excludes
+the upstream probe and server framing tests.
+
+Use the [same test list and peer commands](../README.md#returning-credit-and-waking-blocked-senders).
+For the local checks, start in the repository root and use the same
+debug binaries throughout.
+
+```bash
+target="${CARGO_TARGET_DIR:-$PWD/target}"
+cargo build --locked --target-dir "$target" -p pbrs-grpc --bin pbrs-grpc-http2-client \
+  --bin pbrs-grpc-interop-client --bin pbrs-grpc-interop-server
+export GRPC_HTTP2_CLIENT="$target/debug/pbrs-grpc-http2-client"
+export GRPC_INTEROP_KERNEL_CLIENT="$target/debug/pbrs-grpc-interop-client"
+export GRPC_INTEROP_KERNEL_SERVER="$target/debug/pbrs-grpc-interop-server"
+bash scripts/grpc-http2-interop.sh --skip-build
+bash scripts/grpc-http2-server-interop.sh --skip-build --skip-upstream --cases server_tls_probe
+```

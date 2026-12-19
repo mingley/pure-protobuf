@@ -182,6 +182,10 @@ both retry counts matched. Another 458 tests covered pbrs, repeated
 storage and the Google-compatible kernel with `rust-out-extensions`.
 Strict Clippy passed for both libraries and all gRPC tests.
 
+After the admission change, [3678399d](admission-queue/README.md#verification-with-the-queue-change)
+passed 1,527 tests and nine additional local HTTP/2 and TLS checks.
+All 180 peer outcomes matched the preceding run.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
   --test regress_metadata --test interop_assertions --test server_stream_reset \
@@ -331,6 +335,26 @@ for check in current-h2-soak grpc-resource-campaign; do
 done
 ```
 
+At [3678399d](https://github.com/mingley/pure-protobuf/commit/3678399d7c01c1cdef9c21873b599721f3aeb6de)
+four debug runs used the same executable. Every one of 307 drains
+returned to zero active calls, tracked bytes and permits. Each mixed
+cycle includes a recovery check after a fault.
+
+| Workload | Cycles | Seconds | Peak server bytes | Peak client bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Paused reader | [134](resource/admission-current-h2-soak.json.gz) | 60.32 | 18,504 | 30 |
+| Mixed | [18](resource/admission-grpc-resource-campaign.json.gz) | 63.36 | 1,048,585 | 1,048,585 |
+| Paused reader, repeat | [137](resource/admission-current-h2-soak-again.json.gz) | 60.74 | 24,672 | 30 |
+| Mixed, repeat | [18](resource/admission-grpc-resource-campaign-again.json.gz) | 62.40 | 1,048,585 | 1,048,585 |
+
+The first combined shell returned status 1 despite two successful
+test processes and two valid reports. The cause is unknown. Repeating
+each driver, validator and archive comparison with individual exit codes
+gave zero at every step. All four retained reports passed independent
+validation. To replay, use the loop above twice on a clean 3678399d
+checkout with `--build-profile debug --duration 60`, using a fresh
+output directory each time. The 24-hour campaign remains open.
+
 ## Scheduled load and test coverage
 
 The [independent dispatcher](pacing/) accounts for 546,000 scheduled
@@ -378,6 +402,14 @@ for 128 uploads. Both implementations benefited from more connections.
 Tonic benefited more on those two workloads. Six of the 18 fixed-peer
 medians fell below parity with four connections. The default stays
 unchanged. This study predates the newer transport changes.
+
+[Grouper section 3.3](https://arxiv.org/pdf/2609.14123)
+keeps worker identity across a sequential RPC chain and can use that
+identity to select a connection pool. To test worker affinity, trace
+the worker handling each write alongside the socket counts.
+[LibPreemptible Fig. 2](https://arxiv.org/pdf/2308.02896) shows how
+the service-time distribution changes the best time quantum. A mixed
+unary and long-stream test should report the short calls separately.
 
 ## Sharing sender ownership
 
