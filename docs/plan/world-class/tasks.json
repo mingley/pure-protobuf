@@ -1193,6 +1193,47 @@
  ],
  "tasks": [
   {
+   "id": "PK-14af",
+   "title": "Read short generated packed integers without materializing a vector",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/repeated.rs",
+    "src/packed.rs",
+    "src/codegen/messages.rs",
+    "src/internal.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Read short generated packed integers without materializing a vector.",
+   "accept": [
+    "Preserve direct decoding semantics, ABI sizes, mutation and allocation behavior. Exercise repeated traversal and compare parse, full read and round trip with Prost on fixed and shuffled inputs."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ae"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed4",
+   "evidence": []
+  },
+  {
    "id": "RX-10ak",
    "title": "Wake waiting stream readers after releasing HTTP/2 locks",
    "lane": "SV",
