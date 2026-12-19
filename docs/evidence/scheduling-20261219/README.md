@@ -243,6 +243,12 @@ scheduled latency or overload behavior.
 
 ## Reassembly with a fixed client
 
+The [queue probe](rejoin/) measured whether the first part of a split
+reply still occupied the tail when the second part arrived. Matching
+payloads accounted for 51.86% of copied bytes on zeros and 51.43% on
+verified noise by median. Even removing every matching copy would leave
+53.35 MB per 302 MB in each workload. The probe leaves DATA unchanged.
+
 These six-block [zero-filled](copy-zero.csv) and [deterministic noise](copy-noise.csv)
 replays used one [instrumented client](https://github.com/mingley/pure-protobuf/commit/8b9cd665556cab53712d79c20551779702a84075)
 for three servers. Each cell made 36 calls with four in flight and no

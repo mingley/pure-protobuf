@@ -1467,9 +1467,13 @@
    "relates": [
     "SV-09t"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads",
-   "evidence": []
+   "evidence": [
+    "Probe c323c94d on 46b439dd passed 34 tests and 36 fixed-client cells. Matching prefix coverage was 51.86% on zeros and 51.43% on verified noise. No behavior change.",
+    "docs/evidence/scheduling-20261219/rejoin/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07aq",

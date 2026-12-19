@@ -1,0 +1,404 @@
+diff --git a/pbrs-grpc/src/copy_counts.rs b/pbrs-grpc/src/copy_counts.rs
+index 98b1f8d2..860ed5aa 100644
+--- a/pbrs-grpc/src/copy_counts.rs
++++ b/pbrs-grpc/src/copy_counts.rs
+@@ -135,6 +135,154 @@ pub(crate) fn note_spawn(site: SpawnSite) {
+     scheduler_state::note(site);
+ }
+
++/// One diagnostic process per run. Only the synchronous handoff from the
++/// writer to the HTTP/2 queue uses thread-local state. The write ticket lives
++/// in the future across waits, including when another worker resumes it.
++#[cfg(feature = "copy-counts")]
++pub(crate) mod rejoin {
++    use std::cell::Cell;
++    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++
++    static NEXT: AtomicU64 = AtomicU64::new(1);
++    static SPLITS: AtomicU64 = AtomicU64::new(0);
++    static OVERSIZE: AtomicU64 = AtomicU64::new(0);
++    static HEADER_ONLY: AtomicU64 = AtomicU64::new(0);
++    static MORE: AtomicU64 = AtomicU64::new(0);
++    static MATCHES: AtomicU64 = AtomicU64::new(0);
++    static MATCH_BYTES: AtomicU64 = AtomicU64::new(0);
++    static GONE: AtomicU64 = AtomicU64::new(0);
++    static OTHER: AtomicU64 = AtomicU64::new(0);
++    static INVALID: AtomicU64 = AtomicU64::new(0);
++
++    #[derive(Clone, Copy)]
++    pub(crate) struct Ticket {
++        id: u64,
++        start: usize,
++        prefix: usize,
++        length: usize,
++        wire_limit: usize,
++    }
++
++    #[derive(Clone, Copy)]
++    enum Admission {
++        Prefix(u64),
++        Remainder(u64, usize),
++    }
++
++    thread_local! {
++        static ATTEMPT: Cell<Option<Ticket>> = const { Cell::new(None) };
++        static ACCEPTED: Cell<Option<Admission>> = const { Cell::new(None) };
++    }
++
++    pub(crate) struct Scope;
++
++    impl Drop for Scope {
++        fn drop(&mut self) {
++            // Local queue refusal never reaches HTTP/2 DATA admission.
++            ATTEMPT.set(None);
++            ACCEPTED.set(None);
++        }
++    }
++
++    pub(crate) fn arm(ticket: Ticket) -> Scope {
++        ATTEMPT.set(Some(ticket));
++        Scope
++    }
++
++    pub(crate) fn take() -> Option<Ticket> {
++        ATTEMPT.take()
++    }
++
++    impl Ticket {
++        pub(crate) fn first(frame: &[u8], prefix: usize, wire_limit: usize) -> Option<Self> {
++            let [0 | 1, a, b, c, d, body @ ..] = frame else {
++                return None;
++            };
++            if !(1..frame.len()).contains(&prefix)
++                || body.len() != u32::from_be_bytes([*a, *b, *c, *d]) as usize
++            {
++                return None;
++            }
++            Some(Self {
++                id: NEXT.fetch_add(1, Relaxed),
++                start: frame.as_ptr() as usize,
++                prefix,
++                length: frame.len(),
++                wire_limit,
++            })
++        }
++
++        // Called after validation, immediately before the queue insertion.
++        pub(crate) fn accepted(self, chunk: &[u8], len: usize, limit: usize) {
++            let limit = limit.min(self.wire_limit);
++            let start = chunk.as_ptr() as usize;
++            if chunk.len() != len || self.id == 0 {
++                INVALID.fetch_add(1, Relaxed);
++            } else if start == self.start && len == self.prefix {
++                SPLITS.fetch_add(1, Relaxed);
++                if self.length > limit {
++                    OVERSIZE.fetch_add(1, Relaxed);
++                } else {
++                    ACCEPTED.set(Some(Admission::Prefix(self.id)));
++                }
++            } else if start != self.start + self.prefix || len > self.length - self.prefix {
++                INVALID.fetch_add(1, Relaxed);
++            } else if self.length <= limit {
++                if len != self.length - self.prefix {
++                    MORE.fetch_add(1, Relaxed);
++                } else if self.prefix <= crate::codec::HEADER_LEN {
++                    // FrameReader can already share a contiguous split body.
++                    HEADER_ONLY.fetch_add(1, Relaxed);
++                } else {
++                    ACCEPTED.set(Some(Admission::Remainder(self.id, self.length)));
++                }
++            }
++        }
++    }
++
++    // A ticket certifies the exact prefix entered this stream's last slot.
++    // Removing that slot, even to requeue a partially staged frame, or
++    // appending any unrelated frame invalidates it.
++    pub(crate) fn push_back(previous: u64, occupied: bool) -> u64 {
++        match ACCEPTED.take() {
++            Some(Admission::Prefix(id)) => return id,
++            Some(Admission::Remainder(id, length)) => {
++                if !occupied {
++                    GONE.fetch_add(1, Relaxed);
++                } else if previous == id {
++                    MATCHES.fetch_add(1, Relaxed);
++                    MATCH_BYTES.fetch_add((length - crate::codec::HEADER_LEN) as u64, Relaxed);
++                } else {
++                    OTHER.fetch_add(1, Relaxed);
++                }
++            }
++            None => {}
++        }
++        0
++    }
++
++    pub(super) fn counts() -> serde_json::Value {
++        serde_json::json!({
++            "split_messages": SPLITS.load(Relaxed),
++            "over_queue_cap": OVERSIZE.load(Relaxed),
++            "header_only": HEADER_ONLY.load(Relaxed),
++            "more_than_two_parts": MORE.load(Relaxed),
++            "matching_prefix": MATCHES.load(Relaxed),
++            "matching_payload_bytes": MATCH_BYTES.load(Relaxed),
++            "empty_queue": GONE.load(Relaxed),
++            "different_tail": OTHER.load(Relaxed),
++            "invalid_ticket": INVALID.load(Relaxed),
++        })
++    }
++}
++
++/// Read the completed process interval after the last client has exited.
++#[cfg(feature = "copy-counts")]
++#[doc(hidden)]
++pub fn rejoin_counts() -> serde_json::Value {
++    rejoin::counts()
++}
++
+ /// Snapshot of the process-wide copy counters.
+ #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+ pub struct CopyCounts {
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs b/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs
+index e392ed85..03613d86 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs
+@@ -8,6 +8,8 @@ pub struct Buffer<T> {
+ #[derive(Debug)]
+ pub struct Deque {
+     indices: Option<Indices>,
++    #[cfg(feature = "copy-counts")]
++    tail_ticket: u64,
+ }
+
+ /// Tracks the head & tail for a sequence of frames in a `Buffer`.
+@@ -138,7 +140,11 @@ impl<T> Buffer<T> {
+
+ impl Deque {
+     pub fn new() -> Self {
+-        Deque { indices: None }
++        Deque {
++            indices: None,
++            #[cfg(feature = "copy-counts")]
++            tail_ticket: 0,
++        }
+     }
+
+     pub fn is_empty(&self) -> bool {
+@@ -156,6 +162,11 @@ impl Deque {
+
+     #[inline(always)]
+     pub fn push_back<T>(&mut self, buf: &mut Buffer<T>, value: T) {
++        #[cfg(feature = "copy-counts")]
++        {
++            self.tail_ticket =
++                crate::copy_counts::rejoin::push_back(self.tail_ticket, self.indices.is_some());
++        }
+         let key = buf.slab.insert(Slot { value, next: None });
+
+         match self.indices {
+@@ -201,6 +212,10 @@ impl Deque {
+                 broken_frame_deque();
+             }
+             self.indices = None;
++            #[cfg(feature = "copy-counts")]
++            {
++                self.tail_ticket = 0;
++            }
+         } else {
+             let Some(head) = next else {
+                 broken_frame_deque();
+@@ -224,6 +239,55 @@ mod tests {
+     use super::{Buffer, Deque};
+     use std::cell::Cell;
+
++    #[cfg(feature = "copy-counts")]
++    #[test]
++    fn only_the_same_unstaged_prefix_qualifies_for_rejoin() {
++        use crate::copy_counts::{rejoin, rejoin_counts};
++
++        let message = b"\x00\x00\x00\x00\x05hello";
++        let (prefix, suffix) = message.split_at(7);
++        let first = rejoin::Ticket::first(message, prefix.len(), 10).unwrap();
++        let other = rejoin::Ticket::first(message, prefix.len(), 10).unwrap();
++        let mut buffer = Buffer::new();
++        let mut queue = Deque::new();
++        let before = rejoin_counts();
++
++        queue.push_back(&mut buffer, suffix);
++        first.accepted(prefix, prefix.len(), 10);
++        queue.push_back(&mut buffer, prefix);
++        assert_ne!(queue.tail_ticket, 0);
++        queue.pop_front(&mut buffer).unwrap();
++        assert_ne!(queue.tail_ticket, 0);
++        first.accepted(suffix, suffix.len(), 10);
++        queue.push_back(&mut buffer, suffix);
++        assert_eq!(queue.tail_ticket, 0);
++
++        // Even identical bytes at the exact same address can be another send.
++        first.accepted(prefix, prefix.len(), 10);
++        queue.push_back(&mut buffer, prefix);
++        other.accepted(suffix, suffix.len(), 10);
++        queue.push_back(&mut buffer, suffix);
++        while queue.pop_front(&mut buffer).is_some() {}
++
++        // Popping the tail invalidates it even if the slot is reused.
++        first.accepted(prefix, prefix.len(), 10);
++        queue.push_back(&mut buffer, prefix);
++        queue.pop_front(&mut buffer).unwrap();
++        queue.push_front(&mut buffer, prefix);
++        assert_eq!(queue.tail_ticket, 0);
++        first.accepted(suffix, suffix.len(), 10);
++        queue.push_back(&mut buffer, suffix);
++        let after = rejoin_counts();
++        assert!(
++            after["matching_prefix"].as_u64().unwrap()
++                > before["matching_prefix"].as_u64().unwrap()
++        );
++        assert!(
++            after["different_tail"].as_u64().unwrap()
++                >= before["different_tail"].as_u64().unwrap() + 2
++        );
++    }
++
+     #[test]
+     fn reusing_slots_keeps_each_frame_alive_until_its_owner_drops() {
+         struct Frame<'a>(usize, &'a Cell<u8>);
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+index f325bec4..0bb6ceff 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+@@ -259,6 +259,9 @@ impl Prioritize {
+     where
+         B: Buf,
+     {
++        // Take the one-shot tag before any capacity callbacks can reenter.
++        #[cfg(feature = "copy-counts")]
++        let ticket = crate::copy_counts::rejoin::take();
+         // Validation borrows the caller's owner. Rejection or a payload
+         // callback panic leaves it there until both outer guards are gone.
+         let frame = pending.as_ref().expect("pending DATA before acceptance");
+@@ -311,6 +314,10 @@ impl Prioritize {
+             //
+             // All rejecting checks and capacity callbacks precede transfer.
+             // Queue insertion owns the frame before any connection wake.
++            #[cfg(feature = "copy-counts")]
++            if let Some(ticket) = ticket {
++                ticket.accepted(frame.payload().chunk(), sz as usize, self.max_buffer_size);
++            }
+             let frame = pending.take().expect("accepted DATA still owned by caller");
+             if (*sp).send_flow.available() > 0 || (*sp).buffered_send_data == 0 {
+                 // The stream currently has capacity to send the data frame, so
+diff --git a/pbrs-grpc/src/wire/send.rs b/pbrs-grpc/src/wire/send.rs
+index b0d86f70..6d4fe0d9 100644
+--- a/pbrs-grpc/src/wire/send.rs
++++ b/pbrs-grpc/src/wire/send.rs
+@@ -57,12 +57,33 @@ pub(crate) async fn wait_capacity(
+ /// Try the entire write first. If the local queue is full, make
+ /// progress with as little as one byte of peer credit.
+ /// `Bytes` slices share the original allocation.
+-pub(crate) async fn send_bytes(
++pub(crate) fn send_bytes(
++    send: &mut backend::SendStream,
++    frame: Bytes,
++    end: bool,
++    send_buffer: usize,
++) -> impl Future<Output = Result<(), Status>> + '_ {
++    send_bytes_inner(
++        send,
++        frame,
++        end,
++        send_buffer,
++        #[cfg(feature = "copy-counts")]
++        false,
++    )
++}
++
++async fn send_bytes_inner(
+     send: &mut backend::SendStream,
+     mut frame: Bytes,
+     end: bool,
+     send_buffer: usize,
++    #[cfg(feature = "copy-counts")] single: bool,
+ ) -> Result<(), Status> {
++    #[cfg(feature = "copy-counts")]
++    let original = frame.len();
++    #[cfg(feature = "copy-counts")]
++    let mut split = None;
+     if send_buffer == 0 {
+         return Err(zero_send_buffer());
+     }
+@@ -74,6 +95,8 @@ pub(crate) async fn send_bytes(
+         // write synchronous while space remains; a paused peer must still
+         // stop production when the configured buffer is full.
+         if frame.len() <= send_buffer {
++            #[cfg(feature = "copy-counts")]
++            let _attempt = split.map(crate::copy_counts::rejoin::arm);
+             match send.try_send_data(frame, end) {
+                 Ok(result) => return result.map_err(Status::from_h2_send),
+                 Err(unsent) => frame = unsent,
+@@ -85,6 +108,16 @@ pub(crate) async fn send_bytes(
+         // window when it stages DATA. Avoid locking again for a second sample.
+         let n = wanted.min(wait_capacity(send, wanted).await?);
+         let last = n == frame.len();
++        // Only the first two actual admissions of one complete gRPC message
++        // matter. Never keep the synchronous tag armed across a capacity wait.
++        #[cfg(feature = "copy-counts")]
++        let _attempt = if single && frame.len() == original && !last {
++            split = crate::copy_counts::rejoin::Ticket::first(&frame, n, send_buffer);
++            split
++        } else {
++            split.take()
++        }
++        .map(crate::copy_counts::rejoin::arm);
+         // Advance the retained tail in place. Two slices would clone its
+         // shared owner twice and then immediately release the old tail.
+         send.send_data(frame.split_to(n), end && last)
+@@ -162,9 +195,19 @@ pub(crate) async fn send_frame(
+         send_bytes(send, first, false, send_buffer).await?;
+         return send_bytes(send, second, end, send_buffer).await;
+     }
++    #[cfg(feature = "copy-counts")]
++    let single = total == 1 && !end;
+     for (i, seg) in segments.enumerate() {
+         let last = i + 1 == total;
+-        send_bytes(send, seg, end && last, send_buffer).await?;
++        send_bytes_inner(
++            send,
++            seg,
++            end && last,
++            send_buffer,
++            #[cfg(feature = "copy-counts")]
++            single,
++        )
++        .await?;
+     }
+     Ok(())
+ }
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index f85c1dcc..12013da1 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -3216,6 +3216,24 @@ async fn main() {
+                 std::process::exit(2);
+             });
+         let serve = run_load_server(&args, load_opts);
++        // run_cell terminates the server after the client exits. Snapshot
++        // only once, after all responses, without logging on the send path.
++        #[cfg(all(unix, feature = "copy-counts"))]
++        let serve = async {
++            if std::env::var_os("PBRS_REJOIN_COUNTS").is_none() {
++                return serve.await;
++            }
++            let mut stop =
++                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
++                    .map_err(|err| err.to_string())?;
++            tokio::select! {
++                result = serve => result,
++                _ = stop.recv() => {
++                    println!("REJOIN {}", pbrs_grpc::copy_counts::rejoin_counts());
++                    Ok(())
++                }
++            }
++        };
+         let result = if let Some(seconds) = timeout {
+             tokio::time::timeout(Duration::from_secs(seconds), serve)
+                 .await
