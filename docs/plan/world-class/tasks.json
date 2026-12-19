@@ -1193,6 +1193,43 @@
  ],
  "tasks": [
   {
+   "id": "UK-12e",
+   "title": "Collect extension descriptors in the same protoc invocation as their Rust modules",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "tests/rust_out_conformance/build.rs",
+    "tests/rust_out_conformance/src/extensions.rs",
+    "docs/upb.md",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Collect extension descriptors in the same protoc invocation as their Rust modules.",
+   "accept": [
+    "Require descriptor parity on v35.1, unmodified stock behavior, separate registered and embedded controls, and unchanged format results. Keep schema knowledge out of generic unknown-field decoding."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12d"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / extensions",
+   "evidence": []
+  },
+  {
    "id": "RX-10ah",
    "title": "Wake blocked senders after cancellation and oversized header rejection",
    "lane": "SV",
