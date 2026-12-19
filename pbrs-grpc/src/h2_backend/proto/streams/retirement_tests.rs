@@ -1118,6 +1118,84 @@ fn settings_window_error_discards_queued_payload_after_both_guards() {
 }
 
 #[test]
+fn cancellation_returns_capacity_to_a_waiting_sibling_after_unlock() {
+    let (mut streams, mut first, probe, mut codec, output) = setup(65_535);
+    let (mut sibling, _) = streams
+        .send_request(
+            Request::builder().uri("http://localhost/sibling").body(()).unwrap(),
+            false,
+            None,
+        )
+        .unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    output.bytes.lock().unwrap().clear();
+    first.reserve_capacity(65_535);
+    assert_eq!(first.capacity(), 65_535);
+    sibling.reserve_capacity(7);
+    assert_eq!(sibling.capacity(), 0);
+    let waiter = Arc::new(DriverWake {
+        probe,
+        unlocked: StdMutex::new(Vec::new()),
+    });
+    let waker = Waker::from(waiter.clone());
+    let cx = Context::from_waker(&waker);
+    assert!(sibling.poll_capacity(&cx).is_pending());
+    drop(first);
+    assert!(matches!(sibling.poll_capacity(&cx), Poll::Ready(Some(Ok(7)))));
+    complete(&mut streams, &mut codec).unwrap();
+    assert_eq!(*output.bytes.lock().unwrap(), [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 8]);
+    assert_eq!(*waiter.unlocked.lock().unwrap(), [true]);
+    streams.recv_eof(true).unwrap();
+}
+
+#[test]
+fn oversized_request_wakes_after_unlock_and_sends_431_before_reset() {
+    use crate::h2_backend::hpack;
+    use bytes::BytesMut;
+
+    for dynamic in [false, true] {
+        let mut config = engine_config(65_535);
+        config.local_next_stream_id = StreamId::from(2);
+        let mut streams = Streams::<Body, server::Peer>::new(config);
+        let output = Arc::new(Output::default());
+        let mut codec = Codec::new(Io(Arc::clone(&output)));
+        let driver = Arc::new(DriverWake {
+            probe: lock_probe(&streams),
+            unlocked: StdMutex::new(Vec::new()),
+        });
+        let waker = Waker::from(driver.clone());
+        assert!(matches!(
+            streams.poll_complete(&mut Context::from_waker(&waker), &mut codec, false),
+            Poll::Ready(Ok(()))
+        ));
+        let id = StreamId::from(1);
+        // POST, http, /, :authority x, and a literal field over the limit.
+        let head = frame::Head::new(frame::Kind::Headers, 4, id);
+        let block = BytesMut::from(&b"\x83\x86\x84\x01\x01x\x00\x01y\x01z"[..]);
+        let (mut request, mut payload) = frame::Headers::load(head, block).unwrap();
+        request.load_hpack(&mut payload, 180, &mut hpack::Decoder::new(4096)).unwrap();
+        assert!(request.is_over_size());
+        if dynamic {
+            streams.as_dyn().recv_headers(request).unwrap();
+        } else {
+            streams.recv_headers(request).unwrap();
+        }
+        assert!(streams.next_incoming().is_none());
+        complete(&mut streams, &mut codec).unwrap();
+        let wire = output.bytes.lock().unwrap();
+        assert_eq!(&wire[3..9], &[1, 5, 0, 0, 0, 1]);
+        let len = u32::from_be_bytes([0, wire[0], wire[1], wire[2]]) as usize;
+        let head = frame::Head::new(frame::Kind::Headers, wire[4], id);
+        let (mut response, mut payload) =
+            frame::Headers::load(head, BytesMut::from(&wire[9..9 + len])).unwrap();
+        response.load_hpack(&mut payload, 4096, &mut hpack::Decoder::new(4096)).unwrap();
+        assert_eq!(response.pseudo().status, Some(http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE));
+        assert_eq!(&wire[9 + len..], &[0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
+        assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+    }
+}
+
+#[test]
 fn scheduled_reset_discards_queued_payload_after_both_guards() {
     let (mut streams, mut send, probe, mut codec, output) = setup(65_535);
     complete(&mut streams, &mut codec).unwrap();
