@@ -41,8 +41,8 @@ def main():
     sys.stderr.write(inventory.stderr)
     inventory.check_returncode()
     validate_inventory(inventory.stdout)
-    for group in GROUPS:
-        subprocess.run([*command, group, "--", "--test-threads=1"], cwd=ROOT, check=True)
+    # Compile and interpret the crate once for the verified selection.
+    subprocess.run([*command, "--", *GROUPS, "--test-threads=1"], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

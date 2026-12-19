@@ -399,13 +399,13 @@ trait ResponseMode {
     type Body<T>;
     const STREAMING: bool;
 
-    async fn exchange<Req: CodecMessage + Send + 'static, Resp: CodecMessage + Send + 'static>(
+    fn exchange<Req: CodecMessage + Send + 'static, Resp: CodecMessage + Send + 'static>(
         &mut self,
         attempt: &Attempt<'_>,
         opened: Opened,
         input: Input<Req>,
         replay: &mut Buffer,
-    ) -> (Result<Response<Self::Body<Resp>>, Status>, bool);
+    ) -> impl Future<Output = (Result<Response<Self::Body<Resp>>, Status>, bool)> + Send;
 
     fn commit<Resp>(
         response: Response<Self::Body<Resp>>,
@@ -615,7 +615,25 @@ pub(super) async fn execute_bidi<
     execute_with::<Req, Resp, Bidi>(prepared, labels, call, rx, Bidi { permit }).await
 }
 
-async fn execute_with<Req, Resp, M>(
+// Check Send while the response mode is generic. Otherwise the compiler
+// must prove it through the lifetime-dependent exchange of each upload.
+fn execute_with<Req, Resp, M>(
+    prepared: Prepared<'_>,
+    labels: Option<Box<OwnedCallLabels>>,
+    call: &mut CallGuard,
+    rx: Streaming<Req>,
+    mode: M,
+) -> impl Future<Output = Result<Response<M::Body<Resp>>, Status>> + Send
+where
+    Req: CodecMessage + Send + 'static,
+    Resp: CodecMessage + Send + 'static,
+    M: ResponseMode + Send,
+    M::Body<Resp>: Send,
+{
+    retry_loop::<Req, Resp, M>(prepared, labels, call, rx, mode)
+}
+
+async fn retry_loop<Req, Resp, M>(
     prepared: Prepared<'_>,
     labels: Option<Box<OwnedCallLabels>>,
     call: &mut CallGuard,
