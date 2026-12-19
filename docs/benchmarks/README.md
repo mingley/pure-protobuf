@@ -207,41 +207,35 @@ for the original patch, TLS, compression and alternate sizes.
 
 ### Scheduled calls
 
-[Trace totals](../evidence/kernel-rpc-20261219/admission.csv) at 6,500 calls/s
-with four 1 KiB replies, 128 permits and 10,240 offers per run. A
-single scheduler kept detailed records for the first 32 offers and
-counted every rejection. Four blocks per endpoint pair.
+**No valid latency ranking.** [108 untraced runs](../evidence/upload-20261219/scheduled.csv)
+tested all nine endpoint pairs. Before and Tonic ran at [94a5e8b8](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85).
+The second native build ran at [8d143e42](https://github.com/mingley/pure-protobuf/commit/8d143e42eecc06889c7a6dbcf983b0f4760135c4)
+before the client wake and blocked DATA changes. All used Prost,
+four 1 KiB replies, one connection and 128 permits. Each rate has
+six blocks. Cells report offers rejected locally and runs with
+complete delivery. Every dispatched call completed.
 
-| Client → server | Offered | Completed | Dropped | Full when due | Admitted later | Overlap |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| pbrs → pbrs | 40,960 | 40,875 | 85 | 9 | 76 | 0 |
-| pbrs → Tonic | 40,960 | 40,496 | 464 | 377 | 87 | 0 |
-| Tonic → pbrs | 40,960 | 40,960 | 0 | 0 | 0 | 0 |
-| Tonic → Tonic | 40,960 | 40,960 | 0 | 0 | 0 | 0 |
-| All pairs | 163,840 | 163,291 | 549 | 386 | 163 | 0 |
+| Client → server | Rejected / 30,720 at 3,250/s | Complete | Rejected / 61,440 at 6,500/s | Complete |
+| --- | ---: | ---: | ---: | ---: |
+| Before → Before | 86 | 5/6 | 281 | 4/6 |
+| Before → pbrs | 297 | 3/6 | 1,194 | 2/6 |
+| Before → Tonic | 66 | 3/6 | 1,167 | 2/6 |
+| pbrs → Before | 67 | 5/6 | 1,160 | 2/6 |
+| pbrs → pbrs | 128 | 5/6 | 1,342 | 1/6 |
+| pbrs → Tonic | 349 | 3/6 | 191 | 5/6 |
+| Tonic → Before | 220 | 4/6 | 648 | 4/6 |
+| Tonic → pbrs | 313 | 4/6 | 1,561 | 1/6 |
+| Tonic → Tonic | 202 | 4/6 | 1,933 | 1/6 |
 
-For 386 drops, every permit was occupied continuously from the due time
-through the failed check. For 163, the last successful admission began
-after the rejected call was due. An overlap means that admission
-straddled the due time.
+Of 829,440 offers, 11,205 missed dispatch. In the 58 runs without
+losses, median scheduling lag reached 71–83% of median completion
+latency. All exceeded the [10% limit](../benchmark-contract.md).
 
-The native client dropped offers with Tonic in all four blocks. Of
-these drops, 377 came after all 128 tasks had recorded a start. A start
-precedes polling the RPC future. These counters cannot identify where a
-call then waited. Scheduler-only runs dropped 316 of 40,960 offers. The
-two deliberately slow controls dropped 8,849 of 20,480. These traced
-runs do not qualify latency.
-
-[Untraced runs](../evidence/kernel-rpc-20261219/README.md) with the same
-offer rate fixed each client at Before. Counts show runs with **no
-dropped offers** out of six. Missing calls preclude a latency claim.
-
-| Fixed client | Before | Current server | Tonic server |
-| --- | ---: | ---: | ---: |
-| [Native](../evidence/kernel-rpc-20261219/untraced-native.csv) | 5/6 | 4/6 | 5/6 |
-| [Tonic](../evidence/kernel-rpc-20261219/untraced-tonic.csv) | 3/6 | 3/6 | 5/6 |
-
-Across 368,640 offers, 1,824 missed dispatch. Every dispatched call completed.
+A [separate trace](../evidence/upload-20261219/README.md#active-calls-when-the-first-offer-fails)
+followed each permit at the first rejection. Of 1,280 active calls
+in the ordinary runs, 554 were waiting to start and 726 had started
+without validating a reply. With deliberately delayed replies,
+all 256 active calls had seen their first reply.
 
 ### Overload
 
