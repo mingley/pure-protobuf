@@ -26,7 +26,7 @@ use crate::telemetry::{
 };
 use crate::timeout::{deadline_from, remaining_timeout};
 use crate::transport::{Error as TransportError, Reason, SendStream, h2 as backend};
-use crate::wire::encode::checked_budget_frame_len;
+use crate::wire::encode::{FrameBatchHint, checked_budget_frame_len};
 use crate::wire::{OutBatch, SegFrame, encode_msg, finish_stream, finish_unary, reset_on_cancel};
 use bytes::Bytes;
 use http::HeaderValue;
@@ -411,7 +411,7 @@ where
                 tap,
                 socket,
                 None,
-                OutBatch::encode_ready_with_len,
+                OutBatch::encode_measured,
             );
             tokio::pin!(pump);
             let fut = async {
@@ -570,7 +570,11 @@ async fn pump_outbound_budget<T: CodecMessage>(
     tap: Option<&CallLogger>,
     channelz_socket: Option<crate::channelz::SocketId>,
     closing: Option<&std::sync::atomic::AtomicBool>,
-    mut encode: impl FnMut(&mut OutBatch, crate::stream::Framed<T>, usize, usize) -> Result<(), Status>,
+    mut encode: impl FnMut(
+        &mut OutBatch,
+        crate::stream::Framed<T>,
+        FrameBatchHint,
+    ) -> Result<(), Status>,
 ) -> PumpEnd {
     let mut batch = OutBatch::new(wire);
     if let Some(tap) = tap {
@@ -650,7 +654,10 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 if let Err(status) = budget.acquire_into(&mut batch_permit, frame_len) {
                     return PumpEnd::Failed(status);
                 }
-                if let Err(status) = encode(&mut batch, item, encoded_len, ready_messages) {
+                let Ok(hint) = signals.measure(&item, encoded_len, ready_messages) else {
+                    return PumpEnd::cancel(send);
+                };
+                if let Err(status) = encode(&mut batch, item, hint) {
                     return PumpEnd::Failed(status.into_application_error());
                 }
                 // Channelz: each encoded message counts as sent (a later
@@ -775,6 +782,17 @@ struct UploadSignals<'a> {
 }
 
 impl UploadSignals<'_> {
+    fn measure<T: CodecMessage>(
+        &self,
+        item: &crate::stream::Framed<T>,
+        len: usize,
+        ready: usize,
+    ) -> Result<FrameBatchHint, Status> {
+        let hint = FrameBatchHint::measured(item, len, ready);
+        self.check()?;
+        Ok(hint)
+    }
+
     #[inline]
     fn check(&self) -> Result<(), Status> {
         remaining_timeout(self.deadline)?;
@@ -830,7 +848,10 @@ fn write_closed_upload<T: CodecMessage>(
         if let Err(status) = budget.acquire_into(&mut permit, frame_len) {
             return Err(fail(send, status));
         }
-        if let Err(status) = batch.encode_ready_with_len(item, encoded_len, ready_messages) {
+        let hint = signals
+            .measure(&item, encoded_len, ready_messages)
+            .map_err(|s| fail(send, s))?;
+        if let Err(status) = batch.encode_measured(item, hint) {
             return Err(fail(send, status.into_application_error()));
         }
         if let Some(entry) = &channelz_entry {
@@ -1390,7 +1411,7 @@ where
                                 tap.as_ref(),
                                 socket,
                                 None,
-                                OutBatch::encode_ready_with_len,
+                                OutBatch::encode_measured,
                             )
                             .await
                         }

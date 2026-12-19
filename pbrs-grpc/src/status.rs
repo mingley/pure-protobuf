@@ -510,10 +510,15 @@ impl Status {
     /// A caller or codec may forward another RPC's status as input. Preserve its
     /// public evidence while excluding it from this attempt's retry accounting.
     pub(crate) fn into_application_error(mut self) -> Self {
-        if let Some(detail) = &mut self.detail {
-            detail.origin = ErrorOrigin::Application;
-        }
+        // A code alone can look exactly like a local timer or a reset.
+        self.detail.get_or_insert_with(Box::default).origin = ErrorOrigin::Application;
         self
+    }
+
+    pub(crate) fn is_application_error(&self) -> bool {
+        self.detail
+            .as_ref()
+            .is_some_and(|d| d.origin == ErrorOrigin::Application)
     }
 
     /// Edit the trailing metadata sent with this status.

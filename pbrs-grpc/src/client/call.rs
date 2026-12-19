@@ -563,8 +563,9 @@ pub(crate) fn prefer_deadline_in<R: Runtime, T>(
         Err(status)
             if matches!(status.code(), Code::Unavailable | Code::Cancelled)
                 && R::now() >= at
-                // A trailer callback can run across expiry after the peer result won.
-                && !status.is_peer_error() =>
+                // A peer or a codec can finish inside a callback that spans expiry.
+                && !status.is_peer_error()
+                && !status.is_application_error() =>
         {
             Err(Status::deadline_exceeded())
         }

@@ -327,10 +327,12 @@ pub(crate) enum PolicyDecision {
     Declined,
 }
 
-/// A peer status or transport failure is not a client timer cancellation,
-/// even when it carries exactly the same code and message.
+/// A peer, a user callback and the transport can all return the same
+/// code and message as a local timer.
 pub(super) fn local_deadline_exceeded(status: &Status) -> bool {
-    status.code() == crate::status::Code::DeadlineExceeded && !status.is_peer_or_transport_error()
+    status.code() == crate::status::Code::DeadlineExceeded
+        && !status.is_application_error()
+        && !status.is_peer_or_transport_error()
 }
 
 /// Only a local receive timer that shortened the call deadline can trigger

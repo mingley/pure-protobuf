@@ -75,7 +75,9 @@ impl OutBatch {
         item: Framed<T>,
         ready_messages: usize,
     ) -> Result<(), Status> {
-        self.encode_ready_inner(item, None, ready_messages)
+        self.encode_ready_inner(item, |item| {
+            FrameBatchHint::measured(item, item.message.encoded_len(), ready_messages)
+        })
     }
 
     pub(crate) fn encode_ready_with_len<T: CodecMessage>(
@@ -84,7 +86,9 @@ impl OutBatch {
         encoded_len: usize,
         ready_messages: usize,
     ) -> Result<(), Status> {
-        self.encode_ready_inner(item, Some(encoded_len), ready_messages)
+        self.encode_ready_inner(item, |item| {
+            FrameBatchHint::measured(item, encoded_len, ready_messages)
+        })
     }
 
     /// Visit just the envelope appended by this encode. The observer
@@ -93,33 +97,36 @@ impl OutBatch {
     pub(crate) fn encode_observed<T: CodecMessage>(
         &mut self,
         item: Framed<T>,
-        encoded_len: usize,
-        ready_messages: usize,
+        hint: FrameBatchHint,
         observe: impl FnOnce(usize, &mut dyn Iterator<Item = &[u8]>),
     ) -> Result<(), Status> {
         let before = self.sink.checkpoint();
-        self.encode_ready_with_len(item, encoded_len, ready_messages)?;
+        self.encode_measured(item, hint)?;
         let (len, mut segments) = self.sink.segments_since(&before);
         observe(len, &mut segments);
         Ok(())
     }
 
+    pub(crate) fn encode_measured<T: CodecMessage>(
+        &mut self,
+        item: Framed<T>,
+        hint: FrameBatchHint,
+    ) -> Result<(), Status> {
+        self.encode_ready_inner(item, |_| hint)
+    }
+
     fn encode_ready_inner<T: CodecMessage>(
         &mut self,
         item: Framed<T>,
-        encoded_len: Option<usize>,
-        ready_messages: usize,
+        measure: impl FnOnce(&Framed<T>) -> FrameBatchHint,
     ) -> Result<(), Status> {
         let guard = SinkEncodeGuard::new(&mut self.sink, &mut self.scratch);
         // An identity encoder can replace the backing, even on failure.
         // Invalidate retention before user code and keep it off on rollback.
         let reclaimed = guard.sink.prepare_encode();
         self.can_retain &= reclaimed && item.compressed;
+        let hint = measure(&item);
         let codec = item.compressed.then_some(self.wire.send_codec);
-        let hint = FrameBatchHint {
-            encoded_len,
-            ready_messages,
-        };
         if self.closed_upload {
             append_frame_closed_upload(
                 guard.sink,
