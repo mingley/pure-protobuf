@@ -432,7 +432,9 @@ impl FrameReader {
             // pop_limited validated the flag and length. Only the envelope
             // crossed a DATA boundary, so either coding can share the body.
             let compressed = self.carry.first() == Some(&1);
-            self.carry.clear();
+            // The five-byte header can occupy a short tail of a much
+            // larger allocation still shared with a prior message.
+            self.carry = BytesMut::new();
             crate::copy_counts::note_chunk_slice(needed);
             return Ok(Some(Frame {
                 compressed,
@@ -1684,6 +1686,34 @@ mod tests {
                 assert_eq!(decoded.message.0.as_ref(), body);
                 reader.finish().expect("complete input");
             }
+        }
+    }
+
+    #[test]
+    fn shared_split_frame_releases_a_short_carry_tail() {
+        let half = MAX_RETAINED_SMALL_CARRY_BYTES;
+        let first = framed(&vec![0xAB; 2 * half - codec::HEADER_LEN - 8]);
+        for compressed in [false, true] {
+            let mut reader = FrameReader::new(MessageLimits::default());
+            // Split the envelope, then grow halfway through the large frame.
+            // The completed payload can leave a short tail on a large buffer.
+            for chunk in [&first[..1], &first[1..half]] {
+                reader.push(Bytes::copy_from_slice(chunk));
+                assert!(reader.next_frame().expect("incomplete frame").is_none());
+            }
+            reader.push(Bytes::copy_from_slice(&first[half..]));
+            let held = reader.next_frame().expect("valid frame").expect("first");
+            let body = Bytes::from_static(&[0xCD; 4096]);
+            let header = codec::encode(&body, compressed).expect("encode");
+            reader.push(header.slice(..codec::HEADER_LEN));
+            assert!(reader.next_frame().expect("header").is_none());
+            reader.push(body.clone());
+            let next = reader.next_frame().expect("valid frame").expect("second");
+            assert_eq!(next.payload.as_ptr(), body.as_ptr());
+            assert_eq!(held.payload.as_ref(), &first[codec::HEADER_LEN..]);
+            drop(held);
+            assert!(!reader.carry.try_reclaim(MAX_RETAINED_SMALL_CARRY_BYTES + 1));
+            reader.finish().expect("complete input");
         }
     }
 
