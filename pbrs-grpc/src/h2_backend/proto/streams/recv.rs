@@ -259,7 +259,7 @@ impl Recv {
                     (*sp)
                         .pending_recv
                         .push_back(&mut self.buffer, Event::Request(Incoming::Cached(post)));
-                    (*sp).notify_recv();
+                    (*sp).notify_recv(counts);
                 }
                 self.pending_accept.push_resolved(stream, sp);
                 return Ok(());
@@ -286,7 +286,7 @@ impl Recv {
                     &mut self.buffer,
                     Event::StockResponse(crate::h2_backend::header_pool::box_header_map(fields)),
                 );
-                (*sp).notify_recv();
+                (*sp).notify_recv(counts);
             }
             return Ok(());
         }
@@ -408,7 +408,7 @@ impl Recv {
             {
                 let stream = &mut **stream;
                 stream.pending_recv.push_back(&mut self.buffer, event);
-                stream.notify_recv();
+                stream.notify_recv(counts);
             }
 
             // Only servers can receive a headers frame that initiates the stream.
@@ -435,7 +435,7 @@ impl Recv {
                     &mut self.buffer,
                     Event::InformationalHeaders(Box::new(message)),
                 );
-                stream.notify_recv();
+                stream.notify_recv(counts);
             }
         }
 
@@ -597,6 +597,7 @@ impl Recv {
         &mut self,
         frame: Box<frame::Headers>,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Result<(), Error> {
         // The decoder kept only a prefix of this trailer block. Delivering
         // it could report success while dropping required metadata.
@@ -634,7 +635,7 @@ impl Recv {
                 &mut self.buffer,
                 Event::Trailers(crate::h2_backend::header_pool::box_header_map(trailers)),
             );
-            stream.notify_recv();
+            stream.notify_recv(counts);
         }
 
         Ok(())
@@ -870,6 +871,7 @@ impl Recv {
         stream: &mut store::Ptr,
         slot: *mut Stream,
         is_reserved: bool,
+        counts: &mut Counts,
     ) -> Result<bool, Error> {
         // One length for the window and the padding check. Padding is the
         // gap between the flow-controlled size and the payload the user sees.
@@ -979,7 +981,7 @@ impl Recv {
         let queue_update = unsafe {
             let stream = &mut *slot;
             stream.pending_recv.push_back(&mut self.buffer, event);
-            stream.notify_recv();
+            stream.notify_recv(counts);
             Self::update_due_after_shrink(stream)
         };
         if queue_update {
@@ -1068,6 +1070,7 @@ impl Recv {
         &mut self,
         frame: frame::PushPromise,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Result<(), Error> {
         stream.state.reserve_remote()?;
         if frame.is_over_size() {
@@ -1121,8 +1124,8 @@ impl Recv {
         stream
             .pending_recv
             .push_back(&mut self.buffer, Event::Headers(Box::new(Server(req))));
-        stream.notify_recv();
-        stream.notify_push();
+        stream.notify_recv(counts);
+        stream.notify_push(counts);
         Ok(())
     }
 
@@ -1175,24 +1178,18 @@ impl Recv {
         // Notify the stream
         stream.state.recv_reset(frame, stream.is_pending_send);
 
-        stream.notify_send();
-        stream.notify_drain();
-        stream.notify_recv();
-        stream.notify_push();
+        stream.notify_all(counts);
 
         Ok(())
     }
 
     /// Handle a connection-level error
-    pub fn handle_error(&mut self, err: &proto::Error, stream: &mut Stream) {
+    pub fn handle_error(&mut self, err: &proto::Error, stream: &mut Stream, counts: &mut Counts) {
         // Receive an error
         stream.state.handle_error(err);
 
         // If a receiver is waiting, notify it
-        stream.notify_send();
-        stream.notify_drain();
-        stream.notify_recv();
-        stream.notify_push();
+        stream.notify_all(counts);
     }
 
     pub fn go_away(&mut self, last_processed_id: StreamId) {
@@ -1200,12 +1197,9 @@ impl Recv {
         self.max_stream_id = last_processed_id;
     }
 
-    pub fn recv_eof(&mut self, stream: &mut Stream) {
+    pub fn recv_eof(&mut self, stream: &mut Stream, counts: &mut Counts) {
         stream.state.recv_eof();
-        stream.notify_send();
-        stream.notify_drain();
-        stream.notify_recv();
-        stream.notify_push();
+        stream.notify_all(counts);
     }
 
     #[must_use]
@@ -1468,6 +1462,7 @@ impl Recv {
         &mut self,
         cx: &Context,
         stream: &mut Stream,
+        counts: &mut Counts,
     ) -> Poll<Option<Result<DataEvent, proto::Error>>> {
         // Headers or trailers at the front are not data. Popping them and
         // inserting them again only to return `None` allocates a slab slot
@@ -1483,7 +1478,7 @@ impl Recv {
                 // performance concern. It also means we don't have to track
                 // state to see if `poll_trailers` was called before `poll_data`
                 // returned `None`.
-                stream.notify_recv();
+                stream.notify_recv(counts);
                 return Poll::Ready(None);
             }
             None => return self.schedule_recv(cx, stream),
@@ -1494,7 +1489,7 @@ impl Recv {
             // changed; put it back rather than dropping a frame.
             Some(event) => {
                 stream.pending_recv.push_front(&mut self.buffer, event);
-                stream.notify_recv();
+                stream.notify_recv(counts);
                 Poll::Ready(None)
             }
             None => self.schedule_recv(cx, stream),

@@ -340,7 +340,12 @@ impl Stream {
         available.min(max_buffer_size).saturating_sub(buffered) as WindowSize
     }
 
-    pub fn assign_capacity(&mut self, capacity: WindowSize, max_buffer_size: usize) {
+    pub fn assign_capacity(
+        &mut self,
+        capacity: WindowSize,
+        max_buffer_size: usize,
+        counts: &mut Counts,
+    ) {
         let prev_capacity = self.capacity(max_buffer_size);
         debug_assert!(capacity > 0);
         // TODO: proper error handling
@@ -348,7 +353,8 @@ impl Stream {
         debug_assert!(_res.is_ok());
 
         if prev_capacity < self.capacity(max_buffer_size) {
-            self.notify_capacity();
+            self.send_capacity_inc = true;
+            self.notify_send(counts);
         }
     }
 
@@ -382,13 +388,6 @@ impl Stream {
         }
     }
 
-    /// If the capacity was limited because of the max_send_buffer_size,
-    /// then consider waking the send task again...
-    pub fn notify_capacity(&mut self) {
-        self.send_capacity_inc = true;
-        self.notify_send();
-    }
-
     /// Returns `Err` when the decrement cannot be completed due to overflow.
     pub fn dec_content_length(&mut self, len: usize) -> Result<(), ()> {
         match self.content_length {
@@ -415,30 +414,16 @@ impl Stream {
         }
     }
 
-    pub fn notify_send(&mut self) {
-        if let Some(task) = self.send_task.take() {
-            task.wake();
-        }
+    pub fn notify_send(&mut self, counts: &mut Counts) {
+        counts.wakes.push(self.send_task.take());
     }
 
-    /// Terminal queue cleanup transfers callbacks to its caller for waking
-    /// after the stream and send-buffer locks have been released.
-    pub(super) fn take_tasks_for_terminal(&mut self) -> [Option<Waker>; 4] {
-        [
-            self.send_task.take(),
-            self.drain_task.take(),
-            self.recv_task.take(),
-            self.push_task.take(),
-        ]
-    }
-
-    pub(super) fn take_send_task_for_terminal(&mut self) -> Option<Waker> {
-        self.send_task.take()
-    }
-
-    pub(super) fn restore_send_task_after_terminal(&mut self, task: Option<Waker>) {
-        debug_assert!(self.send_task.is_none());
-        self.send_task = task;
+    /// Detach every current registration before the slot can be released.
+    pub(super) fn notify_all(&mut self, counts: &mut Counts) {
+        self.notify_send(counts);
+        counts.wakes.push(self.drain_task.take());
+        self.notify_recv(counts);
+        self.notify_push(counts);
     }
 
     pub fn wait_send(&mut self, cx: &Context) {
@@ -452,32 +437,17 @@ impl Stream {
         }
     }
 
-    pub(super) fn notify_drain(&mut self) {
-        if let Some(task) = self.drain_task.take() {
-            task.wake();
-        }
+    pub fn notify_recv(&mut self, counts: &mut Counts) {
+        counts.wakes.push(self.recv_task.take());
     }
 
-    pub fn notify_recv(&mut self) {
-        if let Some(task) = self.recv_task.take() {
-            task.wake();
-        }
+    pub(super) fn notify_push(&mut self, counts: &mut Counts) {
+        counts.wakes.push(self.push_task.take());
     }
 
-    pub(super) fn notify_push(&mut self) {
-        if let Some(task) = self.push_task.take() {
-            task.wake();
-        }
-    }
-
-    /// Set the stream's state to `Closed` with the given reason and initiator.
-    /// Notify the send, receive, and push tasks, if they exist.
-    pub(super) fn set_reset(&mut self, reason: Reason, initiator: Initiator) {
+    pub(super) fn set_reset(&mut self, reason: Reason, initiator: Initiator, counts: &mut Counts) {
         self.state.set_reset(self.id, reason, initiator);
-        self.notify_send();
-        self.notify_drain();
-        self.notify_push();
-        self.notify_recv();
+        self.notify_all(counts);
     }
 }
 
