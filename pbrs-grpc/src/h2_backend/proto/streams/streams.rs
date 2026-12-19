@@ -17,7 +17,7 @@ use tokio::io::AsyncWrite;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::lock::Mutex;
+use super::lock::{Mutex, MutexGuard};
 use std::{fmt, io};
 
 #[derive(Debug)]
@@ -236,11 +236,10 @@ where
 
     pub fn set_target_connection_window_size(&mut self, size: WindowSize) -> Result<(), Reason> {
         let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
-        me.actions
-            .recv
-            .set_target_connection_window(size, &mut me.actions.task)
+        if me.actions.recv.set_target_connection_window(size)? {
+            wake_driver(me);
+        }
+        Ok(())
     }
 
     pub fn next_incoming(&mut self) -> Option<(StreamRef<B>, crate::h2_backend::server::Incoming)> {
@@ -1188,9 +1187,7 @@ impl Inner {
             // we won't give the data to the user, and so they can't
             // release the capacity. We do it automatically.
             if let Err(Error::Reset(..)) = res {
-                actions
-                    .recv
-                    .release_connection_capacity(sz as WindowSize, &mut None);
+                let _ = actions.recv.release_connection_capacity(sz as WindowSize);
                 let mut send_buffer = send_buffer.inner.lock().unwrap();
                 actions.reset_on_recv_stream_err(
                     &mut *send_buffer,
@@ -1791,11 +1788,7 @@ where
             }
             if inner.refs == 1 {
                 inner.counts.mark_connection_work_pending();
-                let driver = inner.actions.task.take();
-                drop(inner);
-                if let Some(task) = driver {
-                    task.wake();
-                }
+                wake_driver(inner);
             }
         }
     }
@@ -2538,8 +2531,8 @@ impl OpaqueStreamRef {
         const BATCH_MAX_BYTES: usize = 64 * 1024;
         const BATCH_MAX_CHUNKS: usize = 64;
 
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
+        let mut guard = self.inner.lock().unwrap();
+        let me = &mut *guard;
         let mut stream = me.store.resolve(self.key);
         let Some(first) = ready!(me.actions.recv.poll_data(cx, &mut stream)) else {
             return Poll::Ready(None);
@@ -2566,13 +2559,16 @@ impl OpaqueStreamRef {
             }
         }
         // HTTP/2 limits each DATA frame to 24 bits, and the batch limit is smaller.
-        if total != 0 {
-            me.actions
+        let update = total != 0
+            && me
+                .actions
                 .recv
-                .release_capacity(total as WindowSize, &mut stream, &mut me.actions.task)
+                .release_capacity(total as WindowSize, &mut stream)
                 .map_err(|_| proto::Error::library_go_away(Reason::INTERNAL_ERROR))?;
-        }
         me.counts.credit_discarded_for_consumed_data(total);
+        if update {
+            wake_driver(guard);
+        }
         Poll::Ready(Some(Ok((first, total))))
     }
 
@@ -2604,26 +2600,28 @@ impl OpaqueStreamRef {
     /// Releases recv capacity back to the peer. This may result in sending
     /// WINDOW_UPDATE frames on both the stream and connection.
     pub fn release_capacity(&mut self, capacity: WindowSize) -> Result<(), UserError> {
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
+        let mut guard = self.inner.lock().unwrap();
+        let me = &mut *guard;
         let mut stream = me.store.resolve(self.key);
-
-        me.actions
-            .recv
-            .release_capacity(capacity, &mut stream, &mut me.actions.task)
+        if me.actions.recv.release_capacity(capacity, &mut stream)? {
+            wake_driver(guard);
+        }
+        Ok(())
     }
 
     /// Clear the receive queue and set the status to no longer receive data frames.
     pub(crate) fn clear_recv_buffer(&mut self) {
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
+        let mut guard = self.inner.lock().unwrap();
+        let me = &mut *guard;
         let mut stream = me.store.resolve(self.key);
         stream.is_recv = false;
-        me.actions
+        if me
+            .actions
             .recv
-            .clear_recv_buffer(&mut stream, &mut me.actions.task, &mut me.counts);
+            .clear_recv_buffer(&mut stream, &mut me.counts)
+        {
+            wake_driver(guard);
+        }
     }
 
     pub fn stream_id(&self) -> StreamId {
@@ -2669,7 +2667,16 @@ impl Drop for OpaqueStreamRef {
     }
 }
 
-// TODO: Move back in fn above
+/// Consume the registration atomically with the update. The executor may
+/// immediately reenter the stream engine when notified.
+fn wake_driver(mut guard: MutexGuard<'_, Inner>) {
+    let driver = guard.actions.task.take();
+    drop(guard);
+    if let Some(task) = driver {
+        task.wake();
+    }
+}
+
 fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
     let mut guard = match inner.lock() {
         Ok(inner) => inner,
@@ -2736,11 +2743,7 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
     });
     if wake_conn {
         me.counts.mark_connection_work_pending();
-        let driver = actions.task.take();
-        drop(guard);
-        if let Some(task) = driver {
-            task.wake();
-        }
+        wake_driver(guard);
     }
 }
 

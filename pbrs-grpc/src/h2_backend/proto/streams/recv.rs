@@ -9,7 +9,7 @@ use http::{HeaderMap, Request, Response};
 
 use std::cmp::Ordering;
 use std::io;
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll};
 use std::time::Instant;
 
 #[derive(Debug)]
@@ -640,17 +640,10 @@ impl Recv {
         Ok(())
     }
 
-    /// Releases capacity of the connection
-    pub fn release_connection_capacity(&mut self, capacity: WindowSize, task: &mut Option<Waker>) {
-        if self.return_capacity(capacity) {
-            if let Some(task) = task.take() {
-                task.wake();
-            }
-        }
-    }
-
-    /// Return whether the driver needs to send a connection WINDOW_UPDATE.
-    fn return_capacity(&mut self, capacity: WindowSize) -> bool {
+    /// Release capacity and report whether a connection update is pending.
+    /// Callers already polling the connection need no additional wake.
+    #[must_use]
+    pub fn release_connection_capacity(&mut self, capacity: WindowSize) -> bool {
         tracing::trace!(
             "release_connection_capacity; size={}, connection in_flight_data={}",
             capacity,
@@ -665,6 +658,10 @@ impl Recv {
         let _res = self.flow.assign_capacity(capacity);
         debug_assert!(_res.is_ok());
 
+        self.connection_update_pending()
+    }
+
+    fn connection_update_pending(&self) -> bool {
         let update = self.flow.unclaimed_capacity().is_some();
         if update {
             super::clear_buffer_idle(&self.buffer_idle);
@@ -672,13 +669,12 @@ impl Recv {
         update
     }
 
-    /// Releases capacity back to the connection & stream
+    /// Release both windows and report whether the driver has work.
     pub fn release_capacity(
         &mut self,
         capacity: WindowSize,
         stream: &mut store::Ptr,
-        task: &mut Option<Waker>,
-    ) -> Result<(), UserError> {
+    ) -> Result<bool, UserError> {
         tracing::trace!("release_capacity; size={}", capacity);
 
         // The too-big check and the stream-window update share one slab
@@ -696,19 +692,15 @@ impl Recv {
             stream.recv_flow.unclaimed_capacity().is_some()
         };
 
-        self.release_connection_capacity(capacity, task);
+        let connection_update = self.release_connection_capacity(capacity);
 
         if queue_update {
             // Queue the stream for sending the WINDOW_UPDATE frame.
             super::clear_buffer_idle(&self.buffer_idle);
             self.pending_window_updates.push(stream);
-
-            if let Some(task) = task.take() {
-                task.wake();
-            }
         }
 
-        Ok(())
+        Ok(queue_update || connection_update)
     }
 
     /// Release the stream's remaining credit and report a pending connection update.
@@ -728,12 +720,12 @@ impl Recv {
                 stream.in_flight_recv_data,
             );
 
-            update = self.return_capacity(stream.in_flight_recv_data);
+            update = self.release_connection_capacity(stream.in_flight_recv_data);
             stream.in_flight_recv_data = 0;
         }
 
         // The entire receive window, including unread data, is accounted for.
-        self.clear_recv_buffer(stream, &mut None, counts);
+        let _ = self.clear_recv_buffer(stream, counts);
         update
     }
 
@@ -747,13 +739,8 @@ impl Recv {
     /// WINDOW_UPDATEs so the peer knows it has about `target` window to use
     /// for the whole connection.
     ///
-    /// The `task` is an optional parked task for the `Connection` that might
-    /// be blocked on needing more window capacity.
-    pub fn set_target_connection_window(
-        &mut self,
-        target: WindowSize,
-        task: &mut Option<Waker>,
-    ) -> Result<(), Reason> {
+    /// Return whether the new target needs a connection WINDOW_UPDATE.
+    pub fn set_target_connection_window(&mut self, target: WindowSize) -> Result<bool, Reason> {
         tracing::trace!(
             "set_target_connection_window; target={}; available={}, reserved={}",
             target,
@@ -777,16 +764,7 @@ impl Recv {
             self.flow.claim_capacity(current - target)?;
         }
 
-        // If changing the target capacity means we gained a bunch of capacity,
-        // enough that we went over the update threshold, then schedule sending
-        // a connection WINDOW_UPDATE.
-        if self.flow.unclaimed_capacity().is_some() {
-            super::clear_buffer_idle(&self.buffer_idle);
-            if let Some(task) = task.take() {
-                task.wake();
-            }
-        }
-        Ok(())
+        Ok(self.connection_update_pending())
     }
 
     pub(crate) fn apply_local_settings(
@@ -1009,7 +987,7 @@ impl Recv {
             "recv_data; frame ignored on stream release {:?} for some time",
             id,
         );
-        self.release_connection_capacity(sz, &mut None);
+        let _ = self.release_connection_capacity(sz);
         Ok(())
     }
 
@@ -1021,7 +999,7 @@ impl Recv {
             padding,
             stream.id,
         );
-        let _res = self.release_capacity(padding, stream, &mut None);
+        let _res = self.release_capacity(padding, stream);
         // cannot fail, we JUST added more in_flight data above.
         debug_assert!(_res.is_ok());
     }
@@ -1038,7 +1016,7 @@ impl Recv {
         // This call doesn't send a WINDOW_UPDATE immediately, just marks
         // the capacity as available to be reclaimed. When the available
         // capacity meets a threshold, a WINDOW_UPDATE is then sent.
-        self.release_connection_capacity(sz, &mut None);
+        let _ = self.release_connection_capacity(sz);
         Ok(())
     }
 
@@ -1211,12 +1189,8 @@ impl Recv {
         stream.notify_push();
     }
 
-    pub(super) fn clear_recv_buffer(
-        &mut self,
-        stream: &mut Stream,
-        task: &mut Option<Waker>,
-        counts: &mut Counts,
-    ) {
+    #[must_use]
+    pub(super) fn clear_recv_buffer(&mut self, stream: &mut Stream, counts: &mut Counts) -> bool {
         let mut to_release: WindowSize = 0;
         while let Some(event) = stream.pending_recv.pop_front(&mut self.buffer) {
             if let Event::Data(data) = event {
@@ -1232,8 +1206,9 @@ impl Recv {
         // * Normal drop without reading: buf=in_flight -> full release
         if to_release > 0 {
             stream.in_flight_recv_data -= to_release;
-            self.release_connection_capacity(to_release, task);
+            return self.release_connection_capacity(to_release);
         }
+        false
     }
 
     /// Get the max ID of streams we can receive.
@@ -1659,7 +1634,7 @@ mod tests {
             &config,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
-        recv.clear_recv_buffer(&mut stream, &mut None, &mut counts);
+        let _ = recv.clear_recv_buffer(&mut stream, &mut counts);
 
         assert!(stream.pending_recv.is_empty());
         assert_eq!(stream.in_flight_recv_data, 0);
