@@ -1864,7 +1864,7 @@ pub(crate) fn stock_https_of(
         return None;
     }
     let (scheme, authority, path) = (scheme?, authority?, path?);
-    if path.is_empty() || !authority_cached(authority) || !path_cached(path) {
+    if path.is_empty() || shared_authority(authority).is_none() || shared_path(path).is_none() {
         return None;
     }
     match scheme.as_str() {
@@ -1874,113 +1874,46 @@ pub(crate) fn stock_https_of(
     }
 }
 
-/// POST built from the process-wide authority and path cache.
-static HTTP_POST: std::sync::OnceLock<Request<()>> = std::sync::OnceLock::new();
-
-/// Authority text leaked for the plain HTTP stock request.
-static LEAKED_AUTHORITY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-
-/// Path text leaked for the plain HTTP stock request.
-static LEAKED_PATH: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-
-/// The accept poll maps this head immediately. Keeping the copy out of line
-/// wrote it into a return slot and then copied it again.
-#[inline(always)]
+/// Both URI components already live in process-wide OnceLocks. One
+/// template per scheme is sufficient, even when calls move across workers.
+#[inline]
 pub(crate) fn cached_simple_post(https: bool) -> Request<()> {
-    if !https {
-        if let Some(cached) = HTTP_POST.get() {
-            return copy_static_request(cached);
-        }
-    }
-    cached_simple_post_miss(https)
+    use std::sync::OnceLock;
+    static HTTP: OnceLock<Request<()>> = OnceLock::new();
+    static HTTPS: OnceLock<Request<()>> = OnceLock::new();
+    let template = if https { &HTTPS } else { &HTTP };
+    template.get_or_init(|| make_post(https)).clone()
 }
 
 #[cold]
-#[inline(never)]
-fn cached_simple_post_miss(https: bool) -> Request<()> {
-    // `stock_https_of` only returns after both caches are filled.
+fn make_post(https: bool) -> Request<()> {
+    // stock_https_of establishes both components before a template is used.
     let (Some(authority), Some(path)) = (auth_cache::PARSED.get(), path_cache::PARSED.get()) else {
         return Request::new(());
     };
-    let scheme = if https {
-        http::uri::Scheme::HTTPS
-    } else {
-        http::uri::Scheme::HTTP
-    };
-    // The plain `http` request is copied bitwise after the first build.
-    // That copy is sound only when every URI byte is static.
-    let authority = if https {
-        authority.clone()
-    } else {
-        let leaked: &'static str = Box::leak(authority.as_str().to_owned().into_boxed_str());
-        let _ = LEAKED_AUTHORITY.set(leaked);
-        http::uri::Authority::from_static(leaked)
-    };
-    let path = if https {
-        path.clone()
-    } else {
-        let leaked: &'static str = Box::leak(path.as_str().to_owned().into_boxed_str());
-        let _ = LEAKED_PATH.set(leaked);
-        http::uri::PathAndQuery::from_static(leaked)
-    };
+    let scheme = if https { http::uri::Scheme::HTTPS } else { http::uri::Scheme::HTTP };
     let mut parts = http::uri::Parts::default();
     parts.scheme = Some(scheme);
-    parts.authority = Some(authority);
-    parts.path_and_query = Some(path);
-    let Ok(uri) = http::uri::Uri::from_parts(parts) else {
+    parts.authority = Some(authority.clone());
+    parts.path_and_query = Some(path.clone());
+    let Ok(uri) = http::Uri::from_parts(parts) else {
         return Request::new(());
     };
     let mut request = Request::new(());
     *request.method_mut() = Method::POST;
-    let _default_uri = std::mem::ManuallyDrop::new(std::mem::replace(request.uri_mut(), uri));
+    *request.uri_mut() = uri;
     *request.version_mut() = http::Version::HTTP_2;
-    if !https {
-        let _ = HTTP_POST.set(copy_static_request(&request));
-    }
     request
 }
 
-/// `Some` when `s` is the leaked plain-HTTP authority.
-pub(crate) fn leaked_authority(s: &str) -> Option<&'static str> {
-    leaked_text(s, LEAKED_AUTHORITY.get().copied())
+pub(crate) fn shared_authority(text: &str) -> Option<&'static str> {
+    let cached = auth_cache::PARSED.get()?.as_str();
+    (std::ptr::eq(cached, text) || cached == text).then_some(cached)
 }
 
-/// `Some` when `s` is the leaked plain-HTTP path.
-pub(crate) fn leaked_path(s: &str) -> Option<&'static str> {
-    leaked_text(s, LEAKED_PATH.get().copied())
-}
-
-fn leaked_text(s: &str, leaked: Option<&'static str>) -> Option<&'static str> {
-    let leaked = leaked?;
-    if s.len() == leaked.len() && (s.as_ptr() == leaked.as_ptr() || s == leaked) {
-        Some(leaked)
-    } else {
-        None
-    }
-}
-
-#[allow(
-    unsafe_code,
-    reason = "a stock http request holds only static URI bytes and an empty map"
-)]
-fn copy_static_request(request: &Request<()>) -> Request<()> {
-    // SAFETY: the cached request is `Method::POST`, HTTP/2, an empty header
-    // map, and a URI built from `Authority::from_static` and
-    // `PathAndQuery::from_static`. Dropping a bitwise copy does not free
-    // those bytes or a header allocation.
-    unsafe { std::ptr::read(request) }
-}
-
-fn authority_cached(raw: &BytesStr) -> bool {
-    auth_cache::PARSED
-        .get()
-        .is_some_and(|parsed| parsed.as_str().as_bytes() == raw.as_ref())
-}
-
-fn path_cached(raw: &BytesStr) -> bool {
-    path_cache::PARSED
-        .get()
-        .is_some_and(|parsed| parsed.as_str().as_bytes() == raw.as_ref())
+pub(crate) fn shared_path(text: &str) -> Option<&'static str> {
+    let cached = path_cache::PARSED.get()?.as_str();
+    (std::ptr::eq(cached, text) || cached == text).then_some(cached)
 }
 
 fn cached_authority(raw: &BytesStr) -> Result<http::uri::Authority, http::uri::InvalidUri> {
@@ -2235,6 +2168,12 @@ mod cache_tests {
         cached_authority(&BytesStr::from_static("localhost")).expect("authority");
         cached_path_and_query(&BytesStr::from_static("/echo.Echo/First")).expect("path");
         let post = cached_simple_post(false);
+        let secure = cached_simple_post(true);
+        assert_eq!(post.uri().scheme_str(), Some("http"));
+        assert_eq!(secure.uri().scheme_str(), Some("https"));
+        assert_eq!(post.uri().authority(), secure.uri().authority());
+        assert_eq!(post.uri().path_and_query(), secure.uri().path_and_query());
+        drop(secure);
         let authority = post.uri().authority().expect("authority").as_str();
         let path = post.uri().path_and_query().expect("path").as_str();
         let mut raw = vec![0x83, 0x86]; // POST over HTTP
@@ -2287,7 +2226,7 @@ mod cache_tests {
             "reuse the same allocation"
         );
         assert!(
-            !path_cached(&changed),
+            shared_path(&changed).is_none(),
             "a recycled address does not identify a method"
         );
         assert_eq!(

@@ -977,13 +977,13 @@ impl InboundRpc {
         let timeout = rpc.effective_timeout();
         let deadline = rpc.deadline_for_timeout(timeout);
         let authority = rpc.authority().map(|value| {
-            http_name::adopt(value, crate::h2_backend::server::leaked_authority(value))
+            http_name::adopt(value, crate::h2_backend::server::shared_authority(value))
         });
         let scheme = rpc.scheme().map(http_name::from_scheme);
         let path_text = rpc.path();
         let path = Some(http_name::adopt(
             path_text,
-            crate::h2_backend::server::leaked_path(path_text),
+            crate::h2_backend::server::shared_path(path_text),
         ));
         #[cfg(feature = "zstd")]
         let peer_accepts_zstd = if rpc.stock_facts.classified {
