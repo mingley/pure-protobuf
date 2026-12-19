@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "RX-10aq",
+   "title": "Release stale wakers after clean stream retirement outside both HTTP/2 locks",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Release stale wakers after clean stream retirement outside both HTTP/2 locks.",
+   "accept": [
+    "Prove reentrant final task drop after clean stream retirement with a red test. Keep stale tasks silent and check cancellation and stream release on both peers."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10am"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / rpc6",
+   "evidence": []
+  },
+  {
    "id": "RX-10ao",
    "title": "Bound the work of adding blocked requests under HTTP/2 stream limits",
    "lane": "SV",
@@ -1205,7 +1243,7 @@
     "docs/benchmarks/README.md"
    ],
    "write": [
-    "pbrs-grpc/src/h2_backend/proto/streams/counts.rs",
+    "pbrs-grpc/src/h2_backend/",
     "docs/evidence/scheduling-20261219/",
     "docs/gap-audit.md"
    ],
@@ -1249,7 +1287,8 @@
     "src/internal.rs",
     "tests/repeated_storage.rs",
     "docs/evidence/scheduling-20261219/",
-    "docs/gap-audit.md"
+    "docs/gap-audit.md",
+    "src/wire.rs"
    ],
    "deliverable": "Isolate small packed integer materialization and growth.",
    "accept": [
@@ -1288,7 +1327,8 @@
     "tests/dynamic.rs",
     "tests/rust_out_conformance/",
     "docs/evidence/scheduling-20261219/",
-    "docs/gap-audit.md"
+    "docs/gap-audit.md",
+    "docs/upb.md"
    ],
    "deliverable": "Audit extension host identity across descriptor imports.",
    "accept": [
