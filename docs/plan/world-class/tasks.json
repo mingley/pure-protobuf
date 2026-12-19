@@ -1382,9 +1382,12 @@
    "relates": [
     "RX-10ah"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "4455057f observed the lock held on all five transitions. 1b849a80 passed all 1,075 library tests and strict Clippy. Per-stream releases tracked in RX-10aj.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "SV-09u",
@@ -1549,9 +1552,13 @@
    "relates": [
     "RX-10af"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "ba372c83 failed both lock probes. 17c7e461 returned seven bytes to the sibling and sent 431 before reset outside the locks. 46b439dd matched all 180 interoperability outcomes.",
+    "docs/evidence/scheduling-20261219/interop.csv",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ag",
@@ -1588,9 +1595,13 @@
    "relates": [
     "RX-10af"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / scans",
-   "evidence": []
+   "evidence": [
+    "aefc746e failed three paused-reader cases. 1fd20b47 passed all 238 backend and 1,068 library tests. The combined revision 46b439dd passed 1,245 tests.",
+    "docs/evidence/scheduling-20261219/interop.csv",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07ap",

@@ -92,6 +92,35 @@ cargo test --locked -p pbrs-grpc --test server_stream_reset --test resource_boun
 cargo clippy --locked -p pbrs -p pbrs-grpc --all-features --lib --tests -- -D warnings
 ```
 
+### Returning credit and waking blocked senders
+
+| Witness | Failing revision | Passing revision and observed outcome |
+| --- | --- | --- |
+| Release two bytes on a ten-byte stream, then pause | aefc746e | 1fd20b47 rechecks the update threshold on DATA and acknowledged window reductions. Three missing updates now reach the wire. Partial reads coalesce, padding counts once and terminal streams need no further credit. |
+| Cancel the stream holding the entire send window | ba372c83 | 17c7e461 returns seven reserved bytes to the sibling and emits one CANCEL. The sibling can acquire both locks during notification. |
+| Oversized request headers | ba372c83 | 17c7e461 wakes the driver after releasing both locks. The decoder sees HTTP 431 followed by the stream reset. |
+| Block new calls at zero concurrency | 4455057f | 1b849a80 takes the current registration once and wakes it after unlocking on SETTINGS, either GOAWAY, EOF and connection failure. Replaced and dropped waiters stay silent. Local GOAWAY leaves the peer limit in force. |
+
+At [46b439dd](https://github.com/mingley/pure-protobuf/commit/46b439dd8e0ed517ad5eff0fcb55bb046371b013)
+the library and 12 integration binaries passed 1,245 tests. Two timed
+campaigns require separate drivers. The [180 compatibility outcomes](interop.csv)
+matched [41c2c2a1](../upload-20261219/interop.csv) case by case, including
+34 unsupported combinations. Both clients made seven calls in nine attempts
+in the Go retry comparison. This run predates the last row. At 1b849a80
+all 1,075 library tests passed, including the five new admission cases.
+
+```sh
+cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
+  --test regress_metadata --test interop_assertions --test server_stream_reset \
+  --test client_upload_flow --test resource_bounds --test server_deadline --test sv09_streaming \
+  --test streaming_final_status --test server_terminal_accounting --test resource_qualification \
+  -- --test-threads=1
+bash scripts/grpc-interop.sh
+bash scripts/grpc-interop.sh --use-tls
+bash scripts/grpc-interop-tonic.sh
+(cd tests/interop/go && GOTOOLCHAIN=go1.25.3 go run -mod=readonly ./retry)
+```
+
 ## Scheduled load and test coverage
 
 The [independent dispatcher](pacing/) accounts for 546,000 scheduled
