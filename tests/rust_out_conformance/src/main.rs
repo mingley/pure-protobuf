@@ -5,7 +5,7 @@
 
 // Compile Google's original Rust testee with its generated message modules.
 include!(concat!(env!("OUT_DIR"), "/modules.rs"));
-#[cfg(not(feature = "registered-extensions"))]
+#[cfg(not(feature = "formats"))]
 include!("../../../third_party/protobuf/conformance/conformance_rust.rs");
 
 // The formats adapter reuses the upstream framing functions and binary
@@ -13,24 +13,15 @@ include!("../../../third_party/protobuf/conformance/conformance_rust.rs");
 #[cfg(feature = "formats")]
 mod formats;
 
-#[cfg(feature = "registered-extensions")]
-#[cfg_attr(
-    feature = "formats",
-    allow(
-        dead_code,
-        reason = "the formats adapter uses the upstream framing loop helpers and binary handler"
-    )
+#[cfg(feature = "formats")]
+#[allow(
+    dead_code,
+    reason = "the formats adapter uses the upstream framing and binary handler"
 )]
 mod upstream {
     use super::*;
     include!("../../../third_party/protobuf/conformance/conformance_rust.rs");
 
-    #[cfg(not(feature = "formats"))]
-    pub(super) fn run() {
-        main();
-    }
-
-    #[cfg(feature = "formats")]
     pub(super) fn run() {
         let pool = formats::pool();
         while let Some(req) = read_request_from_stdin() {
@@ -46,9 +37,8 @@ mod upstream {
     }
 }
 
-#[cfg(feature = "registered-extensions")]
+#[cfg(feature = "formats")]
 fn main() {
-    extension_registry().install().unwrap();
     upstream::run();
 }
 

@@ -20,11 +20,18 @@ use std::{fs, io, path::Path};
 /// # }
 /// ```
 pub fn prepare_rust_out(dir: impl AsRef<Path>) -> io::Result<()> {
+    prepare(dir.as_ref(), &mut |_| Ok(()))
+}
+
+pub(super) fn prepare(
+    dir: &Path,
+    customize: &mut impl FnMut(&mut String) -> io::Result<()>,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            prepare_rust_out(entry.path())?;
+            prepare(&entry.path(), customize)?;
         } else if kind.is_file() && entry.file_name().to_string_lossy().ends_with(".u.pb.rs") {
             let path = entry.path();
             let source = fs::read_to_string(&path)?;
@@ -34,7 +41,8 @@ pub fn prepare_rust_out(dir: impl AsRef<Path>) -> io::Result<()> {
                     format!("expected protoc Rust output in {}", path.display()),
                 ));
             }
-            let adjusted = adjust_proxies(&source);
+            let mut adjusted = adjust_proxies(&source);
+            customize(&mut adjusted)?;
             if adjusted != source {
                 fs::write(path, adjusted)?;
             }

@@ -15,7 +15,7 @@ formats = ["registered-extensions", "protobuf/json", "protobuf/text"]
 registered-extensions = ["protobuf/rust-out-extensions", "dep:protobuf"]
 
 [build-dependencies]
-protobuf = { package = "pbrs", path = "../..", default-features = false, features = ["reflect"], optional = true }
+protobuf = { package = "pbrs", path = "../..", default-features = false, features = ["codegen"], optional = true }
 
 [profile.dev]
 debug = 0

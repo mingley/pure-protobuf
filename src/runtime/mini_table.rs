@@ -112,6 +112,8 @@ struct DecodePlan {
     // schema size and the width of the index. Zero denotes an absent field.
     slots: Box<[Slot]>,
     checks: Box<[usize]>,
+    #[cfg(feature = "rust-out-extensions")]
+    utf8_extensions: &'static [u32],
     required: usize,
 }
 
@@ -211,6 +213,13 @@ impl Slot {
     }
 }
 impl MiniTable {
+    #[cfg(feature = "rust-out-extensions")]
+    pub(super) fn verifies_extension(&self, number: u32) -> bool {
+        self.plan
+            .as_ref()
+            .is_some_and(|plan| plan.utf8_extensions.binary_search(&number).is_ok())
+    }
+
     #[inline(always)]
     pub(super) fn required_count(&self) -> Option<usize> {
         self.plan.as_ref().map(|p| p.required)
@@ -242,7 +251,7 @@ impl MiniTable {
 }
 
 impl DecodePlan {
-    fn new(table: &MiniTable) -> Self {
+    fn new(table: &MiniTable, _utf8_extensions: &'static [u32]) -> Self {
         let fields = &table.fields;
         let limit = fields.len().saturating_mul(8).min(u16::MAX as usize);
         let width = if fields.len() <= u16::MAX as usize {
@@ -272,6 +281,8 @@ impl DecodePlan {
         Self {
             slots: slots.into_boxed_slice(),
             checks: checks.into_boxed_slice(),
+            #[cfg(feature = "rust-out-extensions")]
+            utf8_extensions: _utf8_extensions,
             required: fields.iter().filter(|f| f.required).count(),
         }
     }
@@ -361,8 +372,28 @@ fn decode_base92_varint(s: &[u8], i: &mut usize, first: u8, min: u8, max: u8) ->
 }
 
 pub unsafe fn build_mini_table(mini_descriptor: &'static str) -> MiniTablePtr {
+    generated_table(mini_descriptor, &[])
+}
+
+/// Build a generated table with a sorted list of UTF-8 checked extensions.
+///
+/// # Safety
+/// The descriptor and tags must come from this generated message's schema.
+/// Link the table before publishing it, as for `build_mini_table`.
+#[doc(hidden)]
+#[cfg(feature = "rust-out-extensions")]
+// SAFETY: The generated call supplies a static, per-message list. The
+// returned allocation follows the ordinary MiniTable linking contract.
+pub unsafe fn build_mini_table_with_extensions(
+    utf8_extensions: &'static [u32],
+    mini_descriptor: &'static str,
+) -> MiniTablePtr {
+    generated_table(mini_descriptor, utf8_extensions)
+}
+
+fn generated_table(mini_descriptor: &str, utf8_extensions: &'static [u32]) -> MiniTablePtr {
     let mut mt = decode_mini_table(mini_descriptor.as_bytes());
-    mt.plan = Some(DecodePlan::new(&mt));
+    mt.plan = Some(DecodePlan::new(&mt, utf8_extensions));
     MiniTablePtr(Box::into_raw(Box::new(mt)))
 }
 

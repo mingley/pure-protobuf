@@ -1,3 +1,4 @@
+#[cfg(not(feature = "registered-extensions"))]
 #[path = "../../src/codegen/rust_out.rs"]
 mod rust_out;
 
@@ -67,7 +68,7 @@ fn main() {
             upstream.join(file)
         };
         println!("cargo:rerun-if-changed={}", input.display());
-        let dest = out.join(module);
+        let dest = out.join("bindings").join(module);
         fs::create_dir_all(&dest).unwrap();
         let status = Command::new(&protoc)
             .arg("-I")
@@ -83,12 +84,15 @@ fn main() {
             .status()
             .expect("cannot run pinned protoc");
         assert!(status.success(), "protoc failed on {file}");
+        #[cfg(not(feature = "registered-extensions"))]
         rust_out::prepare_rust_out(&dest).expect("prepare Rust proxies");
         let entry = dest.join(file).with_file_name("generated.rs");
         modules.push_str(&format!(
             "#[allow(nonstandard_style, unused, clippy::all)] #[path = {entry:?}] mod {module};\n"
         ));
     }
+    #[cfg(feature = "registered-extensions")]
+    add_policy_fixture(&mut modules, &out, Path::new(&protoc));
     #[cfg(feature = "registered-extensions")]
     add_extension_policies(&mut modules, upstream, &out, Path::new(&protoc));
     #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
@@ -99,9 +103,7 @@ fn main() {
 // descriptor only. Bind their UTF-8 policies to the same generated Rust types.
 // The stock build does not enable this companion or depend on reflection.
 #[cfg(feature = "registered-extensions")]
-fn add_extension_policies(modules: &mut String, upstream: &Path, out: &Path, protoc: &Path) {
-    use std::fmt::Write as _;
-
+fn add_extension_policies(_modules: &mut String, upstream: &Path, out: &Path, protoc: &Path) {
     let file = out.join("schemas.fds");
     let status = Command::new(protoc)
         .arg("-I")
@@ -118,36 +120,9 @@ fn add_extension_policies(modules: &mut String, upstream: &Path, out: &Path, pro
     #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
     let pool =
         protobuf::DescriptorPool::from_file_descriptor_set(&fs::read(file).unwrap()).unwrap();
-    modules.push_str("fn extension_registry() -> protobuf::RustOutUtf8Extensions {\n");
-    modules.push_str("let mut registry = protobuf::RustOutUtf8Extensions::default();\n");
-    for name in pool.collect_names() {
-        let host = pool.get_message(&name).unwrap();
-        for field in host.fields.values().filter(|field| {
-            field.extension_name.is_some()
-                && field.field_type == protobuf::FieldType::String
-                && field.utf8_validate
-        }) {
-            let (module, _) = SCHEMAS
-                .iter()
-                .find(|(_, input)| *input == host.file_name)
-                .expect("extendee must have a generated module");
-            let package = &pool.get_file(&host.file_name).unwrap().package;
-            assert_eq!(
-                name,
-                format!("{package}.{}", host.name),
-                "expected a top-level extendee"
-            );
-            writeln!(
-                modules,
-                "registry.register::<crate::{module}::{}>({}).unwrap();",
-                host.name, field.number
-            )
-            .unwrap();
-        }
-    }
-    modules.push_str("registry\n}\n");
+    protobuf::codegen::prepare_rust_out_with_extensions(out.join("bindings"), &pool).unwrap();
     #[cfg(feature = "formats")]
-    add_format_handlers(modules, &pool);
+    add_format_handlers(_modules, &pool);
 }
 
 // Public rust_out emits no full-name trait. Provide it alongside each
@@ -180,4 +155,30 @@ fn add_format_handlers(modules: &mut String, pool: &protobuf::DescriptorPool) {
         "static FORMAT_HANDLERS: &[(&str, formats::Handler)] = &[{handlers}];"
     )
     .unwrap();
+}
+
+#[cfg(feature = "registered-extensions")]
+fn add_policy_fixture(modules: &mut String, out: &Path, protoc: &Path) {
+    println!("cargo:rerun-if-changed=proto/extension_policy.proto");
+    let dir = out.join("extension_policy");
+    let file = out.join("extension_policy.fds");
+    fs::create_dir_all(&dir).unwrap();
+    let status = Command::new(protoc)
+        .arg("-Iproto")
+        .arg("--descriptor_set_out")
+        .arg(&file)
+        .arg(format!("--rust_out={}", dir.display()))
+        .arg("--rust_opt=experimental-codegen=enabled,kernel=upb")
+        .arg("extension_policy.proto")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
+    let pool =
+        protobuf::DescriptorPool::from_file_descriptor_set(&fs::read(file).unwrap()).unwrap();
+    protobuf::codegen::prepare_rust_out_with_extensions(&dir, &pool).unwrap();
+    let entry = dir.join("generated.rs");
+    modules.push_str(&format!(
+        "#[cfg(test)] #[allow(clippy::wrong_self_convention)] #[path = {entry:?}] mod extension_policy;\n"
+    ));
 }

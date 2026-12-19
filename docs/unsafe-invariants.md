@@ -56,6 +56,10 @@ immutable metadata that outlives every message and view. Generated code
 retains it for the process lifetime. The scalar dispatch table and list
 of required or nested fields depend on the original descriptors. Use
 `MiniTable::new` for hand-built tables and finish edits before publication.
+With [generated extension checks](upb.md#validate-strings-and-extensions),
+`build_mini_table_with_extensions` uses the same descriptor and allocation.
+Each table borrows a sorted static slice of verified extension numbers for
+its own message. Build the slice from the same descriptors as the bindings.
 
 Field indices address `FieldKind` slots. Up to four fit inline. An
 unallocated tail represents absent fields. Growth can move slots, so
