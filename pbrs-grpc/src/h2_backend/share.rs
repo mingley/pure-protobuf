@@ -295,6 +295,11 @@ impl<B: Buf> SendStream<B> {
         self.inner.capacity() as usize
     }
 
+    pub(crate) fn capacity_and_limit(&self) -> (usize, usize) {
+        let (capacity, limit) = self.inner.capacity_and_limit();
+        (capacity as usize, limit)
+    }
+
     /// Requests to be notified when the stream's capacity increases.
     ///
     /// Before calling this, capacity should be requested with
@@ -340,6 +345,14 @@ impl<B: Buf> SendStream<B> {
         end_of_stream: bool,
     ) -> Result<(), crate::h2_backend::Error> {
         self.inner.send_data(data, end_of_stream)
+    }
+
+    pub(crate) fn poll_send_room(
+        &mut self,
+        cx: &Context,
+        len: usize,
+    ) -> Poll<Result<bool, crate::h2_backend::Error>> {
+        self.inner.poll_send_room(cx, len)
     }
 
     /// Return `data` if it cannot fit within the configured stream buffer.

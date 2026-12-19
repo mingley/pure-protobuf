@@ -22,8 +22,19 @@ use std::task::{Context, Poll};
 #[cfg(test)]
 use std::time::Duration;
 
+fn zero_send_buffer() -> Status {
+    Status::invalid_argument("HTTP/2 send buffer size must be nonzero")
+}
+
 pub(crate) async fn wait_capacity(send: &mut backend::SendStream, n: usize) -> Result<(), Status> {
-    if send.capacity() >= n {
+    // A positive per-call override cannot enlarge a zero-byte queue on
+    // an existing connection. A WINDOW_UPDATE will never unblock it.
+    let (available, limit) = send.capacity_and_limit();
+    if limit == 0 {
+        return Err(zero_send_buffer());
+    }
+    let n = n.min(limit);
+    if available >= n {
         return Ok(());
     }
     send.reserve_capacity(n);
@@ -39,10 +50,10 @@ pub(crate) async fn wait_capacity(send: &mut backend::SendStream, n: usize) -> R
 
 /// Queue one gRPC frame in chunks no larger than the HTTP/2 send budget.
 ///
-/// Small frames that fit in the bounded send buffer avoid a capacity poll. Large frames cannot wait
-/// for full-frame credit when the configured send buffer or peer window is
-/// smaller than the frame, so each chunk waits for only one byte of credit and
-/// uses whatever is available. `Bytes` slices share the original allocation.
+/// Keep a fitting write intact when only the tail of the local queue is
+/// free. HTTP/2 still splits DATA at the peer's frame and flow limits.
+/// Oversized writes make progress with as little as one byte of credit.
+/// `Bytes` slices share the original allocation.
 pub(crate) async fn send_bytes(
     send: &mut backend::SendStream,
     mut frame: Bytes,
@@ -50,9 +61,7 @@ pub(crate) async fn send_bytes(
     send_buffer: usize,
 ) -> Result<(), Status> {
     if send_buffer == 0 {
-        return Err(Status::invalid_argument(
-            "HTTP/2 send buffer size must be nonzero",
-        ));
+        return Err(zero_send_buffer());
     }
     if frame.is_empty() {
         return send.send_data(frame, end).map_err(Status::from_h2_send);
@@ -65,6 +74,13 @@ pub(crate) async fn send_bytes(
             match send.try_send_data(frame, end) {
                 Ok(result) => return result.map_err(Status::from_h2_send),
                 Err(unsent) => frame = unsent,
+            }
+            if send
+                .wait_send_room(frame.len())
+                .await
+                .map_err(Status::from_h2_send)?
+            {
+                continue;
             }
         }
         wait_capacity(send, frame.len().min(send_buffer)).await?;
@@ -98,9 +114,7 @@ pub(crate) fn send_frame_if_ready(
     send_buffer: usize,
 ) -> ImmediateSend {
     if send_buffer == 0 {
-        return ImmediateSend::Done(Err(Status::invalid_argument(
-            "HTTP/2 send buffer size must be nonzero",
-        )));
+        return ImmediateSend::Done(Err(zero_send_buffer()));
     }
     if frame.seg_count() != 1 || frame.total_len() > send_buffer {
         return ImmediateSend::Blocked(frame);
@@ -121,7 +135,7 @@ pub(crate) fn send_frame_if_ready(
 ///
 /// Admit a prefix and one large field together when the send buffer can
 /// hold both. HTTP/2 still splits DATA by the peer's frame and flow limits.
-/// On buffer refusal, send the original pieces using the per-segment path.
+/// Only fall back to the original pieces when the pair cannot fit.
 #[expect(
     clippy::expect_used,
     reason = "SegFrame's segment count matches its iterator"
@@ -136,16 +150,23 @@ pub(crate) async fn send_frame(
     let len = frame.total_len();
     let mut segments = frame.into_segments();
     if total == 2 && len <= send_buffer {
-        let first = segments.next().expect("frame prefix");
-        let second = segments.next().expect("frame payload");
-        let (first, second) = if is_large_message_pair(&first, second.len(), len) {
-            match send.try_send_pair(first, second, end) {
-                Ok(result) => return result.map_err(Status::from_h2_send),
-                Err(pair) => pair,
+        let mut first = segments.next().expect("frame prefix");
+        let mut second = segments.next().expect("frame payload");
+        if is_large_message_pair(&first, second.len(), len) {
+            loop {
+                (first, second) = match send.try_send_pair(first, second, end) {
+                    Ok(result) => return result.map_err(Status::from_h2_send),
+                    Err(pair) => pair,
+                };
+                if !send
+                    .wait_send_room(len)
+                    .await
+                    .map_err(Status::from_h2_send)?
+                {
+                    break;
+                }
             }
-        } else {
-            (first, second)
-        };
+        }
         send_bytes(send, first, false, send_buffer).await?;
         return send_bytes(send, second, end, send_buffer).await;
     }
