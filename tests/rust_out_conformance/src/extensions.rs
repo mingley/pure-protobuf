@@ -193,7 +193,10 @@ fn nested_extension_policy() {
     let valid = field(103, "café".as_bytes());
     assert_eq!(Child::parse(&valid).unwrap().serialize().unwrap(), valid);
     let unknown = field(104, &[0xff]);
-    assert_eq!(Child::parse(&unknown).unwrap().serialize().unwrap(), unknown);
+    assert_eq!(
+        Child::parse(&unknown).unwrap().serialize().unwrap(),
+        unknown
+    );
     assert!(Host::parse(&field(1, &imported)).is_err());
     assert_eq!(
         Host::parse(&imported).unwrap().serialize().unwrap(),

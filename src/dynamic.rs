@@ -196,6 +196,15 @@ pub struct FieldDescriptor {
 }
 
 impl FieldDescriptor {
+    // Ordinary fields use the MiniTable's own policy. An explicitly
+    // unchecked extension is a different case from an absent declaration.
+    #[cfg(any(feature = "codegen", feature = "rust-out-extensions"))]
+    pub(crate) fn extension_utf8_policy(&self) -> Option<bool> {
+        self.extension_name
+            .as_ref()
+            .map(|_| self.field_type == FieldType::String && self.utf8_validate)
+    }
+
     pub fn new(
         name: impl Into<String>,
         number: u32,
@@ -287,10 +296,7 @@ impl MessageDescriptor {
         // from another file may have been compiled against a wider range.
         let mut tags = Vec::new();
         for field in self.fields.values() {
-            if field.extension_name.is_none()
-                || field.field_type != FieldType::String
-                || !field.utf8_validate
-            {
+            if field.extension_utf8_policy() != Some(true) {
                 continue;
             }
             let number = field.number;
