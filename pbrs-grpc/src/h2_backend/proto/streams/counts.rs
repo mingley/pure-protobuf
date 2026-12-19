@@ -34,6 +34,8 @@ impl Budget {
 
 #[derive(Debug)]
 pub(super) struct Counts {
+    /// At least one admission waiter needs notification when the guard unlocks.
+    pub(super) notify_senders: bool,
     /// Weak registrations do not retain canceled request futures or tasks.
     send_capacity_waiters: Vec<std::sync::Weak<atomic_waker::AtomicWaker>>,
     /// Acting as a client or server. This allows us to track which values to
@@ -113,6 +115,7 @@ impl Counts {
     /// Create a new `Counts` using the provided configuration values.
     pub fn new(peer: peer::Dyn, config: &Config, buffer_idle: Arc<AtomicBool>) -> Self {
         Counts {
+            notify_senders: false,
             send_capacity_waiters: Vec::new(),
             peer,
             max_send_streams: config.initial_max_send_streams,
@@ -360,18 +363,18 @@ impl Counts {
         }
     }
 
-    pub(super) fn take_send_capacity_wakers(
-        &mut self,
-    ) -> impl Iterator<Item = std::task::Waker> + '_ {
+    // Multiple streams may close in one driver poll. Detach each current
+    // registration once, just before the engine unlocks.
+    pub fn mark_send_capacity_change(&mut self) {
+        self.notify_senders = !self.send_capacity_waiters.is_empty();
+    }
+
+    pub(super) fn take_send_capacity_wakers(&mut self) -> Vec<std::task::Waker> {
+        self.notify_senders = false;
         self.send_capacity_waiters
             .drain(..)
             .filter_map(|waiter| waiter.upgrade()?.take())
-    }
-
-    pub fn wake_send_capacity(&mut self) {
-        for task in self.take_send_capacity_wakers() {
-            task.wake();
-        }
+            .collect()
     }
 
     /// Increments the number of concurrent send streams.
@@ -451,6 +454,7 @@ impl Counts {
             None if is_initial => self.max_send_streams = usize::MAX,
             None => {}
         }
+        self.mark_send_capacity_change();
     }
 
     /// Run a block of code that could potentially transition a stream's state.
@@ -594,7 +598,7 @@ impl Counts {
             // A queued open can run now. Clear before the connection poll
             // decides to skip the send lock.
             super::clear_buffer_idle(&self.buffer_idle);
-            self.wake_send_capacity();
+            self.mark_send_capacity_change();
         } else {
             assert!(self.num_recv_streams > 0);
             self.num_recv_streams -= 1;

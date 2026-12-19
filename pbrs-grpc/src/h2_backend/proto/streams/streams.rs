@@ -20,6 +20,62 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::lock::{Mutex, MutexGuard};
 use std::{fmt, io};
 
+// Closing a stream can release an admission slot from the read loop,
+// the write loop, a reset or a handle destructor. Finish the transition
+// before a sender's waker can synchronously poll the same connection.
+#[derive(Debug)]
+struct Shared {
+    state: Mutex<Inner>,
+}
+
+impl Shared {
+    #[inline]
+    fn lock(&self) -> Result<Locked<'_>, ()> {
+        self.state
+            .lock()
+            .map(|guard| Locked(Some(guard)))
+            .map_err(|_| ())
+    }
+}
+
+struct Locked<'a>(Option<MutexGuard<'a, Inner>>);
+
+impl std::ops::Deref for Locked<'_> {
+    type Target = Inner;
+
+    fn deref(&self) -> &Inner {
+        self.0.as_deref().expect("held until drop")
+    }
+}
+
+impl std::ops::DerefMut for Locked<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        self.0.as_deref_mut().expect("held until drop")
+    }
+}
+
+impl Drop for Locked<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        if self.counts.notify_senders {
+            self.notify_senders();
+        }
+    }
+}
+
+impl Locked<'_> {
+    #[cold]
+    fn notify_senders(&mut self) {
+        // Consume registrations under the lock. A concurrent poll after
+        // unlock must keep its new waker even if it races this notification.
+        let tasks = self.counts.take_send_capacity_wakers();
+        drop(self.0.take());
+        for task in tasks {
+            task.wake();
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Streams<B, P>
 where
@@ -27,7 +83,7 @@ where
 {
     /// Holds most of the connection and stream related state for processing
     /// HTTP/2 frames associated with streams.
-    inner: Arc<Mutex<Inner>>,
+    inner: Arc<Shared>,
 
     /// This is the queue of frames to be written to the wire. This is split out
     /// to avoid requiring a `B` generic on all public API types even if `B` is
@@ -62,7 +118,7 @@ where
 // Ensures that the methods only get one instantiation, instead of two (client and server)
 #[derive(Debug)]
 pub(crate) struct DynStreams<'a, B> {
-    inner: &'a Mutex<Inner>,
+    inner: &'a Shared,
 
     send_buffer: &'a SendBuffer<B>,
 
@@ -78,7 +134,7 @@ pub(crate) struct StreamRef<B> {
 
 /// Reference to the stream state that hides the send data chunk generic
 pub(crate) struct OpaqueStreamRef {
-    inner: Arc<Mutex<Inner>>,
+    inner: Arc<Shared>,
     key: store::Key,
 }
 
@@ -224,7 +280,9 @@ where
         let (inner, refusal_pending, reset_pending, streams_open, buffer_idle) =
             Inner::new(peer, config);
         Streams {
-            inner,
+            inner: Arc::new(Shared {
+                state: Mutex::new(inner),
+            }),
             send_buffer: Arc::new(SendBuffer::new()),
             refusal_pending,
             reset_pending,
@@ -361,7 +419,7 @@ where
             // Declare the owner outside the lock scope so errors or unwinding
             // also release the lock before its payload destructor runs.
             let status = loop {
-                let mut pending_wakes = PendingDrainWakes::<B>::new(&self.inner);
+                let mut pending_wakes = PendingDrainWakes::<B>::new(&self.inner.state);
                 let mut discarded_queued = Vec::new();
                 let mut retired = RetiredData::new();
                 let discarded;
@@ -443,7 +501,7 @@ where
                 return Poll::Ready(Ok(()));
             }
 
-            let mut pending_wakes = PendingDrainWakes::<B>::new(&self.inner);
+            let mut pending_wakes = PendingDrainWakes::<B>::new(&self.inner.state);
             let mut retired = RetiredData::new();
             let discarded;
             let reclaimed = {
@@ -480,18 +538,22 @@ where
         is_initial: bool,
     ) -> Result<(), Error> {
         let mut discarded = Vec::new();
-        with_admission_change(self.inner.lock().unwrap(), |me| {
-            let mut send_buffer = self.send_buffer.inner.lock().unwrap();
-            me.counts.apply_remote_settings(frame, is_initial);
-            me.actions.send.apply_remote_settings(
-                frame,
-                &mut *send_buffer,
-                &mut me.store,
-                &mut me.counts,
-                &mut me.actions.task,
-                &mut discarded,
-            )
-        })
+        let mut me = self.inner.lock().unwrap();
+        let me = &mut *me;
+
+        let mut send_buffer = self.send_buffer.inner.lock().unwrap();
+        let send_buffer = &mut *send_buffer;
+
+        me.counts.apply_remote_settings(frame, is_initial);
+
+        me.actions.send.apply_remote_settings(
+            frame,
+            send_buffer,
+            &mut me.store,
+            &mut me.counts,
+            &mut me.actions.task,
+            &mut discarded,
+        )
     }
 
     pub fn apply_local_settings(&mut self, frame: &frame::Settings) -> Result<(), Error> {
@@ -768,24 +830,8 @@ where
     }
 }
 
-// A connection transition can close many streams. Detach admission
-// waiters before any inner close can notify them. Take each current
-// registration under the lock so a later poll keeps its own waker.
-fn with_admission_change<T>(
-    mut guard: MutexGuard<'_, Inner>,
-    change: impl FnOnce(&mut Inner) -> T,
-) -> T {
-    let tasks: Vec<_> = guard.counts.take_send_capacity_wakers().collect();
-    let result = change(&mut guard);
-    drop(guard);
-    for task in tasks {
-        task.wake();
-    }
-    result
-}
-
 fn receive_headers<B>(
-    inner: &Mutex<Inner>,
+    inner: &Shared,
     peer: peer::Dyn,
     buffer: &SendBuffer<B>,
     frame: Box<frame::Headers>,
@@ -834,16 +880,18 @@ impl<B> DynStreams<'_, B> {
     /// Notify all streams that a connection-level error happened.
     pub fn handle_error(&mut self, err: proto::Error) -> StreamId {
         let mut discarded = Vec::new();
-        with_admission_change(self.inner.lock().unwrap(), |me| {
-            me.handle_error(self.send_buffer, err, &mut discarded)
-        })
+        let mut me = self.inner.lock().unwrap();
+        let result = me.handle_error(self.send_buffer, err, &mut discarded);
+        me.counts.mark_send_capacity_change();
+        result
     }
 
     pub fn recv_go_away(&mut self, frame: &frame::GoAway) -> Result<(), Error> {
         let mut discarded = Vec::new();
-        with_admission_change(self.inner.lock().unwrap(), |me| {
-            me.recv_go_away(self.send_buffer, frame, &mut discarded)
-        })
+        let mut me = self.inner.lock().unwrap();
+        let result = me.recv_go_away(self.send_buffer, frame, &mut discarded);
+        me.counts.mark_send_capacity_change();
+        result
     }
 
     pub fn last_processed_id(&self) -> StreamId {
@@ -864,9 +912,10 @@ impl<B> DynStreams<'_, B> {
 
     pub fn recv_eof(&mut self, clear_pending_accept: bool) -> Result<(), ()> {
         let mut discarded = Vec::new();
-        with_admission_change(self.inner.lock().map_err(|_| ())?, |me| {
-            me.recv_eof(self.send_buffer, clear_pending_accept, &mut discarded)
-        })
+        let mut me = self.inner.lock()?;
+        let result = me.recv_eof(self.send_buffer, clear_pending_accept, &mut discarded);
+        me.counts.mark_send_capacity_change();
+        result
     }
 
     pub fn send_reset(
@@ -880,9 +929,9 @@ impl<B> DynStreams<'_, B> {
     }
 
     pub fn send_go_away(&mut self, last_processed_id: StreamId) {
-        with_admission_change(self.inner.lock().unwrap(), |me| {
-            me.actions.recv.go_away(last_processed_id);
-        });
+        let mut me = self.inner.lock().unwrap();
+        me.actions.recv.go_away(last_processed_id);
+        me.counts.mark_send_capacity_change();
     }
 }
 
@@ -891,7 +940,7 @@ impl Inner {
         peer: peer::Dyn,
         config: Config,
     ) -> (
-        Arc<Mutex<Self>>,
+        Self,
         Arc<AtomicBool>,
         Arc<AtomicBool>,
         Arc<AtomicBool>,
@@ -903,7 +952,7 @@ impl Inner {
         let buffer_idle = Arc::new(AtomicBool::new(false));
         let counts = Counts::new(peer, &config, buffer_idle.clone());
         let streams_open = counts.streams_open_flag();
-        let inner = Arc::new(Mutex::new(Inner {
+        let inner = Inner {
             tcp_peer: None,
             counts,
             actions: Actions {
@@ -916,7 +965,7 @@ impl Inner {
             refs: 1,
             refusal_pending: refusal_pending.clone(),
             reset_pending: reset_pending.clone(),
-        }));
+        };
         (
             inner,
             refusal_pending,
@@ -2461,7 +2510,7 @@ impl OpaqueStreamRef {
         self.inner.lock().unwrap().tcp_peer
     }
 
-    fn new(inner: Arc<Mutex<Inner>>, stream: &mut store::Ptr) -> OpaqueStreamRef {
+    fn new(inner: Arc<Shared>, stream: &mut store::Ptr) -> OpaqueStreamRef {
         stream.ref_inc();
         OpaqueStreamRef {
             inner,
@@ -2653,7 +2702,7 @@ impl OpaqueStreamRef {
 
 impl fmt::Debug for OpaqueStreamRef {
     fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
-        match self.inner.try_lock() {
+        match self.inner.state.try_lock() {
             Ok(me) => {
                 let stream = &me.store[self.key];
                 fmt.debug_struct("OpaqueStreamRef")
@@ -2691,7 +2740,7 @@ impl Drop for OpaqueStreamRef {
 
 /// Consume the registration atomically with the update. The executor may
 /// immediately reenter the stream engine when notified.
-fn wake_driver(mut guard: MutexGuard<'_, Inner>) {
+fn wake_driver(mut guard: Locked<'_>) {
     let driver = guard.actions.task.take();
     drop(guard);
     if let Some(task) = driver {
@@ -2699,7 +2748,7 @@ fn wake_driver(mut guard: MutexGuard<'_, Inner>) {
     }
 }
 
-fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
+fn drop_stream_ref(inner: &Shared, key: store::Key) {
     let mut guard = match inner.lock() {
         Ok(inner) => inner,
         Err(_) => {

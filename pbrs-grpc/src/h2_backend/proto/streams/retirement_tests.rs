@@ -162,7 +162,9 @@ fn lock_probe<P: Peer>(streams: &Streams<Body, P>) -> Arc<Probe> {
         drops: AtomicUsize::new(0),
         unlocked: AtomicUsize::new(0),
         available: Box::new(move || {
-            engine.upgrade().is_some_and(|inner| available(&inner))
+            engine
+                .upgrade()
+                .is_some_and(|inner| available(&inner.state))
                 && buffer.upgrade().is_some_and(|send| available(&send.inner))
         }),
     })
