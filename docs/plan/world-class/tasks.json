@@ -1193,6 +1193,48 @@
  ],
  "tasks": [
   {
+   "id": "UK-07as",
+   "title": "Borrow small verified repeated strings during materialization",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/byte_run.rs",
+    "src/runtime/decode.rs",
+    "src/runtime/decode/",
+    "bench/kernel/",
+    "tests/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Borrow small verified repeated strings during materialization.",
+   "accept": [
+    "Compare allocation requests and live bytes with FASTTABLE and baseline. Bound retained input, preserve edits, fusion, detachment and malformed wire handling, and confirm no owner layout growth. Rerun all kernel cases."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ar"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / mutable5",
+   "evidence": []
+  },
+  {
    "id": "RX-10am",
    "title": "Retire replaced connection admission waiters after releasing both locks",
    "lane": "SV",
