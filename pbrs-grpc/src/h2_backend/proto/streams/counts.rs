@@ -315,10 +315,9 @@ impl Counts {
         }
     }
 
-    /// Give readers one turn on a downward crossing. The frame has already
-    /// been charged. Without reads the next frames still hit the hard limit.
-    /// The first frame on a new stream can also be charged if all reserved
-    /// slots are in use.
+    /// A queued frame may need the shared budget even on its first reply
+    /// if all reserved slots are in use. Charge first, then consider yielding.
+    /// Without reads, continued input still hits the same hard limit.
     pub(super) fn record_queued_data_frame(
         &mut self,
         payload_len: usize,
@@ -833,6 +832,32 @@ mod tests {
             c.data_frame_budget.available = 1;
             assert!(c.record_queued_data_frame(254).is_err());
             assert_eq!(c.data_frame_budget.available, 1);
+        }
+    }
+
+    #[test]
+    fn reader_turn_retries_are_bounded_without_replenishment() {
+        for enabled in [false, true] {
+            let mut counts = framing_counts(peer::Dyn::Client, enabled);
+            let mut turns = Vec::new();
+            // One unit per DATA. Without replenishment the client yields at
+            // most once for the initial threshold and once per lower bit.
+            for _ in 0..DEFAULT_DATA_FRAME_BUDGET {
+                if counts.record_queued_data_frame(255).unwrap() {
+                    turns.push(counts.data_frame_budget.available);
+                }
+            }
+            if enabled {
+                assert_eq!(
+                    turns,
+                    [
+                        6399, 4095, 2047, 1023, 511, 255, 127, 63, 31, 15, 7, 3, 1, 0
+                    ]
+                );
+            } else {
+                assert!(turns.is_empty());
+            }
+            assert!(counts.record_queued_data_frame(255).is_err());
         }
     }
 
