@@ -1193,6 +1193,45 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ar",
+   "title": "Notify blocked requests on final HTTP/2 client stream ID exhaustion",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/streams.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Notify blocked requests on final HTTP/2 client stream ID exhaustion.",
+   "accept": [
+    "Reproduce the lost wake in the private mixed interface including an invalid terminal request. Test the penultimate ID, unlocked notification, no stale wake, and the exact error when repolled."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10ao"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / rpc6",
+   "evidence": []
+  },
+  {
    "id": "RX-10aq",
    "title": "Release stale wakers after clean stream retirement outside both HTTP/2 locks",
    "lane": "SV",
