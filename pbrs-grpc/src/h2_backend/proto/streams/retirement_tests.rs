@@ -1432,6 +1432,9 @@ mod stream_credit {
     type Client = Streams<Body, client::Peer>;
     type Writer = Codec<Io, Prioritized<Body>>;
 
+    const TWO_BYTES: &[u8] = &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 2];
+    const FOUR_BYTES: &[u8] = &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 4];
+
     fn flush(streams: &mut Client, codec: &mut Writer, output: &Output, expected: &[u8]) {
         let mut cx = Context::from_waker(Waker::noop());
         assert!(matches!(
@@ -1482,12 +1485,7 @@ mod stream_credit {
             .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"efghij")))
             .unwrap();
         assert_eq!(send.opaque.used_recv_capacity(), 8);
-        flush(
-            &mut streams,
-            &mut codec,
-            &output,
-            &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 2],
-        );
+        flush(&mut streams, &mut codec, &output, TWO_BYTES);
         streams
             .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"kl")))
             .unwrap();
@@ -1498,22 +1496,25 @@ mod stream_credit {
 
     #[test]
     fn shrinking_window_reaches_threshold_and_coalesces_updates() {
-        let (mut streams, send, mut codec, output) = partial_read();
-        // Remaining window 5, threshold floor(5 / 2) = 2. Two more frames
-        // before a poll must still yield just one update.
-        for _ in 0..3 {
-            streams
-                .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"x")))
-                .unwrap();
+        // The first byte lowers the threshold to floor(5 / 2) = 2. Further
+        // DATA before the poll coalesces, and END_STREAM cancels the update.
+        for (count, end) in [(1, false), (3, false), (1, true)] {
+            let (mut streams, send, mut codec, output) = partial_read();
+            for _ in 0..count {
+                streams
+                    .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"x")))
+                    .unwrap();
+            }
+            if end {
+                let mut fin = frame::Data::new(1.into(), Bytes::new());
+                fin.set_end_stream(true);
+                streams.recv_data(fin).unwrap();
+            }
+            assert_eq!(send.opaque.used_recv_capacity(), 2 + count);
+            let expected = if end { &[] } else { TWO_BYTES };
+            flush(&mut streams, &mut codec, &output, expected);
+            streams.recv_eof(true).unwrap();
         }
-        assert_eq!(send.opaque.used_recv_capacity(), 5);
-        flush(
-            &mut streams,
-            &mut codec,
-            &output,
-            &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 2],
-        );
-        streams.recv_eof(true).unwrap();
     }
 
     #[test]
@@ -1532,11 +1533,7 @@ mod stream_credit {
             data.set_end_stream(end);
             streams.recv_data(data).unwrap();
             assert_eq!(send.opaque.used_recv_capacity(), if padded { 6 } else { 8 });
-            let expected: &[u8] = if end {
-                &[]
-            } else {
-                &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 4]
-            };
+            let expected = if end { &[] } else { FOUR_BYTES };
             flush(&mut streams, &mut codec, &output, expected);
             streams.recv_eof(true).unwrap();
         }
@@ -1544,17 +1541,15 @@ mod stream_credit {
 
     #[test]
     fn settings_reduction_also_rechecks_partial_credit() {
-        let (mut streams, send, mut codec, output) = partial_read();
-        let mut settings = frame::Settings::default();
-        settings.set_initial_window_size(Some(4));
-        streams.apply_local_settings(&settings).unwrap();
-        assert_eq!(send.opaque.used_recv_capacity(), 2);
-        flush(
-            &mut streams,
-            &mut codec,
-            &output,
-            &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 2],
-        );
-        streams.recv_eof(true).unwrap();
+        for window in [4, 3] {
+            let (mut streams, send, mut codec, output) = partial_read();
+            let mut settings = frame::Settings::default();
+            settings.set_initial_window_size(Some(window));
+            streams.apply_local_settings(&settings).unwrap();
+            // The peer has zero or negative credit before the update.
+            assert_eq!(send.opaque.used_recv_capacity(), 2);
+            flush(&mut streams, &mut codec, &output, TWO_BYTES);
+            streams.recv_eof(true).unwrap();
+        }
     }
 }
