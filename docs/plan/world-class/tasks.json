@@ -1194,7 +1194,7 @@
  "tasks": [
   {
    "id": "QG-12a",
-   "title": "Verify reset codes and retry commitment on blocked uploads",
+   "title": "Reconcile retry and serving checks with documented behavior",
    "lane": "QG",
    "milestone": "M5",
    "priority": "P1",
@@ -1202,14 +1202,17 @@
    "size": "S",
    "depends_on": [],
    "read": [
-    "docs/benchmarks/README.md"
+    "docs/retry-contract.md"
    ],
    "write": [
     "pbrs-grpc/tests/retry_safety.rs",
+    "pbrs-grpc/src/config.rs",
+    "pbrs-grpc/tests/serving/rustdoc.rs",
+    "docs/retry-contract.md",
     "docs/evidence/upload-20261219/",
     "docs/gap-audit.md"
    ],
-   "deliverable": "Verify reset codes and retry commitment on blocked uploads.",
+   "deliverable": "Verify reset codes and retry commitment on blocked uploads and restore the serving API link checks.",
    "accept": [
     "Require the exact peer reset code for incomplete uploads and ordinary headers. Preserve actionable peer errors, cancellation and deadlines. Verify one execution, no replay and released resources on unary and server streaming."
    ],
@@ -1224,9 +1227,13 @@
    "relates": [
     "QG-12"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "787e3240 · cargo test --locked -p pbrs-grpc --test retry_safety --test serving --test early_upload_response --test closed_upload_precedence --test rpc -- --test-threads=1. Both initial reset assertion failures reproduced at 94a5e8b8. Peer CANCEL reports Cancelled with a transport cause. Caller cancellation has no such cause. Both CANCEL and REFUSED_STREAM after headers prevented replay and allowed a follow-up. No runtime remapping.",
+    "Corrected two API link checks, ran Clippy with all features on retry_safety and serving, and denied broken intra-doc links in cargo doc. See docs/retry-contract.md and the rerun counts in the evidence.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07am",
@@ -1266,9 +1273,13 @@
    "relates": [
     "UK-07ak"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / scans",
-   "evidence": []
+   "evidence": [
+    "a09e3196 plus cursor/cursor.patch · python3 docs/evidence/upload-20261219/cursor/paired.py docs/evidence/upload-20261219/cursor. All 106 allocation checks matched the unmodified rebuild. Same inputs included cursor and prefix tests, both field orders and strict-provenance Miri.",
+    "Mixed-length parse reached 1.048× a rebuild but only 1.008× the independently measured 3d7b081a binary. It lost all ten blocks against 94a5e8b8. Keep the candidate disabled. See docs/evidence/upload-20261219/cursor/REPLAY.md.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "SB-27v",
@@ -1304,9 +1315,12 @@
    "relates": [
     "SB-27k"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / admission",
-   "evidence": []
+   "evidence": [
+    "8d143e42 plus timer/timer.patch · python3 docs/evidence/upload-20261219/timer/timer.py report docs/evidence/upload-20261219/timer. The 112 windows include a fixed 94a5e8b8 server, both clients, both servers, ready tasks and delayed responses. Timerfd cut ordinary losses from 852 to 24 of 156,000 offers per driver but failed the 10% lag gate. Median client CPU rose 96% across 25 complete pairs and p99 increased in ten. Keep the patch disabled.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "QG-06b",
@@ -1342,9 +1356,12 @@
    "relates": [
     "QG-06a"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / resources",
-   "evidence": []
+   "evidence": [
+    "41c2c2a1 · Repeat scripts/current-h2-soak.py twice and scripts/grpc-resource-campaign.py once per profile with --duration 30 per docs/resource-budgets.md. All six reports validate. Paused readers drained 136 cycles in debug and 144 in release at 300 ms. Mixed tests drained 9 and 10 cycles at 3 s. Earlier timeouts remain unexplained and 24-hour qualification stays open.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "SV-09s",
@@ -1772,9 +1789,13 @@
    "relates": [
     "RX-10w"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "41c2c2a1 · Run the gRPC section of docs/benchmarks/running.md. Both 486-cell release matrices verified against the individual client and server outputs. With a fixed Tonic client the native server lost three workloads with Prost and two with pbrs. Scheduled calls gave no valid latency rankings.",
+    "python3 docs/evidence/upload-20261219/report.py docs/evidence/upload-20261219/factorial.csv · eight longer blocks. Changing only the client lost 9.5% on eight uploads. Changing both gained 2.7% there but lost 10.7% on unary and 9.2% on pipelined, with client CPU up 19.3% and 32.3% respectively. See docs/benchmarks/README.md for all rates and paired CPU changes. Recheck on dedicated cores.",
+    "docs/evidence/upload-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10y",

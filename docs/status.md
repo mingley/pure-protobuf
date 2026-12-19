@@ -86,10 +86,12 @@ runs measured compatibility only.
 
 ### Slow readers
 
-The [300 ms deadline test](resource-budgets.md#http2-resource-checks)
-timed out on both the previous and updated servers. The mixed TLS and
-gzip test passed nine cycles with a 3 s deadline. Sustained resource
-qualification is still open.
+At 41c2c2a1 the [debug and release runs](evidence/upload-20261219/README.md#bounded-resource-checks)
+completed 280 slow-reader cycles with the original 300 ms server deadline
+and 19 mixed cycles with TLS, gzip and a 3 s deadline. Every drain reached
+zero active calls, tracked bytes and permits. These runs lasted about
+30 seconds each. [Earlier timeouts](resource-budgets.md#http2-resource-checks)
+remain unexplained. The 24-hour qualification is open.
 
 ### Public guide recipes (QG-07)
 

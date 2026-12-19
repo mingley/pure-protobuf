@@ -1,6 +1,6 @@
 # Benchmarks
 
-[Run locally](running.md) · [All samples](../evidence/upload-20261219) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
+[Run locally](running.md) · [All cases](../evidence/upload-20261219/cases.md) · [All samples](../evidence/upload-20261219) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
 
 December 19, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
 
@@ -48,7 +48,7 @@ files label shipping as `before` and the trial as `pbrs`.
 
 ## Google wire kernel
 
-[Before](https://github.com/mingley/pure-protobuf/commit/779b6093ae08327239da3fb09d7148b4aa01823d) · [pbrs](https://github.com/mingley/pure-protobuf/commit/8f51a5d4c3ad061fe711199973c7bf81b60507b6) · [Peer versions](../evidence/kernel-rpc-20261219/kernel-versions.txt) · [14,000 samples](../evidence/kernel-rpc-20261219/kernel.csv.gz) · [Allocation requests](../evidence/kernel-rpc-20261219/kernel-alloc.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · [Peer versions](../evidence/upload-20261219/kernel-versions.txt) · [14,000 samples](../evidence/upload-20261219/kernel.csv.gz) · [Allocation requests](../evidence/upload-20261219/kernel-alloc.csv)
 
 CPU ns per operation, including drop. **Fast** is C upb v35.1 with
 FASTTABLE. **C** uses the upb sources shipped in Google Rust 4.35.1.
@@ -58,25 +58,33 @@ immutable data across clones. C upb deep-copies the payloads.
 
 | Work | Before | pbrs | Fast | C | Google | vs Fast |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| One value · scan | 13.5 | 13.4 | 5.9 | 6.2 | 38.5 | 0.44× |
-| One value · first edit | 151.1 | 155.2 | 44.2 | 43.4 | 105.7 | 0.29× |
-| Empty strings · scan | 1,160 | 883.2 | 608.4 | 606.1 | 6,937 | 0.68× |
-| Distinct · parse | 499.8 | 499.0 | 5,035 | 9,638 | 14,305 | 10.13× |
-| Distinct · scan | 2,499 | 2,151 | 2,327 | 2,620 | 7,364 | 1.10× |
-| Distinct · parse and scan | 2,989 | 2,682 | 7,361 | 12,119 | 22,114 | 2.78× |
-| Distinct · clone | 19.5 | 19.1 | 7,856 | 6,094 | 15,962 | 414.03× |
-| Distinct · first edit | 1,029 | 1,051 | 5,027 | 9,547 | 14,607 | 4.80× |
-| Alternating · parse | 26,105 | 20,459 | 23,086 | 29,601 | 39,711 | 1.12× |
-| Alternating · scan | 4,959 | 4,743 | 4,765 | 5,281 | 14,513 | 1.01× |
-| Alternating · encode | 556.8 | 562.1 | 9,886 | 9,772 | 11,580 | 17.75× |
-| Mixed lengths · parse | 26,159 | 19,323 | 19,129 | 27,574 | 38,302 | 0.98× |
-| Mixed lengths · encode | 8,111 | 8,097 | 9,945 | 9,867 | 12,284 | 1.24× |
-| Small GoogleMessage1 proto3 · mutable | 97.2 | 76.5 | 60.6 | 58.5 | 77.8 | 0.80× |
-| Small GoogleMessage2 · mutable | 93.5 | 74.1 | 42.8 | 43.8 | 64.8 | 0.58× |
-| Small gRPC request · mutable | 82.4 | 83.1 | 39.3 | 39.1 | 57.2 | 0.47× |
-| GoogleMessage2 · parse | 416.9 | 416.2 | 609.2 | 1,135 | 1,528 | 1.46× |
-| GoogleMessage2 · mutable | 2,408 | 2,362 | 603.2 | 1,130 | 1,532 | 0.26× |
-| GoogleMessage2 · forward | 461.2 | 455.3 | 1,648 | 2,135 | 2,734 | 3.60× |
+| Empty message · scan | 13.8 | 14.8 | 3.5 | 3.7 | 31.4 | 0.24× |
+| Singular eight-byte field · scan | 10.8 | 12.0 | 4.9 | 5.4 | 32.3 | 0.41× |
+| One value · scan | 12.8 | 13.2 | 5.9 | 5.9 | 38.3 | 0.45× |
+| One value · first edit | 155.4 | 153.9 | 44.1 | 43.6 | 104.6 | 0.29× |
+| Empty strings · scan | 905.9 | 331.1 | 607.6 | 618.8 | 7,219 | 1.84× |
+| 16 distinct labels · scan | 2,416 | 2,021 | 2,312 | 2,598 | 7,262 | 1.14× |
+| Mixed widths · scan | 2,793 | 2,651 | 2,614 | 2,783 | 8,479 | 0.99× |
+| Distinct · parse | 515.1 | 550.6 | 5,032 | 9,552 | 14,942 | 9.33× |
+| Distinct · scan | 2,114 | 1,478 | 2,358 | 2,607 | 7,463 | 1.62× |
+| Distinct · parse and scan | 2,610 | 1,991 | 7,434 | 12,141 | 22,358 | 3.76× |
+| Distinct · clone | 19.5 | 19.2 | 7,857 | 5,987 | 16,460 | 404.35× |
+| Distinct · first edit | 1,095 | 1,084 | 5,085 | 9,591 | 15,306 | 4.73× |
+| Alternating · parse | 19,740 | 20,235 | 23,085 | 28,895 | 39,278 | 1.14× |
+| Alternating · scan | 4,525 | 3,459 | 4,734 | 5,177 | 14,399 | 1.36× |
+| Alternating · encode | 559.8 | 554.0 | 9,519 | 9,565 | 11,668 | 16.75× |
+| Mixed lengths · parse | 18,890 | 20,420 | 18,971 | 27,570 | 38,683 | 0.92× |
+| Mixed lengths · scan | 5,763 | 5,468 | 5,448 | 5,849 | 18,771 | 1.01× |
+| Mixed lengths · parse and scan | 25,551 | 27,159 | 24,538 | 34,629 | 57,235 | 0.90× |
+| Mixed lengths · encode | 8,202 | 8,671 | 10,178 | 10,262 | 12,853 | 1.20× |
+| Small GoogleMessage1 proto3 · mutable | 73.7 | 75.5 | 59.7 | 58.3 | 77.9 | 0.80× |
+| Small GoogleMessage2 · mutable | 73.4 | 72.6 | 43.2 | 43.9 | 65.3 | 0.60× |
+| Small gRPC request · mutable | 90.8 | 88.8 | 41.4 | 40.3 | 59.7 | 0.46× |
+| Small gRPC request · read one field after parse | 50.1 | 49.8 | 40.7 | 40.1 | 82.8 | 0.81× |
+| Small gRPC response · read one field after parse | 63.8 | 64.1 | 57.8 | 53.6 | 113.7 | 0.91× |
+| GoogleMessage2 · parse | 422.3 | 422.0 | 613.1 | 1,113 | 1,520 | 1.46× |
+| GoogleMessage2 · mutable | 2,419 | 2,289 | 624.9 | 1,128 | 1,543 | 0.27× |
+| GoogleMessage2 · forward | 455.1 | 461.3 | 1,652 | 2,134 | 2,730 | 3.54× |
 
 Distinct uses 1,024 eight-byte strings. Alternating and mixed lengths
 interleave 1,024 byte strings and 1,024 UTF-8 strings. Mutable access
@@ -85,33 +93,49 @@ Requested bytes exclude retained backing storage.
 
 | Won by pbrs | Cases | vs Before | vs Fast | vs C | vs Google |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Arrays · parse | 22 | 9 | 19 | 20 | 21 |
-| Scan | 22 | 19 | 10 | 11 | 22 |
-| Parse and scan | 22 | 19 | 15 | 17 | 22 |
-| Clone | 22 | 17 | 22 | 22 | 22 |
-| First edit | 18 | 5 | 13 | 14 | 15 |
-| Encode | 22 | 14 | 22 | 22 | 22 |
-| Mixed records · parse | 10 | 4 | 10 | 10 | 10 |
-| Parse and request mutation | 10 | 6 | 0 | 0 | 1 |
-| Parse and forward | 10 | 7 | 10 | 10 | 10 |
+| Arrays · parse | 22 | 13 | 19 | 20 | 21 |
+| Scan | 22 | 17 | 15 | 17 | 22 |
+| Parse and scan | 22 | 19 | 16 | 18 | 22 |
+| Clone | 22 | 14 | 22 | 22 | 22 |
+| Clone and scan | 22 | 18 | 21 | 22 | 22 |
+| First edit | 18 | 9 | 13 | 14 | 15 |
+| Encode | 22 | 19 | 22 | 22 | 22 |
+| Mixed records · parse | 10 | 7 | 10 | 10 | 10 |
+| Parse and read one field | 10 | 3 | 8 | 8 | 10 |
+| Parse and compare editable messages | 10 | 9 | 3 | 3 | 10 |
+| Parse and compare views | 10 | 5 | 10 | 10 | 10 |
+| Parse and request mutation | 10 | 9 | 0 | 0 | 1 |
+| Clone | 10 | 9 | 10 | 10 | 10 |
+| Clone and read one field | 10 | 7 | 10 | 10 | 10 |
+| Clone and compare editable messages | 10 | 5 | 6 | 8 | 10 |
+| Clone and compare views | 10 | 4 | 10 | 10 | 10 |
+| Clone and request mutation | 10 | 6 | 3 | 5 | 10 |
+| Encode | 10 | 2 | 10 | 10 | 10 |
+| Encode an editable message | 10 | 5 | 10 | 10 | 10 |
+| Parse and forward | 10 | 4 | 10 | 10 | 10 |
+| **All operations** | **280** | **184** | **228** | **239** | **267** |
 
-The decoder now keeps both repeated fields available between short tags.
-Alternating and mixed-length parses sped up by 1.27× and 1.36× against
-Before, winning all ten blocks each. Earlier builds disagreed about
-whether those parses improved. See the [first run](../evidence/kernel-rpc-20261219/kernel-first.csv.gz)
-and [clone fix](../evidence/kernel-rpc-20261219/kernel-clone.csv.gz).
+The new iterators keep fixed strides separate from variable ranges.
+The [first comparison](../evidence/upload-20261219/kernel-first.csv.gz)
+still lost every mixed-width scan to Before. Making the indexed getter
+available for inlining helped those scans. Distinct strings reached
+1.43× Before and 1.62× FASTTABLE. The mixed-length scan gained 6.9%
+over Before, but parsing the same input lost all ten blocks. Parsing
+and scanning it together reached 0.94× Before and 0.90× FASTTABLE.
 
-Across 280 cases pbrs won **191 against Before** and **223 against
-FASTTABLE**. Eight cases fell below 0.95× against Before. Five lost
-all ten blocks, including scanning 16 labels and requesting mutable
-access to both gRPC response sizes. FASTTABLE still won every mixed
-parse followed by mutable access and 12 of 22 standalone scans.
+Only 176 of 280 cases reached 1.5× against all three Google builds by
+paired median. Thirteen cases fell below 0.95× Before. Nine lost all ten
+blocks, including scans of an empty message and a single eight-byte
+field. Skipping merge bookkeeping when opening a verified message for
+edits helped nine of ten mixed records. FASTTABLE won all ten.
+[Live allocations](../evidence/upload-20261219/README.md#live-allocations)
+matched Before at parse, mutable access and drop.
 
 [Print all 280 comparisons](running.md#inspect-the-published-data).
 
 ## gRPC with the same codec
 
-[Before](https://github.com/mingley/pure-protobuf/commit/779b6093ae08327239da3fb09d7148b4aa01823d) · [pbrs](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/kernel-rpc-20261219/prost.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/41c2c2a19764dc5e10869b199115161df9f9e970) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/upload-20261219/prost.csv)
 
 Completed RPC/s over plaintext loopback. One connection, two workers per
 endpoint, eight calls in flight and 1 KiB per message. Six blocks reverse
@@ -122,69 +146,81 @@ client. **Client** uses a fixed Tonic server.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 48,306 | 48,960 | 30,623 | 0.0% | 1.59× | 1.13× | 1.42× |
-| Server × 2 | 36,326 | 40,442 | 32,431 | +7.3% | 1.23× | 0.93× | 1.18× |
-| Server × 4 | 38,627 | 37,906 | 30,124 | +3.4% | 1.36× | 1.05× | 1.27× |
-| Server × 8 | 33,042 | 33,952 | 27,193 | +8.2% | 1.20× | 1.02× | 1.25× |
-| Server × 128 | 5,488 | 6,410 | 3,856 | +20.4% | 1.76× | 1.48× | 1.23× |
-| Client × 8 | 39,442 | 36,486 | 29,582 | −9.1% | 1.20× | 1.01× | 1.35× |
-| Client × 128 | 6,695 | 6,833 | 5,817 | −4.2% | 1.15× | 1.01× | 0.94× |
-| Ping-pong × 8 | 9,138 | 8,278 | 8,246 | −9.1% | 1.09× | 0.93× | 0.89× |
-| Pipelined × 128 | 4,241 | 4,056 | 3,294 | −9.5% | 1.33× | 1.14× | 1.06× |
+| Unary | 69,885 | 54,591 | 33,165 | −2.5% | 1.57× | 1.08× | 1.24× |
+| Server × 2 | 36,862 | 37,126 | 30,411 | −1.8% | 1.19× | 0.96× | 1.17× |
+| Server × 4 | 35,690 | 37,311 | 29,498 | +4.1% | 1.28× | 1.31× | 1.27× |
+| Server × 8 | 35,003 | 32,898 | 28,328 | −3.8% | 1.20× | 0.997× | 1.24× |
+| Server × 128 | 6,344 | 6,283 | 4,536 | −7.1% | 1.29× | 1.55× | 1.47× |
+| Client × 8 | 47,920 | 57,939 | 28,935 | +2.8% | 2.02× | 1.09× | 1.52× |
+| Client × 128 | 6,008 | 7,179 | 6,372 | +21.7% | 1.13× | 1.15× | 1.25× |
+| Ping-pong × 8 | 7,716 | 8,241 | 7,370 | −2.9% | 1.14× | 0.99× | 1.10× |
+| Pipelined × 128 | 4,534 | 3,957 | 3,353 | −10.2% | 1.16× | 1.21× | 1.16× |
 
 ### Native codec with pbrs-grpc
 
-[All nine endpoint pairs](../evidence/kernel-rpc-20261219/pbrs.csv) · Generated pbrs messages on native endpoints and Prost on Tonic.
+[All nine endpoint pairs](../evidence/upload-20261219/pbrs.csv) · Generated pbrs messages on native endpoints and Prost on Tonic.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 73,572 | 62,348 | 34,053 | −1.4% | 1.89× | 0.99× | 1.25× |
-| Server × 2 | 39,011 | 37,244 | 33,243 | −2.8% | 1.15× | 0.97× | 1.20× |
-| Server × 4 | 37,167 | 40,593 | 28,933 | +14.1% | 1.43× | 1.04× | 1.47× |
-| Server × 8 | 42,335 | 40,403 | 25,710 | −7.7% | 1.48× | 1.01× | 1.25× |
-| Server × 128 | 5,652 | 5,575 | 4,521 | +0.8% | 1.39× | 1.24× | 1.40× |
-| Client × 8 | 43,254 | 54,276 | 32,108 | +13.0% | 1.79× | 1.04× | 1.39× |
-| Client × 128 | 6,962 | 6,313 | 5,573 | +0.2% | 1.11× | 1.04× | 1.10× |
-| Ping-pong × 8 | 7,819 | 7,976 | 7,296 | −0.8% | 1.14× | 1.06× | 1.15× |
-| Pipelined × 128 | 4,456 | 4,416 | 3,369 | −8.5% | 1.33× | 1.06× | 1.10× |
+| Unary | 55,079 | 48,588 | 34,828 | −8.5% | 1.39× | 1.02× | 1.25× |
+| Server × 2 | 46,572 | 48,366 | 32,648 | −3.1% | 1.55× | 1.30× | 1.22× |
+| Server × 4 | 48,181 | 40,168 | 29,778 | −14.0% | 1.35× | 1.03× | 1.20× |
+| Server × 8 | 28,833 | 35,516 | 26,046 | +14.4% | 1.38× | 1.11× | 1.32× |
+| Server × 128 | 7,109 | 5,758 | 4,161 | +1.8% | 1.37× | 1.28× | 1.12× |
+| Client × 8 | 43,913 | 51,032 | 34,626 | +1.2% | 1.34× | 0.84× | 1.18× |
+| Client × 128 | 7,320 | 8,835 | 6,080 | +2.6% | 1.62× | 1.04× | 1.26× |
+| Ping-pong × 8 | 8,451 | 8,302 | 8,536 | +2.2% | 1.03× | 0.93× | 1.11× |
+| Pipelined × 128 | 4,317 | 4,576 | 3,450 | −2.6% | 1.31× | 1.39× | 1.25× |
 
-Both pairs beat Tonic in all nine workloads by paired median. Each
-improved on Before in **four of nine**. Pipelined throughput fell by
-9.5% with Prost and 8.5% with pbrs. Eight-message uploads moved in
-opposite directions, down 9.1% with Prost and up 13.0% with pbrs.
+Both native pairs had a higher median paired rate than Tonic on all
+nine workloads. With Prost, only unary and eight uploads cleared 1.5×.
+With pbrs, only two replies and 128 uploads did. The pbrs ping-pong
+result split three blocks each way. Against Before, the native pair
+improved on **three of nine** with Prost and **five of nine** with
+pbrs. Unary, two replies and pipelining lost ground in both runs.
 
-With a fixed Tonic client, both native servers lost the two-reply case.
-With a fixed Tonic server the native Prost client lost the 128-message
-upload and ping-pong cases.
-These shared-host runs varied in absolute rate, including between the
-two Tonic controls. Compare matched blocks within each table.
+The native clients led by paired median on all nine workloads with
+a fixed Tonic server. With a fixed Tonic client the Prost server
+trailed on two replies, eight replies (0.997×) and ping-pong.
+The pbrs server lost eight uploads and ping-pong. The Tonic controls
+also varied across runs. See [all fixed-peer rates, block wins, CPU
+and latency](../evidence/upload-20261219/cases.md#grpc) before drawing
+conclusions from a small difference.
 
 ### Longer checks against the previous native build
 
-[Eight more blocks](../evidence/kernel-rpc-20261219/factorial.csv) used
+[Eight more blocks](../evidence/upload-20261219/factorial.csv) used
 Prost with 64 warmup RPCs and all four combinations of previous and
-current native peers. Each column gives the paired change in RPC/s
-against the previous native pair. The server-only and client-only columns
-keep the other endpoint at Before. Wins count blocks where changing both helped.
+current native peers. The first three percentages give paired rate
+changes against the previous native pair. The server-only and client-only
+columns keep the other endpoint at Before. Wins count blocks where
+changing both helped. CPU changes compare the two pairs over the same
+number of calls and include warmup. Positive CPU values mean more work.
 
-| Work | Calls per cell | Server only | Client only | Both | Wins |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Unary | 32,768 | −1.6% | +33.1% | +12.4% | 6/8 |
-| Server × 128 | 4,096 | −8.8% | −9.4% | −11.8% | 3/8 |
-| Client × 8 | 32,768 | −5.6% | −12.9% | −15.4% | 1/8 |
-| Client × 128 | 4,096 | −13.5% | −5.9% | −3.5% | 3/8 |
-| Ping-pong × 8 | 8,192 | −1.7% | −6.6% | +1.4% | 4/8 |
-| Pipelined × 128 | 4,096 | −2.3% | −3.3% | −5.3% | 3/8 |
+| Work | Calls per cell | Server only | Client only | Both | Wins | Client CPU | Server CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unary | 32,768 | −3.4% | −11.4% | −10.7% | 2/8 | +19.3% | +5.4% |
+| Server × 128 | 4,096 | +13.1% | +10.9% | −3.7% | 2/8 | +2.2% | −1.7% |
+| Client × 8 | 32,768 | +1.1% | −9.5% | +2.7% | 5/8 | −4.4% | +13.0% |
+| Client × 128 | 4,096 | +10.8% | +1.3% | −0.2% | 4/8 | −6.3% | +4.1% |
+| Ping-pong × 8 | 8,192 | +0.2% | −3.4% | +1.6% | 4/8 | +4.7% | −7.4% |
+| Pipelined × 128 | 4,096 | −8.6% | −3.4% | −9.2% | 2/8 | +32.3% | +10.5% |
 
-The 8-message upload loss persisted. With both endpoints changed, client
-CPU time rose 25.3% for the same call count. Changing only the client
-increased its CPU time by 22.2%. Process CPU includes warmup. The
-short-run 128-reply gain reversed and ping-pong split four blocks each
-way. These repeats cannot isolate an individual code change.
+Unary and pipelined calls lost throughput in both runs. The short
+21.7% gain for 128 uploads disappeared in the longer test. For eight
+uploads the pair gained 2.7%, but changing only the client cost 9.5%.
+Changing just one endpoint also gave a different direction from
+changing both for 128 replies.
+
+These runs include fixes for reentrant wakes and cancellation.
+The [stream lock trials](../evidence/upload-20261219/README.md#http2-stream-lock)
+include a server with unchanged gRPC source whose rate moved by 18.9%. These shared-host
+results cannot identify the cost of an individual change.
 
 ### Longer streams
 
-Each row uses Prost and holds one endpoint fixed for 12 blocks.
+These earlier checks compare [707e2940](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
+with 779b6093 and Tonic. Each row uses Prost and holds one endpoint fixed for 12 blocks.
 [Uploads](../evidence/kernel-rpc-20261219/uploads.csv) use 16,384 RPCs
 of 128 × 1 KiB per cell. [Replies](../evidence/kernel-rpc-20261219/transfers.csv)
 use 432 RPCs of 64 × 128 KiB. Columns show RPC/s for the endpoint
@@ -243,6 +279,12 @@ followed each permit at the first rejection. Of 1,280 active calls
 in the ordinary runs, 554 were waiting to start and 726 had started
 without validating a reply. With deliberately delayed replies,
 all 256 active calls had seen their first reply.
+
+A separate [Linux timerfd experiment](../evidence/upload-20261219/timer)
+reduced rejected offers from 852 to 24 per 156,000 ordinary RPCs.
+The best complete run still had median dispatch lag equal to 19.5%
+of median completion time. Across 25 complete pairs, median client CPU
+increased 96% and end-to-end p99 rose in ten. The patch stays disabled.
 
 ### Overload
 

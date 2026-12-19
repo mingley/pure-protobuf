@@ -461,19 +461,23 @@ before sending headers:
 
 ---
 
-## 6. Regression Baseline & Verification Matrix
+## 6. Retry regression tests
 
-The test suite in `pbrs-grpc/tests/retry_safety.rs` establishes the
-verification baseline:
+The [retry tests](../pbrs-grpc/tests/retry_safety.rs) check both the
+caller-visible result and whether the server executed the request again.
 
-| Test Scenario | Condition | Verified Behavior | Regression Baseline Role |
-|---|---|---|---|
-| **Scenario A1** (`scenario_a_connection_refused_wait_for_ready_retries_safely`) | `ECONNREFUSED` on initial dial with `wait_for_ready` | Connect retries until server starts; execution counter = 1 | Verifies safe transparent retry before headers |
-| **Scenario A2** (`scenario_a_refused_stream_retries_safely`) | Server sends HTTP/2 `REFUSED_STREAM` on attempt 1 | Client transparently redials to attempt 2; execution counter = 1 | Verifies safe transparent retry on explicit refusal |
-| **Scenario B (Unary)** (`scenario_b_unary_drops_after_request_dispatched_baseline_retries`) | Server receives request, increments counter to 1, drops connection before headers | Client redials; server executes attempt 2; counter reaches 2 | **Regression reproducer**: Proves unsafe duplicate execution baseline in RT-01. RT-02 will assert counter remains 1. |
-| **Scenario B (Streaming)** (`scenario_b_server_streaming_drops_after_request_dispatched_baseline_retries`) | Server receives request, increments counter to 1, drops connection before headers | Client redials; server executes attempt 2; counter reaches 2 | **Regression reproducer**: Proves unsafe duplicate execution on server-streaming. |
-| **Scenario C (Unary)** (`scenario_c_unary_response_headers_committed_no_retry_on_stream_error`) | Server sends response headers (response committed), then `RST_STREAM` | Client returns `Err(Status::unavailable)`; counter remains 1 | Confirms no retry after response commitment on unary |
-| **Scenario C (Streaming)** (`scenario_c_server_streaming_response_headers_committed_no_retry`) | Server sends response headers + 1 item, then `RST_STREAM` | Client returns `Err(Status::cancelled)`; counter remains 1 | Confirms no retry after response commitment on streaming |
+| Scenario | Event | Expected behavior |
+| --- | --- | --- |
+| A1 | Initial connection refused with `wait_for_ready` | Dial again until the server starts. Execute once. |
+| A2 | `REFUSED_STREAM` before response headers | Retry transparently. Execute once. |
+| B | Unary or server-streaming connection lost after dispatch, before headers | Return `UNAVAILABLE`. Execute once. |
+| C | Peer resets with `CANCEL` after ordinary response headers | Return `CANCELLED`. Deliver any first item already received. Execute once. |
+| Stalled upload | Ordinary response headers arrive before `CANCEL` or `REFUSED_STREAM` | Report `CANCELLED` or `UNAVAILABLE` respectively, with a transport cause. No transparent or policy replay. Release the byte budget and allow the next RPC. |
+| Early rejection | HTTP 503 with no gRPC status or with `grpc-status: 8` precedes a peer reset | Preserve the metadata and return `UNAVAILABLE` or `RESOURCE_EXHAUSTED` respectively. |
+| D | Retry, connection wait or slot wait uses the remaining call deadline | The deadline never restarts. Expiry returns `DEADLINE_EXCEEDED`. |
 
-All 9 test cases in `pbrs-grpc/tests/retry_safety.rs` pass deterministically.
-Scenarios A-C are the RT-02 regression harness; scenario D covers RT-03.
+An initial `grpc-status: 0` cannot establish success while the request is
+stalled. A later [peer CANCEL](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md#errors)
+surfaces as `CANCELLED` with a transport cause. Caller cancellation returns
+the same code without that cause. Local deadline expiry takes precedence
+over a queued rejection.

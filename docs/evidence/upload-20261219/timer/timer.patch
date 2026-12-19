@@ -1,0 +1,263 @@
+diff --git a/rpc-bench/Cargo.lock b/rpc-bench/Cargo.lock
+index d200af4b..d6672768 100644
+--- a/rpc-bench/Cargo.lock
++++ b/rpc-bench/Cargo.lock
+@@ -565,6 +565,7 @@ dependencies = [
+  "pbrs-grpc",
+  "prost",
+  "protobuf-tonic",
++ "rustix",
+  "rustls",
+  "rustls-graviola",
+  "rustls-pemfile",
+diff --git a/rpc-bench/Cargo.toml b/rpc-bench/Cargo.toml
+index 9632871f..60fb41f6 100644
+--- a/rpc-bench/Cargo.toml
++++ b/rpc-bench/Cargo.toml
+@@ -32,6 +32,9 @@ rustls-graviola = "0.2.1"
+ rustls-pemfile = "2"
+ tonic-prost = "0.14"
+
++[target.'cfg(target_os = "linux")'.dependencies]
++rustix = { version = "1", features = ["time"] }
++
+ [build-dependencies]
+ pbrs = { path = ".." }
+ tonic-prost-build = "0.14"
+diff --git a/rpc-bench/src/load.rs b/rpc-bench/src/load.rs
+index 0d58dc6a..213002cf 100644
+--- a/rpc-bench/src/load.rs
++++ b/rpc-bench/src/load.rs
+@@ -44,6 +44,8 @@ use crate::report::{LatencyDistribution, RpcMetrics, SchedulingLagNanos};
+ mod offers;
+ #[path = "load/overflow.rs"]
+ mod overflow;
++#[path = "load/pacer.rs"]
++mod pacer;
+ pub(crate) const MAX_TRACE_OFFERS: usize = 4096;
+
+ // Allow an ordinary late timer wake to finish the schedule. Bound the extra
+@@ -569,6 +571,7 @@ impl FirstResponseSamples {
+ #[derive(Debug, Clone)]
+ pub struct LoadGenerator {
+     cfg: LoadConfig,
++    cli: bool,
+     pub(crate) first_responses: Option<FirstResponseSamples>,
+     pub(crate) warmup_rpcs: u32,
+     pub(crate) trace_offers: usize,
+@@ -586,6 +589,7 @@ impl LoadGenerator {
+     pub fn new(cfg: LoadConfig) -> Self {
+         Self {
+             cfg,
++            cli: false,
+             first_responses: None,
+             warmup_rpcs: 0,
+             trace_offers: 0,
+@@ -593,6 +597,15 @@ impl LoadGenerator {
+         }
+     }
+
++    /// Opt the two CLI load drivers into the timer experiment. WorkerService
++    /// and library callers keep their existing pacing.
++    pub(crate) fn for_cli(cfg: LoadConfig) -> Self {
++        Self {
++            cli: true,
++            ..Self::new(cfg)
++        }
++    }
++
+     /// Execute the load benchmark against an async RPC invocation closure.
+     /// Dropping this future aborts its owned RPC tasks; a normal run joins them.
+     pub async fn run<F, Fut>(&self, invoke: F) -> LoadRecord
+@@ -828,6 +841,9 @@ impl LoadGenerator {
+             .expect("rate_qps is required for open-loop load");
+         assert!(rate > 0.0, "rate_qps must be strictly positive");
+         let period = ((1_000_000_000.0 / rate).round() as u64).max(1);
++        let pacer =
++            pacer::Pacer::new(self.cli && self.cfg.distribution == LoadDistribution::Constant)
++                .expect("register constant-rate timer");
+         let mut rng = SeededRng::new(self.cfg.seed);
+         let state = Arc::new(GeneratorState::new(self.cfg.collect_samples));
+         let semaphore = Arc::new(Semaphore::new(self.cfg.max_in_flight));
+@@ -860,7 +876,10 @@ impl LoadGenerator {
+             let t_sched = start_time + offset;
+             let now = Instant::now();
+             if t_sched > now {
+-                tokio::time::sleep(t_sched - now).await;
++                pacer
++                    .sleep(t_sched - now)
++                    .await
++                    .expect("pace open-loop load");
+             }
+             if Instant::now() >= end_time {
+                 if late_offers == MAX_LATE_OFFERS {
+@@ -1273,18 +1292,63 @@ mod tests {
+         assert_eq!(admitted.load(Ordering::SeqCst), 1);
+     }
+
++    #[cfg(target_os = "linux")]
++    #[tokio::test]
++    async fn cli_constant_timer_keeps_due_times_and_rejections() {
++        let config = LoadConfig::open_constant(6_500.0, Duration::from_secs(1))
++            .with_max_calls(64)
++            .with_max_in_flight(1)
++            .without_timeout();
++        let (tx, rx) = std::sync::mpsc::sync_channel(64);
++        let admitted = tx.clone();
++        let signal = Arc::new(tokio::sync::Notify::new());
++        let release = signal.clone();
++        let rejected = AtomicUsize::new(0);
++        let record = LoadGenerator::for_cli(config)
++            .run_scheduled_with_rejections(
++                move |scheduled| {
++                    assert!(Instant::now() >= scheduled);
++                    admitted.try_send(scheduled).unwrap();
++                    let signal = signal.clone();
++                    async move {
++                        signal.notified().await;
++                        Ok(())
++                    }
++                },
++                |scheduled| {
++                    assert!(Instant::now() >= scheduled);
++                    tx.try_send(scheduled).unwrap();
++                    if rejected.fetch_add(1, Ordering::Relaxed) == 62 {
++                        release.notify_one();
++                    }
++                },
++            )
++            .await;
++        let stamps: Vec<_> = rx.try_iter().collect();
++        assert_eq!(stamps.len(), 64);
++        for (i, stamp) in stamps.iter().enumerate() {
++            assert_eq!(*stamp - stamps[0], Duration::from_nanos(153_846 * i as u64));
++        }
++        assert_eq!(record.offered_calls, 64);
++        assert_eq!(record.successful_calls, 1);
++        assert_eq!(record.rejected_calls, 63);
++        assert_eq!(record.scheduling_lags_nanos.len(), 64);
++    }
++
+     #[tokio::test]
+     async fn dropping_a_load_generator_cancels_its_active_calls() {
+-        let configs = [
+-            LoadConfig::closed(2, Duration::from_secs(30)),
+-            LoadConfig::open_constant(1_000.0, Duration::from_secs(30)).with_max_in_flight(2),
+-            LoadConfig::open_poisson(1_000.0, 42, Duration::from_secs(30)).with_max_in_flight(2),
+-        ];
+-        for config in configs {
+-            let distribution = config.distribution;
++        let duration = Duration::from_secs(30);
++        for generator in [
++            LoadGenerator::new(LoadConfig::closed(2, duration)),
++            LoadGenerator::new(LoadConfig::open_constant(1_000.0, duration).with_max_in_flight(2)),
++            LoadGenerator::new(
++                LoadConfig::open_poisson(1_000.0, 42, duration).with_max_in_flight(2),
++            ),
++            LoadGenerator::for_cli(LoadConfig::open_constant(0.1, duration)),
++        ] {
++            let distribution = generator.cfg.distribution;
+             let active = Arc::new(AtomicUsize::new(0));
+             let observed = active.clone();
+-            let generator = LoadGenerator::new(config);
+             let task = tokio::spawn(async move {
+                 generator
+                     .run(move || {
+diff --git a/rpc-bench/src/load/pacer.rs b/rpc-bench/src/load/pacer.rs
+new file mode 100644
+index 00000000..48f68623
+--- /dev/null
++++ b/rpc-bench/src/load/pacer.rs
+@@ -0,0 +1,66 @@
++//! SB-27v. Change only the wait before an offer is due.
++
++use std::io;
++use std::time::Duration;
++
++#[cfg(target_os = "linux")]
++use tokio::io::{Interest, unix::AsyncFd};
++
++pub(super) enum Pacer {
++    Tokio,
++    #[cfg(target_os = "linux")]
++    Linux(AsyncFd<std::os::fd::OwnedFd>),
++}
++
++impl Pacer {
++    pub(super) fn new(precise: bool) -> io::Result<Self> {
++        if !precise {
++            return Ok(Self::Tokio);
++        }
++        #[cfg(target_os = "linux")]
++        {
++            use rustix::time::{TimerfdClockId, TimerfdFlags, timerfd_create};
++
++            let fd = timerfd_create(
++                TimerfdClockId::Monotonic,
++                TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
++            )?;
++            Ok(Self::Linux(AsyncFd::with_interest(fd, Interest::READABLE)?))
++        }
++        #[cfg(not(target_os = "linux"))]
++        Ok(Self::Tokio)
++    }
++
++    pub(super) async fn sleep(&self, delay: Duration) -> io::Result<()> {
++        #[cfg(target_os = "linux")]
++        if let Self::Linux(fd) = self {
++            use rustix::io::{read, retry_on_intr};
++            use rustix::time::{Itimerspec, TimerfdTimerFlags, timerfd_settime};
++
++            // Reuse one one-shot descriptor per run. The caller computes each
++            // positive delay from the original schedule, even after late wakes.
++            debug_assert!(!delay.is_zero());
++            let spec = Itimerspec {
++                it_interval: Default::default(),
++                it_value: delay.try_into().expect("u64 nanoseconds fit a timespec"),
++            };
++            timerfd_settime(fd.get_ref(), TimerfdTimerFlags::empty(), &spec)?;
++            loop {
++                let mut ready = fd.readable().await?;
++                let mut ticks = [0_u8; 8];
++                match retry_on_intr(|| read(fd.get_ref(), &mut ticks[..])) {
++                    Ok(8) => {
++                        // This one-shot cannot expire again before we rearm it.
++                        ready.clear_ready();
++                        return Ok(());
++                    }
++                    Ok(_) => return Err(io::Error::other("short timerfd read")),
++                    Err(rustix::io::Errno::AGAIN) => ready.clear_ready(),
++                    Err(err) => return Err(err.into()),
++                }
++            }
++        }
++        tokio::time::sleep(delay).await;
++        Ok(())
++    }
++}
+diff --git a/rpc-bench/src/load_control.rs b/rpc-bench/src/load_control.rs
+index 71e93e9d..ae2c611a 100644
+--- a/rpc-bench/src/load_control.rs
++++ b/rpc-bench/src/load_control.rs
+@@ -48,7 +48,7 @@ pub(super) fn schedule(args: &[String], opts: &super::LoadCliArgs) -> Result<Loa
+ }
+
+ pub(super) async fn run(cfg: LoadConfig) -> Result<(), String> {
+-    let record = LoadGenerator::new(cfg.clone())
++    let record = LoadGenerator::for_cli(cfg.clone())
+         .run(|| std::future::ready(Ok(())))
+         .await;
+
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index f85c1dcc..6767f9f1 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -2554,7 +2554,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
+         duration = duration.as_secs_f64(),
+     );
+
+-    let mut load_gen = load::LoadGenerator::new(cfg);
++    let mut load_gen = load::LoadGenerator::for_cli(cfg);
+     load_gen.warmup_rpcs = opts.warmup_rpcs;
+     load_gen.trace_offers = opts.trace_offers;
+     load_gen.trace_overflow = opts.trace_overflow;

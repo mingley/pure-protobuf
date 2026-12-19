@@ -12,10 +12,11 @@ These commands need only Python. Use Bash for all commands on this page.
 Omit `--cases` to count wins by operation. Each ratio uses matched blocks.
 
 ```sh
-data=docs/evidence/kernel-rpc-20261219
+data=docs/evidence/upload-20261219
 python3 bench/tables.py kernel "$data/kernel.csv.gz" --cases
+python3 "$data/report.py" "$data/scheduled.csv" "$data/factorial.csv"
 for suite in packed shuffled; do
-  python3 bench/tables.py "$suite" "$data/packed/$suite.csv" --blocks 6 --cases
+  python3 bench/tables.py "$suite" "$data/packed/$suite.csv" --blocks 8 --cases
 done
 for codec in prost pbrs; do
   python3 bench/tables.py rpc "$data/$codec.csv" --blocks 6
@@ -23,19 +24,20 @@ done
 ```
 
 For packed fields `before` is the shipping decoder and `pbrs` is a
-**rejected** change. See the [data index](../evidence/kernel-rpc-20261219)
-for run counts and the
-[earlier replay](https://github.com/mingley/pure-protobuf/blob/779b6093ae08327239da3fb09d7148b4aa01823d/docs/benchmarks/running.md)
-for the separate whole-write, overload and fragmentation studies.
+**rejected** change. Read the last column for shipping speed against
+Prost. The [data index](../evidence/upload-20261219) includes counter
+runs and previous trials. The [earlier replay](https://github.com/mingley/pure-protobuf/blob/94a5e8b813bac9bb33f4ffdcc0e353599e367a85/docs/benchmarks/running.md)
+covers longer fixed-peer streams, fragmentation and overload.
 
 ## Prepare a rerun
 
 ```sh
 run=$(mktemp -d)
 core=3
-data=docs/evidence/kernel-rpc-20261219
-base=779b6093ae08327239da3fb09d7148b4aa01823d
-current=707e2940d8532cd0f8ccd48c90ba9782adf87d4a
+data=docs/evidence/upload-20261219
+base=94a5e8b813bac9bb33f4ffdcc0e353599e367a85
+current=41c2c2a19764dc5e10869b199115161df9f9e970
+scheduled=8d143e42eecc06889c7a6dbcf983b0f4760135c4
 git cat-file -e "$base^{commit}" || git fetch origin "$base"
 ```
 
@@ -47,17 +49,23 @@ It also builds Google Rust upb, C upb from that crate and the pinned
 v35.1 C upb FASTTABLE decoder. Both C builds use `-O3 -DNDEBUG`.
 
 ```sh
-git worktree add --detach "$run/wire" 8f51a5d4c3ad061fe711199973c7bf81b60507b6
+git worktree add --detach "$run/wire" 3d7b081a2875b8d0c5a945ed710df6961032a6d3
 (cd "$run/wire" && BUILD_ONLY=1 bash bench/kernel.sh "$run/kernel" "$base")
 taskset -c "$core" python3 bench/kernel/compare.py "$run/kernel"
 python3 bench/tables.py kernel "$run/kernel/raw.csv"
+python3 "$data/held.py" "$run/kernel" > "$run/held.csv"
 ```
 
 Each process warms up 16 batches and times 256 more, including destruction.
 Divide `cpu_ns` by `256 × batch`. Batch percentiles cover the whole batch.
 Each build gets each position twice in ten blocks. Divide allocation counts
 in `alloc.csv` by `batch`. The C counts cover arena requests. The Rust
-allocator cannot observe Google's C arena.
+allocator cannot observe Google's C arena. In a separate process, `held.py`
+reports net live allocations for the same messages at parse, after
+requesting mutable access and after dropping them. The owner vector
+is allocated before the first snapshot. The driver checks two identical
+runs and a return to the warm baseline. It excludes allocator slack
+and cached pages.
 
 Batch `parse_edit` replaces the first bytes value with the empty string,
 including an already empty value on `empty1024`. Drivers check the edited
@@ -68,31 +76,14 @@ messages and `forward` parses and serializes in one iteration.
 
 ## Message codecs
 
-Build the same [fixture driver](../../tests/proof/codec_benchmark/README.md)
-on the baseline with and without the [experimental change](https://github.com/mingley/pure-protobuf/commit/260afcf18ed2c51462d0ecf38b0ece78a291c4a6).
-Use separate timing and allocation executables.
+Build the [fixture driver](../../tests/proof/codec_benchmark/README.md)
+on 94a5e8b8 and again with the [window patch](../evidence/upload-20261219/packed/window.patch).
+The [script](../evidence/upload-20261219/packed/replay.sh) checks the
+patched source, builds separate timing and allocation binaries and runs
+eight blocks on one CPU.
 
 ```sh
-export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL=0
-git worktree add --detach "$run/previous" "$base"
-git worktree add --detach "$run/codec" "$base"
-git diff 260afcf1^ 260afcf1 -- src/wire.rs | git -C "$run/codec" apply
-build_codec() {
-  local manifest="$1/tests/proof/codec_benchmark/Cargo.toml"
-  local target="$run/codec-$2"
-  cargo build --locked --release --manifest-path "$manifest" --target-dir "$target"
-  cp "$target/release/pbrs-codec-proof" "$run/$2-cpu"
-  cargo build --locked --release --manifest-path "$manifest" --target-dir "$target" --features allocations
-  cp "$target/release/pbrs-codec-proof" "$run/$2-counts"
-}
-build_codec "$run/previous" before
-build_codec "$run/codec" current
-for suite in packed shuffled; do
-  taskset -c "$core" python3 tests/proof/codec_benchmark/measure.py "--$suite" \
-    --pairs 6 --samples 2 --shipping "$run/current-cpu" --allocations "$run/current-counts" \
-    --before "$run/before-cpu" "$run/before-counts" --output "$run/$suite"
-  python3 bench/tables.py "$suite" "$run/$suite/samples.csv" --blocks 6
-done
+CORE="$core" bash "$data/packed/replay.sh"
 ```
 
 Every shuffled sample cycles through 128 deterministic permutations of
@@ -121,21 +112,25 @@ for codec in prost pbrs; do
     --cpus 1,2 3,4 --blocks 6 --warmup-rpcs 8 --native-codec "$codec"
   python3 bench/tables.py rpc "$run/$codec/samples.csv" --blocks 6 --check-runs
 done
-python3 "$data/factorial.py" "$run/before-rpc" "$run/current-rpc" "$run/factorial" --cpus 1,2 3,4
-fixed=docs/evidence/recovered-comparison-20261219/fixed.py
-python3 "$fixed" "$run/before-rpc" "$run/current-rpc" "$run/uploads" --uploads
-python3 "$fixed" "$run/before-rpc" "$run/current-rpc" "$run/transfers"
-python3 "$data/admission.py" "$run/current-rpc" "$run/admission" --cpus 1,2 3,4 --blocks 4
-for peer in native tonic; do
-  python3 docs/evidence/recovered-comparison-20261219/offered.py "$run/before-rpc" \
-    "$run/current-rpc" "$run/untraced-$peer" --client "$peer"
-done
+drivers=docs/evidence/kernel-rpc-20261219
+python3 "$drivers/factorial.py" "$run/before-rpc" "$run/current-rpc" "$run/factorial" --cpus 1,2 3,4
+python3 "$data/report.py" "$run/factorial/samples.csv"
+build_rpc "$scheduled" scheduled-rpc
+python3 "$drivers/admission.py" "$run/scheduled-rpc" "$run/admission" \
+  --server "$run/before-rpc" --trace-overflow --cpus 1,2 3,4 --blocks 6
+python3 "$data/holders.py" "$run/admission"
+python3 "$data/scheduled.py" "$run/before-rpc" "$run/scheduled-rpc" "$run/untraced" --cpus 1,2 3,4
+python3 "$data/report.py" "$run/untraced/scheduled.csv"
 ```
 
-The fixed-peer driver uses CPUs 1–2 and 3–4. It verifies every call
-against the endpoint logs. The admission driver allows overflows, including
-two controls with intentionally slow replies. It checks that all offers
-are counted. Keep traced runs separate from latency measurements.
+The traced runs keep both servers at 94a5e8b8 and include two slow
+controls with a 10 ms gap between replies. The untraced driver freezes
+Tonic at 94a5e8b8 and tries all nine endpoint combinations at both
+rates. Each rate gets six blocks, three with each CPU placement.
+Reversing the rate order coincides with swapping CPU masks, so
+compare endpoints within the same rate. Every offer counts. The
+[generator lag limit](../benchmark-contract.md)
+applies even when all calls complete.
 
 ### Read streaming results
 
@@ -143,6 +138,12 @@ One call finishes when the client receives the last reply and status.
 Multiply RPC/s by replies per call to compare message rates. Compare
 throughput within the same block. Fix the opposite endpoint for a
 single-endpoint comparison.
+
+The RPC tables show median RPC/s. Each comparison cell gives the median
+of within-block rate ratios and the number of blocks pbrs won. Ties do
+not count as wins. The CPU and latency columns show pbrs first and
+Tonic second. CPU covers the endpoint being compared, or both for the
+pair. The p99 columns require at least 10,000 calls per block.
 
 Change the CPU numbers together. The script reverses order on
 alternate blocks and swaps CPU sets after each pair. `--check-runs` needs

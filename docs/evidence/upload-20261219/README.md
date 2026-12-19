@@ -1,12 +1,32 @@
 # Kernel and RPC experiments · December 19, 2026
 
-[Results](../../benchmarks/README.md) · [Replay](../../benchmarks/running.md) · [Open work](../../gap-audit.md)
+[Results](../../benchmarks/README.md) · [Every case](cases.md) · [Replay](../../benchmarks/running.md) · [Open work](../../gap-audit.md)
 
 These are local development measurements on a shared Linux x86-64 host
 with four CPUs of quota. Timed runs were serialized with builds excluded.
 The RPC comparisons use two workers per endpoint, separate processes,
 one connection, identity compression and 1 KiB payloads. CPU masks swap
 between 1–2 and 3–4. All CPU times include warmup.
+
+## Reproduce the comparisons
+
+Use the [replay commands](../../benchmarks/running.md) from the repository
+root. The previous build in each comparison is [94a5e8b8](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85).
+The [binary hashes](binaries.sha256) identify the local executables.
+Build paths, toolchains and linking can change those hashes.
+
+| Tested code | Data | Coverage |
+| --- | --- | --- |
+| [3d7b081a](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · `inline` | [CPU](kernel.csv.gz), [allocations](kernel-alloc.csv), [live bytes](held.csv), [versions](kernel-versions.txt) | 280 cases, ten blocks, five timed builds |
+| [41c2c2a1](https://github.com/mingley/pure-protobuf/commit/41c2c2a19764dc5e10869b199115161df9f9e970) · `final-rpc` | [Prost](prost.csv), [pbrs](pbrs.csv), [longer runs](factorial.csv) | Nine workloads, nine pairs, six blocks per codec. Six longer checks use four native pairs and eight blocks. |
+| [8d143e42](https://github.com/mingley/pure-protobuf/commit/8d143e42eecc06889c7a6dbcf983b0f4760135c4) · `measured` | [Untraced](scheduled.csv), [admission](admission.csv), [active calls](holders.csv) | Two arrival rates. Separate traces use a fixed server. |
+| 8d143e42 · pacing | [Linux timerfd](timer) | 112 windows with both clients and servers, ready tasks and slow controls. All complete RPC runs exceeded the lag limit. |
+| 94a5e8b8 · `base` | [Packed reads](#packed-integers) | Shipping decoder, rejected patch and Prost. Compare the shipping column with Prost. |
+
+The RPC tests predate one inlining hint on `RepeatedView::get`. The
+scheduled tests also predate the client wake and blocked DATA fixes.
+See [compatibility](../../status.md#protobuf-compatibility) for all
+protobuf profiles, including the unregistered failure and skipped cases.
 
 ## HTTP/2 stream lock
 
@@ -109,30 +129,6 @@ python3 bench/tables.py rpc "$run/eof/samples.csv" --blocks 6 --check-runs
 python3 "$data/report.py" "$data/eof.csv"
 ```
 
-### Live allocations
-
-The [owner test](held.py) holds the same batch through parsing and
-mutable access. Both builds first parse and serialize the fixtures.
-That warmup leaves a spare arena on the thread. The vector of owners
-is preallocated before the first sample. Each owner takes another
-64 bytes in the vector.
-
-[All 40 samples](held.csv) agreed across two process launches each.
-These are net live Rust heap bytes at [e5a0efe0](https://github.com/mingley/pure-protobuf/commit/e5a0efe0f3e77486c0b5c766d2d209f3beda98ac)
-and 94a5e8b8. Each of the five tiny messages gave the same result.
-Every delta returned to zero after dropping the messages. These
-measurements exclude allocator overhead, resident pages and C arenas.
-
-| Fixture | One parsed | One mutable | 128 parsed | 128 mutable |
-| --- | ---: | ---: | ---: | ---: |
-| Tiny, each | 0 | 0 | 0 | 36,576 |
-| GoogleMessage1 proto2 | 528 | 1,776 | 67,584 | 263,904 |
-| GoogleMessage1 proto3 | 512 | 1,760 | 65,536 | 261,856 |
-| GoogleMessage2 | 928 | 4,344 | 118,784 | 592,608 |
-| gRPC request | 176 | 1,551 | 22,528 | 235,104 |
-| gRPC response | 120 | 216 | 15,360 | 64,224 |
-
-
 ## Waking the HTTP/2 driver
 
 The connection waker can run code that acquires the stream and send
@@ -182,6 +178,38 @@ python3 bench/tables.py kernel "$data/kernel-first.csv.gz" --cases
 python3 "$data/report.py" "$data/wake.csv"
 bash "$data/imported.sh"
 ```
+
+### A local cursor for interleaved fields
+
+A [second decoder trial](cursor) carried a local cursor through the
+two-field loop. The parser still stored and loaded it twice per record.
+On mixed-length input the patch reached 1.048× an unmodified rebuild
+but just 1.008× the measured 3d7b081a binary. It lost all ten blocks
+against 94a5e8b8. The patch stays disabled.
+
+### Live allocations
+
+The [owner test](held.py) holds the same batch through parsing and
+mutable access. Both builds first parse and serialize the fixtures.
+That warmup leaves a spare arena on the thread. The vector of owners
+is preallocated before the first sample. Each owner takes another
+64 bytes in the vector.
+
+[All 40 samples](held.csv) agreed across two process launches each.
+These are net live Rust heap bytes at [3d7b081a](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3)
+and 94a5e8b8. A first check at [e5a0efe0](https://github.com/mingley/pure-protobuf/commit/e5a0efe0f3e77486c0b5c766d2d209f3beda98ac)
+gave the same values. Each of the five tiny messages gave the same result.
+Every delta returned to zero after dropping the messages. These
+measurements exclude allocator overhead, resident pages and C arenas.
+
+| Fixture | One parsed | One mutable | 128 parsed | 128 mutable |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny, each | 0 | 0 | 0 | 36,576 |
+| GoogleMessage1 proto2 | 528 | 1,776 | 67,584 | 263,904 |
+| GoogleMessage1 proto3 | 512 | 1,760 | 65,536 | 261,856 |
+| GoogleMessage2 | 928 | 4,344 | 118,784 | 592,608 |
+| gRPC request | 176 | 1,551 | 22,528 | 235,104 |
+| gRPC response | 120 | 216 | 15,360 | 64,224 |
 
 ## Active calls when the first offer fails
 
@@ -240,3 +268,75 @@ A ratio above 1× favors the experimental decoder.
 The trial stays disabled. Its test build passed the 500,000-input
 differential campaign and the targeted Miri test. Keep the short
 inputs and shuffled `uint64` controls when changing the dispatch.
+
+## Bounded resource checks
+
+The [server and client](https://github.com/mingley/pure-protobuf/commit/41c2c2a19764dc5e10869b199115161df9f9e970)
+shared a two-worker process. All runs requested 30 seconds on Linux
+with seed `20261002` and the original limits. The reader pauses for
+60 ms, then expects 128 replies of 2 KiB through a 1 KiB stream window.
+The server deadline remains 300 ms. A separate mixed campaign uses
+a 3 s deadline, TLS, gzip, payloads through 1 MiB and injected faults.
+
+Each row links to the raw report. Peaks are tracked bytes per endpoint.
+The limits were 262,144 bytes for the paused reader and 8,388,608 for the
+mixed profiles. The byte gauges exclude allocator overhead and socket
+buffers. The Cargo profile and executable hash matched across the three runs
+of each build.
+
+| Test | Build | Elapsed s | Completed drains | Server peak | Client peak | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| [Reader 1](reader/resource-debug-1.json.gz) | debug | 30.61 | 68 | 32,896 | 29 | passed |
+| [Reader 2](reader/resource-debug-2.json.gz) | debug | 30.49 | 68 | 24,672 | 29 | passed |
+| [Mixed](reader/mixed-debug.json.gz) | debug | 31.31 | 9 | 1,048,585 | 1,048,585 | passed |
+| [Reader 1](reader/resource-release-1.json.gz) | release | 30.38 | 72 | 20,560 | 29 | passed |
+| [Reader 2](reader/resource-release-2.json.gz) | release | 30.55 | 72 | 20,560 | 29 | passed |
+| [Mixed](reader/mixed-release.json.gz) | release | 33.22 | 10 | 1,048,585 | 1,048,585 | passed |
+
+Every recorded drain had zero active observed calls, byte charges and
+permit tokens. These short runs do not establish sustained performance.
+See [limits and replay](../../resource-budgets.md#http2-resource-checks).
+After decompressing a report, use `--validate <report.json>` with the
+matching runner. A failed run must fail validation.
+
+## Retry and serving regressions
+
+At 41c2c2a1 the first retry run passed 19 of 21 tests. Both failures
+reproduced at 94a5e8b8. A stalled uploader received either ordinary
+response headers or HTTP 503 with `grpc-status: 0`, followed by a peer
+`RST_STREAM(CANCEL)`. The tests expected `UNAVAILABLE`. The sender
+[reports the reset](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md#errors)
+as `CANCELLED`. The initial zero status cannot complete the upload.
+An HTTP 503 without gRPC status and an explicit `RESOURCE_EXHAUSTED`
+still take precedence over that reset. Both retain the response metadata.
+
+[787e3240](https://github.com/mingley/pure-protobuf/commit/787e3240d2f4ea58e22a4d720f9e08c8d6d19981)
+changes the assertions and documentation only. It checks that a transport
+cause distinguishes peer resets from caller cancellation. Committed
+responses followed by `CANCEL` and `REFUSED_STREAM` have distinct codes.
+Both preclude policy and transparent retries. The tests check resource
+release and a successful follow-up on both request shapes.
+[Retry matrix](../../retry-contract.md#6-retry-regression-tests)
+
+The first serving run passed 1,083 of 1,085 tests. One check omitted
+the module that documents response compression. The other found a missing
+link to the connection lifetime controls. The rerun covers both.
+
+```sh
+cargo test --locked -p pbrs-grpc --test retry_safety --test serving \
+  --test early_upload_response --test closed_upload_precedence --test rpc \
+  -- --test-threads=1
+cargo clippy --locked -p pbrs-grpc --all-features --test retry_safety \
+  --test serving -- -D warnings
+RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --locked \
+  -p pbrs-grpc --lib --all-features --no-deps
+```
+
+All reruns passed. Counts were 21 retry, 1,085 serving, 13 early response,
+two closed upload and 12 RPC tests. Clippy and rustdoc passed too.
+
+An independent run at 41c2c2a1 passed 1,814 tests in 20 binaries,
+including 1,057 gRPC library tests and 89 retry policy tests. Its two
+ignored resource tests ran separately under the limits above. The
+[interoperability results](../../status.md#grpc-interoperability)
+list supported and unsupported combinations.
