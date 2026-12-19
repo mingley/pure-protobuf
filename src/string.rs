@@ -417,7 +417,11 @@ impl ProtoBytes {
     /// Owned copy of the contents. The escape hatch when a value must not
     /// retain a shared buffer (PK-09 `detach`).
     pub fn into_vec(self) -> Vec<u8> {
-        self.0.to_vec()
+        // An external Bytes owner can panic in Drop. Keep the copy local
+        // until the owner has retired so unwinding releases it too.
+        let copy = self.0.to_vec();
+        drop(self);
+        copy
     }
 
     pub fn is_empty(&self) -> bool {
@@ -539,6 +543,30 @@ impl<'msg> IntoView<'msg> for &'msg [u8] {
 #[cfg(test)]
 mod tests {
     use super::{ProtoString, Repr};
+
+    #[cfg(pbrs_std)]
+    #[test]
+    fn into_vec_reclaims_the_copy_if_the_last_owner_panics() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        struct Owner([u8; 37]);
+        impl AsRef<[u8]> for Owner {
+            fn as_ref(&self) -> &[u8] {
+                &self.0
+            }
+        }
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                panic!("owner cleanup");
+            }
+        }
+
+        let original = super::ProtoBytes::from(bytes::Bytes::from_owner(Owner([0x42; 37])));
+        let first = original.clone().into_vec();
+        // Miri's leak check covers the second allocation during unwind.
+        assert!(catch_unwind(AssertUnwindSafe(|| original.into_vec())).is_err());
+        assert_eq!(first, [0x42; 37]);
+    }
 
     #[test]
     fn owned_string_storage_and_clear_at_inline_capacity() {
