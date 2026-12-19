@@ -185,19 +185,26 @@ mod tests {
     ::protobuf::__internal::runtime::MiniTableInitPtr(::protobuf::__internal::runtime::MiniTablePtr::dangling());
 "#;
 
+    fn label(host: &str, number: u32) -> FieldDescriptor {
+        let mut field = FieldDescriptor::new(
+            format!("label_{number}"),
+            number,
+            FieldType::String,
+            Cardinality::Optional,
+            Presence::Explicit,
+        );
+        field.extendee = Some(host.to_string());
+        field.extension_name = Some(format!("{host}.{}", field.name));
+        field
+    }
+
     fn schema(hosts: &[&str]) -> DescriptorPool {
         let mut pool = DescriptorPool::new();
         for host in hosts {
-            let mut field = FieldDescriptor::new(
-                "label",
-                103,
-                FieldType::String,
-                Cardinality::Optional,
-                Presence::Explicit,
-            );
-            field.extendee = Some(host.to_string());
-            field.extension_name = Some(format!("{host}.label"));
-            let mut message = MessageDescriptor::builder(*host).field(field).build();
+            let mut message = MessageDescriptor::builder(*host)
+                .field(label(host, 103))
+                .build();
+            message.extension_ranges.push((103, 104));
             message.file_name = "api/source.proto".into();
             pool.register_message(message);
         }
@@ -208,6 +215,64 @@ mod tests {
         let root = std::env::temp_dir().join(format!("pbrs-{name}-{}", std::process::id()));
         fs::create_dir(&root)?;
         Ok(root)
+    }
+
+    #[test]
+    fn verified_extensions_require_legal_numbers_inside_host_ranges() -> io::Result<()> {
+        let root = scratch("extension-ranges")?;
+        let file = root.join("host.u.pb.rs");
+        fs::write(&file, [HEADER, INIT, DECL].concat())?;
+        let host = "p.Outer.Foo";
+        let mut unchecked = label(host, 130);
+        unchecked.utf8_validate = false;
+        let mut bytes = label(host, 131);
+        bytes.field_type = FieldType::Bytes;
+        let mut valid = MessageDescriptor::builder(host)
+            .field(label(host, 100))
+            .field(label(host, 109))
+            .field(label(host, 120))
+            .field(unchecked)
+            .field(bytes)
+            .build();
+        valid.extension_ranges = vec![(100, 110), (120, 130)];
+        let mut pool = DescriptorPool::new();
+        pool.register_message(valid.clone());
+        prepare_rust_out_with_extensions(&root, &pool)?;
+        let before = fs::read_to_string(&file)?;
+        assert!(before.contains("build_mini_table_with_extensions(&[100, 109, 120]"));
+
+        // Start with a valid prepared file. No failing replacement may
+        // remove the original checks or publish a partial tag list.
+        let all = [(0, u32::MAX)];
+        let mut accepted = Vec::new();
+        for (number, ranges) in [
+            (103, &[][..]),
+            (110, &valid.extension_ranges),
+            (115, &valid.extension_ranges),
+            (130, &valid.extension_ranges),
+            (0, &all),
+            (19_000, &all),
+            (19_999, &all),
+            (1 << 29, &all),
+        ] {
+            let mut message = MessageDescriptor::builder(host)
+                .field(label(host, number))
+                .build();
+            message.extension_ranges = ranges.to_vec();
+            pool.register_message(message);
+            match prepare_rust_out_with_extensions(&root, &pool) {
+                Ok(()) => accepted.push(number),
+                Err(error) => assert_eq!(error.kind(), io::ErrorKind::InvalidData),
+            }
+        }
+        let after = fs::read_to_string(file)?;
+        fs::remove_dir_all(root)?;
+        assert!(
+            accepted.is_empty(),
+            "accepted invalid extension tags {accepted:?}"
+        );
+        assert_eq!(after, before);
+        Ok(())
     }
 
     #[test]
