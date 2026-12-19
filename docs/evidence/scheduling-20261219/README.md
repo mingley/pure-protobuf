@@ -67,3 +67,110 @@ cargo test --locked -p pbrs-grpc --test server_stream_reset --test resource_boun
   --test streaming_final_status --test client_upload_flow -- --test-threads=1
 cargo clippy --locked -p pbrs -p pbrs-grpc --all-features --lib --tests -- -D warnings
 ```
+
+## Why vary the connection count?
+
+[R2P2 section 2](https://www.usenix.org/conference/atc19/presentation/kogias-r2p2)
+describes the scheduling constraints imposed by multiplexing RPCs on
+connections. [Rakaia section 3.3](https://www.usenix.org/conference/osdi26/presentation/yang-rui)
+schedules complete requests on local worker queues, including direct handoff
+to idle workers. The experiment below asks a narrower question. With two
+workers at each endpoint and the same total number of requests outstanding,
+what does adding connections change?
+
+The [native picker](../../../pbrs-grpc/src/client/pool.rs) selects a least
+loaded slot below its stream limit, rotating ties. The
+[Tonic driver](../../../rpc-bench/src/main.rs) uses one connected channel
+for one slot and distinct keys with `balance_channel` for four slots.
+[Tonic 0.14.6](https://docs.rs/crate/tonic/0.14.6/source/src/transport/channel/service/connection.rs)
+reports zero load for a ready connection. Pool selection and its CPU cost
+are part of each comparison. Separate [traces](connections.csv) confirm one
+or four connect calls and successful accepts for all eight configurations.
+They do not measure the distribution of RPCs between sockets.
+
+## Sharing sender ownership
+
+The [disabled client patch](sender.patch) shares one connection handle
+across sender clones. Each clone keeps its own pending request. It costs
+an extra allocation per connection and removes the stream mutex from
+sender clone and nonfinal drop. The ownership check failed before the
+change. The candidate passed 267 focused tests and strict Clippy.
+
+[Sampled CPU stacks](profiles/) put the connection mutex slow path in
+48 of 1,014 unary samples before and 35 of 797 with sharing. Eight uploads
+went from 32/955 to 42/1,084, and the 128-message pipeline from 2/495 to
+2/566. These are small samples of running time. They cannot measure sleep
+time or attribute a throughput delta to the lock. Use `python3 locks.py`
+in this directory to check the counts.
+
+The profiler runs used gperftools `libprofiler.so` through `LD_PRELOAD`
+on the native client alone, `CPUPROFILE_FREQUENCY=500` and
+`TCMALLOC_STACKTRACE_METHOD=libgcc`. They used a fixed native server, one
+connection and 64 warmups followed by 196,608 unary calls, 131,072 uploads
+or 8,192 pipelined calls. The archived stacks come from `pprof --collapsed`.
+All timing runs omit the profiler.
+
+## Replaying the transport comparisons
+
+Run from the checkout containing these drivers. Use Linux, Python 3.11+
+and Rust 1.100. See [the build recipe](../../benchmarks/running.md#grpc)
+for `build_rpc` and the initial `run` directory. Use a new Cargo target
+directory per build. A shared target once reused a sibling worktree's old
+library when its source files had earlier timestamps. All endpoint builds
+here logged a fresh compile, and the timing scripts used frozen binaries.
+
+```bash
+d=docs/evidence/scheduling-20261219
+build_rpc 41c2c2a19764dc5e10869b199115161df9f9e970 pool-rpc
+build_rpc 81f6bf09dc4cdba57555f91159168395e1c0cc71 stock
+build_rpc 7d65afde2f2a774a9d754d0404891ae4949841eb credit
+git worktree add --detach "$run/shared-src" 81f6bf09
+git -C "$run/shared-src" apply "$PWD/$d/sender.patch"
+cargo build --release --locked --manifest-path "$run/shared-src/rpc-bench/Cargo.toml" \
+  --target-dir "$run/shared-target"
+cp "$run/shared-target/release/rpc-bench" "$run/shared"
+sha256sum "$run"/{stock,credit,pool-rpc,shared}
+
+for codec in prost pbrs; do
+  python3 -B bench/rpc.py "$run/credit" "$run/credit-$codec" --before "$run/stock" \
+    --native-codec "$codec" --blocks 6 --cpus 1,2 3,4 --warmup-rpcs 8
+  python3 -B bench/tables.py rpc "$run/credit-$codec/samples.csv" --blocks 6 --check-runs
+  python3 -B "$d/rates.py" "$run/credit-$codec/samples.csv"
+done
+python3 -B docs/evidence/kernel-rpc-20261219/factorial.py "$run/stock" "$run/credit" "$run/long"
+python3 -B docs/evidence/upload-20261219/report.py "$run/long/samples.csv"
+python3 -B "$d/pool.py" "$run/pool-rpc" "$run/trace" --strace "$(command -v strace)"
+python3 -B "$d/pool.py" "$run/pool-rpc" "$run/pool"
+for n in 1 4; do
+  cp "$run/pool/$n/samples.csv" "$run/pool-$n.csv"
+  python3 -B bench/tables.py rpc "$run/pool/$n/samples.csv" --current-only --check-runs --blocks 8
+done
+python3 -B "$d/report.py" "$run" --runs "$run/pool"
+python3 -B "$d/sender.py" "$run/stock" "$run/shared" "$run/clients"
+cp "$run/clients/samples.csv" "$run/sender.csv"
+python3 -B "$d/report.py" "$run" --sender --runs "$run/clients"
+```
+
+The one- and four-connection runs rotate all eight combinations of
+client, server and connection count through every position once. Within
+each workload every ordered pair of different combinations occurs once
+as neighbors. The independent sender runs rotate the four client/server
+combinations through each position once per CPU placement. Separate
+processes use disjoint CPU sets 1–2 and 3–4. All runs have two Tokio
+workers per endpoint, eight requests in flight, 1 KiB payloads,
+plaintext and no compression. These comparisons warm up 64 calls.
+The main six-block tables warm up eight. Neither uses profiling,
+copy counters or tracing for timing.
+
+All rate ratios and cost changes are medians of within-block comparisons.
+Rates are RPC/s. Client CPU in the [pool and sender report](report.py)
+uses child user plus system time, including retired threads. Switches count
+voluntary client context switches. Server CPU uses process counter deltas
+while the client runs and has coarser resolution. Endpoint CPU includes
+warmup. Lower CPU, switch and latency deltas are favorable. Call latency
+p99 is suppressed below 10,000 completions.
+
+The [TailBench methodology, section IV](https://people.csail.mit.edu/sanchez/papers/2016.tailbench.iiswc.pdf)
+separates arrival generation from waiting for responses. Closed-loop
+comparisons here do wait for available concurrency. They cannot establish
+scheduled latency or overload behavior.

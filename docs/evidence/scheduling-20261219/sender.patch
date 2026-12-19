@@ -1,0 +1,176 @@
+diff --git a/pbrs-grpc/src/h2_backend/admission_tests.rs b/pbrs-grpc/src/h2_backend/admission_tests.rs
+index 92bd3531..435b1336 100644
+--- a/pbrs-grpc/src/h2_backend/admission_tests.rs
++++ b/pbrs-grpc/src/h2_backend/admission_tests.rs
+@@ -140,6 +140,47 @@ impl Drop for DropGuard {
+     }
+ }
+
++#[tokio::test(start_paused = true)]
++async fn sender_clone_has_independent_readiness_but_shares_pending_open_credit() {
++    let (mut first, driver, mut peer) = connection(Some(0)).await;
++    let (response, stream) = first.send_request(request(), true).unwrap();
++    let mut cx = Context::from_waker(Waker::noop());
++    assert!(first.poll_ready(&mut cx).is_pending());
++    let mut sibling = tokio::time::timeout(Duration::from_secs(1), first.clone().ready())
++        .await
++        .expect("clone must not inherit the legacy pending handle")
++        .unwrap();
++    let mut waiting = Box::pin(sibling.send_request_when_ready(request(), true));
++    assert!(waiting.as_mut().poll(&mut cx).is_pending());
++    drop(waiting);
++    drop(first);
++    settings(&mut peer, 1).await;
++    assert_eq!(headers(&mut peer).await, 1);
++    reset(&mut peer, 1).await;
++    let error = tokio::time::timeout(Duration::from_secs(1), response)
++        .await
++        .unwrap()
++        .unwrap_err();
++    assert_eq!(error.reason(), Some(h2::Reason::CANCEL));
++    drop(stream);
++    let next = sibling
++        .send_request_when_ready(request(), true)
++        .await
++        .unwrap();
++    assert_eq!(headers(&mut peer).await, 3);
++    drop(sibling);
++    quiet(&mut peer).await;
++    assert!(
++        !driver.is_finished(),
++        "live stream still owns the connection"
++    );
++    drop(next);
++    tokio::time::timeout(Duration::from_secs(1), driver)
++        .await
++        .expect("last stream must release the driver")
++        .unwrap();
++}
++
+ #[tokio::test(start_paused = true)]
+ async fn expired_pending_request_is_untouched_and_never_allocates_stream() {
+     let (mut send, driver, mut peer) = connection(Some(1)).await;
+diff --git a/pbrs-grpc/src/h2_backend/client.rs b/pbrs-grpc/src/h2_backend/client.rs
+index abbde1c7..450d7a6e 100644
+--- a/pbrs-grpc/src/h2_backend/client.rs
++++ b/pbrs-grpc/src/h2_backend/client.rs
+@@ -147,6 +147,7 @@ use http::{HeaderMap, Method, Request, Response, Version, uri};
+ use std::fmt;
+ use std::future::Future;
+ use std::pin::Pin;
++use std::sync::Arc;
+ use std::task::{Context, Poll};
+ use std::time::Duration;
+ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+@@ -173,7 +174,10 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+ /// [`Clone`]: https://doc.rust-lang.org/std/clone/trait.Clone.html
+ /// [`Error`]: ../struct.Error.html
+ pub struct SendRequest<B: Buf> {
+-    inner: proto::Streams<B, Peer>,
++    // The driver needs to know whether any sender remains. Share one owner
++    // so cloning a pool handle and releasing it after admission avoid two
++    // engine lock acquisitions. Each handle still tracks its own legacy readiness.
++    inner: Arc<proto::Streams<B, Peer>>,
+     pending: Option<proto::OpaqueStreamRef>,
+ }
+
+@@ -626,6 +630,37 @@ where
+     }
+ }
+
++#[tokio::test(start_paused = true)]
++async fn sender_clones_share_one_owner_and_only_the_last_drop_closes_idle_io() {
++    // A sendable buffer need not be Sync. It is protected by the send lock.
++    fn check_traits<B: Buf + Send>() {
++        fn check<T: Send + Sync + Unpin>() {}
++        check::<SendRequest<B>>();
++        check::<ReadySendRequest<B>>();
++        check::<SendRequestWhenReady<'_, B>>();
++    }
++    check_traits::<Bytes>();
++
++    let (io, _peer) = tokio::io::duplex(4096);
++    let (first, connection) = Builder::new().handshake::<_, Bytes>(io).await.unwrap();
++    let second = first.clone();
++    assert!(Arc::ptr_eq(&first.inner, &second.inner));
++
++    let mut driver = tokio::spawn(connection);
++    drop(first);
++    assert!(
++        tokio::time::timeout(Duration::from_secs(1), &mut driver)
++            .await
++            .is_err()
++    );
++    drop(second);
++    tokio::time::timeout(Duration::from_secs(1), driver)
++        .await
++        .expect("last sender must wake the idle driver")
++        .unwrap()
++        .unwrap();
++}
++
+ #[cfg(any())]
+ impl<B> SendRequest<B>
+ where
+@@ -666,7 +701,7 @@ pub struct SendRequestWhenReady<'a, B: Buf> {
+     sender: &'a mut SendRequest<B>,
+     request: PendingRequest<'a>,
+     end_of_stream: bool,
+-    waiter: Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
++    waiter: Option<Arc<atomic_waker::AtomicWaker>>,
+ }
+
+ impl<B: Buf> SendRequestWhenReady<'_, B> {
+@@ -1484,7 +1519,7 @@ where
+             },
+         );
+         let send_request = SendRequest {
+-            inner: inner.streams().clone(),
++            inner: Arc::new(inner.streams().clone()),
+             pending: None,
+         };
+
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+index 63bda48a..adf885eb 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+@@ -260,7 +260,7 @@ fn setup(
+     Codec<Io, Prioritized<Body>>,
+     Arc<Output>,
+ ) {
+-    let mut streams = Streams::<Body, client::Peer>::new(engine_config(window));
++    let streams = Streams::<Body, client::Peer>::new(engine_config(window));
+     let (send, pending) = streams
+         .send_request(
+             Request::builder()
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index 5b63d801..d9e46bf7 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -507,7 +507,7 @@ where
+     }
+
+     pub fn send_request(
+-        &mut self,
++        &self,
+         mut request: Request<()>,
+         end_of_stream: bool,
+         pending: Option<&OpaqueStreamRef>,
+@@ -621,7 +621,7 @@ where
+     /// Check peer capacity and enqueue the original request under one lock.
+     #[inline(always)]
+     pub fn poll_send_request(
+-        &mut self,
++        &self,
+         request: &mut client::PendingRequest<'_>,
+         end_of_stream: bool,
+         cx: &Context<'_>,
+@@ -1642,7 +1642,7 @@ where
+     B: Buf,
+ {
+     pub fn poll_pending_open(
+-        &mut self,
++        &self,
+         cx: &Context,
+         pending: Option<&OpaqueStreamRef>,
+     ) -> Poll<Result<(), crate::h2_backend::Error>> {
