@@ -1193,6 +1193,48 @@
  ],
  "tasks": [
   {
+   "id": "UK-07am",
+   "title": "Keep a local cursor while decoding two interleaved fields",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/decode/strings.rs",
+    "src/runtime/decode/strings/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Keep a local cursor while decoding two interleaved fields.",
+   "accept": [
+    "Preserve valid prefixes and exact error positions for both field orders. Compare alternate and mixed lengths including parse, scan, first edit and allocation controls."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ak"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / scans",
+   "evidence": []
+  },
+  {
    "id": "SB-27v",
    "title": "Check asynchronous high-resolution timers against the current offer schedule",
    "lane": "SB",
