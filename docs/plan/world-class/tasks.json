@@ -1193,6 +1193,46 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ai",
+   "title": "Allow synchronous admission waiter reentry on connection transitions",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/streams.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/counts.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Allow synchronous admission waiter reentry on connection transitions.",
+   "accept": [
+    "Park callers under a zero stream limit. Verify replacement and cancelled waiters, settings, EOF, connection failure and both directions of GOAWAY. All observed admission callbacks must be outside both locks and surviving requests must retain their result."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10ah"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "SV-09u",
    "title": "Measure whether an admitted fragment can still be joined when the remainder fits",
    "lane": "SV",
