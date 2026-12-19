@@ -60,17 +60,22 @@ fn fixed(n: u32, b: &[u8]) -> Vec<u8> {
 }
 #[test]
 fn official_corpus() {
-    for size in ["tiny", "typical"] {
-        let ge = |name: &str| {
-            std::fs::read(format!(
-                "../corpora/payloads/google-messages/{name}/{size}.bin"
-            ))
+    macro_rules! check {
+        ($ty:ty, $file:literal) => {
+            compare::<$ty>(include_bytes!(concat!(
+                "../../../corpora/payloads/google-messages/",
+                $file,
+                ".bin"
+            )))
             .unwrap()
         };
-        compare::<Old>(&ge("gm1_proto2")).unwrap();
-        compare::<New>(&ge("gm1_proto3")).unwrap();
-        compare::<Grouped>(&ge("gm2")).unwrap();
     }
+    check!(Old, "gm1_proto2/tiny");
+    check!(Old, "gm1_proto2/typical");
+    check!(New, "gm1_proto3/tiny");
+    check!(New, "gm1_proto3/typical");
+    check!(Grouped, "gm2/tiny");
+    check!(Grouped, "gm2/typical");
 }
 
 #[test]
