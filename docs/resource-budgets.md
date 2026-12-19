@@ -128,6 +128,11 @@ Changing the send buffer preserves any attached tracker and creates no byte
 limit. Set one explicitly if upgrading from a version that inferred it. Allow
 enough charged bytes for whole frames and batches.
 
+The transport caps the per-stream queue at 2,147,483,647 bytes. A write
+that fits the queue can wait for enough local space to keep the message
+together. Larger writes use chunks. The peer's window and frame limits
+can still split an accepted write into multiple DATA frames.
+
 Native send permits can return as soon as HTTP/2 queues data. Native receive
 buffers are uncharged. `allocated()` and `is_quiescent()` report charged bytes.
 Check `active_byte_permit_tokens()` separately for live permits, including

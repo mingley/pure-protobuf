@@ -49,6 +49,11 @@ Google's v35.1 runner covered schemas through Edition 2023 on
 on December 19, 2026. Each row links to the runner summary. The binary-only
 profiles skip JSON and text, so both fail the full-suite requirement.
 
+After the packed and interleaved decoding changes, all 6,540 cases passed
+again in each of three runs on [`22be6a325`](https://github.com/mingley/pure-protobuf/commit/22be6a32584520f47b14cba30254718eb1b01608)
+with [native pbrs](evidence/recovered-comparison-20261219/combined-native.json)
+and the [formats adapter](evidence/recovered-comparison-20261219/combined-formats.json).
+
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
 | [Native pbrs](evidence/recovered-comparison-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
