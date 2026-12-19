@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-changed=../proto/person.proto");
+    println!("cargo:rerun-if-changed=../../../proto/person.proto");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let proto_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../proto");
+    let proto_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../../proto");
     let proto = proto_dir.join("person.proto");
     let status = Command::new("protoc")
         .arg(format!("--rust_out={}", out.display()))

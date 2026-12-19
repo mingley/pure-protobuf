@@ -1,4 +1,4 @@
-Source: closed [#32](https://github.com/mingley/pure-protobuf/pull/32). Harness: `parse-leftover/parse-hello-gap/`.
+Source: closed [#32](https://github.com/mingley/pure-protobuf/pull/32). Harness: [`parse-hello-gap`](../../bench/probes/src/bin/parse-hello-gap.rs).
 
 # Inventory: hello Parse gap (~23 ns vs prost)
 
@@ -33,7 +33,7 @@ Reproduce (not a workspace member; `cargo test --workspace` does not
 build it):
 
 ```
-cd parse-leftover/parse-hello-gap && cargo run --release
+cd bench/probes && cargo run --locked --release --bin parse-hello-gap
 ```
 
 Needs rustc ≥ 1.88 and `protoc` (`protobuf-tonic` `build.rs` +

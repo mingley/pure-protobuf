@@ -9,7 +9,6 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 buffa = { version = "0.9.1", default-features = true }
-buffa-types = { version = "0.9.1", default-features = true }
 
 [build-dependencies]
 buffa-build = "0.9.1"

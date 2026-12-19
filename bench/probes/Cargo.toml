@@ -1,11 +1,11 @@
 [package]
-name = "parse-hello-delta"
+name = "parse-probes"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 publish = false
 license = "MIT OR Apache-2.0"
-description = "Throwaway leftover hello Parse Δ timing vs prost after the inline Arc skip. Not a workspace member. MEASURE ONLY."
+description = "Small-message parsing and allocation experiments"
 
 [workspace]
 
@@ -16,10 +16,6 @@ protobuf-tonic = { path = "../../protobuf-tonic" }
 
 [build-dependencies]
 prost-build = "0.14"
-
-[[bin]]
-name = "parse-hello-delta"
-path = "src/main.rs"
 
 [profile.release]
 lto = "thin"

@@ -21,9 +21,9 @@ pbrs-grpc = { path = "../../pbrs-grpc", features = ["copy-counts", "prost", "ton
 pbrs-adoption-corpus = { path = "adoption" }
 prost = "0.14"
 prost013 = { package = "prost", version = "0.13" }
-prost_tat = { path = "../../prost_tat" }
+prost_tat = { path = "../peers/prost_tat" }
 protobuf = "=4.35.1-release"
-v4_tat = { path = "../../v4_tat" }
+v4_tat = { path = "../peers/v4_tat" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router"] }

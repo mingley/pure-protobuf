@@ -1,4 +1,4 @@
-Source: closed [#41](https://github.com/mingley/pure-protobuf/pull/41). Harness: `parse-leftover/parse-4kib-delta/`.
+Source: closed [#41](https://github.com/mingley/pure-protobuf/pull/41). Harness: [`parse-4kib-delta`](../../bench/probes/src/bin/parse-4kib-delta.rs).
 
 # Inventory: leftover 4 KiB Parse Δ vs prost (after #34)
 
@@ -164,7 +164,7 @@ pbrs: `name: LazyStr` + `unknown: UnknownFields` +
 
 Linux x86_64, rustc 1.88.0, Instant median, 40000 × 15, release thin-LTO.
 Same style as tonic-bench / #32 / #36. Two consecutive
-`cd parse-leftover/parse-4kib-delta && cargo run --release` runs.
+`cd bench/probes && cargo run --locked --release --bin parse-4kib-delta` runs.
 
 **Run 1 (verbatim)**
 
@@ -206,7 +206,7 @@ Reproduce (not a workspace member; `cargo test --workspace` does not
 build it):
 
 ```
-cd parse-leftover/parse-4kib-delta && cargo run --release
+cd bench/probes && cargo run --locked --release --bin parse-4kib-delta
 ```
 
 Needs rustc ≥ 1.88 and `protoc`.

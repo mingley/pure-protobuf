@@ -6,6 +6,7 @@ publish = false
 license = "MIT OR Apache-2.0"
 
 [workspace]
+exclude = ["peers", "probes"]
 
 [dependencies]
 # SB-08 peer pins. Every peer is an exact (=) pin; the harness records each
@@ -19,7 +20,7 @@ pbrs = { path = ".." }
 prost = { version = "=0.13.5", features = ["derive"] }
 prost14 = { package = "prost", version = "=0.14.4", features = ["derive"] }
 prost-types14 = { package = "prost-types", version = "=0.14.4" }
-prost_tat = { path = "../prost_tat" }
+prost_tat = { path = "peers/prost_tat" }
 # Google's runtime, refreshed: the package rename (protobuf -> google-protobuf
 # at 0.36) keeps the `protobuf` lib path, so the dependency is renamed back to
 # `protobuf` and the 0.36 gencode's `::protobuf::` paths resolve unmodified.

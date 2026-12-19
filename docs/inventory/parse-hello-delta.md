@@ -1,4 +1,4 @@
-Source: closed [#36](https://github.com/mingley/pure-protobuf/pull/36). Harness: `parse-leftover/parse-hello-delta/`.
+Source: closed [#36](https://github.com/mingley/pure-protobuf/pull/36). Harness: [`parse-hello-delta`](../../bench/probes/src/bin/parse-hello-delta.rs).
 
 # Inventory: leftover hello Parse Δ (merge_inner / CachedSize / Default)
 
@@ -118,7 +118,7 @@ Hello bytes (`HelloRequest { name: "ada" }`): `0a 03 61 64 61`
 
 Linux x86_64, rustc 1.88.0, Instant median, 40000 × 15, release thin-LTO.
 Same style as tonic-bench / #32. Two consecutive
-`cd parse-leftover/parse-hello-delta && cargo run --release` runs.
+`cd bench/probes && cargo run --locked --release --bin parse-hello-delta` runs.
 
 **Run 1 (verbatim)**
 
@@ -157,7 +157,7 @@ Reproduce (not a workspace member; `cargo test --workspace` does not
 build it):
 
 ```
-cd parse-leftover/parse-hello-delta && cargo run --release
+cd bench/probes && cargo run --locked --release --bin parse-hello-delta
 ```
 
 Needs rustc ≥ 1.88 and `protoc`.
