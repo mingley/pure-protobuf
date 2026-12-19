@@ -457,6 +457,7 @@ different call counts. Keep them separate.
 | Comparison | `stock` | `credit` |
 | --- | --- | --- |
 | [Admission and upload checks](admission/cases.md) | 7d65afde | d8cc6f77 |
+| [Stream notifications](stream-wakes/cases.md) | d8cc6f77 | f48a6104 |
 
 At d8cc6f77, paired median RPC/s exceeded Tonic on eight of nine
 workloads with Prost and all nine with pbrs. With pbrs, ping-pong reached
@@ -466,10 +467,18 @@ and 0.924× for the client with a Tonic server. Pipelined pbrs calls lost
 blocks (−16.3% median), then gained 9.5% in the longer run with
 only five wins in eight blocks. The longer run lost 8.0% on 128 uploads.
 
+At f48a6104, Prost ping-pong trailed Tonic at 0.988×. Generated pbrs
+ping-pong reached 1.132× as a pair but trailed with either endpoint fixed
+on Tonic (0.981× server, 0.973× client). In the longer runs, the native
+Prost pair gained 11.2% on ping-pong. Throughput fell 10.9% on 128 uploads
+and client CPU rose 19.1%. The six shorter blocks gained 4.1% on that
+same upload shape. These comparisons do not isolate a reliable gain.
+
 | Input | Frozen release binary SHA-256 |
 | --- | --- |
 | 7d65afde | `ed5e7e75ccfd5c8e9b0007b4ac9f4bf97bac7f5a692935ee5b058b8d353ae1d5` |
 | d8cc6f77 | `ff15c4ad617c2c854dbc5c36b907357c50bdfdc0fe4995f0600ef390eac0a0be` |
+| f48a6104 | `6a7896bcbe43e4413a4ff4849cdc765ddd4fdfd785db8ec65645265e14c754cf` |
 
 ## Reassembly with a fixed client
 
