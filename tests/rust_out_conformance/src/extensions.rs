@@ -127,6 +127,19 @@ fn register_imported_extensions(policies: &mut protobuf::RustOutUtf8Extensions) 
     };
     // The root imports the host. Do not pass a separate descriptor set.
     let pool = protobuf::DescriptorPool::from_rust_out(&[&ROOT, &ROOT]).unwrap();
+    // Simulate verified declarations built against an older, wider range.
+    // The first tag fits, the second is exactly at the new exclusive end.
+    let mut stale = pool.clone();
+    let mut host = (*pool.get_message("policy_test.Host").unwrap()).clone();
+    host.extension_ranges = vec![(101, 103)];
+    host.fields.get_mut(&101).unwrap().utf8_validate = true;
+    let imported = host.fields.get_mut(&103).unwrap();
+    imported.field_type = protobuf::FieldType::String;
+    imported.utf8_validate = true;
+    stale.register_message(host);
+    assert!(policies.register_from_pool::<Host>(&stale).is_err());
+    // After installation nested_extension_policy checks that both 101 and
+    // 103 still carry opaque bytes on Host, and verifies both on Child.
     assert_eq!(policies.register_from_pool::<Host>(&pool), Ok(0));
     assert_eq!(policies.register_from_pool::<Child>(&pool), Ok(2));
     assert_eq!(policies.register_from_pool::<Child>(&pool), Ok(2));

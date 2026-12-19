@@ -72,12 +72,13 @@ mod utf8 {
             let host = pool
                 .get_message(M::PROTO_FULL_NAME)
                 .ok_or("missing extension host")?;
-            let mut count = 0;
-            for tag in host.verified_string_extensions() {
+            let tags = host
+                .verified_string_extensions()
+                .map_err(|_| "invalid extension field number")?;
+            for &tag in &tags {
                 self.register::<M>(tag)?;
-                count += 1;
             }
-            Ok(count)
+            Ok(tags.len())
         }
 
         /// Mark an extension of `M` as a verified string. Use the declaring

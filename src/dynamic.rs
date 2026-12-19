@@ -282,15 +282,30 @@ impl MessageDescriptor {
     // The resolved field includes features inherited from the extension
     // declaration's scope, which can be in a different file from its host.
     #[cfg(any(feature = "codegen", feature = "rust-out-extensions"))]
-    pub(crate) fn verified_string_extensions(&self) -> impl Iterator<Item = u32> + '_ {
-        self.fields
-            .values()
-            .filter(|field| {
-                field.extension_name.is_some()
-                    && field.field_type == FieldType::String
-                    && field.utf8_validate
-            })
-            .map(|field| field.number)
+    pub(crate) fn verified_string_extensions(&self) -> Result<Vec<u32>, u32> {
+        // Check the whole host before publishing any policy. A declaration
+        // from another file may have been compiled against a wider range.
+        let mut tags = Vec::new();
+        for field in self.fields.values() {
+            if field.extension_name.is_none()
+                || field.field_type != FieldType::String
+                || !field.utf8_validate
+            {
+                continue;
+            }
+            let number = field.number;
+            if !(1..=wire::MAX_FIELD_NUMBER).contains(&number)
+                || (19_000..=19_999).contains(&number)
+                || !self
+                    .extension_ranges
+                    .iter()
+                    .any(|&(start, end)| (start..end).contains(&number))
+            {
+                return Err(number);
+            }
+            tags.push(number);
+        }
+        Ok(tags)
     }
 
     pub fn builder(full_name: impl Into<String>) -> MessageDescriptorBuilder {
