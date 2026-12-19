@@ -32,7 +32,7 @@ def cases():
     yield "pairs1024", [v for v in values[:512] for _ in range(2)], [], b""
     yield "sentinel1024", [b"<" + v[1:-1] + b">" for v in values], [], b""
     yield "split1024", [v if i % 8 != 7 else b"" for i, v in enumerate(values)], [], b""
-    varied = [shake_256(v).digest(i % 18) for i, v in enumerate(values)]
+    varied = [shake_256(v).digest((i + 1) % 18) for i, v in enumerate(values)]
     varied[511] = shake_256(b"outlier").digest(128)
     yield "varied1024", varied, [], b""
     yield "interleaved1024", varied, [b"x" * (i % 18) for i in range(1024)], b""
