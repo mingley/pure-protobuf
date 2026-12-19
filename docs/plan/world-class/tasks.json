@@ -1264,9 +1264,12 @@
    "relates": [
     "RX-10ak"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / scans",
-   "evidence": []
+   "evidence": [
+    "All five replacement probes failed at 69f33e52. At 1491766c the old reader, sender, reset, drain, push and driver handles drop outside both locks. Equivalent task registrations remain in place. All 264 HTTP/2 tests, 1,094 library tests and strict Clippy passed. RX-10am covers the separate admission registration.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14af",

@@ -228,6 +228,14 @@ the engine removes registrations during the transition and wakes them
 after releasing both locks. A driver and four stream tasks fit inline.
 Larger groups use a temporary vector. All 1,088 library tests passed.
 
+`Drop` can also poll the connection when a caller replaces a task.
+Five tests at 69f33e52 found the previous owner dropping under lock.
+[1491766c](https://github.com/mingley/pure-protobuf/commit/1491766cb54909068447a1b8f025d5d3632b0e8d)
+keeps equivalent wakers in place. Replacing a reader, sender, push
+waiter, driver or a pair of reset and drain waiters now releases the old
+handles after unlocking. Only the current task gets notified. All 264
+HTTP/2 tests and 1,094 library tests passed.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test client_upload_flow --test deadline_admission \
   --test binlog -- --test-threads=1
