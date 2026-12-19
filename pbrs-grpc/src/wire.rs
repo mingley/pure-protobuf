@@ -146,7 +146,7 @@ mod tests {
         let values = headers.get_all("x-step");
         assert_eq!(values.iter().count(), 128);
         assert_eq!(values.iter().next().expect("first"), "0");
-        assert_eq!(values.iter().last().expect("last"), "127");
+        assert_eq!(values.iter().next_back().expect("last"), "127");
     }
 
     #[test]
