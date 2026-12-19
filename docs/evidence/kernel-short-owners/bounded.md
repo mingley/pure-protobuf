@@ -8,6 +8,7 @@ only in a second exported tree. The measured harness stays on `f263f997`.
 [Every case](bounded/tables.md) · [CPU samples](bounded/timing.csv.gz)
 · [Heap](bounded/heap.csv.gz) · [Checks](bounded/checks.txt)
 · [Versions](bounded/versions.txt) · [Allocator verification](validation.md)
+· [Counting headers](prefilter.md)
 
 ## Results
 

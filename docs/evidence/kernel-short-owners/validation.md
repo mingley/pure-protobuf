@@ -17,7 +17,8 @@ role, request counts, cumulative requested bytes, live requested bytes
 and their high-water marks matched across allocators. Usable sizes
 differed for every role on some inputs. The library hashes and size
 differences corroborate the allocator selection. There was no per-process
-trace of dynamic symbol resolution.
+trace of dynamic symbol resolution. All 3,264 raw rows for the bounded
+and header-counting runs matched byte for byte.
 
 The [Rust meter](heap.rs) counts successful requests on one fresh
 worker thread. It samples the previous size before a resize or free.
@@ -48,7 +49,8 @@ from pathlib import Path
 import sys
 from report import STAGES, memory
 root = Path(sys.argv[1])
-for path in (root, root / "bounded"):
+assert (root / "bounded/heap.csv.gz").read_bytes() == (root / "prefilter/heap.csv.gz").read_bytes()
+for path in (root, root / "bounded", root / "prefilter"):
     heap = memory(path)
     for (kind, case, mode), rows in heap.items():
         for stage in STAGES:
