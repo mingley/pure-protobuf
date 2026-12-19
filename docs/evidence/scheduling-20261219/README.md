@@ -380,6 +380,32 @@ separates arrival generation from waiting for responses. Closed-loop
 comparisons here do wait for available concurrency. They cannot establish
 scheduled latency or overload behavior.
 
+## Native endpoint revisions
+
+Each comparison uses the [same procedure](../../benchmarks/running.md#grpc)
+with the two revision variables below. Each comparison covers 486
+measurements with Prost and another 486 with generated pbrs on the native
+endpoints. The 192 longer measurements switch each native endpoint
+independently. The first six blocks and the eight longer ones use
+different call counts. Keep them separate.
+
+| Comparison | `stock` | `credit` |
+| --- | --- | --- |
+| [Admission and upload checks](admission/cases.md) | 7d65afde | d8cc6f77 |
+
+At d8cc6f77, paired median RPC/s exceeded Tonic on eight of nine
+workloads with Prost and all nine with pbrs. With pbrs, ping-pong reached
+1.126× for the pair, but only 0.977× for the server with a Tonic client
+and 0.924× for the client with a Tonic server. Pipelined pbrs calls lost
+24.2% against 7d65afde. Eight uploads with Prost lost all six
+blocks (−16.3% median), then gained 9.5% in the longer run with
+only five wins in eight blocks. The longer run lost 8.0% on 128 uploads.
+
+| Input | Frozen release binary SHA-256 |
+| --- | --- |
+| 7d65afde | `ed5e7e75ccfd5c8e9b0007b4ac9f4bf97bac7f5a692935ee5b058b8d353ae1d5` |
+| d8cc6f77 | `ff15c4ad617c2c854dbc5c36b907357c50bdfdc0fe4995f0600ef390eac0a0be` |
+
 ## Reassembly with a fixed client
 
 The [queue probe](rejoin/) measured whether the first part of a split
