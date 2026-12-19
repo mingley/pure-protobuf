@@ -603,6 +603,11 @@ where
         }
 
         let stream_id = me.actions.send.open()?;
+        if stream_id == StreamId::MAX {
+            // This API consumes the ID even if header conversion fails.
+            // Blocked requests can now report overflow without waiting for capacity.
+            me.counts.mark_send_capacity_change();
+        }
         let head = *request.method() == Method::HEAD;
         let send_window = me.actions.send.init_window_sz();
         let recv_window = me.actions.recv.init_window_sz();
