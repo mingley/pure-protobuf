@@ -1,0 +1,100 @@
+diff --git a/bench/kernel/tests/verified/differential.rs b/bench/kernel/tests/verified/differential.rs
+index b540fa28..384337fe 100644
+--- a/bench/kernel/tests/verified/differential.rs
++++ b/bench/kernel/tests/verified/differential.rs
+@@ -136,6 +136,27 @@ fn a_single_string_keeps_presence_and_independent_owners_after_materialization()
+     }
+ }
+
++#[test]
++fn a_verified_single_value_can_initialize_a_slot_beyond_inline_storage() {
++    // Field 9 has a one-byte tag but uses slot 7 in this generated type.
++    for n in 1..=26 {
++        let value = vec![b'z'; n];
++        let wire = len(9, &value);
++        let mut message = New::parse(&wire).unwrap();
++        assert!(pending(&message));
++        let original = message.clone();
++        let _ = message.get_ptr(Private);
++        assert_eq!(message.field9().as_bytes(), value);
++        assert!(message.field1().as_bytes().is_empty());
++        exact(&message, &wire);
++        message.set_field9("");
++        exact(&message, &[]);
++        drop(message);
++        assert_eq!(original.field9().as_bytes(), value);
++        exact(&original, &wire);
++    }
++}
++
+ #[test]
+ fn editing_a_verified_tree_preserves_sparse_slots_and_merge_semantics() {
+     let child = [
+diff --git a/src/runtime/layout/owned.rs b/src/runtime/layout/owned.rs
+index cad39c6c..e067d668 100644
+--- a/src/runtime/layout/owned.rs
++++ b/src/runtime/layout/owned.rs
+@@ -6,8 +6,8 @@
+ //! Once published, the arena is authoritative for subsequent operations.
+
+ use super::{
+-    Arena, ArrayItems, AssociatedMiniTable, FieldKind, MessagePtr, MiniTablePtr, MsgData,
+-    RawMessage, StringView,
++    Arena, ArrayItems, AssociatedMiniTable, FieldKind, INLINE_BYTES, InlineBytes, MessagePtr,
++    MiniTablePtr, MsgData, RawMessage, StringView,
+ };
+ use crate::runtime::{
+     FieldType,
+@@ -264,6 +264,15 @@ impl State {
+
+     fn build_root(&self) -> (MessagePtr<()>, Arena) {
+         let (ptr, arena) = Self::empty_root(self.table);
++        // Verification excludes oneofs and implicit defaults. An existing
++        // slot in this fresh root has no previous owner to release.
++        let install = |field: u16, value: FieldKind| {
++            if let Some(slot) = ptr.data_mut().slots.get_mut(usize::from(field)) {
++                *slot = value;
++            } else {
++                ptr.set_slot(u32::from(field), value);
++            }
++        };
+         match &self.wire {
+             None => {}
+             Some(Frame::Inline {
+@@ -275,8 +284,17 @@ impl State {
+                 // Verification already located the only string or byte
+                 // field. The inline frame will move on the first edit.
+                 let payload = &buf[usize::from(*start)..usize::from(*len)];
+-                let index = u32::from(*field);
+-                ptr.set_slot(index, ptr.store_string(index, payload.into()));
++                // The rest of this inline frame is zero-filled. A fixed
++                // copy includes only this payload and its unused tail.
++                let window = buf[usize::from(*start)..].first_chunk::<INLINE_BYTES>();
++                let value = match (payload.len(), window) {
++                    (1..=INLINE_BYTES, Some(bytes)) => FieldKind::Inline(InlineBytes {
++                        len: payload.len() as u8,
++                        bytes: *bytes,
++                    }),
++                    _ => ptr.store_string(u32::from(*field), payload.into()),
++                };
++                install(*field, value);
+             }
+             Some(Frame::Shared { field, start, buf }) if *field != u16::MAX => {
+                 // A single shared field has a short tag. Retain its LEN
+@@ -288,14 +306,14 @@ impl State {
+                     .strs
+                     .window(buf, &buf[1..], payload.len())
+                     .unwrap_or_else(|| ptr.store_string(index, payload.into()));
+-                ptr.set_slot(index, value);
++                install(*field, value);
+             }
+             Some(Frame::Repeated { field, run, .. }) => {
+                 // Reuse checked offsets and immutable backing. This
+                 // arena owns a separate overlay on the first edit.
+                 let storage = ArrayItems::parsed(run.clone());
+                 let array = arena.alloc_array_storage(storage);
+-                ptr.set_slot(u32::from(*field), FieldKind::Repeated(array));
++                install(*field, FieldKind::Repeated(array));
+             }
+             Some(frame) => {
+                 // The whole frame was checked for required fields.

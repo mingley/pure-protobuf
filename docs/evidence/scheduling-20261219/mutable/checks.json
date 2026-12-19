@@ -1,0 +1,58 @@
+{
+  "base": "81f6bf09dc4cdba57555f91159168395e1c0cc71",
+  "leak_detection": true,
+  "MIRIFLAGS": "-Zmiri-disable-isolation -Zmiri-strict-provenance",
+  "kernel_miri": "cargo +nightly miri test --locked -p pbrs --no-default-features --lib --",
+  "unwind_tests": [
+    "arena_backed_set_preserves_other_slots",
+    "into_vec_reclaims_the_copy"
+  ],
+  "storage_tests": [
+    "empty_collection_values_do_not_retain_headers",
+    "compact_clone_survives_fusion",
+    "materialized_indices_survive_moves",
+    "arena_backed_repeated_strings_are_reclaimed",
+    "arena_backed_map_values_are_reclaimed"
+  ],
+  "leaks_before": [
+    {
+      "source": "base",
+      "test": "arena_backed_set_preserves_other_slots",
+      "stack": "src/string.rs:420",
+      "leaked_bytes": 3
+    },
+    {
+      "source": "base plus the new test in fix.patch",
+      "test": "into_vec_reclaims_the_copy",
+      "stack": "src/string.rs:420",
+      "leaked_bytes": 37
+    }
+  ],
+  "fix.patch": {
+    "tree_source": "9a7982d7f408fda20e9de83473c602980d8c6847",
+    "changes": "Drop the original external owner while the detached vector is still a local variable.",
+    "miri_unwind_passed": 2,
+    "no_default_features_library_passed": 224,
+    "no_default_features_library_clippy": "passed",
+    "alloc_only_thumbv7em_none_eabi": "passed"
+  },
+  "edit.patch": {
+    "tree_source": "dd891cea3d517348456abb2dde0ba03bfe41022e",
+    "tests_before": "Both empty-header checks failed when applied alone.",
+    "miri_storage_passed": 5,
+    "miri_storage_and_unwind_with_fix_patch_passed": 7,
+    "no_default_features_library_passed": 224,
+    "no_default_features_repeated_storage_passed": 41,
+    "no_default_features_upb_kernel_passed": 67,
+    "all_features_library_and_tests_clippy": "passed",
+    "no_default_features_all_tests_clippy": "tests/string_arm.rs imports gencode, which requires the conformance feature.",
+    "generated_tests_passed": 26
+  },
+  "edit.patch then slot.patch": {
+    "tree_source": "256ef52363e7b71ddd90cdccc3b59f7aeaa8d97c",
+    "generated_tests_passed": 27,
+    "generated_miri": "cargo +nightly miri test --locked --manifest-path bench/kernel/Cargo.toml --features records --test verified -- a_verified_single_value_can_initialize_a_slot_beyond_inline_storage a_single_string_keeps_presence_and_independent_owners_after_materialization",
+    "generated_miri_passed": 2
+  },
+  "scope": "Only the listed tests ran under Miri. The edit and slot timings exclude fix.patch. The drop-test arm uses fix.patch alone."
+}

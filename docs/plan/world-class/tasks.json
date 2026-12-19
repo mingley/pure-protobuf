@@ -1434,9 +1434,14 @@
    "relates": [
     "UK-07ao"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / mutable",
-   "evidence": []
+   "evidence": [
+    "0fd7e2d4 passed strict Miri with isolation enabled for the 3-byte and 37-byte reproductions, plus all 224 no-default-feature library tests. The independent successful-copy control matched allocations across 16 cells, with paired medians down to 0.981x.",
+    "docs/evidence/scheduling-20261219/mutable/checks.json",
+    "docs/evidence/scheduling-20261219/mutable/drop.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "CL-09t",

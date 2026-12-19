@@ -26,7 +26,8 @@ The [first patch](candidate.patch) sped up empty scans more but reduced empty en
 **Keep the inline patch disabled.** The [ten-block run](full/raw.csv.gz)
 at 7ed36147 compared 280 operations with 7d65afde, direct C upb,
 C upb FASTTABLE and Google Rust. All [allocation counts](full/alloc.csv)
-and requested bytes matched the previous kernel. The candidate led the
+and requested bytes matched the previous kernel. [Live bytes](full/held.csv)
+also matched after parsing, materialization and drop. The candidate led the
 previous kernel in 137 cases, FASTTABLE in 229, direct C in 238 and
 Google Rust in 267. It lost to the previous kernel by more than 5% in
 31 cases, and lost every block in 17. All ten mixed-record clones and
