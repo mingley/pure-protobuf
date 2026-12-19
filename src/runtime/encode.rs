@@ -752,6 +752,17 @@ fn encode_variable_run(
         additional = additional.max(count.saturating_mul(width).min(16 * 1024));
     }
     out.reserve(additional);
+    // Gathered records already have one validated range per payload.
+    // Dispatch on the storage format once for the entire field.
+    if let Some((wire, ranges)) = run.ranges() {
+        for range in ranges {
+            let value = wire
+                .get(range.start as usize..range.end as usize)
+                .ok_or_else(|| SerializeError::new("invalid byte index"))?;
+            write_bytes(out, number, value);
+        }
+        return Ok(());
+    }
     for i in 0..count {
         let value = run
             .get(i)
