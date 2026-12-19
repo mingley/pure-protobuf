@@ -296,10 +296,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
                 if let Some((wire, width, prefix)) = run.fixed_records() {
                     return RepeatedIter(IterSource::Bytes {
                         wire,
-                        layout: ByteLayout::Fixed {
-                            width: usize::from(width),
-                            prefix: usize::from(prefix),
-                        },
+                        layout: ByteLayout::Fixed { width, prefix },
                     });
                 }
                 if let Some((wire, ranges)) = run.ranges() {
@@ -683,11 +680,10 @@ impl<T: fmt::Debug> fmt::Debug for RepeatedMut<'_, T> {
 pub struct RepeatedIter<'msg, T>(IterSource<'msg, T>);
 
 // Keep storage selection separate from the layout of a byte run so the
-// compiler can lift the layout check out of a scan. Widen the compact
-// record dimensions once when constructing the iterator.
+// compiler can lift the layout check out of a scan.
 #[cfg(pbrs_std)]
 enum ByteLayout<'a> {
-    Fixed { width: usize, prefix: usize },
+    Fixed { width: u16, prefix: u8 },
     Ranges(core::slice::Iter<'a, core::ops::Range<u32>>),
 }
 
@@ -717,9 +713,9 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
             IterSource::Bytes { wire, layout } => {
                 let bytes = match layout {
                     ByteLayout::Fixed { width, prefix } => {
-                        let (record, rest) = wire.split_at_checked(*width)?;
+                        let (record, rest) = wire.split_at_checked(usize::from(*width))?;
                         *wire = rest;
-                        record.get(*prefix..)?
+                        record.get(usize::from(*prefix)..)?
                     }
                     ByteLayout::Ranges(ranges) => {
                         let r = ranges.next()?;
@@ -748,7 +744,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
                 #[cfg(pbrs_std)]
                 IterSource::Bytes { wire, layout } => match layout {
                     ByteLayout::Fixed { width, .. } => {
-                        let start = n.saturating_mul(*width);
+                        let start = n.saturating_mul(usize::from(*width));
                         *wire = wire.get(start..).unwrap_or_default();
                     }
                     ByteLayout::Ranges(ranges) => {
@@ -776,7 +772,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
             IterSource::Slice(values) => values.len(),
             #[cfg(pbrs_std)]
             IterSource::Bytes { wire, layout } => match layout {
-                ByteLayout::Fixed { width, .. } => wire.len() / *width,
+                ByteLayout::Fixed { width, .. } => wire.len() / usize::from(*width),
                 ByteLayout::Ranges(ranges) => ranges.len(),
             },
             #[cfg(pbrs_std)]
