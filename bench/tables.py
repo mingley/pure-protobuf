@@ -65,6 +65,9 @@ def case_rows(data, candidate, previous, peers):
         times = [median(arm[role] for arm in runs) for role in (previous, candidate, *peers)]
         wins = sum(arm[candidate] < arm[previous] for arm in runs)
         ratios = [median(arm[peer] / arm[candidate] for arm in runs) for peer in (previous, *peers)]
+        # When a trial is rejected, the previous decoder is still shipping.
+        # Its relative speed cannot be reconstructed from two median ratios.
+        ratios.extend(median(arm[peer] / arm[previous] for arm in runs) for peer in peers)
         yield [case, operation, *(f"{t:,.1f}" for t in times), f"{wins}/{len(runs)}",
                *(f"{r:.2f}×" for r in ratios)]
 
@@ -117,7 +120,8 @@ def cpu(args):
         print(f"\n### {title}\n")
         if args.cases:
             table(["Case", "Work", previous, "pbrs", *peers, "Wins vs before", "vs before",
-                   *(f"vs {peer}" for peer in peers)], case_rows(group, candidate, previous, peers))
+                   *(f"vs {peer}" for peer in peers), *(f"Before vs {peer}" for peer in peers)],
+                  case_rows(group, candidate, previous, peers))
             continue
         table(["Work", previous, *peers, "≥1.5× all peers", "Lowest pbrs speedup"],
               cpu_rows(group, candidate, previous, peers))

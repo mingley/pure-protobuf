@@ -18,7 +18,7 @@ class BenchmarkTables(unittest.TestCase):
             2: dict(before=9, pbrs=12, prost=24),
         }}
         self.assertEqual(list(rows(data, "pbrs", "before", ["prost"])), [
-            ["values", "read_all", "8.0", "4.0", "10.0", "1/3", "0.75×", "2.00×"],
+            ["values", "read_all", "8.0", "4.0", "10.0", "1/3", "0.75×", "2.00×", "2.67×"],
         ])
 
 
