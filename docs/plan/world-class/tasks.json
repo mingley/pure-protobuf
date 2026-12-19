@@ -1193,6 +1193,286 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ad",
+   "title": "Separate per-connection scheduling from endpoint worker count",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "bench/",
+    "docs/benchmarks/",
+    "docs/benchmarks.md",
+    "README.md",
+    "scripts/grpc-load-smoke.py",
+    "tests/test_grpc_load_smoke.py",
+    "tests/test_bench_rpc.py",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate per-connection scheduling from endpoint worker count.",
+   "accept": [
+    "Hold client and server workers fixed. Compare one and several connections, both implementations, short and long streams, CPU, context switches and loss rates without uninstrumented claims for traces."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10ac"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
+   "id": "UK-07an",
+   "title": "Reduce empty and short scan costs through generated repeated access",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/repeated.rs",
+    "src/runtime/",
+    "src/codegen/rust_out.rs",
+    "bench/kernel/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reduce empty and short scan costs through generated repeated access.",
+   "accept": [
+    "Check small, mixed and long runs against unmodified releases and C upb. Keep inline effects, edits, allocations and aliased storage in scope. No runtime change without measured evidence."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07am"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / scans",
+   "evidence": []
+  },
+  {
+   "id": "SB-27x",
+   "title": "Test independent pacing with a scheduler-only control",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "rpc-bench/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test independent pacing with a scheduler-only control.",
+   "accept": [
+    "Use the same offer stream, bounded resources and lag criterion. Count rejections, task starts and completion. Include both clients and servers, CPU and slow controls. No change to default on failure."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "SB-27v"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / admission",
+   "evidence": []
+  },
+  {
+   "id": "SV-09t",
+   "title": "Verify remote reset accounting across concurrent streams",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/",
+    "pbrs-grpc/tests/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Verify remote reset accounting across concurrent streams.",
+   "accept": [
+    "Reproduce a peer reset during real streaming output with a surviving sibling. Check cancellation origin and exact count, resource return and connection reuse with bounded waits."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09s"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / server",
+   "evidence": []
+  },
+  {
+   "id": "PK-14ae",
+   "title": "Reduce the fixed cost of short packed full reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/packed/",
+    "src/packed.rs",
+    "src/decode/",
+    "src/encoding/",
+    "bench/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reduce the fixed cost of short packed full reads.",
+   "accept": [
+    "Exercise legal overlong encodings, malformed tails, mixed fields, mutation and shared input. Require matched fixed and shuffled reads with optimized Prost. Retain failed candidates separately."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ad"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed",
+   "evidence": []
+  },
+  {
+   "id": "UK-12d",
+   "title": "Check schema identity before binding verified string extensions",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/codegen/rust_out.rs",
+    "src/codegen/rust_out_extensions.rs",
+    "src/dynamic.rs",
+    "tests/rust_out_conformance/",
+    "tests/interop/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check schema identity before binding verified string extensions.",
+   "accept": [
+    "Check same-symbol conflicts, missing declarations and repeated preparation. Validate ordinary and registered behavior without changing the stock unknown-field testee."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12c"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / extensions",
+   "evidence": []
+  },
+  {
+   "id": "CL-09s",
+   "title": "Trace avoidable handoffs on native unary and streaming calls",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/src/transport/",
+    "pbrs-grpc/src/h2_backend/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Trace avoidable handoffs on native unary and streaming calls.",
+   "accept": [
+    "Locate one avoidable transition, trace its correctness boundary and check a candidate against the same peer. Cover reentrant wakes, cancellation and credit before timing."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09r"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / uploads",
+   "evidence": []
+  },
+  {
    "id": "SB-27w",
    "title": "Keep client-only worker experiments out of matched endpoint rankings",
    "lane": "SB",
