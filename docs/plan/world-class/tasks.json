@@ -1193,6 +1193,196 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ax",
+   "title": "Test whether worker count explains the eight-upload loss",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "bench/",
+    "docs/evidence/scheduling-20261219/readers/workers/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test whether worker count explains the eight-upload loss.",
+   "accept": [
+    "Hold the server worker count fixed. Compare one and two client workers with the same placement, exact input, old and current binaries. Check rates, CPU, switches and tail latency against raw reports and preserve failed or losing samples."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10aw"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / coordinator",
+   "evidence": []
+  },
+  {
+   "id": "PK-14ak",
+   "title": "Reduce the overhead of mixed uint32 decoding on uniform inputs",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/",
+    "tests/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reduce the overhead of mixed uint32 decoding on uniform inputs.",
+   "accept": [
+    "Retain mixed-width speedups and work to recover uniform and unchanged controls. Require scalar parity and full controls before considering production."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14aj"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed6",
+   "evidence": []
+  },
+  {
+   "id": "RX-10ay",
+   "title": "Bound the time an older waiter can lose a stream slot",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Bound the time an older waiter can lose a stream slot.",
+   "accept": [
+    "Preserve liveness for an unpolled, canceled or migrated waiter. Check errors, stream IDs, upper bounds and resource use. Retain as a patch if fixed-peer comparisons regress."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10av"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / scans",
+   "evidence": []
+  },
+  {
+   "id": "RX-10az",
+   "title": "Check Tonic cancellation after a first streamed response",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "tests/interop/",
+    "scripts/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check Tonic cancellation after a first streamed response.",
+   "accept": [
+    "Identify why the two Tonic-client directions skip the test. Verify real cancellation against the native server and a negative control when supported, or document a concrete blocker."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10at"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / rpc6",
+   "evidence": []
+  },
+  {
+   "id": "UK-12i",
+   "title": "Verify extension schemas across registration boundaries",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/",
+    "tests/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Verify extension schemas across registration boundaries.",
+   "accept": [
+    "Check whether separate pools or staged registrations can silently override a known extension. Preserve schema-free unknown bytes. Exercise both valid and invalid UTF-8 and failure atomicity."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12h"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / ext6",
+   "evidence": []
+  },
+  {
    "id": "RX-10aw",
    "title": "Check the eight-upload loss with independent endpoint swaps",
    "lane": "SV",
