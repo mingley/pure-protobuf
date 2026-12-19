@@ -1193,6 +1193,122 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ba",
+   "title": "Separate scheduling lag from transport latency against fixed peers",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "bench/",
+    "rpc-bench/",
+    "docs/benchmarks/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate scheduling lag from transport latency against fixed peers.",
+   "accept": [
+    "Replay the full admission comparison with an explicit check on driver headroom. Record each offered, dispatched, rejected and completed call count. Reject any latency claim with unqualified dispatch lag."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10ax"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / coordinator",
+   "evidence": []
+  },
+  {
+   "id": "UK-12j",
+   "title": "Compare compiled extension checks with explicit runtime declarations",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "tests/rust_out_conformance/",
+    "src/codegen/",
+    "docs/upb.md",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare compiled extension checks with explicit runtime declarations.",
+   "accept": [
+    "Reproduce any conflict and reject it before registering any tag. Preserve unrelated registrations, unmentioned extensions and opaque unknown fields. Verify all five upstream profiles."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12i"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / ext6",
+   "evidence": []
+  },
+  {
+   "id": "PK-14al",
+   "title": "Test a cheaper first traversal of small packed fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/",
+    "tests/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test a cheaper first traversal of small packed fields.",
+   "accept": [
+    "Compare small reads against Prost and the existing decoder. Check repeated traversal, vector growth, wire equality and long mixed inputs before considering adoption."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ak"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed6",
+   "evidence": []
+  },
+  {
    "id": "RX-10ax",
    "title": "Test whether worker count explains the eight-upload loss",
    "lane": "SV",
@@ -1311,11 +1427,12 @@
    "relates": [
     "RX-10av"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "evidence": [
     "The wider wakeup patch passed 1,119 library tests. A separate manual schedule lets 32 younger requests overtake a caller polled every cycle. The six-poll fallback bounds the number of driver polls before a broadcast. The wait bound remains open. The patch remains disabled.",
     "docs/evidence/scheduling-20261219/readers/probes/README.md"
-   ]
+   ],
+   "implementer": "Codex / scans"
   },
   {
    "id": "RX-10az",
@@ -16368,14 +16485,15 @@
     "UK-07ag",
     "UK-07ah"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "evidence": [
     "8839b7a0 · bash bench/kernel.sh with b9cba930c · traverse mixed-length payload ranges once per field. See docs/benchmarks/README.md#google-wire-kernel.",
     "6f40bae6 · bash bench/kernel.sh with b9cba930c and paired FASTTABLE controls. Rebuilt fixed records reduce parse allocations and speed up encoding. Mutable trees, scans and first edits of a singleton trail C upb. See docs/benchmarks/running.md#google-wire-kernel.",
     "adc77e87a · docs/benchmarks/README.md#google-wire-kernel · bash bench/kernel.sh as in docs/benchmarks/running.md. Independent clones can share matching pinned byte runs. The strict-provenance Miri checks in runtime::decode::tests::byte_runs passed. Parsing costs one additional allocation on the distinct 1024-value input. Profile retention after edits and the short-run crossover.",
     "ddcdb2150. Linked scalar dispatch, sparse slots, arena reuse and indexed decoded maps passed cargo test --locked -p pbrs --lib --test upb_kernel --no-default-features --features copy-counts (211 + 67 tests). Compare first edits and retained bytes on short inputs with both C upb decoders.",
     "e987eb51b · bash scripts/conformance.sh --testee rust-out-formats passed 6,540 cases in each run. See docs/evidence/handoff-20261219/rust-out-formats.json. With 2e9b0d891, bash bench/kernel.sh \"$PWD/target/verified-test\" --test passed 17 generated consumer tests each with protoc 35.1 and 36.1. Compare verified and materialized reads and retained memory separately."
-   ]
+   ],
+   "implementer": "Codex / mutable5"
   },
   {
    "id": "UK-07e",
