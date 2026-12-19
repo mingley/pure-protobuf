@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "CL-09u",
+   "title": "Honor expiration and cancellation inside a live upload batch",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/tests/client_upload_flow.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Honor expiration and cancellation inside a live upload batch.",
+   "accept": [
+    "Validate cancellation and expiry between encoding callbacks, queued errors and bounded byte acquisition. Preserve the original cause of a failed callback. Check live and closed calls, retries and duplex streams with a real peer and zero remaining budget."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09s"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / admission",
+   "evidence": []
+  },
+  {
    "id": "UK-07ar",
    "title": "Transfer uniquely owned byte vectors and avoid empty collection headers",
    "lane": "UK",
