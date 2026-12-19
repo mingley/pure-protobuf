@@ -4,7 +4,7 @@ use crate::h2_backend::frame::StreamId;
 use crate::h2_backend::tracing;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::Waker;
+use std::task::{Context, Waker};
 
 #[derive(Debug)]
 struct Budget {
@@ -33,19 +33,42 @@ impl Budget {
     }
 }
 
+/// A replacement must release the old task without scheduling it. Dropping
+/// the last handle can run application code just as waking it can.
+#[derive(Debug)]
+enum Callback {
+    Wake(Waker),
+    Release(Waker),
+}
+
 /// One stream can have a reader, sender, drain waiter and push waiter.
 /// Keep those and the driver inline. Only transitions affecting multiple
 /// streams or admission waiters can spill into the vector.
 #[derive(Debug, Default)]
 pub(super) struct WakeBatch {
-    inline: [Option<Waker>; 5],
+    inline: [Option<Callback>; 5],
     len: usize,
-    extra: Vec<Waker>,
+    extra: Vec<Callback>,
 }
 
 impl WakeBatch {
+    pub(super) fn register(&mut self, slot: &mut Option<Waker>, cx: &Context<'_>) {
+        let current = cx.waker();
+        if slot.as_ref().is_some_and(|old| old.will_wake(current)) {
+            return;
+        }
+        if let Some(old) = slot.replace(current.clone()) {
+            self.enqueue(Callback::Release(old));
+        }
+    }
+
     pub(super) fn push(&mut self, task: Option<Waker>) {
-        let Some(task) = task else { return };
+        if let Some(task) = task {
+            self.enqueue(Callback::Wake(task));
+        }
+    }
+
+    fn enqueue(&mut self, task: Callback) {
         if let Some(slot) = self.inline.get_mut(self.len) {
             *slot = Some(task);
             self.len += 1;
@@ -58,9 +81,12 @@ impl WakeBatch {
         self.len == 0
     }
 
-    pub(super) fn wake(self) {
+    pub(super) fn run(self) {
         for task in self.inline.into_iter().flatten().chain(self.extra) {
-            task.wake();
+            match task {
+                Callback::Wake(waker) => waker.wake(),
+                Callback::Release(old) => drop(old),
+            }
         }
     }
 }
@@ -683,12 +709,30 @@ mod tests {
     }
 
     #[test]
+    fn equivalent_registration_retains_one_handle_without_a_deferred_drop() {
+        struct Task;
+        impl std::task::Wake for Task {
+            fn wake(self: Arc<Self>) {}
+        }
+        let task = Arc::new(Task);
+        let waker = Waker::from(task.clone());
+        let cx = Context::from_waker(&waker);
+        let mut batch = WakeBatch::default();
+        let mut slot = None;
+        for _ in 0..3 {
+            batch.register(&mut slot, &cx);
+            assert_eq!(Arc::strong_count(&task), 3);
+            assert!(batch.is_empty());
+        }
+    }
+
+    #[test]
     fn all_stream_tasks_and_the_driver_fit_inline() {
         let mut counts = counts();
         let mut stream = Stream::new(1.into(), 0, 0);
         let cx = std::task::Context::from_waker(Waker::noop());
-        stream.wait_send(&cx);
-        stream.wait_drain(&cx);
+        stream.wait_send(&cx, &mut counts);
+        stream.wait_drain(&cx, &mut counts);
         stream.recv_task = Some(cx.waker().clone());
         stream.push_task = Some(cx.waker().clone());
         counts.wakes.push(Some(cx.waker().clone()));

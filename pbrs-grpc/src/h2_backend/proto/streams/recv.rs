@@ -455,6 +455,7 @@ impl Recv {
         &mut self,
         cx: &Context,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Poll<Option<Result<(Request<()>, store::Key), proto::Error>>> {
         use super::peer::PollMessage::*;
 
@@ -477,7 +478,7 @@ impl Recv {
             let is_open = stream.state.ensure_recv_open()?;
 
             if is_open {
-                stream.push_task = Some(cx.waker().clone());
+                counts.wakes.register(&mut stream.push_task, cx);
                 Poll::Pending
             } else {
                 Poll::Ready(None)
@@ -494,6 +495,7 @@ impl Recv {
         &mut self,
         cx: &Context,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Poll<Result<Response<()>, proto::Error>> {
         use super::peer::PollMessage::*;
 
@@ -526,7 +528,7 @@ impl Recv {
                         )));
                     }
 
-                    stream.recv_task = Some(cx.waker().clone());
+                    counts.wakes.register(&mut stream.recv_task, cx);
                     return Poll::Pending;
                 }
             }
@@ -538,6 +540,7 @@ impl Recv {
         &mut self,
         cx: &Context,
         stream: &mut store::Ptr,
+        counts: &mut Counts,
     ) -> Poll<Option<Result<Response<()>, proto::Error>>> {
         use super::peer::PollMessage::*;
 
@@ -584,7 +587,7 @@ impl Recv {
         // No informational response available at the front
         if stream.state.ensure_recv_open()? {
             // Request to get notified once more frames arrive
-            stream.recv_task = Some(cx.waker().clone());
+            counts.wakes.register(&mut stream.recv_task, cx);
             Poll::Pending
         } else {
             // No more frames will be received
@@ -1481,7 +1484,7 @@ impl Recv {
                 stream.notify_recv(counts);
                 return Poll::Ready(None);
             }
-            None => return self.schedule_recv(cx, stream),
+            None => return self.schedule_recv(cx, stream, counts),
         }
         match stream.pending_recv.pop_front(&mut self.buffer) {
             Some(Event::Data(data)) => Poll::Ready(Some(Ok(data))),
@@ -1492,7 +1495,7 @@ impl Recv {
                 stream.notify_recv(counts);
                 Poll::Ready(None)
             }
-            None => self.schedule_recv(cx, stream),
+            None => self.schedule_recv(cx, stream, counts),
         }
     }
 
@@ -1518,6 +1521,7 @@ impl Recv {
         &mut self,
         cx: &Context,
         stream: &mut Stream,
+        counts: &mut Counts,
     ) -> Poll<Option<Result<HeaderMap, proto::Error>>> {
         match stream.pending_recv.pop_front(&mut self.buffer) {
             Some(Event::Trailers(trailers)) => Poll::Ready(Some(Ok(
@@ -1526,10 +1530,10 @@ impl Recv {
             Some(event) => {
                 // Frame is not trailers.. not ready to poll trailers yet.
                 stream.pending_recv.push_front(&mut self.buffer, event);
-                stream.recv_task = Some(cx.waker().clone());
+                counts.wakes.register(&mut stream.recv_task, cx);
                 Poll::Pending
             }
-            None => self.schedule_recv(cx, stream),
+            None => self.schedule_recv(cx, stream, counts),
         }
     }
 
@@ -1537,10 +1541,11 @@ impl Recv {
         &mut self,
         cx: &Context,
         stream: &mut Stream,
+        counts: &mut Counts,
     ) -> Poll<Option<Result<T, proto::Error>>> {
         if stream.state.ensure_recv_open()? {
             // Request to get notified once more frames arrive
-            stream.recv_task = Some(cx.waker().clone());
+            counts.wakes.register(&mut stream.recv_task, cx);
             Poll::Pending
         } else {
             // No more frames will be received

@@ -70,7 +70,7 @@ impl Locked<'_> {
         // can register another waker or even release and reuse a stream slot.
         let wakes = std::mem::take(&mut self.counts.wakes);
         drop(self.0.take());
-        wakes.wake();
+        wakes.run();
     }
 }
 
@@ -446,10 +446,8 @@ where
                     // handshake task's waker when the driver takes over, even
                     // before the peer's initial SETTINGS have arrived.
                     if matches!(status, BufferStatus::Complete | BufferStatus::Idle) {
-                        match me.actions.task.as_mut() {
-                            Some(waker) => waker.clone_from(cx.waker()),
-                            None => me.actions.task = Some(cx.waker().clone()),
-                        }
+                        let me = &mut *me;
+                        me.counts.wakes.register(&mut me.actions.task, cx);
                     }
                     // Set while the lock is still held. A producer clears the
                     // flag before it wakes, so it cannot sneak in between the
@@ -1718,7 +1716,7 @@ where
             let mut stream = me.store.resolve(pending.key);
             tracing::trace!("poll_pending_open; stream = {:?}", stream.is_pending_open);
             if stream.is_pending_open {
-                stream.wait_send(cx);
+                stream.wait_send(cx, &mut me.counts);
                 return Poll::Pending;
             }
         }
@@ -2427,7 +2425,9 @@ impl<B> StreamRef<B> {
 
         let mut stream = me.store.resolve(self.opaque.key);
 
-        me.actions.send.poll_capacity(cx, &mut stream)
+        me.actions
+            .send
+            .poll_capacity(cx, &mut stream, &mut me.counts)
     }
 
     /// Wait for outbound DATA to drain, failing on reset or disconnect.
@@ -2440,7 +2440,9 @@ impl<B> StreamRef<B> {
 
         let mut stream = me.store.resolve(self.opaque.key);
 
-        me.actions.send.poll_send_drained(cx, &mut stream)
+        me.actions
+            .send
+            .poll_send_drained(cx, &mut stream, &mut me.counts)
     }
 
     /// Request to be notified for if a `RST_STREAM` is received for this stream.
@@ -2454,7 +2456,9 @@ impl<B> StreamRef<B> {
 
         let mut stream = me.store.resolve(self.opaque.key);
 
-        me.actions.send.poll_reset(cx, &mut stream, mode)
+        me.actions
+            .send
+            .poll_reset(cx, &mut stream, mode, &mut me.counts)
     }
 
     /// Observe cancellation without collapsing remote RST, GOAWAY and local
@@ -2463,7 +2467,9 @@ impl<B> StreamRef<B> {
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;
         let mut stream = me.store.resolve(self.opaque.key);
-        me.actions.send.poll_reset_cause(cx, &mut stream)
+        me.actions
+            .send
+            .poll_reset_cause(cx, &mut stream, &mut me.counts)
     }
 
     pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
@@ -2509,7 +2515,9 @@ impl OpaqueStreamRef {
 
         let mut stream = me.store.resolve(self.key);
 
-        me.actions.recv.poll_response(cx, &mut stream)
+        me.actions
+            .recv
+            .poll_response(cx, &mut stream, &mut me.counts)
     }
 
     /// Called by a client to check for informational responses (1xx status codes)
@@ -2522,7 +2530,9 @@ impl OpaqueStreamRef {
 
         let mut stream = me.store.resolve(self.key);
 
-        me.actions.recv.poll_informational(cx, &mut stream)
+        me.actions
+            .recv
+            .poll_informational(cx, &mut stream, &mut me.counts)
     }
     /// Called by a client to check for a pushed request.
     pub fn poll_pushed(
@@ -2535,7 +2545,7 @@ impl OpaqueStreamRef {
         let mut stream = me.store.resolve(self.key);
         me.actions
             .recv
-            .poll_pushed(cx, &mut stream)
+            .poll_pushed(cx, &mut stream, &mut me.counts)
             .map_ok(|(h, key)| {
                 me.refs += 1;
                 let opaque_ref =
@@ -2637,7 +2647,9 @@ impl OpaqueStreamRef {
 
         let mut stream = me.store.resolve(self.key);
 
-        me.actions.recv.poll_trailers(cx, &mut stream)
+        me.actions
+            .recv
+            .poll_trailers(cx, &mut stream, &mut me.counts)
     }
 
     pub(crate) fn available_recv_capacity(&self) -> isize {
