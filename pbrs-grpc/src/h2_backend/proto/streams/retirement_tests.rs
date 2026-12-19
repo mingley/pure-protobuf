@@ -247,6 +247,7 @@ fn request_admission_wakes_the_driver_once_after_both_guards() {
             "HEADERS opens the stream"
         );
         assert_eq!(data(&output), [(1, vec![b'x'; 3])]);
+        streams.recv_eof(true).unwrap();
     }
 }
 
