@@ -1,0 +1,41 @@
+--- a/tests/proof/codec_benchmark/src/main.rs
++++ b/tests/proof/codec_benchmark/src/main.rs
+@@ -515,6 +515,7 @@
+     let checksum = tp(&p);
+     assert_eq!(checksum, tr(&r), "byte-exhaustive populated-field checksum");
+     // N is constant. Fixed fixtures have no input selection in the timed loop.
++    let reads: usize = std::env::var("READS").unwrap().parse().unwrap();
+     let execute = |index: u64| {
+         let wire = if N == 0 {
+             &wire
+@@ -524,7 +525,9 @@
+         if backend == "pbrs" {
+             let m = P::parse(black_box(wire.as_slice())).unwrap();
+             if op == "read_all" {
+-                black_box(tp(&m));
++                for _ in 0..reads {
++                    black_box(tp(black_box(&m)));
++                }
+             } else if op == "round_trip" {
+                 black_box(m.serialize().unwrap());
+             }
+@@ -532,7 +535,9 @@
+         } else {
+             let m = R::decode(black_box(wire.as_slice())).unwrap();
+             if op == "read_all" {
+-                black_box(tr(&m));
++                for _ in 0..reads {
++                    black_box(tr(black_box(&m)));
++                }
+             } else if op == "round_trip" {
+                 black_box(m.encode_to_vec());
+             }
+@@ -571,7 +576,7 @@
+     println!(
+         "{}",
+         serde_json::json!({"schema": "codec-proof/1", "case": case, "backend": backend,
+-        "operation": op, "input": "borrowed byte slice, each result owned and dropped", "wire_bytes": wire.len(),
++        "reads": reads, "operation": op, "input": "borrowed byte slice, each result owned and dropped", "wire_bytes": wire.len(),
+         "wire_fnv1a64": digest, "input_count": N.max(1), "checksum": checksum, "semantic_prechecks": true,
+         "message_storage": if cfg!(feature = "owned-messages") { "owned" } else { "lazy" },
+         "allocation_instrumentation": cfg!(feature = "allocations"), "samples": results})

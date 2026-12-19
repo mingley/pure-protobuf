@@ -1,0 +1,746 @@
+diff --git a/src/codegen/messages.rs b/src/codegen/messages.rs
+index e01b020b6a3dfd1f861810675888c0ae8ce17f90..a8b8668dc120794ae9a83e2f5f831a2352c198fd 100644
+--- a/src/codegen/messages.rs
++++ b/src/codegen/messages.rs
+@@ -873,22 +873,29 @@ pub(crate) fn emit_accessors(
+     if f.cardinality == Cardinality::Repeated {
+         let t = scalar_type(f);
+         let st = cold.store_mut(f);
++        let (view, edit) = if is_packed_scalar(f)
++            && matches!(f.field_type, FieldType::Int32 | FieldType::Uint32)
++        {
++            ("as_varint_view", "as_varint_mut")
++        } else {
++            ("as_view", "as_mut")
++        };
+         emit_field_getter_doc(src, desc, f);
+         if cold.stored_cold(f) {
+             let _ = writeln!(
+                 src,
+-                "    pub fn {id}(&self) -> {runtime}::RepeatedView<'_, {t}> {{ self.cold.as_ref().map(|c| c.{id}.as_view()).unwrap_or_else(|| {runtime}::RepeatedView::from_slice(&[])) }}"
++                "    pub fn {id}(&self) -> {runtime}::RepeatedView<'_, {t}> {{ self.cold.as_ref().map(|c| c.{id}.{view}()).unwrap_or_else(|| {runtime}::RepeatedView::from_slice(&[])) }}"
+             );
+         } else {
+             let _ = writeln!(
+                 src,
+-                "    pub fn {id}(&self) -> {runtime}::RepeatedView<'_, {t}> {{ self.{id}.as_view() }}"
++                "    pub fn {id}(&self) -> {runtime}::RepeatedView<'_, {t}> {{ self.{id}.{view}() }}"
+             );
+         }
+         emit_mut_doc(src, f, false);
+         let _ = writeln!(
+             src,
+-            "    pub fn {id}_mut(&mut self) -> {runtime}::RepeatedMut<'_, {t}> {{ self.cached_size.dirty(); {st}.as_mut() }}"
++            "    pub fn {id}_mut(&mut self) -> {runtime}::RepeatedMut<'_, {t}> {{ self.cached_size.dirty(); {st}.{edit}() }}"
+         );
+         emit_set_doc(src, desc, f);
+         if is_packed_scalar(f) && cold.stored_cold(f) {
+diff --git a/src/generated/test_messages_edition2023.rs b/src/generated/test_messages_edition2023.rs
+index 42b2ec554ea6fc19ae5b32feb4de757ff2659f09..666f90802e98d52280c2333c2c0576a9856b06db 100644
+--- a/src/generated/test_messages_edition2023.rs
++++ b/src/generated/test_messages_edition2023.rs
+@@ -2385,13 +2385,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+         pub fn repeated_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.repeated_int32.as_view())
++                .map(|c| c.repeated_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `repeated_int32`.
+         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_int32.as_mut()
++            self.cold_mut().repeated_int32.as_varint_mut()
+         }
+         /// Sets the value of `repeated_int32`.
+         pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -2431,13 +2431,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+         pub fn repeated_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.repeated_uint32.as_view())
++                .map(|c| c.repeated_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `repeated_uint32`.
+         pub fn repeated_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_uint32.as_mut()
++            self.cold_mut().repeated_uint32.as_varint_mut()
+         }
+         /// Sets the value of `repeated_uint32`.
+         pub fn set_repeated_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+@@ -3151,13 +3151,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+         pub fn packed_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_int32.as_view())
++                .map(|c| c.packed_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_int32`.
+         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32.as_mut()
++            self.cold_mut().packed_int32.as_varint_mut()
+         }
+         /// Sets the value of `packed_int32`.
+         pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -3197,13 +3197,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+         pub fn packed_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_uint32.as_view())
++                .map(|c| c.packed_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_uint32`.
+         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32.as_mut()
++            self.cold_mut().packed_uint32.as_varint_mut()
+         }
+         /// Sets the value of `packed_uint32`.
+         pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+diff --git a/src/generated/test_messages_proto2.rs b/src/generated/test_messages_proto2.rs
+index 0dc2116d0e61cece29dddb33866f76439f8e2238..e2a72017d4b2a7a3f95ee045d1077df93908602f 100644
+--- a/src/generated/test_messages_proto2.rs
++++ b/src/generated/test_messages_proto2.rs
+@@ -9681,13 +9681,13 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+         pub fn packed_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_int32.as_view())
++                .map(|c| c.packed_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_int32`.
+         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32.as_mut()
++            self.cold_mut().packed_int32.as_varint_mut()
+         }
+         /// Sets the value of `packed_int32`.
+         pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -9727,13 +9727,13 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+         pub fn packed_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_uint32.as_view())
++                .map(|c| c.packed_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_uint32`.
+         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32.as_mut()
++            self.cold_mut().packed_uint32.as_varint_mut()
+         }
+         /// Sets the value of `packed_uint32`.
+         pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+diff --git a/src/generated/test_messages_proto2_editions.rs b/src/generated/test_messages_proto2_editions.rs
+index 82f0c847d65c8f9748d6590dae5d439a9a8266f6..94ab91d062ee5b6b869aec156ebd1818a4fba1ab 100644
+--- a/src/generated/test_messages_proto2_editions.rs
++++ b/src/generated/test_messages_proto2_editions.rs
+@@ -9664,13 +9664,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+         pub fn packed_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_int32.as_view())
++                .map(|c| c.packed_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_int32`.
+         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32.as_mut()
++            self.cold_mut().packed_int32.as_varint_mut()
+         }
+         /// Sets the value of `packed_int32`.
+         pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -9710,13 +9710,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+         pub fn packed_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_uint32.as_view())
++                .map(|c| c.packed_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_uint32`.
+         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32.as_mut()
++            self.cold_mut().packed_uint32.as_varint_mut()
+         }
+         /// Sets the value of `packed_uint32`.
+         pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+diff --git a/src/generated/test_messages_proto3.rs b/src/generated/test_messages_proto3.rs
+index 7751e4c84b3ab6eb384e23018738e58669d03b1e..e7e70534e51dd42352187be9a190e1b4d004f96f 100644
+--- a/src/generated/test_messages_proto3.rs
++++ b/src/generated/test_messages_proto3.rs
+@@ -9357,13 +9357,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+         pub fn repeated_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.repeated_int32.as_view())
++                .map(|c| c.repeated_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `repeated_int32`.
+         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_int32.as_mut()
++            self.cold_mut().repeated_int32.as_varint_mut()
+         }
+         /// Sets the value of `repeated_int32`.
+         pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -9403,13 +9403,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+         pub fn repeated_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.repeated_uint32.as_view())
++                .map(|c| c.repeated_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `repeated_uint32`.
+         pub fn repeated_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_uint32.as_mut()
++            self.cold_mut().repeated_uint32.as_varint_mut()
+         }
+         /// Sets the value of `repeated_uint32`.
+         pub fn set_repeated_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+@@ -10119,13 +10119,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+         pub fn packed_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_int32.as_view())
++                .map(|c| c.packed_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_int32`.
+         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32.as_mut()
++            self.cold_mut().packed_int32.as_varint_mut()
+         }
+         /// Sets the value of `packed_int32`.
+         pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -10165,13 +10165,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+         pub fn packed_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_uint32.as_view())
++                .map(|c| c.packed_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_uint32`.
+         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32.as_mut()
++            self.cold_mut().packed_uint32.as_varint_mut()
+         }
+         /// Sets the value of `packed_uint32`.
+         pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+diff --git a/src/generated/test_messages_proto3_editions.rs b/src/generated/test_messages_proto3_editions.rs
+index 9e8f1c59a1f14c4dd7924ea5516cd9690ebd86ef..e0fac3a3d0cc21441bce561beb846ee8889fcd84 100644
+--- a/src/generated/test_messages_proto3_editions.rs
++++ b/src/generated/test_messages_proto3_editions.rs
+@@ -9359,13 +9359,13 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+         pub fn repeated_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.repeated_int32.as_view())
++                .map(|c| c.repeated_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `repeated_int32`.
+         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_int32.as_mut()
++            self.cold_mut().repeated_int32.as_varint_mut()
+         }
+         /// Sets the value of `repeated_int32`.
+         pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -9405,13 +9405,13 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+         pub fn repeated_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.repeated_uint32.as_view())
++                .map(|c| c.repeated_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `repeated_uint32`.
+         pub fn repeated_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_uint32.as_mut()
++            self.cold_mut().repeated_uint32.as_varint_mut()
+         }
+         /// Sets the value of `repeated_uint32`.
+         pub fn set_repeated_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+@@ -10121,13 +10121,13 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+         pub fn packed_int32(&self) -> ::pbrs::RepeatedView<'_, i32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_int32.as_view())
++                .map(|c| c.packed_int32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_int32`.
+         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32.as_mut()
++            self.cold_mut().packed_int32.as_varint_mut()
+         }
+         /// Sets the value of `packed_int32`.
+         pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+@@ -10167,13 +10167,13 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+         pub fn packed_uint32(&self) -> ::pbrs::RepeatedView<'_, u32> {
+             self.cold
+                 .as_ref()
+-                .map(|c| c.packed_uint32.as_view())
++                .map(|c| c.packed_uint32.as_varint_view())
+                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+         }
+         /// Returns a mutable view of field `packed_uint32`.
+         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32.as_mut()
++            self.cold_mut().packed_uint32.as_varint_mut()
+         }
+         /// Sets the value of `packed_uint32`.
+         pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+diff --git a/src/internal.rs b/src/internal.rs
+index 1f6785485d9a42dfdffddfd008194140dad37080..e50c1be7567bcd2a5009802740938837aa3ba3d2 100644
+--- a/src/internal.rs
++++ b/src/internal.rs
+@@ -8,6 +8,15 @@ pub trait SealedInternal: Sized {
+     // Only types whose view-to-owned conversion is the identity can opt in.
+     // Keeping this on the internal trait lets generated types use the default.
+     const COPY_REPEATED_SLICE: Option<RepeatedSliceCopy<Self>> = None;
++
++    // The only wire-backed numeric views hold i32 or u32 by value.
++    #[cfg(pbrs_std)]
++    fn view_from_varint32<'a>(_bits: u32) -> Option<crate::proxied::View<'a, Self>>
++    where
++        Self: crate::proxied::Proxied,
++    {
++        None
++    }
+ }
+
+ #[derive(Clone, Copy, Debug)]
+diff --git a/src/packed.rs b/src/packed.rs
+index 8261005234a1f13fd2bd3dfa42eafe5835f851d4..c1c5e2d79c9a21aadc56c9a7006c1fc9cf33fd3c 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -1046,6 +1046,101 @@ impl<C: PackedCodec> Packed<C> {
+     }
+ }
+
++// Generated int32 and uint32 getters can read a short validated run
++// without publishing a decoded vector. Bound repeated indexing to eight
++// varints. Longer runs and direct Packed users keep the normal slice cache.
++#[cfg(pbrs_std)]
++#[derive(Clone, Copy)]
++pub(crate) struct ShortVarints<'a> {
++    wire: &'a [u8],
++    remaining: u8,
++    signed: bool,
++}
++
++#[cfg(pbrs_std)]
++impl<'a> ShortVarints<'a> {
++    #[inline]
++    fn new<C: PackedCodec>(field: &'a Packed<C>, signed: bool) -> Option<Self> {
++        let inner = field.inner.as_deref()?;
++        if inner.decoded.get().is_some() {
++            return None;
++        }
++        let wire = inner.wire.as_ref()?.as_slice();
++        if !(16..=32).contains(&wire.len()) {
++            return None;
++        }
++        let count = wire.len() - crate::wire::cont_mask32(wire).count_ones() as usize;
++        (count <= 8).then_some(Self {
++            wire,
++            remaining: count as u8,
++            signed,
++        })
++    }
++
++    pub(crate) fn len(self) -> usize {
++        usize::from(self.remaining)
++    }
++}
++
++#[cfg(pbrs_std)]
++impl Iterator for ShortVarints<'_> {
++    type Item = u32;
++
++    #[inline]
++    fn next(&mut self) -> Option<u32> {
++        if self.remaining == 0 {
++            return None;
++        }
++        let mut pos = 0;
++        let raw = decode_varint(self.wire, &mut pos).expect("validated packed varint");
++        self.wire = &self.wire[pos..];
++        self.remaining -= 1;
++        Some(raw as u32)
++    }
++}
++
++#[cfg(pbrs_std)]
++impl core::fmt::Debug for ShortVarints<'_> {
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        if self.signed {
++            f.debug_list().entries(self.map(|v| v as i32)).finish()
++        } else {
++            f.debug_list().entries(*self).finish()
++        }
++    }
++}
++
++macro_rules! generated_varint_access {
++    ($codec:ty, $ty:ty, $signed:literal) => {
++        impl Packed<$codec> {
++            #[doc(hidden)]
++            #[inline]
++            pub fn as_varint_view(&self) -> RepeatedView<'_, $ty> {
++                #[cfg(pbrs_std)]
++                if let Some(run) = ShortVarints::new(self, $signed) {
++                    return RepeatedView::from_short_varints(run);
++                }
++                self.as_view()
++            }
++
++            #[doc(hidden)]
++            pub fn as_varint_mut(&mut self) -> RepeatedMut<'_, $ty> {
++                #[cfg(pbrs_std)]
++                if let Some(run) = ShortVarints::new(self, $signed) {
++                    // Materialize once on first edit with ordinary Vec growth room.
++                    let mut values = Vec::with_capacity(run.len().max(4).next_power_of_two());
++                    values.extend(run.map(|v| v as $ty));
++                    self.inner.as_mut().expect("retained run").decoded = OnceLock::from(values);
++                }
++                self.as_mut()
++            }
++        }
++    };
++}
++
++generated_varint_access!(VarintI32, i32, true);
++generated_varint_access!(VarintU32, u32, false);
++
+ impl<C: PackedCodec> Default for PackedInner<C> {
+     fn default() -> Self {
+         Self {
+diff --git a/src/proxied.rs b/src/proxied.rs
+index 04d92642eae88947ec6caca1a204d7a7b479d886..0ddaabc9b1d324b496b5386e876db2f5d56ed9f4 100644
+--- a/src/proxied.rs
++++ b/src/proxied.rs
+@@ -47,11 +47,18 @@ impl<T> IntoProxied<T> for T {
+ }
+
+ macro_rules! impl_copy_proxied {
+-    ($($t:ty),* $(,)?) => {
++    ($($t:ty $(=> $from:expr)?),* $(,)?) => {
+         $(
+             impl SealedInternal for $t {
+                 const COPY_REPEATED_SLICE: Option<crate::internal::RepeatedSliceCopy<Self>> =
+                     Some(alloc::vec::Vec::extend_from_slice);
++                $(
++                    #[cfg(pbrs_std)]
++                    #[inline]
++                    fn view_from_varint32<'a>(bits: u32) -> Option<View<'a, Self>> {
++                        Some(($from)(bits))
++                    }
++                )?
+             }
+             impl Proxied for $t {
+                 type View<'msg> = $t;
+@@ -74,7 +81,7 @@ macro_rules! impl_copy_proxied {
+     };
+ }
+
+-impl_copy_proxied!(i32, i64, u32, u64, f32, f64, bool);
++impl_copy_proxied!(i32 => |bits: u32| bits as i32, i64, u32 => core::convert::identity, u64, f32, f64, bool);
+
+ impl<T: Proxied> SealedInternal for &T {}
+ impl<T: Proxied> AsView for &T {
+diff --git a/src/repeated.rs b/src/repeated.rs
+index eea20075db31876d312756a3e83f7c0530f18a0c..757fd61e9c7e2e7562fe29d1eb30b42d475ca32a 100644
+--- a/src/repeated.rs
++++ b/src/repeated.rs
+@@ -183,6 +183,8 @@ enum Source<'a, T> {
+     ),
+     #[cfg(pbrs_std)]
+     Bytes(&'a crate::runtime::ByteRun),
++    #[cfg(pbrs_std)]
++    ShortVarints(crate::packed::ShortVarints<'a>),
+ }
+
+ impl<T> Clone for Source<'_, T> {
+@@ -209,6 +211,11 @@ impl<'msg, T> RepeatedView<'msg, T> {
+         Self(Source::Bytes(run))
+     }
+
++    #[cfg(pbrs_std)]
++    pub(crate) fn from_short_varints(run: crate::packed::ShortVarints<'msg>) -> Self {
++        Self(Source::ShortVarints(run))
++    }
++
+     #[doc(hidden)]
+     /// # Safety
+     /// `raw` must contain values of `T` in an arena that outlives `'msg`.
+@@ -252,6 +259,8 @@ impl<'msg, T> RepeatedView<'msg, T> {
+             }
+             #[cfg(pbrs_std)]
+             Source::Bytes(run) => run.len(),
++            #[cfg(pbrs_std)]
++            Source::ShortVarints(run) => run.len(),
+         }
+     }
+
+@@ -273,6 +282,8 @@ impl<'msg, T> RepeatedView<'msg, T> {
+             }
+             #[cfg(pbrs_std)]
+             Source::Bytes(run) => crate::runtime::bytes_to_view::<T>(run.get(index)?),
++            #[cfg(pbrs_std)]
++            Source::ShortVarints(mut run) => T::view_from_varint32(run.nth(index)?),
+         }
+     }
+
+@@ -290,6 +301,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
+                     return RepeatedIter(IterSource::Values(Values::Slice(v.iter())));
+                 }
+                 Source::Bytes(run) => Some(run),
++                Source::ShortVarints(run) => return RepeatedIter(IterSource::ShortVarints(run)),
+                 Source::Kernel(raw, _) => {
+                     // SAFETY: this view keeps the array and all its payloads live.
+                     unsafe { &(*raw).items }.untouched()
+@@ -324,6 +336,8 @@ impl<T: fmt::Debug> fmt::Debug for RepeatedView<'_, T> {
+         match self.0 {
+             Source::Slice(v) => fmt::Debug::fmt(v, f),
+             #[cfg(pbrs_std)]
++            Source::ShortVarints(run) => fmt::Debug::fmt(&run, f),
++            #[cfg(pbrs_std)]
+             _ => f.debug_list().finish(),
+         }
+     }
+@@ -530,6 +544,12 @@ impl<'msg, T> RepeatedMut<'msg, T> {
+         for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
+     {
+         let source = match src.0 {
++            #[cfg(pbrs_std)]
++            Source::ShortVarints(_) => {
++                self.clear();
++                self.extend(src.iter().map(|v| v.into_proxied(crate::internal::Private)));
++                return;
++            }
+             #[cfg(pbrs_std)]
+             _ if self.raw.is_some() => return self.copy_from_indexed(src),
+             Source::Slice(v) => v,
+@@ -686,6 +706,8 @@ pub struct RepeatedIter<'msg, T>(IterSource<'msg, T>);
+ // A fixed byte run needs only the remaining wire, stride and payload offset.
+ // Keep it separate so the record layout is chosen once for a whole scan.
+ enum IterSource<'a, T> {
++    #[cfg(pbrs_std)]
++    ShortVarints(crate::packed::ShortVarints<'a>),
+     #[cfg(pbrs_std)]
+     FixedBytes {
+         wire: &'a [u8],
+@@ -720,6 +742,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
+                 values.next().map(crate::proxied::AsView::as_view)
+             }
+             #[cfg(pbrs_std)]
++            IterSource::ShortVarints(run) => T::view_from_varint32(run.next()?),
++            #[cfg(pbrs_std)]
+             IterSource::FixedBytes {
+                 wire,
+                 width,
+@@ -752,6 +776,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
+                     values.nth(n - 1)?;
+                 }
+                 #[cfg(pbrs_std)]
++                IterSource::ShortVarints(run) => return T::view_from_varint32(run.nth(n)?),
++                #[cfg(pbrs_std)]
+                 IterSource::FixedBytes { wire, width, .. } => {
+                     let start = n.saturating_mul(*width);
+                     *wire = wire.get(start..).unwrap_or_default();
+@@ -782,6 +808,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
+         let n = match &self.0 {
+             IterSource::Values(Values::Slice(values)) => values.len(),
+             #[cfg(pbrs_std)]
++            IterSource::ShortVarints(run) => run.len(),
++            #[cfg(pbrs_std)]
+             IterSource::FixedBytes { wire, width, .. } => wire.len() / *width,
+             #[cfg(pbrs_std)]
+             IterSource::Ranges { ranges, .. } => ranges.len(),
+diff --git a/src/wire.rs b/src/wire.rs
+index 4350575f7f4a6bde22ce0ca1bb494636d325dad8..b1672889cc7b1e552217a8d4cd1ab9d0dd990862 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -477,7 +477,7 @@ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
+ /// Continuations for 16 to 32 bytes. Both loads stay in the slice.
+ /// The two masks agree on the bytes shared by overlapping loads.
+ #[inline]
+-fn cont_mask32(buf: &[u8]) -> u32 {
++pub(crate) fn cont_mask32(buf: &[u8]) -> u32 {
+     let low = cont_mask16(buf.first_chunk::<16>().unwrap());
+     let high = cont_mask16(buf.last_chunk::<16>().unwrap());
+     u32::from(low) | (u32::from(high) << (buf.len() - 16))
+diff --git a/tests/repeated_storage.rs b/tests/repeated_storage.rs
+index 0e0022c71462b132fa9ce5e45093ba3bf0c1137f..e3acceccca70cf05e5a31f6eabf46608cfa49b61 100644
+--- a/tests/repeated_storage.rs
++++ b/tests/repeated_storage.rs
+@@ -691,6 +691,147 @@ fn packed_uint32_short_counts_grow_once_and_preserve_split_edits() {
+     }
+ }
+
++#[cfg(all(feature = "conformance", pbrs_std))]
++#[test]
++fn generated_short_varints_borrow_until_an_edit() -> Result<(), pbrs::ParseError> {
++    use pbrs::gencode::TestAllTypesProto3 as Message;
++    use pbrs::{Parse, Serialize};
++
++    let signed = [7, -1, 0, 1 << 14, 1 << 21, 128, i32::MAX, 42];
++    let unsigned = [7, u32::MAX, 0, 1 << 14, 1 << 21, 128, 1 << 28, 42];
++    let mut source = Message::new();
++    source.set_packed_int32(signed);
++    source.set_packed_uint32(unsigned);
++    let wire = source.serialize().unwrap();
++    let owner = pbrs::rt::Bytes::copy_from_slice(&wire);
++
++    for mut msg in [Message::parse(&wire)?, Message::parse_bytes(owner.clone())?] {
++        for _ in 0..2 {
++            let ((), calls) = measure(|| {
++                let a = black_box(&msg).packed_int32();
++                let b = black_box(&msg).packed_uint32();
++                assert!(a.iter().eq(signed));
++                assert!(b.iter().eq(unsigned));
++                assert_eq!(a.len(), 8);
++                assert_eq!(b.get(1), Some(u32::MAX));
++                assert_eq!(a.get(usize::MAX), None);
++                assert_eq!(b.iter().count(), 8);
++                let mut it = a.iter();
++                assert_eq!(it.nth(1), Some(-1));
++                assert_eq!(it.size_hint(), (6, Some(6)));
++                assert_eq!(it.next(), Some(0));
++                assert_eq!(it.last(), Some(42));
++                let mut it = b.into_iter();
++                assert_eq!(it.nth(usize::MAX), None);
++                assert_eq!(it.len(), 0);
++                assert_eq!(it.next(), None);
++            });
++            assert_eq!(calls, 0);
++        }
++        assert_eq!(format!("{:?}", msg.packed_int32()), format!("{signed:?}"));
++        assert_eq!(
++            format!("{:?}", msg.packed_uint32()),
++            format!("{unsigned:?}")
++        );
++        let mut copy = Repeated::from_vec(vec![0u32; 8]);
++        let ((), calls) = measure(|| copy.as_mut().copy_from(msg.packed_uint32()));
++        assert_eq!(calls, 0);
++        assert_eq!(copy.as_slice(), unsigned);
++        let snapshot = msg.clone();
++        assert_eq!(msg.serialize().unwrap(), wire);
++        let ((), calls, bytes) = measure_storage(|| {
++            msg.packed_uint32_mut().set(1, 99);
++            msg.packed_int32_mut().set(1, -2);
++            assert_eq!(msg.packed_int32().get(1), Some(-2));
++            assert_eq!(msg.packed_uint32().get(1), Some(99));
++        });
++        assert_eq!((calls, bytes), (2, 64));
++        let reparsed = Message::parse(&msg.serialize().unwrap())?;
++        assert_eq!(reparsed.packed_int32().get(1), Some(-2));
++        assert_eq!(reparsed.packed_uint32().get(1), Some(99));
++        assert_eq!(snapshot.serialize().unwrap(), wire);
++    }
++    assert_eq!(owner.as_ref(), wire);
++    Ok(())
++}
++
++#[cfg(all(feature = "conformance", pbrs_std))]
++#[test]
++fn generated_short_varints_match_direct_decoding() -> Result<(), pbrs::ParseError> {
++    use pbrs::gencode::TestAllTypesProto3 as Message;
++    use pbrs::rt::{PackedCodec, VarintI32, VarintU32, encode_len_field};
++    use pbrs::{Parse, Serialize};
++
++    for count in 2..=9 {
++        for len in 15..=33.min(10 * count) {
++            // Mix nonminimal encodings and high bits truncated on 32-bit reads.
++            let mut run = Vec::new();
++            for i in 0..count {
++                let width = (len + i) / count;
++                run.extend(std::iter::repeat_n(0xff, width - 1));
++                run.push(if width == 10 || i % 2 == 0 { 1 } else { 0 });
++            }
++            let mut signed = Vec::new();
++            let mut unsigned = Vec::new();
++            VarintI32::decode(&run, &mut signed)?;
++            VarintU32::decode(&run, &mut unsigned)?;
++            let mut wire = Vec::new();
++            encode_len_field(&mut wire, 75, &run);
++            encode_len_field(&mut wire, 77, &run);
++            let msg = Message::parse(&wire)?;
++            let ((), calls) = measure(|| {
++                let a = msg.packed_int32();
++                let b = msg.packed_uint32();
++                assert!(a.iter().eq(signed.iter().copied()));
++                assert!(b.iter().eq(unsigned.iter().copied()));
++                for i in 0..=count {
++                    assert_eq!(a.get(i), signed.get(i).copied());
++                    assert_eq!(b.iter().nth(i), unsigned.get(i).copied());
++                }
++            });
++            if (16..=32).contains(&len) && count <= 8 {
++                assert_eq!(calls, 0);
++            } else {
++                assert!(calls >= 2);
++            }
++            let mut canonical = Message::new();
++            canonical.set_packed_int32(signed);
++            canonical.set_packed_uint32(unsigned);
++            assert_eq!(msg.serialize().unwrap(), canonical.serialize().unwrap());
++        }
++    }
++    Ok(())
++}
++
++#[cfg(all(feature = "conformance", pbrs_std))]
++#[test]
++fn generated_short_varints_preserve_growth_after_split_reads() -> Result<(), pbrs::ParseError> {
++    use pbrs::Parse;
++    use pbrs::gencode::TestAllTypesProto3 as Message;
++    use pbrs::rt::{PackedCodec, VarintU32, encode_len_field};
++
++    let values = [u32::MAX, u32::MAX, 1 << 21, 1, 1];
++    let mut wire = Vec::new();
++    for chunk in values.chunks(3) {
++        let mut run = Vec::new();
++        VarintU32::encode(chunk, &mut run);
++        encode_len_field(&mut wire, 77, &run);
++    }
++    let mut msg = Message::parse(&wire)?;
++    let ((), calls, bytes) = measure_storage(|| {
++        assert!(msg.packed_uint32().iter().eq(values));
++        msg.packed_uint32_mut().push(2);
++        msg.packed_uint32_mut().push(3);
++    });
++    assert_eq!((calls, bytes), (1, 32));
++    assert!(
++        msg.packed_uint32()
++            .iter()
++            .eq(values.into_iter().chain([2, 3]))
++    );
++    Ok(())
++}
++
+ #[cfg(all(feature = "conformance", pbrs_std))]
+ #[test]
+ fn packed_uint32_generated_first_read_and_edit() -> Result<(), pbrs::ParseError> {

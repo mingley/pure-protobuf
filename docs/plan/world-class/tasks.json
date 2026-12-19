@@ -1350,9 +1350,13 @@
    "relates": [
     "PK-14ae"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / packed4",
-   "evidence": []
+   "evidence": [
+    "Disabled e45a73ed. Passed 87 storage tests, regeneration, strict Clippy and alloc-only build. All four single-pass targets beat Prost, but 14/24 reads slowed vs stock and eight visits lost every pair to both peers.",
+    "docs/evidence/scheduling-20261219/packed/view/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ak",

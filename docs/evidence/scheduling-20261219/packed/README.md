@@ -11,6 +11,9 @@ of continuation bits to locate each end. For fresh runs of 16–32 bytes,
 it reserves from the same mask. Mixed widths need only the low 32 bits.
 It shifts the final word to keep every load inside the input.
 
+A [separate generated-view experiment](view/) beat Prost on all four
+one-pass targets but lost on every eight-pass comparison.
+
 ## Eight-block comparison
 
 The [fixed](packed.csv) and [shuffled](shuffled.csv) results cover all 72

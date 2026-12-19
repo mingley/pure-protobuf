@@ -52,6 +52,10 @@ eight-value targets improved in every block. They reached 0.77–0.96×
 Prost. Two 256-value reads slowed, and one public vector needed to grow
 on its second edit. This change also stays disabled.
 
+A [direct view](../evidence/scheduling-20261219/packed/view) beat Prost
+1.13–1.27× on the same four reads. Both singletons slowed. Reading the
+field eight times lost all six blocks to both peers. It stays disabled.
+
 ## Google wire kernel
 
 [Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · [Peer versions](../evidence/upload-20261219/kernel-versions.txt) · [14,000 samples](../evidence/upload-20261219/kernel.csv.gz) · [Allocation requests](../evidence/upload-20261219/kernel-alloc.csv)
