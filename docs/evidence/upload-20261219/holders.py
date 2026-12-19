@@ -12,6 +12,11 @@ def check(path, rejected, limit=128):
     m = json.loads(path.read_text())
     if m["queue_overflows"] != rejected or m["status_errors"] != ({"QUEUE_OVERFLOW": rejected} if rejected else {}):
         raise ValueError(f"{path} rejection counts disagree")
+    yield from classify(m, limit)
+
+
+def classify(m, limit):
+    """Classify each holder after the caller has validated all failure counts."""
     trace = m["offer_trace"]
     failed = trace.get("first_overflow")
     if bool(failed) != bool(m["queue_overflows"]):

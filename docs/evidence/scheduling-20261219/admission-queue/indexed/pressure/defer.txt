@@ -1,0 +1,4 @@
+test h2_backend::response_reserve_tests::two_reply_burst_all_readers_already_waiting ... ok
+test h2_backend::response_reserve_tests::two_reply_burst_reading_one_allows_exactly_one_more ... ok
+test h2_backend::response_reserve_tests::two_reply_burst_rejects_140th_unread_second_frame ... ok
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1073 filtered out; finished in 0.24s

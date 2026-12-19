@@ -1,0 +1,5 @@
+test h2_backend::response_reserve_tests::two_reply_burst_all_readers_already_waiting ... FAILED
+test h2_backend::response_reserve_tests::two_reply_burst_reading_one_allows_exactly_one_more ... ok
+test h2_backend::response_reserve_tests::two_reply_burst_rejects_140th_unread_second_frame ... ok
+called `Result::unwrap()` on an `Err` value: Error { kind: GoAway(b"too_many_data_frames", ENHANCE_YOUR_CALM, Library) }
+test result: FAILED. 35 passed; 1 failed; 0 ignored; 0 measured; 1073 filtered out; finished in 0.26s

@@ -1,0 +1,211 @@
+diff --git a/pbrs-grpc/src/h2_backend/client.rs b/pbrs-grpc/src/h2_backend/client.rs
+index abbde1c7519da6825da059ee030990db04682d71..47c29277adf53b2879aa172fcdb8faa472402528 100644
+--- a/pbrs-grpc/src/h2_backend/client.rs
++++ b/pbrs-grpc/src/h2_backend/client.rs
+@@ -666,7 +666,7 @@ pub struct SendRequestWhenReady<'a, B: Buf> {
+     sender: &'a mut SendRequest<B>,
+     request: PendingRequest<'a>,
+     end_of_stream: bool,
+-    waiter: Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
++    waiter: Option<proto::Admission>,
+ }
+
+ impl<B: Buf> SendRequestWhenReady<'_, B> {
+diff --git a/pbrs-grpc/src/h2_backend/proto/mod.rs b/pbrs-grpc/src/h2_backend/proto/mod.rs
+index 77f2c0452e804f388ad65a8a11d96423ccd5a138..cf0366b06a0681c5caf2a143ce6153efae6021d4 100644
+--- a/pbrs-grpc/src/h2_backend/proto/mod.rs
++++ b/pbrs-grpc/src/h2_backend/proto/mod.rs
+@@ -10,7 +10,7 @@ pub(crate) use self::connection::{Config, Connection, DataFrameBudget};
+ pub use self::error::{Error, Initiator};
+ pub(crate) use self::peer::{Dyn as DynPeer, Peer};
+ pub(crate) use self::ping_pong::UserPings;
+-pub(crate) use self::streams::{DynStreams, OpaqueStreamRef, StreamRef, Streams};
++pub(crate) use self::streams::{Admission, DynStreams, OpaqueStreamRef, StreamRef, Streams};
+ pub(crate) use self::streams::{Open, PollReset, Prioritized};
+
+ use crate::h2_backend::codec::Codec;
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+index 3e644f3bdbd9a953cdbd594f52fa60f9e79b0467..c7c77f8197e9c3c3f5226ef8bc69e04780bf2f99 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+@@ -91,11 +91,33 @@ impl WakeBatch {
+     }
+ }
+
++// A batch belongs to a single capacity change. Only the connection can
++// insert, but canceled futures can return their slots independently.
++type Slots = slab::Slab<Option<Waker>>;
++type Admissions = std::sync::Mutex<Slots>;
++
++#[derive(Debug)]
++pub(crate) struct Admission {
++    batch: std::sync::Weak<Admissions>,
++    index: usize,
++}
++
++impl Drop for Admission {
++    fn drop(&mut self) {
++        if let Some(batch) = self.batch.upgrade() {
++            // The connection may already have taken every task. Release
++            // the lock before a final waker drop can run application code.
++            let removed = batch.lock().unwrap().try_remove(self.index);
++            drop(removed);
++        }
++    }
++}
++
+ #[derive(Debug)]
+ pub(super) struct Counts {
+     pub(super) wakes: WakeBatch,
+-    /// Weak registrations do not retain canceled request futures or tasks.
+-    send_capacity_waiters: Vec<std::sync::Weak<atomic_waker::AtomicWaker>>,
++    send_capacity_waiters: Option<Arc<Admissions>>,
++    spare_admissions: Slots,
+     /// Acting as a client or server. This allows us to track which values to
+     /// inc / dec.
+     peer: peer::Dyn,
+@@ -174,7 +196,8 @@ impl Counts {
+     pub fn new(peer: peer::Dyn, config: &Config, buffer_idle: Arc<AtomicBool>) -> Self {
+         Counts {
+             wakes: WakeBatch::default(),
+-            send_capacity_waiters: Vec::new(),
++            send_capacity_waiters: None,
++            spare_admissions: Slots::new(),
+             peer,
+             max_send_streams: config.initial_max_send_streams,
+             num_send_streams: 0,
+@@ -401,38 +424,43 @@ impl Counts {
+         self.num_pending_send_streams -= 1;
+     }
+
+-    pub fn wait_send_capacity(
+-        &mut self,
+-        cx: &std::task::Context<'_>,
+-        waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
+-    ) {
+-        // Each future belongs to one connection. Only the drain below can
+-        // consume its registration, under this same lock. A displaced task
+-        // therefore proves the weak slot is still queued. Release it after
+-        // unlocking, even if the future moved to a different task.
+-        let old = waiter.as_deref().and_then(atomic_waker::AtomicWaker::take);
+-        let waiter =
+-            waiter.get_or_insert_with(|| std::sync::Arc::new(atomic_waker::AtomicWaker::new()));
+-        if let Some(old) = old {
+-            self.wakes.enqueue(Callback::Release(old));
++    pub fn wait_send_capacity(&mut self, cx: &Context<'_>, waiter: &mut Option<Admission>) {
++        let (batch, index) = if let Some(batch) = &self.send_capacity_waiters {
++            // This future owns its slot until cancellation or drain. Its
++            // weak reference prevents reuse of the batch address.
++            if let Some(old) = waiter.as_ref()
++                && old.batch.as_ptr() == Arc::as_ptr(batch)
++            {
++                let mut slots = batch.lock().unwrap();
++                self.wakes.register(&mut slots[old.index], cx);
++                return;
++            }
++            let task = cx.waker().clone();
++            let index = batch.lock().unwrap().insert(Some(task));
++            (batch, index)
+         } else {
+-            // Purge cancellations before each insertion, so repolls cannot
+-            // grow the list and dead slots cannot accumulate across bursts.
+-            self.send_capacity_waiters
+-                .retain(|old| old.strong_count() > 0);
+-            self.send_capacity_waiters
+-                .push(std::sync::Arc::downgrade(waiter));
+-        }
+-        waiter.register(cx.waker());
++            let mut slots = std::mem::take(&mut self.spare_admissions);
++            let index = slots.insert(Some(cx.waker().clone()));
++            let batch = self
++                .send_capacity_waiters
++                .insert(Arc::new(Admissions::new(slots)));
++            (&*batch, index)
++        };
++        *waiter = Some(Admission {
++            batch: Arc::downgrade(batch),
++            index,
++        });
+     }
+
+-    // Multiple streams can close in one poll. Consume each registration
+-    // once, under the same lock as a racing admission check.
+     pub fn mark_send_capacity_change(&mut self) {
+-        if !self.send_capacity_waiters.is_empty() {
+-            for waiter in self.send_capacity_waiters.drain(..) {
+-                self.wakes.push(waiter.upgrade().and_then(|w| w.take()));
++        // Detach the entire batch. A racing cancellation can only remove
++        // its own task from this batch, never a new user of the same key.
++        if let Some(batch) = self.send_capacity_waiters.take() {
++            let mut slots = std::mem::take(&mut *batch.lock().unwrap());
++            for task in slots.drain() {
++                self.wakes.push(task);
+             }
++            self.spare_admissions = slots;
+         }
+     }
+
+@@ -754,14 +782,23 @@ mod tests {
+         let task = Arc::new(Task(AtomicUsize::new(0)));
+         let waker = Waker::from(task.clone());
+         let cx = Context::from_waker(&waker);
+-        let mut slots = vec![None; 64];
++        let mut slots: [_; 64] = std::array::from_fn(|_| None);
++        let queued = |counts: &Counts| {
++            counts
++                .send_capacity_waiters
++                .as_ref()
++                .unwrap()
++                .lock()
++                .unwrap()
++                .len()
++        };
+         for round in 1..=3 {
+             for _ in 0..3 {
+                 for slot in &mut slots {
+                     counts.wait_send_capacity(&cx, slot);
+                     std::mem::take(&mut counts.wakes).run();
+                 }
+-                assert_eq!(counts.send_capacity_waiters.len(), slots.len());
++                assert_eq!(queued(&counts), slots.len());
+             }
+             for slot in &mut slots[1..] {
+                 *slot = None;
+@@ -770,10 +807,10 @@ mod tests {
+             counts.wait_send_capacity(&cx, &mut slots[0]);
+             std::mem::take(&mut counts.wakes).run();
+             counts.wait_send_capacity(&cx, &mut slots[1]);
+-            assert_eq!(counts.send_capacity_waiters.len(), 2);
++            assert_eq!(queued(&counts), 2);
+             counts.mark_send_capacity_change();
+             counts.mark_send_capacity_change();
+-            assert!(counts.send_capacity_waiters.is_empty());
++            assert!(counts.send_capacity_waiters.is_none());
+             assert_eq!(task.0.load(Ordering::Relaxed), (round - 1) * 2);
+             std::mem::take(&mut counts.wakes).run();
+             assert_eq!(task.0.load(Ordering::Relaxed), round * 2);
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/mod.rs b/pbrs-grpc/src/h2_backend/proto/streams/mod.rs
+index b812d8bffc2d72248dcda623c3e648f6d7866926..9e62f81560b358c4af979d5318538efb116b2ea7 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/mod.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/mod.rs
+@@ -21,6 +21,7 @@ pub(crate) use self::send::PollReset;
+ pub(crate) use self::streams::{DynStreams, OpaqueStreamRef, StreamRef, Streams};
+
+ use self::buffer::Buffer;
++pub(crate) use self::counts::Admission;
+ use self::counts::Counts;
+ use self::flow_control::FlowControl;
+ use self::prioritize::{Prioritize, RetiredData};
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index af850e0841143e61088d221e1b77ad79c6fc004b..545ba6a6497e2242245b5e2882a2c71595aeadc8 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -678,7 +678,7 @@ where
+         request: &mut client::PendingRequest<'_>,
+         end_of_stream: bool,
+         cx: &Context<'_>,
+-        waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
++        waiter: &mut Option<proto::Admission>,
+     ) -> Poll<Result<(StreamRef<B>, OpaqueStreamRef, bool), crate::h2_backend::Error>> {
+         use super::stream::ContentLength;
+         use http::Method;

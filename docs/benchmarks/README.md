@@ -229,10 +229,42 @@ The [earlier same-binary controls](../evidence/upload-20261219/cpu)
 show substantial shared-host variation. We cannot attribute the deltas
 to an individual change.
 
-The [blocked admission comparison](../evidence/scheduling-20261219/admission-queue/)
-uses 0d0fa722 and 86be246f. Polling the same waiter in a queue of 1,024
-took 28.8 ns against 923.9 ns. A one-waiter burst lost about 1% in
-both builds. The HTTP/2 measurements above predate this change.
+The HTTP/2 runs above predate the [indexed admission queue](../evidence/scheduling-20261219/admission-queue/indexed/).
+The table below compares 9e188dc0 with 48abf11b on a saturated connection
+model including the stream locks. Times are ns per waiter. Each ratio is
+a paired median over ten blocks. See [all 28 cases](../evidence/scheduling-20261219/admission-queue/indexed/guarded/release/cases.md)
+and the [fat LTO repeat](../evidence/scheduling-20261219/admission-queue/indexed/guarded/lto/cases.md).
+
+| Waiting callers | Operation | Before | Indexed | Speedup |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Fill and drain | 63.0 | 50.7 | 1.220× |
+| 8 | Cancel and replace | 26.6 | 27.4 | 0.988× |
+| 1,024 | Fill and drain | 303.3 | 37.2 | 8.505× |
+| 1,024 | Repoll | 36.2 | 9.8 | 3.695× |
+| 1,024 | Replace task | 34.6 | 25.9 | 1.345× |
+| 1,024 | Cancel and replace | 650.1 | 29.1 | 21.957× |
+
+### Two replies from a fixed Tonic server
+
+One HTTP/2 connection, 256 streams, Prost on both ends and two 64-byte
+replies 10 ms apart. Rates and first-response p99 in ms are medians
+of six closed-loop runs. Ratios compare the indexed client (9e188dc0)
+with 48abf11b and Tonic 0.14.6 within each block.
+
+| Calls in flight | Indexed RPC/s | vs previous | vs Tonic | Previous p99 | Indexed p99 | Tonic p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 10,864 | 1.000× | 1.011× | 1.693 | 1.785 | 3.091 |
+| 512 | 21,301 | 1.022× | 1.051× | 62.951 | 64.544 | 23.219 |
+| 1,024 | 20,768 | 1.091× | 1.060× | 187.024 | 175.446 | 57.216 |
+| 512, no pause | 53,887 | 1.079× | 1.191× | 26.357 | 30.382 | 17.657 |
+
+At 1,024 calls, CPU per call fell from 63.23 to 40.13 µs. Tonic used
+35.91 µs. The no-pause paired ratios reversed the ordering of the
+standalone median rates. None of the 54 scheduled runs met the lag
+and completion requirements. At 25,000 offers/s the driver rejected
+46,396 of 300,000 indexed offers and 59,781 of 300,000 Tonic offers.
+
+[All cases, CPU and paired wins](../evidence/scheduling-20261219/admission-queue/indexed/peer/cases.md) · [Method, overload and replay](../evidence/scheduling-20261219/admission-queue/indexed/RESULTS.md) · [DATA limit](../evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md#two-unread-replies)
 
 ### Client workers
 

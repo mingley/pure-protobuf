@@ -14,7 +14,7 @@ tables](evidence/upload-20261219/cases.md) measure in-process operations.
 | What happens with Google's bindings? | [Wire kernel](benchmarks/README.md#google-wire-kernel) |
 | How do the transports compare with one codec? | [gRPC](benchmarks/README.md#grpc-with-the-same-codec) |
 | Do more connections help both endpoints? | [One versus four](evidence/scheduling-20261219/connections.md) · [Equal counts against Tonic](evidence/scheduling-20261219/pool-peers.md) |
-| How does a blocked request scale with the queue? | [Admission timings](evidence/scheduling-20261219/admission-queue/) |
+| How does a blocked request scale with the queue? | [Admission timings](evidence/scheduling-20261219/admission-queue/indexed/) · [One fixed Tonic server](benchmarks/README.md#two-replies-from-a-fixed-tonic-server) |
 | Where do scheduled offers stall? | [Offered load](benchmarks/README.md#scheduled-calls) |
 | How much does the client reassemble? | [HTTP/2 DATA](benchmarks/README.md#http2-data-fragmentation) |
 | What needs more work? | [Open comparisons](gap-audit.md) |

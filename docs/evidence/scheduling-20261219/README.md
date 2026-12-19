@@ -203,6 +203,12 @@ After the admission change, [3678399d](admission-queue/README.md#verification-wi
 passed 1,527 tests and nine additional local HTTP/2 and TLS checks.
 All 180 peer outcomes matched the preceding run.
 
+[Indexed admission](admission-queue/indexed/) at 9e188dc0 removes the
+search for canceled slots on insertion. The [reentrancy checks](admission-queue/indexed/CHECKS.md)
+include a waker clone that opens capacity before the poll returns.
+See [fixed-peer load](admission-queue/indexed/RESULTS.md) for the
+distinction between time in registration and RPC latency.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
   --test regress_metadata --test interop_assertions --test server_stream_reset \
@@ -333,8 +339,9 @@ calls in nine attempts.
 
 ```sh
 cargo test --locked -p pbrs-grpc --lib -- clean_client_retirement clean_server_retirement --test-threads=1
-cargo test --locked -p pbrs-grpc --all-features --lib --tests -- --test-threads=1
 ```
+
+See the [27-binary test and peer commands](#returning-credit-and-waking-blocked-senders).
 
 ## Slow readers
 

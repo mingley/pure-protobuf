@@ -1,0 +1,113 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/connection.rs b/pbrs-grpc/src/h2_backend/proto/connection.rs
+index 6307dd13..ff4c2a43 100644
+--- a/pbrs-grpc/src/h2_backend/proto/connection.rs
++++ b/pbrs-grpc/src/h2_backend/proto/connection.rs
+@@ -416,7 +416,12 @@ where
+             // Building that view copied five references on every frame.
+             match ready!(Pin::new(&mut self.codec).poll_next(cx)?) {
+                 Some(crate::h2_backend::frame::Frame::Data(frame)) => {
+-                    self.inner.streams.recv_data(frame)?;
++                    if self.inner.streams.recv_data(frame)? {
++                        // The codec may already have another complete frame.
++                        // Arrange the next poll after releasing both stream locks.
++                        cx.waker().wake_by_ref();
++                        return Poll::Pending;
++                    }
+                 }
+                 Some(crate::h2_backend::frame::Frame::Headers(frame)) => {
+                     self.inner.streams.recv_headers(frame)?;
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+index 284b9cf1..8610d74c 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+@@ -306,6 +306,19 @@ impl Counts {
+         }
+     }
+
++    /// A second small response can arrive before the task woken by the first
++    /// gets a turn. Yield once when the charge crosses the last quarter of
++    /// the connection budget. Continued input without reads still hits the
++    /// same limit, without a self-wake per frame.
++    pub(super) fn crossed_response_threshold(&self, payload_len: usize) -> bool {
++        let available = self.data_frame_budget.available;
++        let threshold = self.data_frame_budget.max / 4;
++        payload_len > 0
++            && payload_len < DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD
++            && available < threshold
++            && threshold - available <= DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD - payload_len
++    }
++
+     /// Charge a frame that produced no event using the same aggregate budget.
+     pub fn record_discarded_data_frame(
+         &mut self,
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index 5a1de5f5..b134361f 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -878,6 +878,7 @@ impl<B> DynStreams<'_, B> {
+         let mut discarded = Vec::new();
+         let mut me = self.inner.lock().unwrap();
+         me.recv_data(self.peer, self.send_buffer, frame, &mut discarded)
++            .map(|_| ())
+     }
+
+     pub fn recv_reset(&mut self, frame: frame::Reset) -> Result<(), Error> {
+@@ -1163,7 +1164,7 @@ impl Inner {
+         send_buffer: &SendBuffer<B>,
+         frame: frame::Data,
+         discarded: &mut Vec<Frame<B>>,
+-    ) -> Result<(), Error> {
++    ) -> Result<bool, Error> {
+         let id = frame.stream_id();
+
+         let mut stream = if let Some(stream) = self.store.sole_hit(id) {
+@@ -1187,7 +1188,7 @@ impl Inner {
+                         let sz = sz as WindowSize;
+                         self.actions.recv.ignore_data(sz)?;
+
+-                        return Ok(());
++                        return Ok(false);
+                     }
+
+                     if self.actions.may_have_forgotten_stream(peer, id) {
+@@ -1215,6 +1216,7 @@ impl Inner {
+         // looks it up twice around this body.
+         let slot = stream.stream_ptr();
+
++        let mut yield_to_readers = false;
+         self.counts.transition_at(stream, slot, |counts, stream| {
+             let sz = frame.flow_controlled_len();
+             let is_end_stream = frame.is_end_stream();
+@@ -1248,7 +1250,11 @@ impl Inner {
+             let res = match received {
+                 Ok(queued) if !is_end_stream && !reserved_queued => {
+                     let recorded = if queued {
+-                        counts.record_data_frame(payload_len)
++                        let result = counts.record_data_frame(payload_len);
++                        // Only default clients can have reserved response events.
++                        yield_to_readers = stream.has_reserved_small_data
++                            && counts.crossed_response_threshold(payload_len);
++                        result
+                     } else {
+                         counts.record_discarded_data_frame(payload_len)
+                     };
+@@ -1281,7 +1287,8 @@ impl Inner {
+             } else {
+                 res
+             }
+-        })
++        })?;
++        Ok(yield_to_readers)
+     }
+
+     fn recv_reset<B>(
+@@ -1751,7 +1758,8 @@ where
+ {
+     /// DATA on the steady path. Skips building a [`DynStreams`] just to pass
+     /// the peer and the send buffer into the lock.
+-    pub(crate) fn recv_data(&mut self, frame: frame::Data) -> Result<(), Error> {
++    /// Returns true when the connection should yield to response readers.
++    pub(crate) fn recv_data(&mut self, frame: frame::Data) -> Result<bool, Error> {
+         let mut discarded = Vec::new();
+         let mut me = self.inner.lock().unwrap();
+         me.recv_data(P::r#dyn(), &self.send_buffer, frame, &mut discarded)

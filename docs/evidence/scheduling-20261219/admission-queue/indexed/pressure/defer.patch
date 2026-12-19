@@ -1,0 +1,19 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/connection.rs b/pbrs-grpc/src/h2_backend/proto/connection.rs
+index ff4c2a43..f1a1aca2 100644
+--- a/pbrs-grpc/src/h2_backend/proto/connection.rs
++++ b/pbrs-grpc/src/h2_backend/proto/connection.rs
+@@ -417,10 +417,10 @@ where
+             match ready!(Pin::new(&mut self.codec).poll_next(cx)?) {
+                 Some(crate::h2_backend::frame::Frame::Data(frame)) => {
+                     if self.inner.streams.recv_data(frame)? {
+-                        // The codec may already have another complete frame.
+-                        // Arrange the next poll after releasing both stream locks.
+-                        cx.waker().wake_by_ref();
+-                        return Poll::Pending;
++                        // The charge has already crossed the threshold, so
++                        // the next poll will move on to the next frame. Ask
++                        // Tokio to defer this wake behind ready consumers.
++                        ready!(std::pin::pin!(tokio::task::yield_now()).poll(cx));
+                     }
+                 }
+                 Some(crate::h2_backend::frame::Frame::Headers(frame)) => {

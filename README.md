@@ -68,6 +68,12 @@ client reached 0.910× on 128 replies. Against the previous native build,
 the longer Prost run lost 5.7% on ping-pong and 2.0% on 128 uploads.
 Scheduling lag or missed offers ruled out every scheduled latency run.
 
+In a [separate fixed-server test](docs/benchmarks/README.md#two-replies-from-a-fixed-tonic-server)
+at 1,024 concurrent calls, the indexed client improved throughput by
+9.1% over its predecessor and 6.0% over Tonic by median paired ratio.
+First-reply p99 was 175 ms versus Tonic’s 57 ms. These closed-loop
+results do not establish latency under scheduled load.
+
 The experimental Google kernel led FASTTABLE in 228 of 280 cases.
 FASTTABLE still won all ten mixed-record parses followed by mutable
 access. The shipping decoder trailed Prost in seven of eleven shuffled

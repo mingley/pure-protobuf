@@ -1226,9 +1226,14 @@
    "relates": [
     "RX-10ao"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "6beab1e3 reproduces GOAWAY on the 140th unread 73-byte second reply with default client settings. Reading one full response lets exactly one more through. All 35 reserve tests, both new all-feature cases and strict Clippy passed. An active-reader experiment remains disabled. The traced 36 failures are separate from driver rejections.",
+    "docs/evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md",
+    "docs/evidence/scheduling-20261219/admission-queue/indexed/pressure/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ar",
@@ -1265,9 +1270,13 @@
    "relates": [
     "RX-10ao"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / rpc6",
-   "evidence": []
+   "evidence": [
+    "Both terminal tests failed at 8edc5cc7. At fe28c3d0 consuming the last legacy stream ID wakes the blocked request outside both locks on valid and invalid requests. Default and all-feature library tests passed 1,106 and 1,172 cases. Twelve focused Miri checks passed. No public mixed use identified.",
+    "docs/evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14ai",
@@ -1386,9 +1395,14 @@
    "relates": [
     "RX-10an"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / coordinator",
-   "evidence": []
+   "evidence": [
+    "At 9e188dc0 the guarded 1,024-waiter burst improved 8.505× and cancellation with replacement 21.957×. The eight-waiter cancellation lost 1.2%. The first registration requests 136 bytes versus 72. With 1,024 calls against a fixed Tonic server the client reached 1.091× previous throughput but first-reply p99 still trailed Tonic at 175 vs 57 ms. No scheduled latency qualified. Both queue builds passed 1,534 tests and 85 Miri checks and matched 189 peer outcomes.",
+    "docs/evidence/scheduling-20261219/admission-queue/indexed/README.md",
+    "docs/evidence/scheduling-20261219/admission-queue/indexed/peer/cases.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14ah",

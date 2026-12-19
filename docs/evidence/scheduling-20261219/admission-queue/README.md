@@ -1,5 +1,9 @@
 # Admission under a stream limit
 
+[The next comparison](indexed/) covers indexed insertion, cancellation,
+replacement, retained space and fixed-server RPC latency. This page
+records the earlier change to repeated polling.
+
 A request waiting for a connection-wide slot belongs to one connection.
 The engine registers its task and drains pending waiters under the same
 lock. The drain consumes each registration before unlocking. Finding an

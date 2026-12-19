@@ -116,6 +116,13 @@ the pool. Reapplying the setter creates a new budget for the returned channel.
 Each channel from `connect_per_core` has its own pool and limit. Drop received
 streams after reading trailers to release their slots, even after EOF or error.
 
+A peer's stream limit does not cap the number of callers waiting to send.
+The [client registry](evidence/scheduling-20261219/admission-queue/indexed/)
+releases canceled tasks immediately and keeps reusable storage up to the
+connection's peak waiter count. Set a client RPC cap and deadlines to
+bound queued work. A capacity change wakes all live waiters. Their order
+can change after cancellation.
+
 A zero connection cap refuses every new connection. A zero RPC cap or
 stream queue depth becomes one. These three settings saturate at Tokio's
 `Semaphore::MAX_PERMITS`.
@@ -160,6 +167,9 @@ returns queued charges. A small read can also repay discarded charges.
 
 Default clients reserve up to 1,024 small response events per connection,
 one per stream. Reading an event or clearing the queue returns the slot.
+With two [73-byte replies per stream](evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md#two-unread-replies),
+140 unread second frames can still close the connection. Trailers alone
+do not release queued charges.
 Calling `ChannelConfig::data_frame_budget` disables that reserve even at
 25,600. Servers have no reserve. Empty non-final DATA has a separate lifetime
 cap of 100 per connection. Untracked DATA above the local GOAWAY cutoff

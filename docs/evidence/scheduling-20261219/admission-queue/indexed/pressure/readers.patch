@@ -1,0 +1,95 @@
+diff --git a/pbrs-grpc/src/h2_backend/response_reserve_tests.rs b/pbrs-grpc/src/h2_backend/response_reserve_tests.rs
+index 799dca1e..85e3ce7f 100644
+--- a/pbrs-grpc/src/h2_backend/response_reserve_tests.rs
++++ b/pbrs-grpc/src/h2_backend/response_reserve_tests.rs
+@@ -42,13 +42,17 @@ async fn read_frame(io: &mut DuplexStream) -> Frame {
+     .expect("fixture frame timed out")
+ }
+
+-async fn write_frame(io: &mut DuplexStream, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
++fn append_frame(frame: &mut Vec<u8>, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
+     let len = u32::try_from(payload.len()).unwrap();
+-    let mut frame = Vec::with_capacity(9 + payload.len());
+     frame.extend_from_slice(&len.to_be_bytes()[1..]);
+     frame.extend_from_slice(&[kind, flags]);
+     frame.extend_from_slice(&stream.to_be_bytes());
+     frame.extend_from_slice(payload);
++}
++
++async fn write_frame(io: &mut DuplexStream, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
++    let mut frame = Vec::with_capacity(9 + payload.len());
++    append_frame(&mut frame, kind, flags, stream, payload);
+     io.write_all(&frame).await.unwrap();
+ }
+
+@@ -308,11 +312,16 @@ async fn only_one_reserved_frame_per_stream() {
+
+ // One uncompressed StreamingOutputCallResponse with a 64-byte Payload.body.
+ // Each second DATA costs 256 - 73 = 183 while the first is still queued.
++fn small_reply() -> [u8; 73] {
++    let mut reply = [0; 73];
++    reply[..9].copy_from_slice(&[0, 0, 0, 0, 68, 10, 66, 18, 64]);
++    reply
++}
++
+ async fn two_reply_burst(read_one: bool) {
+     let (mut peer, mut opened, driver) =
+         setup_reserve(crate::DEFAULT_DATA_FRAME_BUDGET, 256, true).await;
+-    let mut reply = [0; 73];
+-    reply[..9].copy_from_slice(&[0, 0, 0, 0, 68, 10, 66, 18, 64]);
++    let reply = small_reply();
+     for id in (1..512).step_by(2) {
+         write_frame(&mut peer, 1, 4, id, &[0x88]).await;
+         write_frame(&mut peer, 0, 0, id, &reply).await;
+@@ -359,6 +368,51 @@ async fn two_reply_burst_reading_one_allows_exactly_one_more() {
+         .unwrap();
+ }
+
++#[tokio::test]
++async fn two_reply_burst_all_readers_already_waiting() {
++    tokio::time::timeout(WAIT, async {
++        let (mut peer, opened, driver) =
++            setup_reserve(crate::DEFAULT_DATA_FRAME_BUDGET, 256, true).await;
++        let reply = small_reply();
++        let mut frames = Vec::new();
++        for id in (1..512).step_by(2) {
++            write_frame(&mut peer, 1, 4, id, &[0x88]).await;
++            append_frame(&mut frames, 0, 0, id, &reply);
++        }
++        ping_ack(&mut peer).await;
++        for id in (1..512).step_by(2) {
++            append_frame(&mut frames, 0, 0, id, &reply);
++            append_frame(&mut frames, 1, 5, id, TRAILER);
++        }
++        assert!(frames.len() < 65536);
++        let mut bodies = Vec::new();
++        for (response, _send) in opened {
++            bodies.push(response.await.unwrap().into_body());
++        }
++        // Register a consumer for every stream before the peer sends any DATA.
++        std::future::poll_fn(|cx| {
++            for body in &mut bodies {
++                assert!(body.poll_data(cx).is_pending());
++            }
++            std::task::Poll::Ready(())
++        })
++        .await;
++        peer.write_all(&frames).await.unwrap();
++        for body in &mut bodies {
++            for _ in 0..2 {
++                assert_eq!(body.data().await.unwrap().unwrap().as_ref(), &reply);
++            }
++            assert_eq!(body.trailers().await.unwrap().unwrap()["grpc-status"], "0");
++        }
++        // Keep the handles alive through the PING to exclude idle GOAWAY.
++        ping_ack(&mut peer).await;
++        drop(bodies);
++        driver.abort();
++    })
++    .await
++    .unwrap();
++}
++
+ #[tokio::test]
+ async fn default_reserve_enables_104th_unpolled_response() {
+     let (mut peer, opened, driver) = setup_reserve(25_600, 104, true).await;
