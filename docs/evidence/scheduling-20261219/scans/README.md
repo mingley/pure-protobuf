@@ -53,3 +53,31 @@ repository root.
 ```sh
 python3 -B bench/tables.py kernel docs/evidence/scheduling-20261219/scans/full/raw.csv.gz --cases
 ```
+
+## Empty field marker
+
+The [marker trial](empty/marker.patch) puts the first unused field index
+in an empty frame during verification. Tables with 65,535 or more fields
+fall back to ordinary lookup. [Boundary checks](empty/width-test.patch)
+covered 65,534, 65,535 and 65,536 fields. The 27 generated tests include
+editing empty values and materializing a clone.
+
+**Keep it disabled.** [5bc5540a](empty/versions.txt) improved the empty
+scan in all ten blocks, from 15.3 to 10.1 ns, still behind FASTTABLE at
+3.5 ns. Empty parse and scan improved 1.281×. Interleaved parse and first
+edit lost all ten blocks at 0.949× and 0.945×. Eight-element encode fell
+to 0.923×. Seven cases fell below 0.95× 7d65afde.
+
+The [complete run](empty/raw.csv.gz) led 7d65afde in 146 of 280 cases,
+direct C in 238, FASTTABLE in 226 and Google Rust in 267. FASTTABLE
+won nine scans. All [allocation checks](empty/alloc.csv) matched 7d65afde.
+After the 7,500 batch samples, a missing `records.pb` stopped setup for
+the mixed records. Restoring the fixture and restarting that group
+reproduced both initial allocation rows. The remaining 6,500 timing
+samples used the original binaries and the driver's original group seed.
+
+See the [summary](empty/tables.md). Apply the marker patch to 7d65afde
+and use the same five-way build above. Run the width test separately
+with `cargo test --locked -p pbrs --no-default-features --lib -- empty_frame_never_looks`
+after applying its test patch. Print every measured row from this checkout with
+`python3 -B bench/tables.py kernel docs/evidence/scheduling-20261219/scans/empty/raw.csv.gz --cases`.

@@ -1,0 +1,26 @@
+diff --git a/src/runtime/mini_table.rs b/src/runtime/mini_table.rs
+index 05a67798..fe1d80ef 100644
+--- a/src/runtime/mini_table.rs
++++ b/src/runtime/mini_table.rs
+@@ -678,6 +678,21 @@ impl MiniTable {
+ mod tests {
+     use super::*;
+
++    #[test]
++    fn empty_frame_never_looks_like_a_field_at_the_index_limit() {
++        for width in [65_534, 65_535, 65_536] {
++            let descriptor = format!("${}", "0".repeat(width));
++            let mut table = decode_mini_table(descriptor.as_bytes());
++            assert_eq!(table.fields.len(), width);
++            table.plan = Some(DecodePlan::new(&table, &[]));
++            let frame = crate::runtime::canonical::verify(MiniTablePtr(&table), &[]).unwrap();
++            let absent = (width < usize::from(u16::MAX)).then_some(false);
++            for i in 0..width {
++                assert_eq!(frame.is_only(i as u32), absent);
++            }
++        }
++    }
++
+     #[test]
+     fn dense_decode_cursor_preserves_the_first_matching_field() {
+         const NUMBERS: [u32; 6] = [1, 2, 3, 4, 17, u32::MAX];

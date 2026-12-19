@@ -21,6 +21,31 @@ Its lowest ratio was 0.981× for a one-byte replacement in 1,024 unique
 values. See the [Miri and test record](checks.json) and the [separate
 isolated leak checks](../README.md#panicking-byte-owners).
 
+## Full comparison
+
+**Keep the combined layout disabled.** In [ten paired blocks](full/raw.csv.gz)
+the 4e181fdd build led 7d65afde in 144 of 280 cases, direct C in 239,
+FASTTABLE in 228 and Google Rust in 267. It improved 16 of 18 first edits
+and seven of ten mutable parses against 7d65afde. All ten mutable parses
+still lost to FASTTABLE. Eleven operations fell below 0.95× 7d65afde.
+
+| Work | 7d65afde ns | Trial ns | FASTTABLE ns | Paired speedup vs 7d65afde | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Edit one value | 158.3 | 133.7 | 44.1 | 1.184× | 10/10 |
+| Edit interleaved fields | 19,351.9 | 20,447.3 | 18,986.4 | 0.942× | 0/10 |
+| Clone tiny request and compare views | 11.0 | 12.6 | 92.3 | 0.873× | 0/10 |
+
+The singleton edit fell from four [allocation requests](full/alloc.csv)
+to two, from 112 to 56 requested bytes. [Live bytes](full/held.csv)
+matched at parse, materialization and drop. See the [summary](full/tables.md)
+and [versions](full/versions.txt). All 27 generated differential tests passed.
+
+To replay the full run, apply `fix.patch`, `edit.patch` and `slot.patch`
+in that order to 7d65afde. This reproduces the 4e181fdd tree. Run
+`bash bench/kernel.sh "$out" 7d65afde` from a commit of the patched tree.
+Print the complete [case table](full/raw.csv.gz) from this checkout with
+`python3 -B bench/tables.py kernel docs/evidence/scheduling-20261219/mutable/full/raw.csv.gz --cases`.
+
 ## Replay
 
 Start from 81f6bf09. The first run compares ordinary generated bindings

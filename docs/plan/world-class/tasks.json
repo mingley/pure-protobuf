@@ -1469,9 +1469,13 @@
    "relates": [
     "UK-07an"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "5bc5540a gained 1.487x on empty scans. Seven of 280 cases fell below 0.95x 7d65afde. All 27 generated tests passed and 49c3fd1c verified fallback around the 16-bit index limit. Keep disabled.",
+    "docs/evidence/scheduling-20261219/scans/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-12e",
@@ -1770,9 +1774,13 @@
    "relates": [
     "UK-07an"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / mutable",
-   "evidence": []
+   "evidence": [
+    "Ten blocks at 4e181fdd versus 7d65afde, direct C, FASTTABLE and Google Rust. 16 of 18 first edits improved, 11 of 280 cases fell below 0.95x baseline and all ten mutable parses lost to FASTTABLE. Keep disabled.",
+    "docs/evidence/scheduling-20261219/mutable/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ae",

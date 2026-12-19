@@ -1,0 +1,64 @@
+diff --git a/bench/kernel/tests/verified.rs b/bench/kernel/tests/verified.rs
+index 467594fe..338ba992 100644
+--- a/bench/kernel/tests/verified.rs
++++ b/bench/kernel/tests/verified.rs
+@@ -82,6 +82,30 @@ fn fixed_views_survive_materialization() {
+     }
+ }
+
++#[test]
++fn empty_frames_distinguish_absent_fields_from_empty_elements_after_edits() {
++    let mut msg = Batch::parse(&[]).unwrap();
++    let original = msg.clone();
++    assert!(msg.single().is_empty());
++    assert!(msg.values().get(0).is_none());
++    assert!(msg.labels().iter().next().is_none());
++    assert!(pending(&msg) && pending(&original));
++
++    msg.values_mut().push(b"".as_slice());
++    msg.labels_mut().push("");
++    assert_eq!(msg.values().get(0), Some(b"".as_slice()));
++    assert_eq!(msg.labels().get(0).unwrap().as_bytes(), b"");
++    exact(&msg, &[10, 0, 18, 0]);
++
++    let labels = original.labels();
++    let _ = original.as_view().get_ptr(Private);
++    assert!(!pending(&original));
++    msg.set_values(original.values());
++    msg.set_labels(labels);
++    exact(&msg, &[]);
++    exact(&original, &[]);
++}
++
+ #[test]
+ fn repeated_getters_distinguish_absent_fields_from_mixed_frames() {
+     for wire in [b"".as_slice(), b"\x08\x01"] {
+diff --git a/src/runtime/canonical.rs b/src/runtime/canonical.rs
+index fac36614..1088f4bc 100644
+--- a/src/runtime/canonical.rs
++++ b/src/runtime/canonical.rs
+@@ -72,7 +72,10 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
+     let table = unsafe { table.0.as_ref() }?;
+     if table.required_count()? == 0 {
+         let Some(&tag) = bytes.first() else {
+-            return Some(Frame::new(&[], u16::MAX, 0));
++            // The first index beyond the table matches no generated getter.
++            // Very wide tables retain the ordinary mixed-field lookup.
++            let absent = u16::try_from(table.fields.len()).unwrap_or(u16::MAX);
++            return Some(Frame::new(&[], absent, 0));
+         };
+         if tag & 0x87 == 2 {
+             let number = u32::from(tag >> 3);
+diff --git a/src/runtime/layout/owned.rs b/src/runtime/layout/owned.rs
+index cad39c6c..c46f012a 100644
+--- a/src/runtime/layout/owned.rs
++++ b/src/runtime/layout/owned.rs
+@@ -265,7 +265,7 @@ impl State {
+     fn build_root(&self) -> (MessagePtr<()>, Arena) {
+         let (ptr, arena) = Self::empty_root(self.table);
+         match &self.wire {
+-            None => {}
++            None | Some(Frame::Inline { len: 0, .. }) => {}
+             Some(Frame::Inline {
+                 field,
+                 start,
