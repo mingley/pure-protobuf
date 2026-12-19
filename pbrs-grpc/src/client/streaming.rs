@@ -813,7 +813,17 @@ fn write_closed_upload<T: CodecMessage>(
     drop(batch);
     let mut remaining = queued.into_iter().chain(last.into_segments()).enumerate();
     while let Some((sent_segments, seg)) = remaining.next() {
-        match send.try_send_data(seg, sent_segments + 1 == segment_count) {
+        // A per-call limit can be smaller than the connection's queue.
+        // Leave oversized segments intact for the flow-controlled writer.
+        let sent = if seg.len() > wire.send_buffer {
+            if wire.send_buffer == 0 {
+                return Err(fail(send, crate::wire::send::zero_send_buffer()));
+            }
+            Err(seg)
+        } else {
+            send.try_send_data(seg, sent_segments + 1 == segment_count)
+        };
+        match sent {
             Ok(Ok(())) => {}
             Ok(Err(err)) => {
                 if err.is_remote() && err.is_reset() && err.reason() == Some(Reason::NO_ERROR) {

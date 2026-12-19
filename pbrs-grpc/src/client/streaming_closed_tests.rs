@@ -3,15 +3,116 @@
 use super::{
     ClosedUpload, closed_upload_transport_failure, prefer_closed_deadline, write_closed_upload,
 };
-use crate::compression::CompressionAlgorithm;
 use crate::config::Wire;
 use crate::hello::HelloRequest;
-use crate::limits::{ByteBudgetTracker, MessageLimits};
+use crate::limits::ByteBudgetTracker;
 use crate::rpc_cancel::RpcCancel;
 use crate::status::{Code, Status};
 use crate::stream::Framed;
 use crate::transport::{SendRequest, SendStream, h2 as backend};
 use std::time::Duration;
+
+fn upload_wire(limit: usize) -> Wire {
+    crate::ChannelConfig::new()
+        .max_send_buffer_size(limit)
+        .wire()
+}
+
+fn open_upload(
+    sender: &mut backend::SendRequest,
+) -> (backend::ResponseFuture, backend::SendStream) {
+    let request = http::Request::builder()
+        .uri("http://localhost/closed-empty")
+        .body(())
+        .expect("request");
+    sender.send_request(request, false).expect("open stream")
+}
+
+#[tokio::test]
+async fn closed_upload_checks_the_call_limit_after_validation() {
+    let message = || Ok(Framed::new(HelloRequest::new()));
+    let failure = Err(Box::new(crate::stream::ItemError::SenderFailure(
+        Status::unavailable("producer failed"),
+    )));
+    for (limit, items, expected) in [
+        (0, vec![], None),
+        (5, vec![message()], None),
+        (0, vec![message()], Some(Code::InvalidArgument)),
+        (0, vec![message(), failure], Some(Code::Unavailable)),
+        (0, vec![message(), message()], Some(Code::ResourceExhausted)),
+    ] {
+        let (client, _peer) = tokio::io::duplex(1024);
+        let (mut sender, _driver) = backend::ClientBuilder::new()
+            .handshake(client)
+            .await
+            .expect("client handshake");
+        let (_response, mut send) = open_upload(&mut sender);
+        let budget = ByteBudgetTracker::with_limit(5);
+        let result =
+            write_closed_upload(&mut send, items, upload_wire(limit), &budget, &None, None);
+        match expected {
+            Some(code) => assert!(matches!(result, Err(status) if status.code() == code)),
+            None => assert!(matches!(result, Ok(ClosedUpload::Sent))),
+        }
+        assert_eq!(budget.allocated(), 0);
+        assert!(send.send_data(bytes::Bytes::new(), false).is_err());
+    }
+}
+
+#[tokio::test]
+async fn closed_upload_keeps_the_oversized_segment_and_suffix_until_half_close() {
+    use crate::testing::Payload;
+
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let (client, peer) = tokio::io::duplex(64 * 1024);
+        let (mut sender, connection) = backend::ClientBuilder::new()
+            .handshake(client)
+            .await
+            .expect("client handshake");
+        let driver = tokio::spawn(connection);
+        let mut server = h2::server::handshake(peer).await.expect("server handshake");
+        let (_response, mut send) = open_upload(&mut sender);
+        let (request, _reply) = server.accept().await.expect("request").expect("headers");
+        let peer = tokio::spawn(async move { while let Some(Ok(_)) = server.accept().await {} });
+
+        let wire = upload_wire(1024);
+        let mut first = Payload::new();
+        first.set_body(vec![42; pbrs::rt::SHARED_SEND_THRESHOLD]);
+        let original = first.body().as_ptr();
+        let mut expected = crate::wire::encode_msg(&first, None, wire.limits, 1)
+            .expect("reference frame")
+            .concat();
+        expected.extend_from_slice(&[0; 5]);
+        let items = vec![Ok(Framed::new(first)), Ok(Framed::new(Payload::new()))];
+        let budget = ByteBudgetTracker::with_limit(expected.len());
+        let Ok(ClosedUpload::Rest(rest)) =
+            write_closed_upload(&mut send, items, wire, &budget, &None, None)
+        else {
+            panic!("only the prefix fits the call limit");
+        };
+        let [payload, last] = rest.segments.as_slice() else {
+            panic!("expected the shared payload and final message");
+        };
+        assert_eq!(payload.as_ptr(), original);
+        assert_eq!(last.as_ref(), &[0; 5]);
+        assert_eq!(budget.allocated(), expected.len());
+        assert!(matches!(
+            super::pump_encoded_rest(&mut send, rest, wire, None).await,
+            super::PumpEnd::HalfClosed
+        ));
+        assert_eq!(budget.allocated(), 0);
+        let mut body = request.into_body();
+        let mut received = Vec::new();
+        while let Some(bytes) = body.data().await {
+            received.extend_from_slice(&bytes.expect("DATA"));
+        }
+        assert_eq!(received, expected);
+        driver.abort();
+        peer.abort();
+    })
+    .await
+    .expect("closed upload stalled");
+}
 
 #[tokio::test]
 async fn closed_upload_preserves_reset_reason_and_budget() {
@@ -44,27 +145,13 @@ async fn closed_upload_preserves_reset_reason_and_budget() {
                     .expect("client handshake");
                 let driver = tokio::spawn(async move { drop(connection.await) });
                 let mut sender = sender.ready().await.expect("sender ready");
-                let (response, mut send) = sender
-                    .send_request(
-                        http::Request::builder()
-                            .uri("http://localhost/closed-empty")
-                            .body(())
-                            .expect("request"),
-                        false,
-                    )
-                    .expect("open stream");
+                let (response, mut send) = open_upload(&mut sender);
                 let observed = std::future::poll_fn(|cx| send.poll_reset(cx))
                     .await
                     .expect("peer reset");
                 assert_eq!(observed, expected_reason);
 
-                let wire = Wire {
-                    limits: MessageLimits::default(),
-                    send_buffer: 1024,
-                    accept_gzip: true,
-                    send_codec: CompressionAlgorithm::Gzip,
-                    gzip_level: 1,
-                };
+                let wire = upload_wire(1024);
                 let budget = ByteBudgetTracker::unlimited();
                 let items = if nonempty {
                     vec![Ok(Framed::new(HelloRequest::new()))]
