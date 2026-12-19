@@ -652,7 +652,15 @@ impl Decoder for H2FrameDecoder {
             if src.capacity() < total
                 && (total <= INITIAL_READ_BUFFER_CAPACITY || src.len() == src.capacity())
             {
-                src.reserve(total.max(INITIAL_READ_BUFFER_CAPACITY) - src.len());
+                // A preceding frame may leave only the three length bytes.
+                // Restore a normal window until at least half of one has
+                // arrived. A released prefix can then be reused in place.
+                let target = if src.len() < INITIAL_READ_BUFFER_CAPACITY / 2 {
+                    INITIAL_READ_BUFFER_CAPACITY
+                } else {
+                    total.max(INITIAL_READ_BUFFER_CAPACITY)
+                };
+                src.reserve(target - src.len());
             }
             self.state = ReadState::Data(total);
             return Ok(None);
@@ -816,6 +824,50 @@ mod tests {
     }
 
     #[test]
+    fn an_exhausted_short_tail_cannot_force_a_large_body_reservation() {
+        use tokio::io::{AsyncReadExt, AsyncWrite};
+
+        let window = super::INITIAL_READ_BUFFER_CAPACITY;
+        let payload_len = 1024 * 1024;
+        let wire = data_frame(payload_len + 9);
+        for tail in [super::HEAD_LEN, 9, 4096, window / 2 - 1] {
+            for hold in [false, true] {
+                let previous = data_frame(window - tail);
+                let mut input = previous.clone();
+                input.extend_from_slice(&wire[..tail]);
+                let (mut tx, rx) = tokio::io::duplex(wire.len());
+                let mut reader = FramedRead::new(std::io::Cursor::new(input).chain(rx));
+                reader.set_max_frame_size(payload_len);
+                let start = reader.buf.as_ptr();
+                let mut cx = Context::from_waker(Waker::noop());
+                let Poll::Ready(Ok(Some(first))) = reader.poll_frame(&mut cx) else {
+                    panic!("expected a complete first frame");
+                };
+                let held = hold.then_some(first);
+                assert_eq!(reader.buf.capacity(), tail);
+                assert!(reader.poll_frame(&mut cx).is_pending());
+                assert_eq!(&reader.buf[..], &wire[..tail]);
+                assert_eq!(reader.buf.capacity(), window);
+                if !hold {
+                    assert_eq!(reader.buf.as_ptr(), start, "reuse the released window");
+                }
+
+                assert!(matches!(
+                    Pin::new(&mut tx).poll_write(&mut cx, &wire[tail..]),
+                    Poll::Ready(Ok(n)) if n == wire.len() - tail
+                ));
+                let Poll::Ready(Ok(Some(second))) = reader.poll_frame(&mut cx) else {
+                    panic!("expected the complete large frame");
+                };
+                assert_eq!(second.as_ref(), wire);
+                if let Some(held) = held {
+                    assert_eq!(held.as_ref(), previous);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn waits_for_the_payload() {
         let mut dec = H2FrameDecoder::new(16_384);
         let mut buf = BytesMut::from(&b"\x00\x00\x01\x00\x00\x00\x00\x00\x01"[..]);
@@ -969,11 +1021,13 @@ mod tests {
             let bytes = data_frame(capacity);
             let mut framed = FramedRead::new(std::io::Cursor::new(bytes));
             framed.buf = BytesMut::with_capacity(capacity);
+            let payload_start = framed.buf.as_ptr().wrapping_add(super::frame::HEADER_LEN);
             let mut cx = Context::from_waker(Waker::noop());
             let first = match Pin::new(&mut framed).poll_next(&mut cx) {
                 Poll::Ready(Some(Ok(Frame::Data(frame)))) => frame.into_payload(),
                 other => panic!("expected DATA, got {other:?}"),
             };
+            assert_eq!(first.as_ptr(), payload_start);
             assert!(matches!(
                 Pin::new(&mut framed).poll_next(&mut cx),
                 Poll::Ready(None)
