@@ -29,9 +29,15 @@ keeps message encoding independent of HTTP/2. Applications can depend on
 Two other paths have their own storage. [Reflection](../src/dynamic.rs)
 uses a `DescriptorPool` to read and edit a `DynamicMessage`. Google's
 `protoc --rust_out` bindings use the experimental [compatibility kernel](../src/runtime.rs).
-There, [arenas](../src/runtime/arena.rs) own the data behind generated pointers.
-Check pointer stability through growth and arena fusion against the
-[safety invariants](unsafe-invariants.md).
+The [decoder](../src/runtime/decode.rs) uses the linked schema for scalar
+dispatch. [Packed values](../src/runtime/decode/packed.rs),
+[repeated strings](../src/runtime/decode/strings.rs) and
+[required fields](../src/runtime/decode/required.rs) have separate checks.
+The [arena](../src/runtime/arena.rs) owns the data behind generated pointers.
+Following Bonwick's object caching principle (*The Slab Allocator*, USENIX
+1994), a thread can reuse one empty root allocation. The
+[ownership checks](unsafe-invariants.md#23-arena-allocation-and-ownership-transfer)
+explain when reuse is safe.
 
 ## Follow a native RPC
 

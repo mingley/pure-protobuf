@@ -53,10 +53,13 @@ descriptors. Link the destination exclusively, in generator field order,
 with submessages and closed enums in their respective lists. Finish linking
 before readers use the tables. The `Send` and `Sync` pointer wrappers depend on
 immutable metadata that outlives every message and view. Generated code
-retains it for the process lifetime.
+retains it for the process lifetime. The scalar dispatch table and list
+of required or nested fields depend on the original descriptors. Use
+`MiniTable::new` for hand-built tables and finish edits before publication.
 
-Field indices address `FieldKind` slots. Up to four fit inline. Growth can
-move slots, so keep pointers only to separately owned payloads. Match the
+Field indices address `FieldKind` slots. Up to four fit inline. An
+unallocated tail represents absent fields. Growth can move slots, so
+keep pointers only to separately owned payloads. Match the
 slot type to the linked field before reading it. `Empty` represents absence.
 Normalize implicit defaults on assignment, preserve negative floating zero
 and explicit defaults, and clear siblings when selecting a oneof case.
@@ -68,9 +71,17 @@ and explicit defaults, and clear siblings when selecting a oneof case.
 control across threads. Moving a generated owner transfers that control.
 Shared readers must never touch non-atomic borrow or reference counts.
 
-- The first message and array stay at fixed addresses in the `Rc` allocation.
-  Publish each once. Derive the message pointer from its `UnsafeCell` and
-  the array pointer from a fresh shared borrow after initialization.
+- The root and the first child (message, array or map) occupy separate
+  cells at fixed addresses in the `Rc`. Derive message pointers from
+  `UnsafeCell` and collection pointers from fresh shared borrows after
+  initialization.
+- An owned replacement parse can discard the whole tree. Invalidate
+  every raw handle to the old arena first. A mutable proxy clears its own
+  message in place because its siblings still need the arena.
+- Each thread may keep one empty allocation. Remove its own weak link,
+  require `Rc::get_mut` to succeed and reject overflow storage. Drop both
+  cell contents before reuse. This releases payload owners without
+  guaranteeing that their bytes have been erased.
 - Additional allocations live in a separate overflow list. `MessageList`
   takes ownership with `Box::into_raw` before projecting `data`. Splice
   disjoint lists through the tail link. Reclaim each node once with
@@ -113,6 +124,12 @@ cast it back to a pointer. Clones can share the run, but need independent
 edits and must retain the run while any index refers to it.
 
 ### 2.4 Raw collections and views
+
+[Parsed maps](../src/runtime/map.rs) retain immutable key bytes. Each
+index position addresses an entry in the same order. Confirm a match by
+comparing the full key. The first edit or raw borrow publishes a separate
+vector through `OnceLock`. Subsequent lookups use this vector. Preserve
+the original keys until arena drop for outstanding readers.
 
 [SharedSlots](../src/runtime/slots.rs) protects raw repeated slots and map
 entries with `RwLock<Vec<_>>`. Concurrent immutable reads use `try_read`.

@@ -66,8 +66,10 @@ include!(concat!(env!("OUT_DIR"), "/google/generated.rs"));
 
 [Preparation](../src/codegen/rust_out.rs) updates only `*.u.pb.rs` files
 recursively and is safe to repeat. It ties mutable reborrows to the receiver
-and lets a consuming `into_view` transfer the original lifetime. Unprepared
-proxies fail to compile. For checked-in bindings, [prepare copies](../rust_out_person/build.rs).
+and lets a consuming `into_view` transfer the original lifetime. It also
+lets an owned message release old children on `clear_and_parse`. A mutable
+child proxy clears in place. Unprepared proxies fail to compile.
+For checked-in bindings, [prepare copies](../rust_out_person/build.rs).
 Raw kernel users should review the [arena and slot changes](../CHANGELOG.md#unreleased).
 
 <a id="tests-we-share-with-rust_upb"></a>

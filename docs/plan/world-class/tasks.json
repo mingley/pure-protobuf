@@ -13036,7 +13036,8 @@
    ],
    "status": "pending",
    "evidence": [
-    "adc77e87a · docs/benchmarks/README.md#google-wire-kernel · bash bench/kernel.sh as in docs/benchmarks/running.md. Independent clones can share matching pinned byte runs. The strict-provenance Miri checks in runtime::decode::tests::byte_runs passed. Parsing costs one additional allocation on the distinct 1024-value input. Profile retention after edits and the short-run crossover."
+    "adc77e87a · docs/benchmarks/README.md#google-wire-kernel · bash bench/kernel.sh as in docs/benchmarks/running.md. Independent clones can share matching pinned byte runs. The strict-provenance Miri checks in runtime::decode::tests::byte_runs passed. Parsing costs one additional allocation on the distinct 1024-value input. Profile retention after edits and the short-run crossover.",
+    "ddcdb2150. Linked scalar dispatch, sparse slots, arena reuse and indexed decoded maps passed cargo test --locked -p pbrs --lib --test upb_kernel --no-default-features --features copy-counts (211 + 67 tests). Compare first edits and retained bytes on short inputs with both C upb decoders."
    ]
   },
   {

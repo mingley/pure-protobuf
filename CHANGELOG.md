@@ -15,6 +15,11 @@
   releases its old value. Raw kernel users should initialize
   `MsgData::strs` with `Default::default()` and account for
   `FieldKind::Inline` when matching slots.
+- Google bindings can release a previous message tree on replacement
+  parses. Decoded maps index larger key sets until an edit or raw borrow.
+  The editable copy can retain a second set of keys. For manual kernel
+  tables use `MiniTable::new`. Missing trailing slots mean absent fields.
+  [Storage and pointer lifetimes](docs/unsafe-invariants.md#2-google-generated-runtime)
 - Regenerate bindings to share large fixed-width packed fields with
   `parse_bytes` input. Shared fields can keep a larger allocation alive.
   [Input lifetimes](docs/guides/bytes.md)
