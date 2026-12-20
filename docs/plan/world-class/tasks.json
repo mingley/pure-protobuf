@@ -2468,7 +2468,10 @@
    "write": [
     "pbrs-grpc/src/h2_backend/proto/streams/",
     "docs/evidence/scheduling-20261219/",
-    "docs/gap-audit.md"
+    "docs/gap-audit.md",
+    "docs/evidence/registration-20261220/",
+    "docs/benchmarks.md",
+    "docs/benchmarks/"
    ],
    "deliverable": "Demonstrate whether a custom Waker clone can synchronously encounter the stream mutex during response registration. Isolate the affected paths and a safe registration strategy.",
    "accept": [
@@ -2488,11 +2491,12 @@
     "RX-10ak",
     "RX-10ay"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "evidence": [
     "8943f329 reproduced the held mutex on a response waker clone. The disabled response trial passed four targeted tests and 1,118 library tests. Measure the extra lock acquisition and check other waits, interop, cancellation and migration.",
     "docs/evidence/scheduling-20261219/readers/registration/README.md"
-   ]
+   ],
+   "implementer": "Codex / admit6"
   },
   {
    "id": "RX-10ak",
@@ -16592,7 +16596,8 @@
    "relates": [
     "UK-07ai"
    ],
-   "status": "pending"
+   "status": "in_progress",
+   "implementer": "Codex / mutable5"
   },
   {
    "id": "UK-07ai",
