@@ -17679,6 +17679,51 @@
    ]
   },
   {
+   "id": "H2-08a",
+   "title": "Report the RFC 9113 reason for invalid SETTINGS and PING frames",
+   "lane": "H2",
+   "milestone": "M3",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "tests/interop/README.md",
+    "pbrs-grpc/src/h2_backend/proto/connection.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/codec/",
+    "pbrs-grpc/src/h2_backend/frame/",
+    "pbrs-grpc/src/h2_backend/fuzz_bridge.rs",
+    "pbrs-grpc/tests/hostile.rs",
+    "pbrs-grpc/tests/hostile/",
+    "docs/evidence/control-frames-20261220/",
+    "docs/gap-audit.md",
+    "tests/interop/README.md"
+   ],
+   "deliverable": "Check connection errors on the current native backend against RFC 9113 sections 6.5, 6.5.2 and 6.7. Keep original upstream probe results separate from local observations.",
+   "accept": [
+    "Reproduce any wrong reasons before changing code. Confirm the actual GOAWAY code and valid boundaries, including SETTINGS_MAX_FRAME_SIZE of 16383 and 16384, with a bounded wire check. Preserve existing peer behavior for accepted input and cover client and server parsing."
+   ],
+   "checks": [
+    "native-lib",
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F2",
+    "F3"
+   ],
+   "relates": [
+    "H2-08",
+    "IO-11"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / lockreview11"
+  },
+  {
    "id": "H2-09",
    "title": "Differential and structure-aware fuzzing of the engine",
    "lane": "H2",
