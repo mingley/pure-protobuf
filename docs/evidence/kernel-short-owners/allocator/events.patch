@@ -1,0 +1,134 @@
+--- a/heap.rs
++++ b/heap.rs
+@@ -20,6 +20,23 @@
+
+ thread_local! {
+     static METER: Cell<Option<Stats>> = const { Cell::new(None) };
++}
++
++type Event = (usize, usize, usize, usize);
++
++thread_local! {
++    static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
++}
++
++fn event(old: usize, new: usize, size: usize, align: usize) {
++    if METER.with(Cell::get).is_some() {
++        EVENTS.with_borrow_mut(|events| {
++            if events.len() >= events.capacity() {
++                std::process::abort();
++            }
++            events.push((old, new, size, align));
++        });
++    }
+ }
+
+ struct Meter;
+@@ -58,11 +75,13 @@
+         if !ptr.is_null() {
+             // SAFETY: the allocator just returned this live pointer.
+             unsafe { change(ptr, layout.size(), true) };
++            event(0, ptr.addr(), layout.size(), layout.align());
+         }
+         ptr
+     }
+
+     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
++        event(ptr.addr(), 0, 0, 0);
+         // SAFETY: remove the caller's live allocation before releasing it.
+         unsafe {
+             change(ptr, layout.size(), false);
+@@ -73,6 +92,7 @@
+     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+         // Count replacement as a single event. Don't infer allocator-internal
+         // transient bytes from the old and new request sizes.
++        let old = ptr.addr();
+         let before = METER.with(Cell::get);
+         // SAFETY: GlobalAlloc's caller supplied this live allocation.
+         unsafe { change(ptr, layout.size(), false) };
+@@ -82,6 +102,7 @@
+         } else {
+             // SAFETY: a successful realloc owns the new allocation.
+             unsafe { change(next, size, true) };
++            event(old, next.addr(), size, layout.align());
+         }
+         next
+     }
+@@ -93,8 +114,12 @@
+     let rows = std::thread::scope(|scope| {
+         scope
+             .spawn(|| {
++                EVENTS.with_borrow_mut(|events| events.reserve_exact(32768));
+                 METER.with(|s| s.set(Some(Stats::default())));
+-                let sample = || METER.with(Cell::get).unwrap();
++                let sample = || {
++                    event(0, 0, 0, 0);
++                    METER.with(Cell::get).unwrap()
++                };
+                 let mut source = Batch::parse(wire).unwrap();
+                 let parsed = sample();
+                 edit(&mut source, replacement, stride);
+@@ -111,7 +136,13 @@
+                 black_box(&second);
+                 let cleared = sample();
+                 drop(second);
+-                let dropped = METER.with(Cell::take).unwrap();
++                let dropped = sample();
++                METER.with(Cell::take);
++                EVENTS.with_borrow(|events| {
++                    for &(old, new, size, align) in events {
++                        println!("{old} {new} {size} {align}");
++                    }
++                });
+                 [
+                     parsed, edited, cloned, released, recloned, alone, cleared, dropped,
+                 ]
+--- a/peer-owners.c
++++ b/peer-owners.c
+@@ -48,6 +48,7 @@
+ static void* record(upb_alloc* alloc, void* ptr, size_t old, size_t size,
+                     size_t* actual) {
+   (void)alloc;
++  uintptr_t previous = (uintptr_t)ptr;
+   if (ptr) {
+     size_t usable = malloc_usable_size(ptr);
+     if (!old || old > stats.live || usable > stats.usable) abort();
+@@ -64,6 +65,7 @@
+     if (stats.live > stats.peak) stats.peak = stats.live;
+     if (stats.usable > stats.peak_usable) stats.peak_usable = stats.usable;
+   }
++  printf("%zu %zu %zu 0\n", (size_t)previous, (size_t)(uintptr_t)next, size);
+   return next;
+ }
+
+@@ -73,22 +75,30 @@
+   upb_Arena* a = upb_Arena_Init(NULL, 0, &alloc);
+   upb_Message* msg = parse(a);
+   rows[0] = stats;
++  puts("0 0 0 0");
+   edit(msg, a);
+   rows[1] = stats;
++  puts("0 0 0 0");
+   upb_Arena* b = upb_Arena_Init(NULL, 0, &alloc);
+   upb_Message* first = copy(msg, b);
+   rows[2] = stats;
++  puts("0 0 0 0");
+   upb_Arena_Free(a);
+   rows[3] = stats;
++  puts("0 0 0 0");
+   upb_Arena* c = upb_Arena_Init(NULL, 0, &alloc);
+   upb_Message* second = copy(first, c);
+   rows[4] = stats;
++  puts("0 0 0 0");
+   upb_Arena_Free(b);
+   rows[5] = stats;
++  puts("0 0 0 0");
+   upb_Message_Clear(second, table);
+   rows[6] = stats;
++  puts("0 0 0 0");
+   upb_Arena_Free(c);
+   rows[7] = stats;
++  puts("0 0 0 0");
+   if (stats.live || stats.usable) abort();
+   for (int i = 0; i < 8; ++i) {
+     Stats s = rows[i];
