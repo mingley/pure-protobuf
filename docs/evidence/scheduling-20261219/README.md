@@ -235,7 +235,9 @@ The trace code stays out of both the library and the scored binaries.
 [Wider wakeups](readers/probes/) limit driver polls before a broadcast.
 The [last-slot experiment](readers/challenge/) waits for a competing
 request before waking the driver. The same blocked caller can still
-be passed on every cycle.
+be passed on every cycle. A [private submission driver](readers/submission/)
+admitted the older request before all 32 followers without requiring
+its task to run. No native call uses this experiment.
 [Worker counts](readers/workers/) isolate eight uploads against a
 Tonic server, including a repeat of the identical client binary.
 

@@ -117,6 +117,8 @@ reuses those builds with a fixed Tonic server. The separate
 rebuilds a disabled patch and runs a deterministic overtake test.
 Pass `challenge` to the [same script](../evidence/scheduling-20261219/readers/ordered/replay.sh)
 to reproduce the [last-slot trial](../evidence/scheduling-20261219/readers/challenge/).
+The [submission tests](../evidence/scheduling-20261219/readers/submission/#verification)
+check order and cancellation on a dedicated HTTP/2 sender.
 The [dispatcher replay](../evidence/scheduling-20261219/dispatcher/#verification-and-replay)
 runs constant arrivals, ready tasks and a single-threaded clock control.
 

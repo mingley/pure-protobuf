@@ -1,0 +1,573 @@
+diff --git a/pbrs-grpc/src/h2_backend/client/owned.rs b/pbrs-grpc/src/h2_backend/client/owned.rs
+index 56f39e9bd..2b0cf581b 100644
+--- a/pbrs-grpc/src/h2_backend/client/owned.rs
++++ b/pbrs-grpc/src/h2_backend/client/owned.rs
+@@ -14,20 +14,37 @@ use crate::h2_backend::{Error, Reason};
+ use crate::rpc_cancel::{RpcCancel, Wait};
+ use crate::wire::headers::StandardPost;
+ use bytes::Bytes;
++use slab::Slab;
+ use std::collections::VecDeque;
+ use std::future::Future;
+ use std::pin::Pin;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, Mutex, Weak};
+ use std::task::{Context, Poll, Wake, Waker};
+-use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
++use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
+
+ const LIMIT: usize = 1024;
+ const MAX_FRAME: usize = 4096;
+ const MAX_TARGET_PART: usize = 1024;
+ const PER_TURN: usize = 16;
+
+-type Queue = Mutex<Option<VecDeque<Job>>>;
++type Queue = Mutex<Option<State>>;
++
++#[derive(Default)]
++struct State {
++    waiting: VecDeque<Job>,
++    published: Slab<Receipt>,
++    resets: VecDeque<Receipt>,
++}
++
++impl State {
++    // A ticket consumes its one index exactly once. Check the reply's
++    // identity too. Its Weak keeps the allocation distinct across reuse.
++    fn take(&mut self, index: usize, reply: &Reply) -> Option<Receipt> {
++        let owner = self.published.get(index)?.owner.as_ptr();
++        std::ptr::eq(owner, reply).then(|| self.published.remove(index))
++    }
++}
+
+ // A submitting or canceling thread can temporarily own an Arc. Stop
+ // accepting and detach the remaining jobs when the driver itself goes away.
+@@ -35,7 +52,21 @@ struct DriverQueue(Arc<Queue>);
+
+ impl DriverQueue {
+     fn pop(&self) -> Option<Job> {
+-        self.0.lock().unwrap().as_mut()?.pop_front()
++        self.0.lock().unwrap().as_mut()?.waiting.pop_front()
++    }
++
++    fn take_reset(&self) -> Option<Receipt> {
++        self.0.lock().unwrap().as_mut()?.resets.pop_front()
++    }
++
++    fn insert(&self, receipt: Receipt) -> usize {
++        self.0
++            .lock()
++            .unwrap()
++            .as_mut()
++            .unwrap()
++            .published
++            .insert(receipt)
+     }
+ }
+
+@@ -102,6 +133,8 @@ struct Job {
+     frame: Bytes,
+     charge: Option<Charge>,
+     reply: Arc<Reply>,
++    waiter: Option<super::proto::Admission>,
++    keep_alive: mpsc::Sender<()>,
+ }
+
+ impl Drop for Job {
+@@ -112,8 +145,10 @@ impl Drop for Job {
+     }
+ }
+
+-// Never put opened handles back in the connection or its submission queue.
++// The submission driver owns the receipts. The engine never does.
+ struct Receipt {
++    owner: Weak<Reply>,
++    _keep_alive: mpsc::Sender<()>,
+     result: Option<Result<Opened, Error>>,
+     _charge: Charge,
+ }
+@@ -149,29 +184,56 @@ impl Claim {
+
+ enum Slot {
+     Waiting(oneshot::Sender<()>),
+-    Ready(Result<Receipt, Failure>),
++    Ready(Result<usize, Failure>),
+     Taken,
+ }
+
+ struct Reply {
+     claim: Claim,
+     queue: Weak<Queue>,
+-    abort: Notify,
++    kick: mpsc::WeakSender<()>,
+     slot: Mutex<Slot>,
+ }
+
+ impl Reply {
+-    fn publish(&self, result: Result<Receipt, Failure>) {
++    fn publish(&self, result: Result<usize, Failure>) -> bool {
+         let previous = {
+             let mut slot = self.slot.lock().unwrap();
+             if !matches!(*slot, Slot::Waiting(_)) {
+-                return;
++                return false;
+             }
+             std::mem::replace(&mut *slot, Slot::Ready(result))
+         };
+         if let Slot::Waiting(task) = previous {
+             let _ = task.send(());
+         }
++        true
++    }
++
++    fn detach(&self, index: usize) -> Option<Receipt> {
++        let queue = self.queue.upgrade()?;
++        let mut state = queue.lock().unwrap();
++        state.as_mut()?.take(index, self)
++    }
++
++    fn unclaimed(&self, index: usize) {
++        // A signal can run from inside a raw waker clone while H2 is
++        // locked. Move the receipt without calling back into the engine.
++        if let Some(queue) = self.queue.upgrade() {
++            let mut queue = queue.lock().unwrap();
++            if let Some(state) = queue.as_mut() {
++                if let Some(receipt) = state.take(index, self) {
++                    state.resets.push_back(receipt);
++                }
++            }
++        }
++        self.notify();
++    }
++
++    fn notify(&self) {
++        if let Some(kick) = self.kick.upgrade() {
++            let _ = kick.try_send(());
++        }
+     }
+
+     fn cancel(&self) {
+@@ -183,12 +245,17 @@ impl Reply {
+             }
+             std::mem::replace(&mut *slot, Slot::Ready(Err(Failure::Canceled)))
+         };
++        if let Slot::Ready(Ok(index)) = previous {
++            self.unclaimed(index);
++            return;
++        }
+         // No nesting of queue, reply or engine locks. Never run a reset,
+         // destructor or callback under the queue or reply lock.
+         if let Some(queue) = self.queue.upgrade() {
+             let removed = {
+                 let mut queue = queue.lock().unwrap();
+-                queue.as_mut().and_then(|jobs| {
++                queue.as_mut().and_then(|state| {
++                    let jobs = &mut state.waiting;
+                     let i = jobs
+                         .iter()
+                         .position(|job| std::ptr::eq(Arc::as_ptr(&job.reply), self))?;
+@@ -197,7 +264,7 @@ impl Reply {
+             };
+             drop(removed);
+         }
+-        self.abort.notify_one();
++        self.notify();
+         if let Slot::Waiting(task) = previous {
+             let _ = task.send(());
+         }
+@@ -232,13 +299,17 @@ impl Future for Ticket {
+             let mut slot = self.reply.slot.lock().unwrap();
+             std::mem::replace(&mut *slot, Slot::Taken)
+         };
++        let Slot::Ready(outcome) = previous else {
++            unreachable!("a reply precedes every notification")
++        };
+         if self.reply.claim.signal.is_cancelled() {
++            if let Ok(index) = outcome {
++                self.reply.unclaimed(index);
++            }
+             return Poll::Ready(Err(Failure::Canceled));
+         }
+-        let Slot::Ready(receipt) = previous else {
+-            unreachable!("a reply precedes every notification")
+-        };
+-        Poll::Ready(receipt?.result.take().unwrap().map_err(Failure::Admission))
++        let mut receipt = self.reply.detach(outcome?).ok_or(Failure::Stopped)?;
++        Poll::Ready(receipt.result.take().unwrap().map_err(Failure::Admission))
+     }
+ }
+
+@@ -283,7 +354,7 @@ impl Submissions {
+                 signal: cancel.wait(),
+             },
+             queue: self.queue.clone(),
+-            abort: Notify::new(),
++            kick: self.kick.downgrade(),
+             slot: Mutex::new(Slot::Waiting(task)),
+         });
+         let job = Job {
+@@ -296,10 +367,16 @@ impl Submissions {
+             }),
+             charge: Some(charge),
+             reply: reply.clone(),
++            waiter: None,
++            keep_alive: self.kick.clone(),
+         };
+         {
+             let mut queue = queue.lock().unwrap();
+-            queue.as_mut().ok_or(Refused::Closed)?.push_back(job);
++            queue
++                .as_mut()
++                .ok_or(Refused::Closed)?
++                .waiting
++                .push_back(job);
+         }
+         drop(queue);
+
+@@ -324,23 +401,30 @@ impl Submissions {
+ }
+
+ impl Job {
+-    async fn dispatch(mut self, sender: &mut SendRequest<Bytes>) {
++    fn poll_dispatch(
++        &mut self,
++        sender: &mut SendRequest<Bytes>,
++        queue: &DriverQueue,
++        cx: &mut Context<'_>,
++    ) -> Poll<()> {
++        if !matches!(*self.reply.slot.lock().unwrap(), Slot::Waiting(_)) {
++            return Poll::Ready(());
++        }
+         let post = StandardPost {
+             https: self.https,
+             authority: &self.authority,
+             path: self.path,
+         };
+-        let pending = SendRequestWhenReady {
++        let mut pending = SendRequestWhenReady {
+             sender,
+             request: PendingRequest::Owned(post, &self.reply.claim),
+             end_of_stream: false,
+-            waiter: None,
+-        };
+-        let admitted = tokio::select! {
+-            biased;
+-            () = self.reply.abort.notified() => return,
+-            result = pending => result,
++            waiter: self.waiter.take(),
+         };
++        let admitted = Pin::new(&mut pending).poll(cx);
++        self.waiter = pending.waiter.take();
++        drop(pending);
++        let admitted = std::task::ready!(admitted);
+         // The HEADERS wake can synchronously signal cancellation or drop
+         // the ticket. Avoid starting DATA in that case. A later race still
+         // drops the receipt and explicitly resets the stream.
+@@ -351,7 +435,7 @@ impl Job {
+             if let Ok((_, mut stream)) = admitted {
+                 stream.send_reset(Reason::CANCEL);
+             }
+-            return;
++            return Poll::Ready(());
+         }
+         // No await after claiming. HEADERS need not wait for DATA credit.
+         let result = admitted.map(|(response, mut stream)| {
+@@ -364,10 +448,17 @@ impl Job {
+                 sent,
+             }
+         });
+-        self.reply.publish(Ok(Receipt {
++        let index = queue.insert(Receipt {
++            owner: Arc::downgrade(&self.reply),
++            _keep_alive: self.keep_alive.clone(),
+             result: Some(result),
+             _charge: self.charge.take().unwrap(),
+-        }));
++        });
++        if !self.reply.publish(Ok(index)) {
++            // Only the driver can reach this failed-publication path.
++            drop(self.reply.detach(index));
++        }
++        Poll::Ready(())
+     }
+ }
+
+@@ -381,7 +472,7 @@ impl SendRequest<Bytes> {
+             return None;
+         }
+         let frame_limit = self.inner.exclusive_send_limit()?.min(MAX_FRAME);
+-        let queue = DriverQueue(Arc::new(Mutex::new(Some(VecDeque::new()))));
++        let queue = DriverQueue(Arc::new(Mutex::new(Some(State::default()))));
+         let (kick, mut wake) = mpsc::channel(1);
+         let submissions = Submissions {
+             queue: Arc::downgrade(&queue.0),
+@@ -390,22 +481,29 @@ impl SendRequest<Bytes> {
+             stream_limit: limit,
+             frame_limit,
+         };
+-        let driver = async move {
+-            let mut sender = self;
+-            loop {
+-                // Charge empty notifications as well as canceled, rejected
+-                // and successful jobs. Only the driver removes work to send.
+-                for _ in 0..PER_TURN {
+-                    let job = queue.pop();
+-                    if let Some(job) = job {
+-                        job.dispatch(&mut sender).await;
+-                    } else if wake.recv().await.is_none() {
+-                        return;
++        let mut sender = self;
++        let mut head: Option<Job> = None;
++        let driver = std::future::poll_fn(move |cx| {
++            // Even with a head blocked at the peer limit, collect resets
++            // first. Each job, reset and empty notification costs a step.
++            for _ in 0..PER_TURN {
++                if let Some(reset) = queue.take_reset() {
++                    drop(reset);
++                    continue;
++                }
++                if let Some(mut job) = head.take().or_else(|| queue.pop()) {
++                    if job.poll_dispatch(&mut sender, &queue, cx).is_ready() {
++                        continue;
+                     }
++                    head = Some(job);
++                }
++                if std::task::ready!(wake.poll_recv(cx)).is_none() {
++                    return Poll::Ready(());
+                 }
+-                tokio::task::yield_now().await;
+             }
+-        };
++            cx.waker().wake_by_ref();
++            Poll::Pending
++        });
+         Some((submissions, driver))
+     }
+ }
+diff --git a/pbrs-grpc/src/h2_backend/client/owned/tests.rs b/pbrs-grpc/src/h2_backend/client/owned/tests.rs
+index 9d652370d..ec2497ccb 100644
+--- a/pbrs-grpc/src/h2_backend/client/owned/tests.rs
++++ b/pbrs-grpc/src/h2_backend/client/owned/tests.rs
+@@ -57,7 +57,8 @@ async fn owned_requires_exclusive_sender_and_rejects_ineligible_jobs_before_id()
+         Err(Refused::Canceled)
+     ));
+     let live = queue.submit(post(), &[0; 5], &RpcCancel::new()).unwrap();
+-    turn(Box::pin(driver).as_mut());
++    let mut driver = Box::pin(driver);
++    turn(driver.as_mut());
+     let opened = live.await.unwrap();
+     assert_eq!(opened.response.stream_id().as_u32(), 1);
+     opened.sent.unwrap();
+@@ -96,6 +97,7 @@ async fn owned_canceled_followers_release_storage_while_the_head_stays_blocked()
+             .unwrap()
+             .as_ref()
+             .unwrap()
++            .waiting
+             .is_empty()
+     );
+ }
+@@ -119,6 +121,7 @@ async fn owned_turn_is_bounded_and_unsent_data_remains_charged_after_pickup() {
+             .unwrap()
+             .as_ref()
+             .unwrap()
++            .waiting
+             .len(),
+         1
+     );
+@@ -128,6 +131,7 @@ async fn owned_turn_is_bounded_and_unsent_data_remains_charged_after_pickup() {
+     first.stream.send_reset(Reason::CANCEL);
+     assert_eq!(queue.budget.available_permits(), LIMIT - PER_TURN);
+     drop(tickets);
++    turn(driver.as_mut());
+     assert_eq!(queue.budget.available_permits(), LIMIT);
+ }
+
+@@ -140,7 +144,8 @@ async fn owned_last_id_finishes_and_unobserved_errors_remain_charged() {
+     let (queue, driver) = send.into_submissions(LIMIT).unwrap();
+     let last = queue.submit(post(), &[0; 5], &RpcCancel::new()).unwrap();
+     let exhausted = queue.submit(post(), &[0; 5], &RpcCancel::new()).unwrap();
+-    turn(Box::pin(driver).as_mut());
++    let mut driver = Box::pin(driver);
++    turn(driver.as_mut());
+     assert_eq!(queue.budget.available_permits(), LIMIT - 2);
+     let opened = last.await.unwrap();
+     assert_eq!(opened.response.stream_id().as_u32(), 0x7fff_ffff);
+@@ -231,3 +236,108 @@ async fn owned_driver_teardown_closes_even_with_a_temporary_queue_owner() {
+     ));
+     assert_eq!(queue.budget.available_permits(), LIMIT);
+ }
++
++#[tokio::test]
++async fn owned_ticket_wake_can_cancel_during_publication_without_resetting_inline() {
++    use std::sync::atomic::AtomicUsize;
++    struct CancelNow {
++        signal: RpcCancel,
++        budget: Arc<Semaphore>,
++        available_in_callback: AtomicUsize,
++    }
++    impl Wake for CancelNow {
++        fn wake(self: Arc<Self>) {
++            self.signal.signal();
++            self.available_in_callback
++                .store(self.budget.available_permits(), Ordering::SeqCst);
++        }
++    }
++    let (io, _peer) = duplex(65536);
++    let (send, _connection) = Builder::new().handshake(io).await.unwrap();
++    let (queue, driver) = send.into_submissions(1).unwrap();
++    let mut driver = Box::pin(driver);
++    let task = Arc::new(CancelNow {
++        signal: RpcCancel::new(),
++        budget: queue.budget.clone(),
++        available_in_callback: AtomicUsize::new(usize::MAX),
++    });
++    let mut ticket = queue.submit(post(), &[0; 5], &task.signal).unwrap();
++    let waker = Waker::from(task.clone());
++    assert!(
++        Pin::new(&mut ticket)
++            .poll(&mut Context::from_waker(&waker))
++            .is_pending()
++    );
++    turn(driver.as_mut());
++    // Synchronous reset would have discarded DATA and released this permit
++    // in the callback. The driver instead resets after the callback returns.
++    assert_eq!(task.available_in_callback.load(Ordering::SeqCst), 0);
++    assert_eq!(task.budget.available_permits(), 1);
++    assert!(matches!(ticket.await, Err(Failure::Canceled)));
++}
++
++#[tokio::test]
++async fn owned_reused_receipt_index_rejects_a_stale_reply() {
++    fn index(ticket: &Ticket) -> usize {
++        match *ticket.reply.slot.lock().unwrap() {
++            Slot::Ready(Ok(i)) => i,
++            _ => panic!("unpublished ticket"),
++        }
++    }
++    let (io, _peer) = duplex(65536);
++    let (send, _connection) = Builder::new().handshake(io).await.unwrap();
++    let (queue, driver) = send.into_submissions(2).unwrap();
++    let mut driver = Box::pin(driver);
++    let first = queue.submit(post(), &[0; 5], &RpcCancel::new()).unwrap();
++    turn(driver.as_mut());
++    let stale = first.reply.clone();
++    let old = index(&first);
++    let _opened = first.await.unwrap();
++    let next = queue.submit(post(), &[0; 5], &RpcCancel::new()).unwrap();
++    turn(driver.as_mut());
++    assert_eq!(index(&next), old);
++    stale.unclaimed(old);
++    assert!(stale.detach(old).is_none());
++    assert_eq!(next.await.unwrap().response.stream_id().as_u32(), 3);
++}
++
++#[tokio::test]
++async fn owned_dispatcher_teardown_resets_unobserved_published_results() {
++    let (io, _peer) = duplex(65536);
++    let (send, _connection) = Builder::new().handshake(io).await.unwrap();
++    let (queue, driver) = send.into_submissions(1).unwrap();
++    let mut driver = Box::pin(driver);
++    let ticket = queue.submit(post(), &[0; 5], &RpcCancel::new()).unwrap();
++    turn(driver.as_mut());
++    assert_eq!(queue.budget.available_permits(), 0);
++    drop(driver);
++    assert_eq!(queue.budget.available_permits(), 1);
++    assert!(matches!(ticket.await, Err(Failure::Stopped)));
++}
++
++#[tokio::test]
++async fn owned_registration_clone_can_cancel_a_published_ticket_under_the_engine_lock() {
++    struct Signal(RpcCancel);
++    impl Wake for Signal {
++        fn wake(self: Arc<Self>) {
++            self.0.signal();
++        }
++    }
++    let (io, _peer) = duplex(65536);
++    let (send, connection) = Builder::new().handshake(io).await.unwrap();
++    let (queue, driver) = send.into_submissions(1).unwrap();
++    let mut driver = Box::pin(driver);
++    let task = Arc::new(Signal(RpcCancel::new()));
++    let ticket = queue.submit(post(), &[0; 5], &task.0).unwrap();
++    turn(driver.as_mut());
++    // Reuse the existing thread-local clone probe with a safe Wake.
++    // Taking the stream lock inside the callback would deadlock.
++    connection
++        .inner
++        .streams()
++        .signal_during_registration(Waker::from(task));
++    assert!(matches!(ticket.await, Err(Failure::Canceled)));
++    assert_eq!(queue.budget.available_permits(), 0);
++    turn(driver.as_mut());
++    assert_eq!(queue.budget.available_permits(), 1);
++}
+diff --git a/pbrs-grpc/src/h2_backend/owned_admission_tests.rs b/pbrs-grpc/src/h2_backend/owned_admission_tests.rs
+index 59d2013bf..41c300fc4 100644
+--- a/pbrs-grpc/src/h2_backend/owned_admission_tests.rs
++++ b/pbrs-grpc/src/h2_backend/owned_admission_tests.rs
+@@ -238,6 +238,7 @@ async fn owned_cancel_churn_cannot_accumulate_pending_headers_behind_a_stalled_w
+     let first = submit(&queue, 1, &RpcCancel::new());
+     assert!(driver.as_mut().poll(&mut cx).is_pending());
+     drop(first);
++    assert!(driver.as_mut().poll(&mut cx).is_pending());
+     // DATA was discarded but the idle-stream rule retains HEADERS and
+     // RST. No later ID may be allocated until that reservation drains.
+     for _ in 0..100 {
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+index 488229de7..9d96c8ef6 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+@@ -2360,16 +2360,19 @@ mod replace_waiter {
+         ))
+     }
+
+-    #[test]
++    thread_local! {
++        static PEER: Cell<Option<Streams<Body, client::Peer>>> = const { Cell::new(None) };
++        static SIGNAL: Cell<Option<Waker>> = const { Cell::new(None) };
++    }
++
+     #[allow(unsafe_code, reason = "Wake does not expose the waker clone callback")]
+-    fn admission_rechecks_capacity_opened_by_waker_clone() {
++    fn clone_probe() -> Waker {
+         use std::task::{RawWaker, RawWakerVTable};
+
+-        thread_local! {
+-            static PEER: Cell<Option<Streams<Body, client::Peer>>> = const { Cell::new(None) };
+-        }
+-
+         fn on_clone(_: *const ()) -> RawWaker {
++            if let Some(signal) = SIGNAL.take() {
++                signal.wake();
++            }
+             if let Some(mut peer) = PEER.take() {
+                 if available(&peer.inner.state) && available(&peer.send_buffer.inner) {
+                     let mut settings = frame::Settings::default();
+@@ -2388,7 +2391,26 @@ mod replace_waiter {
+         // SAFETY: All callbacks ignore the null data pointer. Clones share
+         // the static table, own no resources and access only thread-local
+         // state. Wake and drop are no-ops on every thread.
+-        let waker = unsafe { Waker::new(std::ptr::null(), &VTABLE) };
++        unsafe { Waker::new(std::ptr::null(), &VTABLE) }
++    }
++
++    impl Streams<Bytes, client::Peer> {
++        pub(crate) fn signal_during_registration(&self, task: Waker) {
++            let probe = clone_probe();
++            let mut locked = self.inner.lock().unwrap();
++            SIGNAL.set(Some(task));
++            locked
++                .counts
++                .wakes
++                .register(&mut None, &Context::from_waker(&probe));
++            drop(locked);
++            assert!(SIGNAL.take().is_none(), "registration did not clone");
++        }
++    }
++
++    #[test]
++    fn admission_rechecks_capacity_opened_by_waker_clone() {
++        let waker = clone_probe();
+         for replace in [false, true] {
+             let mut config = engine_config(65_535);
+             config.initial_max_send_streams = 0;

@@ -1492,14 +1492,15 @@
    "relates": [
     "RX-10av"
    ],
-   "status": "in_progress",
+   "status": "pending",
    "evidence": [
     "The wider wakeup patch passed 1,119 library tests. A separate manual schedule lets 32 younger requests overtake a caller polled every cycle. The six-poll fallback bounds the number of driver polls before a broadcast. The wait bound remains open. The patch remains disabled.",
     "docs/evidence/scheduling-20261219/readers/probes/README.md",
     "6d02173e with the demand-triggered fallback. All 1,123 library tests passed, including driver migration during write backpressure. A new schedule reproduced 32 overtakes by polling a challenging caller again before the original waiter. The experiment remains disabled. No upper bound on the number of lost slots has been established.",
-    "docs/evidence/scheduling-20261219/readers/challenge/README.md"
-   ],
-   "implementer": "Codex / scans"
+    "docs/evidence/scheduling-20261219/readers/challenge/README.md",
+    "The disabled driver (353b28fc with trial.patch and driver.patch) admitted an unpolled caller before 32 followers. All 1,132 library tests passed. Synchronous executor reentry, native request policy and fixed-peer costs remain open.",
+    "docs/evidence/scheduling-20261219/readers/submission/README.md"
+   ]
   },
   {
    "id": "RX-10az",

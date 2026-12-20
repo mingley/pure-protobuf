@@ -1,0 +1,50 @@
+d1fe5c5aa4303bc7a35a081265964e39c635bcab
+running 19 tests
+test h2_backend::admission_tests::additional::owned::owned_cancel_churn_cannot_accumulate_pending_headers_behind_a_stalled_writer ... ok
+test h2_backend::admission_tests::additional::owned::owned_cancel_wakes_the_migrated_driver_and_ticket_without_peer_io ... ok
+test h2_backend::admission_tests::additional::owned::owned_drop_driver_releases_a_waiting_head_and_queued_followers ... ok
+test h2_backend::admission_tests::additional::owned::owned_fifo_assigns_the_first_free_id_without_repolling_any_ticket ... ok
+test h2_backend::admission_tests::additional::owned::owned_signal_and_ticket_drop_reset_unobserved_uploads_at_zero_credit ... ok
+test h2_backend::admission_tests::additional::owned::owned_terminal_connection_errors_reach_every_ticket_at_cap_zero ... ok
+test h2_backend::client::owned::tests::owned_canceled_followers_release_storage_while_the_head_stays_blocked ... ok
+test h2_backend::client::owned::tests::owned_claim_checks_the_signal_before_the_observer_wakes ... ok
+test h2_backend::client::owned::tests::owned_driver_teardown_closes_even_with_a_temporary_queue_owner ... ok
+test h2_backend::client::owned::tests::owned_failed_publication_after_claim_discards_waiting_data ... ok
+test h2_backend::client::owned::tests::owned_last_id_finishes_and_unobserved_errors_remain_charged ... ok
+test h2_backend::client::owned::tests::owned_requires_exclusive_sender_and_rejects_ineligible_jobs_before_id ... ok
+test h2_backend::client::owned::tests::owned_turn_is_bounded_and_unsent_data_remains_charged_after_pickup ... ok
+test h2_backend::frame::headers::test::cache_owned_request_pseudos_survive_uri_drop_and_frame_recycling ... ok
+test h2_backend::proto::streams::streams::retirement_tests::response_future_error_keeps_its_owned_handle ... ok
+test server::http_name::tests::owned_name_can_be_shared_and_transferred_between_threads ... ok
+test server::http_name::tests::owned_static_and_empty_names_survive_clone_and_consumption ... ok
+test wire::frame_reader::tests::owned_stream_decode_reuses_the_allocation_and_discards_it_on_error ... ok
+test wire::send::park_tests::a_full_registration_queue_spawns_one_owned_fallback ... ok
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1109 filtered out; finished in 0.02s
+test result: ok. 1128 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.50s
+679c209d603a02e31a21ff965e36384f26b2061f
+running 23 tests
+test h2_backend::admission_tests::additional::owned::owned_cancel_churn_cannot_accumulate_pending_headers_behind_a_stalled_writer ... ok
+test h2_backend::admission_tests::additional::owned::owned_cancel_wakes_the_migrated_driver_and_ticket_without_peer_io ... ok
+test h2_backend::admission_tests::additional::owned::owned_drop_driver_releases_a_waiting_head_and_queued_followers ... ok
+test h2_backend::admission_tests::additional::owned::owned_fifo_assigns_the_first_free_id_without_repolling_any_ticket ... ok
+test h2_backend::admission_tests::additional::owned::owned_signal_and_ticket_drop_reset_unobserved_uploads_at_zero_credit ... ok
+test h2_backend::admission_tests::additional::owned::owned_terminal_connection_errors_reach_every_ticket_at_cap_zero ... ok
+test h2_backend::client::owned::tests::owned_canceled_followers_release_storage_while_the_head_stays_blocked ... ok
+test h2_backend::client::owned::tests::owned_claim_checks_the_signal_before_the_observer_wakes ... ok
+test h2_backend::client::owned::tests::owned_dispatcher_teardown_resets_unobserved_published_results ... ok
+test h2_backend::client::owned::tests::owned_driver_teardown_closes_even_with_a_temporary_queue_owner ... ok
+test h2_backend::client::owned::tests::owned_failed_publication_after_claim_discards_waiting_data ... ok
+test h2_backend::client::owned::tests::owned_last_id_finishes_and_unobserved_errors_remain_charged ... ok
+test h2_backend::client::owned::tests::owned_registration_clone_can_cancel_a_published_ticket_under_the_engine_lock ... ok
+test h2_backend::client::owned::tests::owned_requires_exclusive_sender_and_rejects_ineligible_jobs_before_id ... ok
+test h2_backend::client::owned::tests::owned_reused_receipt_index_rejects_a_stale_reply ... ok
+test h2_backend::client::owned::tests::owned_ticket_wake_can_cancel_during_publication_without_resetting_inline ... ok
+test h2_backend::client::owned::tests::owned_turn_is_bounded_and_unsent_data_remains_charged_after_pickup ... ok
+test h2_backend::frame::headers::test::cache_owned_request_pseudos_survive_uri_drop_and_frame_recycling ... ok
+test h2_backend::proto::streams::streams::retirement_tests::response_future_error_keeps_its_owned_handle ... ok
+test server::http_name::tests::owned_name_can_be_shared_and_transferred_between_threads ... ok
+test server::http_name::tests::owned_static_and_empty_names_survive_clone_and_consumption ... ok
+test wire::frame_reader::tests::owned_stream_decode_reuses_the_allocation_and_discards_it_on_error ... ok
+test wire::send::park_tests::a_full_registration_queue_spawns_one_owned_fallback ... ok
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 1109 filtered out; finished in 0.02s
+test result: ok. 1132 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.86s

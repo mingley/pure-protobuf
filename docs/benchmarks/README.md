@@ -303,6 +303,9 @@ same waiting request could still lose 32 stream openings in a row.
 also allowed 32 overtakes. At 1,024 calls this version cut first-reply
 p99 from 172.201 to 97.956 ms. Tonic took 59.784 ms and won all six
 blocks. Throughput without a pause fell 9.4%. The patch stays disabled.
+A [private submission driver](../evidence/scheduling-20261219/readers/submission/)
+eliminated those 32 overtakes in a wire test. Its effect on native call
+latency and throughput remains unmeasured.
 
 ### Client workers
 
