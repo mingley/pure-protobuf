@@ -1,0 +1,152 @@
+--- a/src/runtime/array.rs
++++ b/src/runtime/array.rs
+@@ -57,7 +57,8 @@
+         } else {
+             value
+         };
+-        let mut items = arr.items.borrow_mut();
++        // Only the exclusive generated writer can retain headers in strs.
++        let mut items = arr.items.for_write(|bytes| retain_bytes(&arr.strs, bytes));
+         // Check bounds before converting an enum or adopting a child arena.
+         let mut slot = index.map(|i| &mut items[i]);
+         let item = super::collection::store(
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -282,7 +282,15 @@
+ struct Edits {
+     short: [OnceLock<(u32, InlineBytes)>; 2],
+     slots: SharedSlots<FieldKind>,
+-    published: OnceLock<()>,
++    published: OnceLock<Published>,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++enum Published {
++    // A raw read can materialize slots while views still point into short.
++    Indexed,
++    // An exclusive generated write gives each edit an ordinary byte header.
++    Headers,
+ }
+
+ impl Edits {
+@@ -349,9 +357,9 @@
+         Self::gather_headers(source, None)
+     }
+
+-    // Promotion keeps earlier short edits in place for stable borrows.
+-    // Treat only those edited indices as owned values. An original run
+-    // index still requires the mixed clone to avoid copying its payload.
++    // Raw access may still use indices for short edits. Specialize the
++    // ordinary header-only copy so it does not pay for those lookups.
++    #[inline(always)]
+     fn gather_headers(source: &[FieldKind], edits: Option<&Edits>) -> Option<Self> {
+         if source.len() > u32::MAX as usize {
+             return None;
+@@ -477,11 +485,12 @@
+                 if owner != Self::identity(&state.slots) {
+                     return None;
+                 }
+-                RunView {
+-                    run,
+-                    edits: Some(state),
++                if state.published.get() == Some(&Published::Indexed) {
++                    if let Some(value) = state.get(index as usize) {
++                        return Some(value);
++                    }
+                 }
+-                .get(index as usize)
++                run.get(index as usize)
+             }
+             _ => None,
+         }
+@@ -506,7 +515,7 @@
+             Storage::Parsed { edits, .. } => edits
+                 .get()
+                 .map(Box::as_ref)
+-                .filter(|state| state.short[0].get().is_some()),
++                .filter(|state| state.published.get() == Some(&Published::Indexed)),
+             Storage::Plain(_) => None,
+         };
+         let gathered = match pending {
+@@ -520,13 +529,16 @@
+             return copy;
+         }
+         let mut items = copy_slots(&source);
+-        if let Storage::Parsed { run, edits } = &self.0 {
++        if let Storage::Parsed { run, .. } = &self.0 {
+             if items
+                 .iter()
+                 .any(|item| matches!(item, FieldKind::ByteIndex { .. }))
+             {
+                 let old = Self::identity(source_slots);
+-                let state = edits.get().expect("published slots").copy_short();
++                let (state, published) = match pending {
++                    Some(edits) => (edits.copy_short(), Published::Indexed),
++                    None => (Box::new(Edits::new()), Published::Headers),
++                };
+                 let new = Self::identity(&state.slots);
+                 for item in &mut items {
+                     if let FieldKind::ByteIndex { owner, .. } = item {
+@@ -536,7 +548,7 @@
+                     }
+                 }
+                 *state.slots.borrow_mut() = items;
+-                state.published.set(()).expect("fresh slots");
++                state.published.set(published).expect("fresh slots");
+                 return Self(Storage::Parsed {
+                     run: run.clone(),
+                     edits: OnceLock::from(state),
+@@ -561,13 +573,25 @@
+                 let state = edits.get_or_init(|| Box::new(Edits::new()));
+                 // Mark the empty slot vector authoritative without expanding
+                 // the original run, even when a short edit was pending.
+-                state.published.get_or_init(|| ());
++                state.published.get_or_init(|| Published::Headers);
+                 state.slots.borrow_mut().clear();
+             }
+         }
+     }
+
+     fn slots(&self) -> &SharedSlots<FieldKind> {
++        self.slots_with(|_| None)
++    }
++
++    pub(super) fn for_write(
++        &self,
++        retain: impl Fn(Vec<u8>) -> *const Vec<u8>,
++    ) -> RwLockWriteGuard<'_, Vec<FieldKind>> {
++        self.slots_with(|bytes| Some(FieldKind::Bytes(retain(bytes.to_vec()))))
++            .borrow_mut()
++    }
++
++    fn slots_with(&self, header: impl Fn(&[u8]) -> Option<FieldKind>) -> &SharedSlots<FieldKind> {
+         match &self.0 {
+             Storage::Plain(slots) => slots,
+             Storage::Parsed { run, edits } => {
+@@ -576,13 +600,25 @@
+                     let owner = Self::identity(&state.slots);
+                     // Each entry consumes at least one byte. The entire run
+                     // was checked to fit in u32 before constructing the index.
+-                    let items: Vec<_> = (0..run.len())
++                    let mut items: Vec<_> = (0..run.len())
+                         .map(|index| FieldKind::ByteIndex {
+                             owner,
+                             index: index as u32,
+                         })
+                         .collect();
++                    // The short records are immutable and have distinct
++                    // validated indices. Keep them alive for existing views.
++                    // Raw access never reads or writes the array's RefCell.
++                    let mut published = Published::Headers;
++                    for (i, value) in state.short.iter().filter_map(OnceLock::get) {
++                        if let Some(slot) = header(value.as_slice()) {
++                            items[*i as usize] = slot;
++                        } else {
++                            published = Published::Indexed;
++                        }
++                    }
+                     *state.slots.borrow_mut() = items;
++                    published
+                 });
+                 &state.slots
+             }
