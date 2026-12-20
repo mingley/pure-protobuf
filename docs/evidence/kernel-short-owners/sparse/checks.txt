@@ -1,0 +1,82 @@
+Linux x86_64
+model name	: AMD EPYC 9V74 80-Core Processor
+libc6:amd64	2.41-12+deb13u3
+libjemalloc2:amd64	5.3.0-3
+fa430b8f298f817a266046af84a77533185ad6fc4406c7d3787b5a0a0c207826  /usr/lib/x86_64-linux-gnu/libc.so.6
+51952ffe97354b56197c9b765582023d435cfbe1930b0c03b778bdb5faa1fff5  /usr/lib/x86_64-linux-gnu/libjemalloc.so.2
+
+Validated 51 inputs against both Rust builds and FASTTABLE
+Validated 15 controls against both Rust builds and FASTTABLE
+Verified 3264 main and 960 boundary records
+
+verify.sh OUT native
+warning: unused imports: `Parse` and `Serialize`
+ --> driver.rs:2:16
+  |
+2 | use protobuf::{Parse, Serialize};
+  |                ^^^^^  ^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `kernel-bench` (bin "kernel-bench" test) generated 1 warning (run `cargo fix --bin "kernel-bench" -p kernel-bench --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized] target(s) in 2.93s
+     Running unittests driver.rs (OUT/check/debug/build/kernel-bench/1ba6a8b1b6792738/out/kernel_bench-1ba6a8b1b6792738)
+
+running 6 tests
+test ownership::cloned_sparse_edits_survive_fusion_and_early_promotion ... ok
+test ownership::sparse_readers_share_stable_bytes_while_clones_change ... ok
+test ownership::same_slot_replacement_promotion_and_header_reuse ... ok
+test ownership::empty_singleton_and_partial_replacements_keep_independent_slots ... ok
+test ownership::malformed_suffixes_fail_and_long_boundaries_round_trip ... ok
+test ownership::two_edited_generations_outlive_donors_and_fused_arenas ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+verify.sh OUT miri
+warning: unused imports: `Parse` and `Serialize`
+ --> driver.rs:2:16
+  |
+2 | use protobuf::{Parse, Serialize};
+  |                ^^^^^  ^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+
+running 6 tests
+test ownership::cloned_sparse_edits_survive_fusion_and_early_promotion ... ok
+test ownership::empty_singleton_and_partial_replacements_keep_independent_slots ... ok
+test ownership::malformed_suffixes_fail_and_long_boundaries_round_trip ... ok
+test ownership::same_slot_replacement_promotion_and_header_reuse ... ok
+test ownership::sparse_readers_share_stable_bytes_while_clones_change ... ok
+test ownership::two_edited_generations_outlive_donors_and_fused_arenas ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.77s
+
+warning: 1 warning emitted
+
+
+raw.sh OUT native (selected output)
+running 228 tests
+test runtime::byte_run::replay_tests::a_short_run_can_only_be_forwarded_with_its_original_tag ... ok
+test runtime::byte_run::replay_tests::materialized_indices_survive_moves_and_clone_into_distinct_owners ... ok
+test runtime::byte_run::replay_tests::short_runs_distinguish_empty_values_from_unused_slots ... ok
+test runtime::byte_run::sparse_tests::bounds_and_promotion_are_independent_of_user_indices ... ok
+test runtime::byte_run::sparse_tests::no_array_layout_growth ... ok
+test runtime::byte_run::sparse_tests::panicking_external_owner_cannot_publish_a_partial_edit ... ok
+test runtime::byte_run::sparse_tests::raw_access_preserves_borrowed_bytes_and_rebinds_owner_on_clone ... ok
+test runtime::layout::tests::compact_clone_survives_fusion_and_individual_replacement ... FAILED
+failures:
+
+---- runtime::layout::tests::compact_clone_survives_fusion_and_individual_replacement stdout ----
+
+thread 'runtime::layout::tests::compact_clone_survives_fusion_and_individual_replacement' (3639103) panicked at src/runtime/layout/tests.rs:503:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+
+failures:
+    runtime::layout::tests::compact_clone_survives_fusion_and_individual_replacement
+
+test result: FAILED. 227 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
