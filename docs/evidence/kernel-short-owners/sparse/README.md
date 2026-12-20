@@ -3,7 +3,7 @@
 These [changes](sparse.patch) run only in an export of `353b28fc`.
 The public repeated-field API is unchanged. **Keep this arm disabled.**
 
-[Original matrix](tables.md) · [One to three positions](controls/heap.csv.gz)
+[Original matrix](tables.md) · [One to three positions](controls/tables.md)
 · [Checks](checks.txt) · [Build hashes](versions.txt)
 
 ## Where it helps and where it fails
@@ -30,8 +30,16 @@ The tables use the archived harness name `compact` for this arm.
 
 C beat this arm in **all 208 parse-and-edit comparisons** on the original
 matrix. Of 30 clone cases, only four on glibc and three on jemalloc
-beat both Rust baselines in every block. C lost every block on 13 of
-30 clone cases with either allocator.
+beat both Rust baselines in every block. The sparse arm beat C in all
+eight blocks for 13 clone cases per allocator.
+
+In the additional controls, parsing and editing two of 1,024 distinct
+values took 671 ns on glibc and 660 ns on jemalloc. Both beat the two
+baseline runs and C in all eight blocks. Three edits restored the cost
+of constructing the full slot array. Wins against both Rust baselines
+fell to 3/8 and 2/8. With only eight values, even two edits took
+220 and 221 ns against C at 102 and 104 ns. The 512-byte replacement
+controls also lost the paired median to C for each edit count.
 
 ## Lifetime cost
 
@@ -74,7 +82,9 @@ and C.
 
 The private [raw checks](raw.rs) add adjacent edits at the beginning,
 middle and end, held slices across materialization, owner rejection,
-unwinding and storage size and alignment. The native runtime suite passed 227 of 228 tests.
+unwinding and storage size and alignment. The native runtime suite
+passed 227 of 228 tests. All seven focused byte-run tests passed
+under strict-provenance Miri with leak checks enabled.
 The existing `compact_clone_survives_fusion_and_individual_replacement`
 test in [layout/tests.rs](../../../../src/runtime/layout/tests.rs)
 requires exactly one retained vector header after two assignments to
@@ -117,14 +127,16 @@ python3 -B "$d/report.py" "$out"
 python3 -B "$s/controls.py" "$out" --report
 ```
 
-Rebuild the primary tables directly from the archived
-[timings](timing.csv.gz), [heap](heap.csv.gz), and [boundary heap](controls/heap.csv.gz).
+Rebuild both tables directly from the archived
+[timings](timing.csv.gz), [heap](heap.csv.gz), [boundary timings](controls/timing.csv.gz)
+and [boundary heap](controls/heap.csv.gz).
 
 ```bash
 d=docs/evidence/kernel-short-owners
 s=$d/sparse
 python3 -B "$s/counters.py" "$s"
 python3 -B "$d/report.py" "$s" | sed '$d' | diff -u "$s/tables.md" -
+python3 -B "$s/controls.py" "$s" --report | sed '$d' | diff -u "$s/controls/tables.md" -
 ```
 
 The [added schedule](controls.py) reuses the frozen binaries and tables.

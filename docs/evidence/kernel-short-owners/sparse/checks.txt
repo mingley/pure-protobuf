@@ -80,3 +80,15 @@ failures:
     runtime::layout::tests::compact_clone_survives_fusion_and_individual_replacement
 
 test result: FAILED. 227 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+raw.sh OUT miri
+running 7 tests
+test runtime::byte_run::replay_tests::a_short_run_can_only_be_forwarded_with_its_original_tag ... ok
+test runtime::byte_run::replay_tests::materialized_indices_survive_moves_and_clone_into_distinct_owners ... ok
+test runtime::byte_run::replay_tests::short_runs_distinguish_empty_values_from_unused_slots ... ok
+test runtime::byte_run::sparse_tests::bounds_and_promotion_are_independent_of_user_indices ... ok
+test runtime::byte_run::sparse_tests::no_array_layout_growth ... ok
+test runtime::byte_run::sparse_tests::panicking_external_owner_cannot_publish_a_partial_edit ... ok
+test runtime::byte_run::sparse_tests::raw_access_preserves_borrowed_bytes_and_rebinds_owner_on_clone ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 219 filtered out; finished in 1.51s
