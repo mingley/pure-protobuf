@@ -1,0 +1,96 @@
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -302,10 +302,8 @@
+     }
+
+     fn get(&self, index: usize) -> Option<&[u8]> {
+-        // A second assignment to the same position supersedes the first.
+         self.short
+             .iter()
+-            .rev()
+             .filter_map(OnceLock::get)
+             .find(|(i, _)| *i as usize == index)
+             .map(|(_, value)| value.as_slice())
+@@ -348,16 +346,30 @@
+     // payload. Copy the complete set into the same indexed layout as a
+     // variable-length parse. Fall back on any non-byte or null slot.
+     pub(super) fn from_headers(source: &[FieldKind]) -> Option<Self> {
++        Self::gather_headers(source, None)
++    }
++
++    // Promotion keeps earlier short edits in place for stable borrows.
++    // Treat only those edited indices as owned values. An original run
++    // index still requires the mixed clone to avoid copying its payload.
++    fn gather_headers(source: &[FieldKind], edits: Option<&Edits>) -> Option<Self> {
+         if source.len() > u32::MAX as usize {
+             return None;
+         }
+-        let values = source.iter().map(|slot| {
+-            let FieldKind::Bytes(p) = slot else {
+-                return None;
+-            };
+-            // SAFETY: the borrowed source array retains every non-null
+-            // header until cloning has completed.
+-            unsafe { p.as_ref() }
++        let values = source.iter().map(|slot| match slot {
++            FieldKind::Bytes(p) => {
++                // SAFETY: the borrowed source array retains every non-null
++                // header until cloning has completed.
++                unsafe { p.as_ref() }.map(Vec::as_slice)
++            }
++            FieldKind::ByteIndex { owner, index } => {
++                let edits = edits?;
++                if *owner != Self::identity(&edits.slots) {
++                    return None;
++                }
++                edits.get(*index as usize)
++            }
++            _ => None,
+         });
+         let total = values
+             .clone()
+@@ -423,10 +435,13 @@
+         let Storage::Parsed { run, edits } = &self.0 else {
+             return Err(value);
+         };
+-        if edits
+-            .get()
+-            .is_some_and(|e| e.published.get().is_some() || e.short[1].get().is_some())
+-            || index >= run.len()
++        if edits.get().is_some_and(|e| {
++            // Overwriting a previously edited slot resumes ordinary
++            // header ownership and replacement, including after fusion.
++            e.published.get().is_some()
++                || e.short[1].get().is_some()
++                || e.short[0].get().is_some_and(|(i, _)| *i as usize == index)
++        }) || index >= run.len()
+         {
+             return Err(value);
+         }
+@@ -487,10 +502,22 @@
+         }
+         let source_slots = self.slots();
+         let source = source_slots.borrow();
+-        if matches!(source.first(), Some(FieldKind::Bytes(_))) {
+-            if let Some(copy) = Self::from_headers(&source) {
+-                return copy;
+-            }
++        let pending = match &self.0 {
++            Storage::Parsed { edits, .. } => edits
++                .get()
++                .map(Box::as_ref)
++                .filter(|state| state.short[0].get().is_some()),
++            Storage::Plain(_) => None,
++        };
++        let gathered = match pending {
++            Some(state) => Self::gather_headers(&source, Some(state)),
++            None if matches!(source.first(), Some(FieldKind::Bytes(_))) => {
++                Self::from_headers(&source)
++            }
++            None => None,
++        };
++        if let Some(copy) = gathered {
++            return copy;
+         }
+         let mut items = copy_slots(&source);
+         if let Storage::Parsed { run, edits } = &self.0 {

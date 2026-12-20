@@ -1,0 +1,356 @@
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -1,4 +1,5 @@
+ use super::FieldKind;
++use super::layout::InlineBytes;
+ use super::slots::SharedSlots;
+ use std::ops::Range;
+ use std::sync::{Arc, OnceLock, RwLockReadGuard, RwLockWriteGuard};
+@@ -262,9 +263,9 @@
+     }
+ }
+
+-// Generated readers can use immutable data directly. Mutation or raw slot
+-// access materializes independent slots once. Keep the original data live
+-// through edits and fusion, including while the slot vector grows.
++// The first two short replacements live beside the validated run. Slots
++// are materialized once for raw access, appends or later replacements.
++// A published edit never moves and never points back into its donor.
+ #[derive(Debug)]
+ pub struct ArrayItems(Storage);
+
+@@ -273,8 +274,67 @@
+     Plain(SharedSlots<FieldKind>),
+     Parsed {
+         run: ByteRun,
+-        edits: OnceLock<Box<SharedSlots<FieldKind>>>,
++        edits: OnceLock<Box<Edits>>,
+     },
++}
++
++#[derive(Debug)]
++struct Edits {
++    short: [OnceLock<(u32, InlineBytes)>; 2],
++    slots: SharedSlots<FieldKind>,
++    published: OnceLock<()>,
++}
++
++impl Edits {
++    fn new() -> Self {
++        Self {
++            short: [const { OnceLock::new() }; 2],
++            slots: Vec::new().into(),
++            published: OnceLock::new(),
++        }
++    }
++
++    fn copy_short(&self) -> Box<Self> {
++        Box::new(Self {
++            short: self.short.clone(),
++            ..Self::new()
++        })
++    }
++
++    fn get(&self, index: usize) -> Option<&[u8]> {
++        // A second assignment to the same position supersedes the first.
++        self.short
++            .iter()
++            .rev()
++            .filter_map(OnceLock::get)
++            .find(|(i, _)| *i as usize == index)
++            .map(|(_, value)| value.as_slice())
++    }
++}
++
++#[derive(Clone, Copy)]
++pub(super) struct RunView<'a> {
++    run: &'a ByteRun,
++    edits: Option<&'a Edits>,
++}
++
++impl<'a> RunView<'a> {
++    pub(super) fn len(self) -> usize {
++        self.run.len()
++    }
++
++    pub(super) fn get(self, index: usize) -> Option<&'a [u8]> {
++        self.edits
++            .and_then(|edits| edits.get(index))
++            .or_else(|| self.run.get(index))
++    }
++
++    pub(super) fn canonical(self, number: u32) -> Option<&'a [u8]> {
++        if self.edits.is_some() {
++            return None;
++        }
++        self.run.canonical(number)
++    }
+ }
+
+ impl From<Vec<FieldKind>> for ArrayItems {
+@@ -337,13 +397,76 @@
+         }
+     }
+
++    #[inline]
++    pub(super) fn run_view(&self) -> Option<RunView<'_>> {
++        let Storage::Parsed { run, edits } = &self.0 else {
++            return None;
++        };
++        let edits = edits.get().map(Box::as_ref);
++        if edits.is_some_and(|e| e.published.get().is_some()) {
++            return None;
++        }
++        Some(RunView { run, edits })
++    }
++
++    // Only a generated, exclusively borrowed byte/string setter can
++    // publish a replacement. No raw slot has been exposed at this point.
++    #[inline]
++    pub(super) fn replace_short<T: 'static>(&self, index: usize, value: T) -> Result<(), T> {
++        use crate::string::{ProtoBytes, ProtoString};
++        use std::any::{Any, TypeId};
++        if TypeId::of::<T>() != TypeId::of::<ProtoBytes>()
++            && TypeId::of::<T>() != TypeId::of::<ProtoString>()
++        {
++            return Err(value);
++        }
++        let Storage::Parsed { run, edits } = &self.0 else {
++            return Err(value);
++        };
++        if edits
++            .get()
++            .is_some_and(|e| e.published.get().is_some() || e.short[1].get().is_some())
++            || index >= run.len()
++        {
++            return Err(value);
++        }
++        let input: &dyn Any = &value;
++        let bytes = if let Some(bytes) = input.downcast_ref::<ProtoBytes>() {
++            bytes.as_bytes()
++        } else if let Some(label) = input.downcast_ref::<ProtoString>() {
++            label.as_bytes()
++        } else {
++            return Err(value);
++        };
++        let Some(inline) = InlineBytes::try_new(bytes) else {
++            return Err(value);
++        };
++        // Dropping an external Bytes owner may panic. Finish that work
++        // before changing the caller-visible message or creating edits.
++        drop(value);
++        let state = edits.get_or_init(|| Box::new(Edits::new()));
++        let next = usize::from(state.short[0].get().is_some());
++        state.short[next]
++            .set((index as u32, inline))
++            .expect("exclusive short edit");
++        Ok(())
++    }
++
+     fn identity(slots: &SharedSlots<FieldKind>) -> usize {
+         std::ptr::from_ref(slots).addr()
+     }
+     pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&[u8]> {
+         match &self.0 {
+-            Storage::Parsed { run, edits } if owner == Self::identity(edits.get()?) => {
+-                run.get(index as usize)
++            Storage::Parsed { run, edits } => {
++                let state = edits.get()?;
++                if owner != Self::identity(&state.slots) {
++                    return None;
++                }
++                RunView {
++                    run,
++                    edits: Some(state),
++                }
++                .get(index as usize)
+             }
+             _ => None,
+         }
+@@ -353,8 +476,14 @@
+         &self,
+         copy_slots: impl FnOnce(&[FieldKind]) -> Vec<FieldKind>,
+     ) -> Self {
+-        if let Some(run) = self.untouched() {
+-            return Self::parsed(run.clone());
++        if let Some(view) = self.run_view() {
++            return Self(Storage::Parsed {
++                run: view.run.clone(),
++                edits: view
++                    .edits
++                    .map(|state| OnceLock::from(state.copy_short()))
++                    .unwrap_or_default(),
++            });
+         }
+         let source_slots = self.slots();
+         let source = source_slots.borrow();
+@@ -364,14 +493,14 @@
+             }
+         }
+         let mut items = copy_slots(&source);
+-        if let Storage::Parsed { run, .. } = &self.0 {
++        if let Storage::Parsed { run, edits } = &self.0 {
+             if items
+                 .iter()
+                 .any(|item| matches!(item, FieldKind::ByteIndex { .. }))
+             {
+                 let old = Self::identity(source_slots);
+-                let slots = Box::new(SharedSlots::from(Vec::new()));
+-                let new = Self::identity(&slots);
++                let state = edits.get().expect("published slots").copy_short();
++                let new = Self::identity(&state.slots);
+                 for item in &mut items {
+                     if let FieldKind::ByteIndex { owner, .. } = item {
+                         if *owner == old {
+@@ -379,10 +508,11 @@
+                         }
+                     }
+                 }
+-                *slots.borrow_mut() = items;
++                *state.slots.borrow_mut() = items;
++                state.published.set(()).expect("fresh slots");
+                 return Self(Storage::Parsed {
+                     run: run.clone(),
+-                    edits: OnceLock::from(slots),
++                    edits: OnceLock::from(state),
+                 });
+             }
+         }
+@@ -391,7 +521,7 @@
+
+     #[inline]
+     pub(crate) fn len(&self) -> usize {
+-        match self.untouched() {
++        match self.run_view() {
+             Some(run) => run.len(),
+             None => self.borrow().len(),
+         }
+@@ -400,30 +530,35 @@
+     pub(crate) fn clear(&self) {
+         match &self.0 {
+             Storage::Plain(slots) => slots.borrow_mut().clear(),
+-            Storage::Parsed { edits, .. } => edits
+-                .get_or_init(|| Box::new(Vec::new().into()))
+-                .borrow_mut()
+-                .clear(),
++            Storage::Parsed { edits, .. } => {
++                let state = edits.get_or_init(|| Box::new(Edits::new()));
++                // Mark the empty slot vector authoritative without expanding
++                // the original run, even when a short edit was pending.
++                state.published.get_or_init(|| ());
++                state.slots.borrow_mut().clear();
++            }
+         }
+     }
+
+     fn slots(&self) -> &SharedSlots<FieldKind> {
+         match &self.0 {
+             Storage::Plain(slots) => slots,
+-            Storage::Parsed { run, edits } => edits.get_or_init(|| {
+-                let slots = Box::new(SharedSlots::from(Vec::new()));
+-                let owner = Self::identity(&slots);
+-                // Each entry consumes at least one byte. The entire run
+-                // was checked to fit in u32 before constructing the index.
+-                let items: Vec<_> = (0..run.len())
+-                    .map(|index| FieldKind::ByteIndex {
+-                        owner,
+-                        index: index as u32,
+-                    })
+-                    .collect();
+-                *slots.borrow_mut() = items;
+-                slots
+-            }),
++            Storage::Parsed { run, edits } => {
++                let state = edits.get_or_init(|| Box::new(Edits::new()));
++                state.published.get_or_init(|| {
++                    let owner = Self::identity(&state.slots);
++                    // Each entry consumes at least one byte. The entire run
++                    // was checked to fit in u32 before constructing the index.
++                    let items: Vec<_> = (0..run.len())
++                        .map(|index| FieldKind::ByteIndex {
++                            owner,
++                            index: index as u32,
++                        })
++                        .collect();
++                    *state.slots.borrow_mut() = items;
++                });
++                &state.slots
++            }
+         }
+     }
+
+--- a/src/runtime/layout.rs
++++ b/src/runtime/layout.rs
+@@ -93,6 +93,10 @@
+ }
+
+ impl InlineBytes {
++    pub(super) fn try_new(value: &[u8]) -> Option<Self> {
++        (value.len() <= INLINE_BYTES).then(|| Self::new(value))
++    }
++
+     fn new(value: &[u8]) -> Self {
+         let mut bytes = [0; INLINE_BYTES];
+         bytes[..value.len()].copy_from_slice(value);
+--- a/src/runtime/array.rs
++++ b/src/runtime/array.rs
+@@ -49,6 +49,14 @@
+     // its exclusive borrow throughout the update.
+     unsafe {
+         let arr = &*raw;
++        let value = if let Some(index) = index.filter(|_| kernel_codec.is_none()) {
++            match arr.items.replace_short(index, value) {
++                Ok(()) => return,
++                Err(value) => value,
++            }
++        } else {
++            value
++        };
+         let mut items = arr.items.borrow_mut();
+         // Check bounds before converting an enum or adopting a child arena.
+         let mut slot = index.map(|i| &mut items[i]);
+@@ -82,7 +90,7 @@
+     // SAFETY: the raw repeated view keeps the array and its backing alive
+     // for 'msg. The slice is borrowed from the owner, never from a slot.
+     let array = unsafe { &*raw };
+-    if let Some(run) = array.items.untouched() {
++    if let Some(run) = array.items.run_view() {
+         return super::reflect::bytes_to_view::<T>(run.get(index)?);
+     }
+     let fk = *array.items.borrow().get(index)?;
+--- a/src/runtime/compare.rs
++++ b/src/runtime/compare.rs
+@@ -118,7 +118,7 @@
+ // An untouched byte run must stay compact. Edits can mix indexed values and
+ // ordinary byte slots in the same array.
+ fn item(items: &ArrayItems, index: usize) -> Option<Item<'_>> {
+-    if let Some(run) = items.untouched() {
++    if let Some(run) = items.run_view() {
+         return run.get(index).map(Item::Bytes);
+     }
+     let slot = *items.borrow().get(index)?;
+--- a/src/runtime/encode.rs
++++ b/src/runtime/encode.rs
+@@ -166,7 +166,7 @@
+     array: &super::RawArrayInner,
+     remaining: u32,
+ ) -> Result<u64, SerializeError> {
+-    if let Some(run) = array.items.untouched() {
++    if let Some(run) = array.items.run_view() {
+         if let Some(wire) = run.canonical(field.number) {
+             return Ok(wire.len() as u64);
+         }
+@@ -629,6 +629,13 @@
+                         crate::wire::WireOut::put_slice(self.out, wire);
+                     } else {
+                         encode_variable_run(self.out, f.number, run)?;
++                    }
++                } else if let Some(edited) = (*p).items.run_view() {
++                    for i in 0..edited.len() {
++                        let value = edited
++                            .get(i)
++                            .ok_or_else(|| SerializeError::new("invalid byte index"))?;
++                        write_bytes(self.out, f.number, value);
+                     }
+                 } else if f.packed {
+                     encode_packed(f, &(*p).items.borrow(), self.out);
