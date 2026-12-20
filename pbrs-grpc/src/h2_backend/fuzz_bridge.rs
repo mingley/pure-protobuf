@@ -1,8 +1,8 @@
 //! Bounded fuzz and regression driver for the shipping receive codec.
 //!
 //! This module is compiled only for unit tests or cargo-fuzz's `fuzzing` cfg.
-//! It exercises frame parsing and HPACK/CONTINUATION state, not a connection,
-//! stream lifecycle, TLS, sockets, or the proposed custom HTTP/2 engine.
+//! The fuzz target covers frame parsing and HPACK/CONTINUATION state.
+//! A separate unit test checks the client's connection error on a duplex stream.
 
 use super::codec::Codec;
 use super::frame::{Frame, Pseudo, Reason, StreamId};
@@ -363,11 +363,48 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn control_frame_reasons_survive_fragmentation_and_client_shutdown() {
+        use tokio::io::AsyncWriteExt;
+
+        let cases = [
+            (frame(4, 0, 0, &[0; 5]), Reason::FRAME_SIZE_ERROR),
+            (frame(4, 1, 0, &[0; 6]), Reason::FRAME_SIZE_ERROR),
+            (
+                frame(4, 0, 0, &[0, 4, 128, 0, 0, 0]),
+                Reason::FLOW_CONTROL_ERROR,
+            ),
+            (frame(6, 0, 0, b"1234567"), Reason::FRAME_SIZE_ERROR),
+            (frame(6, 1, 0, b"123456789"), Reason::FRAME_SIZE_ERROR),
+            (frame(4, 0, 1, &[]), Reason::PROTOCOL_ERROR),
+            (frame(6, 0, 1, b"12345678"), Reason::PROTOCOL_ERROR),
+            (
+                frame(4, 0, 0, &[0, 5, 0, 0, 63, 255]),
+                Reason::PROTOCOL_ERROR,
+            ),
+        ];
+        let mut observed = Vec::new();
+        for (wire, _) in &cases {
+            checked(wire);
+            let (io, mut peer) = tokio::io::duplex(1024);
+            let (_sender, connection) = crate::h2_backend::client::handshake(io).await.unwrap();
+            peer.write_all(&frame(4, 0, 0, &[])).await.unwrap();
+            peer.write_all(wire).await.unwrap();
+            let error = tokio::time::timeout(std::time::Duration::from_secs(5), connection)
+                .await
+                .expect("client did not close")
+                .unwrap_err();
+            assert!(error.is_go_away() && error.is_library());
+            let reason = error.reason().unwrap();
+            assert_eq!(first(wire), go_away(reason));
+            observed.push(reason);
+        }
+        assert_eq!(observed, cases.map(|(_, reason)| reason));
+    }
+
     #[test]
-    fn malformed_lengths_padding_and_stream_ids_are_protocol_errors() {
+    fn malformed_padding_and_stream_ids_are_protocol_errors() {
         for wire in [
-            frame(6, 0, 0, b"1234567"),
-            frame(4, 1, 0, &[0; 6]),
             frame(0, 0, 0, b"abc"),
             frame(0, 8, 1, &[2, 0]),
             frame(1, 4, 0, &request_pseudos()),

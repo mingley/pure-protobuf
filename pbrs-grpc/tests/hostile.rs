@@ -27,6 +27,8 @@
 )]
 
 mod common;
+#[path = "hostile/control_frames.rs"]
+mod control_frames;
 
 use bytes::{BufMut, Bytes, BytesMut};
 use common::{serve, spawn_greeter_server};
@@ -1014,6 +1016,7 @@ impl RawH2 {
         let mut head = [0u8; 9];
         self.tcp.read_exact(&mut head).await?;
         let len = (u32::from(head[0]) << 16) | (u32::from(head[1]) << 8) | u32::from(head[2]);
+        assert!(len <= 16_384, "unexpectedly large test response frame");
         let ty = head[3];
         let flags = head[4];
         let stream = u32::from_be_bytes([head[5] & 0x7f, head[6], head[7], head[8]]);
