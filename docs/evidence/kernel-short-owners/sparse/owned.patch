@@ -1,6 +1,17 @@
 --- a/src/runtime/byte_run.rs
 +++ b/src/runtime/byte_run.rs
-@@ -348,16 +348,30 @@
+@@ -302,10 +302,8 @@
+     }
+
+     fn get(&self, index: usize) -> Option<&[u8]> {
+-        // A second assignment to the same position supersedes the first.
+         self.short
+             .iter()
+-            .rev()
+             .filter_map(OnceLock::get)
+             .find(|(i, _)| *i as usize == index)
+             .map(|(_, value)| value.as_slice())
+@@ -348,16 +346,30 @@
      // payload. Copy the complete set into the same indexed layout as a
      // variable-length parse. Fall back on any non-byte or null slot.
      pub(super) fn from_headers(source: &[FieldKind]) -> Option<Self> {
@@ -38,7 +49,25 @@
          });
          let total = values
              .clone()
-@@ -487,10 +501,22 @@
+@@ -423,10 +435,13 @@
+         let Storage::Parsed { run, edits } = &self.0 else {
+             return Err(value);
+         };
+-        if edits
+-            .get()
+-            .is_some_and(|e| e.published.get().is_some() || e.short[1].get().is_some())
+-            || index >= run.len()
++        if edits.get().is_some_and(|e| {
++            // Overwriting a previously edited slot resumes ordinary
++            // header ownership and replacement, including after fusion.
++            e.published.get().is_some()
++                || e.short[1].get().is_some()
++                || e.short[0].get().is_some_and(|(i, _)| *i as usize == index)
++        }) || index >= run.len()
+         {
+             return Err(value);
+         }
+@@ -487,10 +502,22 @@
          }
          let source_slots = self.slots();
          let source = source_slots.borrow();
