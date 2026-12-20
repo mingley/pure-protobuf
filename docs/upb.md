@@ -147,9 +147,11 @@ A string extension can look like unknown bytes to the parser. For example,
 [conformance suite](#protobuf-conformance-by-rust-backend). [C upb](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-google-conformance-20261207/controls.csv) also needs an extension
 registry to reject it.
 
-The [build script above](#prepare-google-generated-bindings) embeds verified
-field numbers on each generated message, including nested types. Each host
-that needs these checks must appear exactly once in the output tree.
+The [build script above](#prepare-google-generated-bindings) embeds extension
+policies on each generated message, including nested types. Each host with
+verified string extensions must appear exactly once in the output tree.
+A host with only unchecked extensions can be absent. If present, it also
+needs `rust-out-extensions` at runtime.
 The [helper](../src/codegen/rust_out_extensions.rs) checks for missing or
 ambiguous hosts before rewriting bindings.
 The application needs no descriptor pool. [Validation](evidence/scheduling-20261219/hosts.py)
@@ -186,9 +188,11 @@ host and tag, the second registration fails. An absent declaration
 keeps the previous policy. This [comparison](evidence/scheduling-20261219/extensions/registry/)
 covers pools registered in one builder. A pool also cannot disable a
 [compiled check](evidence/scheduling-20261219/extensions/compiled/).
-Generated tables store only verified extension numbers. They cannot
-tell a missing declaration from one that explicitly allows invalid
-UTF-8, so a stale pool could still add an unintended check.
+The [reverse check](evidence/scheduling-20261219/extensions/unchecked/)
+prevents either registration method from adding a UTF-8 requirement to
+a compiled bytes or unchecked string extension. Undeclared tags remain
+available. Regenerate older bindings and update the runtime together for
+this protection. Older bindings still work but lack unchecked declarations.
 
 With only the runtime feature, use
 [`registry.register::<Host>(number)?`](../src/runtime/extension.rs) for

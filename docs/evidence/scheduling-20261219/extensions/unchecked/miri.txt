@@ -1,0 +1,6 @@
+running 3 tests
+test extensions::descriptor_sets_are_only_emitted_for_build_time_registration ... ok
+test extensions::extension_policy_is_scoped_to_the_generated_message_and_field ... ok
+test extensions::manual_registration_respects_compiled_extensions ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 5.11s

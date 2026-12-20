@@ -68,9 +68,9 @@ named imports may differ only in top-level source information.
 The [registration check](extensions/registry/) at e4d70c62 also rejects
 conflicting UTF-8 policies from separate pools passed to the same builder.
 At 88708379 the builder also rejects a declaration that contradicts
-a [compiled verification requirement](extensions/compiled/). It
-cannot detect all stale schemas. A compiled table records no explicit
-negative decision.
+a [compiled verification requirement](extensions/compiled/). At 932a4fe7,
+both registration methods also preserve [explicitly unchecked declarations](extensions/unchecked/).
+Regenerate older bindings to record them. Missing declarations remain undetectable.
 
 The [five v35.1 reports](extensions/imports/) reproduce the previous
 counts and outcomes in each pass. Native and formats passed 6,540 each.

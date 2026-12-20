@@ -1,6 +1,6 @@
 # Open performance and compatibility checks
 
-## December 19, 2026
+## December 20, 2026
 
 The [benchmark tables](benchmarks/README.md) include before and after results,
 cross-implementation comparisons, raw data and [replay commands](benchmarks/running.md).
@@ -8,7 +8,7 @@ cross-implementation comparisons, raw data and [replay commands](benchmarks/runn
 | Change | Finding | Remaining work |
 | --- | --- | --- |
 | [Verified string ranges](evidence/scheduling-20261219/README.md#changes-in-the-runtime) | At 898d7c01 a stale extension at the exclusive end of a range no longer activates UTF-8 validation. A failed registration leaves earlier tags untouched. | Bind generated modules and descriptors to the same schema revision. A coherent but stale descriptor set is still ambiguous. |
-| [Extension collisions](evidence/scheduling-20261219/extensions/conflicts/) | Both loaders reject duplicate extension names, host/tag collisions and ambiguous types. They accept repeated imports that differ only in source information. [One builder](evidence/scheduling-20261219/extensions/registry/) now checks UTF-8 policies across pools before inserting any tag for that host. | The [compiled check](evidence/scheduling-20261219/extensions/compiled/) rejects an explicit conflict with a verified tag. An unchecked tag and a missing tag remain indistinguishable in the compiled table. |
+| [Extension collisions](evidence/scheduling-20261219/extensions/conflicts/) | Both loaders reject duplicate extension names, host/tag collisions and ambiguous types. They accept repeated imports that differ only in source information. [One builder](evidence/scheduling-20261219/extensions/registry/) now checks UTF-8 policies across pools before inserting any tag for that host. | The [compiled checks](evidence/scheduling-20261219/extensions/unchecked/) cover both directions. Older bindings need regeneration. Missing declarations and stale descriptors with a matching host symbol can still escape detection. |
 | [Inline integer cache](evidence/scheduling-20261219/packed/cache/) | Reusing the 104-byte field allocation removed the extra request. The trial slowed 15/24 full reads and both singleton controls lost every block. | Keep disabled. Measure dispatch and initialization before changing the cache size. |
 | [Direct packed reads](evidence/scheduling-20261219/packed/view) | Eight-value 32-bit reads beat Prost 1.13–1.27× on a single visit. Eight visits took 1.61–2.10× the original time. Both singleton controls slowed in all eight blocks. | Keep disabled. Test retaining the decoded run without growing the field or making the first edit allocate twice. |
 | [Reusing reserved space](evidence/scheduling-20261219/packed/reserved/) | Shuffled eight-value reads improved 1.22× and 1.32× without an allocation change. Both still lost to Prost and fixed 256-value `int32` slowed in every block. | Keep disabled. [Removing synchronization](evidence/scheduling-20261219/packed/publication/) alone saved just 0.05 ns on fixed `uint32` with fat LTO. Measure construction and validation separately. |

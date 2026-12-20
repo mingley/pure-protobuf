@@ -1,0 +1,10 @@
+formats
+thread 'extensions::extension_policy_is_scoped_to_the_generated_message_and_field' (3424046) panicked at src/extensions.rs:161:5:
+assertion failed: policies.register_from_pool::<Host>(&stale).is_err()
+thread 'extensions::manual_registration_respects_compiled_extensions' (3424047) panicked at src/extensions.rs:131:5:
+assertion failed: policies.register::<Host>(101).is_err()
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+registered-extensions
+thread 'extensions::manual_registration_respects_compiled_extensions' (3424276) panicked at src/extensions.rs:131:5:
+assertion failed: policies.register::<Host>(101).is_err()
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
