@@ -211,6 +211,9 @@ All 180 peer outcomes matched the preceding run.
 [Indexed admission](admission-queue/indexed/) at 9e188dc0 removes the
 search for canceled slots on insertion. The [reentrancy checks](admission-queue/indexed/CHECKS.md)
 include a waker clone that opens capacity before the poll returns.
+A [separate response registration](readers/registration/) still clones
+under the stream mutex. Moving that clone outside requires rechecking
+for headers and resets before storing a new task.
 See [fixed-peer load](admission-queue/indexed/RESULTS.md) for the
 distinction between time in registration and RPC latency.
 

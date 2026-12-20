@@ -6,6 +6,7 @@ is disabled. It adds no public fields or dependencies.
 [Every case](tables.md) · [Raw timings](timing.csv.gz) · [Heap trace](heap.csv.gz)
 · [Checks](checks.txt) · [Versions](versions.txt) · [Bounded follow-up](bounded.md)
 · [Counting headers](prefilter.md) · [Allocator verification](validation.md)
+· [Allocator replay](allocator/) · [Sparse edits](sparse/) · [Fully edited arrays](sparse/owned/)
 
 ## Clone speed depends on edit density
 

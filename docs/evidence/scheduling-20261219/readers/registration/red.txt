@@ -1,0 +1,18 @@
+running 3 tests
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::admission_rechecks_capacity_opened_by_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::ready_response_skips_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone ... FAILED
+
+failures:
+
+---- h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone stdout ----
+
+thread 'h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone' (3656376) panicked at pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs:2411:9:
+waker cloned under the stream mutex
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 1114 filtered out; finished in 0.01s

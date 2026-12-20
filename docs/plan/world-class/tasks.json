@@ -2488,8 +2488,11 @@
     "RX-10ak",
     "RX-10ay"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / admit6"
+   "status": "pending",
+   "evidence": [
+    "8943f329 reproduced the held mutex on a response waker clone. The disabled response trial passed four targeted tests and 1,118 library tests. Measure the extra lock acquisition and check other waits, interop, cancellation and migration.",
+    "docs/evidence/scheduling-20261219/readers/registration/README.md"
+   ]
   },
   {
    "id": "RX-10ak",
@@ -16551,6 +16554,47 @@
    "implementer": "Codex"
   },
   {
+   "id": "UK-07at",
+   "title": "Keep dense byte clones efficient after sparse edits",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07ai"
+   ],
+   "read": [
+    "docs/evidence/kernel-short-owners/sparse/owned/",
+    "docs/evidence/kernel-short-owners/allocator/",
+    "docs/unsafe-invariants.md",
+    "src/runtime/byte_run.rs"
+   ],
+   "write": [
+    "docs/evidence/kernel-short-owners/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/",
+    "docs/benchmarks.md"
+   ],
+   "deliverable": "Separate the cost of promoting sparse replacements from the cost of gathering a fully edited array. Measure whether normalizing the first replacements during expansion can preserve the dense clone path and the first two edits.",
+   "accept": [
+    "Use unchanged public layouts and retain stable views. Cover repeated writes, clustered and spread edits across the promotion boundary, fully edited and half-edited clones, cross-thread disposal, string checks and arena fusion. Require strict Miri, both allocators, an identical repeat and pinned C upb. Keep regressions disabled."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ai"
+   ],
+   "status": "pending"
+  },
+  {
    "id": "UK-07ai",
    "title": "Measure independent short payload storage without changing the public layout",
    "lane": "UK",
@@ -16593,7 +16637,7 @@
     "UK-07ag",
     "UK-07ah"
    ],
-   "status": "in_progress",
+   "status": "done",
    "evidence": [
     "8839b7a0 · bash bench/kernel.sh with b9cba930c · traverse mixed-length payload ranges once per field. See docs/benchmarks/README.md#google-wire-kernel.",
     "6f40bae6 · bash bench/kernel.sh with b9cba930c and paired FASTTABLE controls. Rebuilt fixed records reduce parse allocations and speed up encoding. Mutable trees, scans and first edits of a singleton trail C upb. See docs/benchmarks/running.md#google-wire-kernel.",
@@ -16602,7 +16646,10 @@
     "e987eb51b · bash scripts/conformance.sh --testee rust-out-formats passed 6,540 cases in each run. See docs/evidence/handoff-20261219/rust-out-formats.json. With 2e9b0d891, bash bench/kernel.sh \"$PWD/target/verified-test\" --test passed 17 generated consumer tests each with protoc 35.1 and 36.1. Compare verified and materialized reads and retained memory separately.",
     "7ea52a97 with 6d02173e as the baseline. Three disabled mixed-array clone patches passed native and strict Miri checks. Eight ordered blocks per allocator against C FASTTABLE and a repeated Rust control. The third patch took 6.65 us vs 28.73 for 1,024 half-edited values on glibc, 1.73 vs 1.40 after one edit. Every parse and edit comparison lost to C. The measured CPU cost includes allocation and drop together. Isolate allocator time and cover clustered edits around the cutoff.",
     "docs/evidence/kernel-short-owners/README.md",
-    "docs/evidence/kernel-short-owners/prefilter.md"
+    "docs/evidence/kernel-short-owners/prefilter.md",
+    "c8c1957b · Both disabled sparse arms cover 51 base and 15 extra fixtures on glibc and jemalloc with paired C upb and identical repeats. The revised arm passed all 229 raw runtime tests, 8 raw Miri checks and 6 ownership tests natively and under Miri. One-edit clones improved. Full replacements regressed. Cross-host qualification stays open.",
+    "docs/evidence/kernel-short-owners/sparse/owned/README.md",
+    "docs/evidence/kernel-short-owners/allocator/README.md"
    ],
    "implementer": "Codex / mutable5"
   },

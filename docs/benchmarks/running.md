@@ -99,6 +99,9 @@ also changes the input footprint.
 The [short packed read trial](../evidence/scheduling-20261219/packed/first/#checks-and-reproduction)
 includes width and repeat-read controls. The [clone trial](../evidence/kernel-short-owners/)
 uses the same generated inputs with two allocators and a direct C comparison.
+The [allocation replay](../evidence/kernel-short-owners/allocator/) isolates
+allocator CPU. The [sparse edit experiment](../evidence/kernel-short-owners/sparse/owned/)
+adds controls for the first three replacements.
 
 ## gRPC
 

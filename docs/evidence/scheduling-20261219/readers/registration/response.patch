@@ -1,0 +1,121 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/recv.rs b/pbrs-grpc/src/h2_backend/proto/streams/recv.rs
+index 9093a3155..757c32223 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/recv.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/recv.rs
+@@ -486,16 +486,15 @@ impl Recv {
+         }
+     }
+
+-    /// Called by the client to get the response.
++    /// Check for a response. The caller registers a pending reader under
++    /// the same stream lock.
+     ///
+     /// The response future matches this head immediately. Out of line, the
+     /// response landed in this return slot and was copied out again.
+     #[inline(always)]
+     pub fn poll_response(
+         &mut self,
+-        cx: &Context,
+         stream: &mut store::Ptr,
+-        counts: &mut Counts,
+     ) -> Poll<Result<Response<()>, proto::Error>> {
+         use super::peer::PollMessage::*;
+
+@@ -528,7 +527,6 @@ impl Recv {
+                         )));
+                     }
+
+-                    counts.wakes.register(&mut stream.recv_task, cx);
+                     return Poll::Pending;
+                 }
+             }
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+index 11f2abfe1..4bc465462 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+@@ -2457,6 +2457,41 @@ mod replace_waiter {
+         streams.recv_eof(true).unwrap();
+     }
+
++    #[test]
++    fn pending_response_reuses_one_waker_clone_after_migration() {
++        let (mut streams, send, probe, mut codec, _) = setup(65_535);
++        complete(&mut streams, &mut codec).unwrap();
++        let mut response = client::ResponseFuture::from_test_stream(send.clone_to_opaque());
++        let woken = Arc::new(AtomicBool::new(false));
++        {
++            let old = previous(&probe, &woken);
++            let mut cx = Context::from_waker(&old);
++            assert!(Pin::new(&mut response).poll(&mut cx).is_pending());
++        }
++        // The engine owns the last old handle. Migration must release it
++        // outside both locks. Another poll by the same task needs no clone.
++        observed(&probe, 0);
++        let ((), clones) = probe_waker_clone(
++            streams.clone(),
++            |_| {},
++            |cx| {
++                for _ in 0..2 {
++                    assert!(Pin::new(&mut response).poll(cx).is_pending());
++                    observed(&probe, 1);
++                }
++            },
++        );
++        assert_eq!(clones, 1);
++        queued_response_for_future(&mut streams);
++        assert!(!woken.load(Ordering::Acquire));
++        let mut cx = Context::from_waker(Waker::noop());
++        assert!(matches!(
++            Pin::new(&mut response).poll(&mut cx),
++            Poll::Ready(Ok(_))
++        ));
++        streams.recv_eof(true).unwrap();
++    }
++
+     #[test]
+     fn admission_rechecks_capacity_opened_by_waker_clone() {
+         fn open_slot(peer: &mut Streams<Body, client::Peer>) {
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index 4dcc064e5..dabfe3901 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -2537,14 +2537,31 @@ impl OpaqueStreamRef {
+     }
+     /// Called by a client to check for a received response.
+     pub fn poll_response(&mut self, cx: &Context) -> Poll<Result<Response<()>, proto::Error>> {
+-        let mut me = self.inner.lock().unwrap();
+-        let me = &mut *me;
+-
+-        let mut stream = me.store.resolve(self.key);
+-
+-        me.actions
+-            .recv
+-            .poll_response(cx, &mut stream, &mut me.counts)
++        // Clone and drop can both reenter the engine. An unused replacement
++        // must outlive the guard if a response or reset wins the race.
++        let mut replacement = None;
++        loop {
++            let mut guard = self.inner.lock().unwrap();
++            let me = &mut *guard;
++            let mut stream = me.store.resolve(self.key);
++            if let Poll::Ready(result) = me.actions.recv.poll_response(&mut stream) {
++                return Poll::Ready(result);
++            }
++            let task = &mut stream.recv_task;
++            if task.as_ref().is_some_and(|old| old.will_wake(cx.waker())) {
++                return Poll::Pending;
++            }
++            if let Some(current) = replacement {
++                let old = task.replace(current);
++                drop(guard);
++                drop(old);
++                return Poll::Pending;
++            }
++            // Resolve the stream again and recheck before installing the
++            // waker. The clone callback itself can deliver the only HEADERS.
++            drop(guard);
++            replacement = Some(cx.waker().clone());
++        }
+     }
+
+     /// Called by a client to check for informational responses (1xx status codes)

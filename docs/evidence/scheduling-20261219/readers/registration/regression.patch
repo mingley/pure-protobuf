@@ -1,0 +1,140 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+index 488229de7..11f2abfe1 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+@@ -2360,26 +2360,36 @@ mod replace_waiter {
+         ))
+     }
+
+-    #[test]
+     #[allow(unsafe_code, reason = "Wake does not expose the waker clone callback")]
+-    fn admission_rechecks_capacity_opened_by_waker_clone() {
++    fn probe_waker_clone<T>(
++        peer: Streams<Body, client::Peer>,
++        on_first_clone: fn(&mut Streams<Body, client::Peer>),
++        poll: impl FnOnce(&mut Context<'_>) -> T,
++    ) -> (T, usize) {
+         use std::task::{RawWaker, RawWakerVTable};
+
++        struct Check {
++            peer: Streams<Body, client::Peer>,
++            on_first_clone: fn(&mut Streams<Body, client::Peer>),
++            clones: usize,
++            engine_free: bool,
++            buffer_free: bool,
++        }
+         thread_local! {
+-            static PEER: Cell<Option<Streams<Body, client::Peer>>> = const { Cell::new(None) };
++            static CHECK: Cell<Option<Check>> = const { Cell::new(None) };
+         }
+
+         fn on_clone(_: *const ()) -> RawWaker {
+-            if let Some(mut peer) = PEER.take() {
+-                if available(&peer.inner.state) && available(&peer.send_buffer.inner) {
+-                    let mut settings = frame::Settings::default();
+-                    settings.set_max_concurrent_streams(Some(1));
+-                    peer.apply_remote_settings(&settings, false).unwrap();
+-                } else {
+-                    // Even dropping the peer takes the engine lock. Keep it
+-                    // alive until the poll returns so a regression fails fast.
+-                    PEER.set(Some(peer));
++            if let Some(mut check) = CHECK.take() {
++                check.clones += 1;
++                check.engine_free &= available(&check.peer.inner.state);
++                check.buffer_free &= available(&check.peer.send_buffer.inner);
++                if check.clones == 1 && check.engine_free && check.buffer_free {
++                    (check.on_first_clone)(&mut check.peer);
+                 }
++                // Even dropping the peer needs the engine mutex. Defer
++                // destruction and assertions until poll has returned.
++                CHECK.set(Some(check));
+             }
+             RawWaker::new(std::ptr::null(), &VTABLE)
+         }
+@@ -2389,6 +2399,71 @@ mod replace_waiter {
+         // the static table, own no resources and access only thread-local
+         // state. Wake and drop are no-ops on every thread.
+         let waker = unsafe { Waker::new(std::ptr::null(), &VTABLE) };
++        CHECK.set(Some(Check {
++            peer,
++            on_first_clone,
++            clones: 0,
++            engine_free: true,
++            buffer_free: true,
++        }));
++        let result = poll(&mut Context::from_waker(&waker));
++        let check = CHECK.take().unwrap();
++        assert!(check.engine_free, "waker cloned under the stream mutex");
++        assert!(
++            check.buffer_free,
++            "waker cloned under the send-buffer mutex"
++        );
++        (result, check.clones)
++    }
++
++    #[test]
++    fn response_rechecks_headers_received_by_waker_clone() {
++        for replace in [false, true] {
++            let (mut streams, send, _, mut codec, _) = setup(65_535);
++            complete(&mut streams, &mut codec).unwrap();
++            let mut response = client::ResponseFuture::from_test_stream(send.clone_to_opaque());
++            if replace {
++                let mut cx = Context::from_waker(Waker::noop());
++                assert!(Pin::new(&mut response).poll(&mut cx).is_pending());
++            }
++            // The peer supplies the only response while the new task is
++            // being cloned. No further frame will wake a missed registration.
++            let (result, clones) =
++                probe_waker_clone(streams.clone(), queued_response_for_future, |cx| {
++                    Pin::new(&mut response).poll(cx)
++                });
++            assert_eq!(clones, 1);
++            let Poll::Ready(Ok(head)) = result else {
++                panic!("response missed the headers delivered during clone");
++            };
++            assert_eq!(head.status(), http::StatusCode::OK);
++            streams.recv_eof(true).unwrap();
++        }
++    }
++
++    #[test]
++    fn ready_response_skips_waker_clone() {
++        let (mut streams, send, _, mut codec, _) = setup(65_535);
++        complete(&mut streams, &mut codec).unwrap();
++        let mut response = client::ResponseFuture::from_test_stream(send.clone_to_opaque());
++        queued_response_for_future(&mut streams);
++        let (result, clones) = probe_waker_clone(
++            streams.clone(),
++            |_| {},
++            |cx| Pin::new(&mut response).poll(cx),
++        );
++        assert_eq!(clones, 0);
++        assert!(matches!(result, Poll::Ready(Ok(_))));
++        streams.recv_eof(true).unwrap();
++    }
++
++    #[test]
++    fn admission_rechecks_capacity_opened_by_waker_clone() {
++        fn open_slot(peer: &mut Streams<Body, client::Peer>) {
++            let mut settings = frame::Settings::default();
++            settings.set_max_concurrent_streams(Some(1));
++            peer.apply_remote_settings(&settings, false).unwrap();
++        }
+         for replace in [false, true] {
+             let mut config = engine_config(65_535);
+             config.initial_max_send_streams = 0;
+@@ -2403,10 +2478,10 @@ mod replace_waiter {
+                         .is_pending()
+                 );
+             }
+-            PEER.set(Some(streams.clone()));
+-            let cx = Context::from_waker(&waker);
+-            let result = streams.poll_send_request(&mut pending, true, &cx, &mut waiter);
+-            assert!(PEER.take().is_none(), "expected a clone outside both locks");
++            let (result, clones) = probe_waker_clone(streams.clone(), open_slot, |cx| {
++                streams.poll_send_request(&mut pending, true, cx, &mut waiter)
++            });
++            assert_eq!(clones, 1);
+             let Poll::Ready(Ok((send, _, _))) = result else {
+                 panic!("admission missed the slot opened during clone");
+             };

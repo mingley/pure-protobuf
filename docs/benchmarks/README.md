@@ -2,7 +2,7 @@
 
 [Run locally](running.md) · [RPC cases](../evidence/scheduling-20261219/endpoints/cases.md) · [Codec and kernel cases](../evidence/upload-20261219/cases.md) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
 
-December 19, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
+December 19–20, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
 
 Times and rates are medians. Speedups are medians of ratios **within each
 block**, so dividing the displayed columns can give a different answer.
@@ -166,6 +166,24 @@ half of 1,024 distinct short values. Counting edited headers before
 copying cut clone time on glibc from 28.73 to 6.65 µs, with FASTTABLE
 at 7.35 µs. The same patch lost all eight blocks against the baseline
 after just one edit on both glibc and jemalloc. It stays disabled.
+
+The [allocator replay](../evidence/kernel-short-owners/allocator/) still
+found 1,552 allocations or resizes in that half-edited lifetime against
+20 for upb. A different [disabled trial](../evidence/kernel-short-owners/sparse/owned/)
+keeps two short replacements inline. Median CPU ns on glibc for 1,024
+distinct eight-byte values follow. C uses the pinned FASTTABLE decoder.
+
+| Operation | Base | Repeat | Trial | C |
+|---|---:|---:|---:|---:|
+| Clone after one edit | 1,443.7 | 1,396.1 | 132.9 | 7,564.9 |
+| Parse and replace every other value | 43,865.2 | 44,262.6 | 46,551.6 | 8,524.6 |
+| Clone after replacing every value | 4,539.1 | 4,570.6 | 5,295.2 | 7,447.1 |
+
+The two-edit peak fell from 44,032 to 11,024 requested bytes. After
+three edits the separate [boundary controls](../evidence/kernel-short-owners/sparse/owned/controls/tables.md)
+showed just 4/8 wins against both Rust controls on glibc and 5/8 on
+jemalloc for parse and edit. C won all 208 parse-and-edit comparisons
+in the original matrix.
 
 ## gRPC with the same codec
 
