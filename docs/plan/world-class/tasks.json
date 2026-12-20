@@ -2471,7 +2471,8 @@
     "docs/gap-audit.md",
     "docs/evidence/registration-20261220/",
     "docs/benchmarks.md",
-    "docs/benchmarks/"
+    "docs/benchmarks/",
+    "docs/unsafe-invariants.md"
    ],
    "deliverable": "Demonstrate whether a custom Waker clone can synchronously encounter the stream mutex during response registration. Isolate the affected paths and a safe registration strategy.",
    "accept": [
@@ -16597,7 +16598,7 @@
     "UK-07ai"
    ],
    "status": "in_progress",
-   "implementer": "Codex / mutable5"
+   "implementer": "Codex / mutable5 and research11"
   },
   {
    "id": "UK-07ai",
