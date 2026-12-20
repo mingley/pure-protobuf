@@ -54,7 +54,7 @@ def table(groups, kind, drop):
         wins = sum(r["compact"] < min(r["base"], r["repeat"]) for r in runs)
         beats_c = sum(r["compact"] < r["upb"] for r in runs)
         print("| " + case, mode, writes, op, *times, *ratios,
-              f"{wins}/8", f"{beats_c}/8", sep=" | ", end=" |")
+              f"{wins}/8", f"{beats_c}/8", sep=" | ", end=" |\n")
     print()
 
 
