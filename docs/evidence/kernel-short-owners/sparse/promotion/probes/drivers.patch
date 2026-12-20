@@ -1,0 +1,183 @@
+--- a/driver.rs
++++ b/driver.rs
+@@ -7,26 +7,23 @@
+ }
+ use generated::Batch;
+
+-#[cfg(all(not(test), feature = "count"))]
+-mod heap;
+-#[cfg(test)]
+-mod ownership;
+-#[cfg(all(not(test), not(feature = "count")))]
++mod disposal;
+ mod timing;
+
+ // The independently generated expected message also supplies the replacement
+ // values. Each setter owns the replacement before the slot is exposed.
+-fn edit(msg: &mut Batch, replacement: &Batch, stride: usize) {
+-    if stride == 0 {
+-        return;
+-    }
++fn edit(msg: &mut Batch, replacement: &Batch, indices: &[usize]) {
+     let values = replacement.values();
+     let labels = replacement.labels();
+-    for i in (0..values.len()).step_by(stride) {
+-        msg.values_mut().set(i, values.get(i).unwrap());
++    if !values.is_empty() {
++        for &i in indices {
++            msg.values_mut().set(i, values.get(i).unwrap());
++        }
+     }
+-    for i in (0..labels.len()).step_by(stride) {
+-        msg.labels_mut().set(i, labels.get(i).unwrap());
++    if !labels.is_empty() {
++        for &i in indices {
++            msg.labels_mut().set(i, labels.get(i).unwrap());
++        }
+     }
+ }
+
+@@ -37,12 +34,13 @@
+     let wire = std::fs::read(&args[2]).unwrap();
+     let expected = std::fs::read(&args[3]).unwrap();
+     let edited = std::fs::read(&args[4]).unwrap();
+-    let stride = args[5].parse().unwrap();
++    let indices: Vec<usize> = args[5].split(',').map(|s| s.parse().unwrap()).collect();
++    assert!((1..=1024).contains(&indices.len()));
+     let replacement = Batch::parse(&edited).unwrap();
+     let parse = || Batch::parse(black_box(wire.as_slice())).unwrap();
+     let prepare = || {
+         let mut msg = parse();
+-        edit(&mut msg, &replacement, stride);
++        edit(&mut msg, &replacement, &indices);
+         msg
+     };
+     // Check output outside both the allocation and CPU measurements. Never
+@@ -62,9 +60,6 @@
+         drop(copy);
+         check(&second, &edited);
+     }
+-    #[cfg(feature = "count")]
+-    heap::trace(&wire, &replacement, stride);
+-    #[cfg(not(feature = "count"))]
+     {
+         let n = args[6].parse().unwrap();
+         let source = prepare();
+@@ -74,7 +69,8 @@
+             });
+         };
+         match args[1].as_str() {
+-            "check" => (),
++            "check" => disposal::check(&wire, &edited, &indices),
++            "local" | "remote" => disposal::measure(args[1] == "remote", prepare),
+             "parse" => timing::measure(n, || {
+                 black_box(&parse());
+             }),
+--- a/peer-owners.c
++++ b/peer-owners.c
+@@ -5,16 +5,17 @@
+ #undef main
+
+ static const upb_Message* edits;
+-static size_t stride;
++static size_t indices[1024], count;
+
+ static void edit(upb_Message* msg, upb_Arena* arena) {
+-  if (!stride) return;
+   for (int f = 0; f < 2; ++f) {
+     const upb_Array* incoming = upb_Message_GetArray(edits, fields[f]);
+     if (!incoming) continue;
+     upb_Array* dest = upb_Message_GetMutableArray(msg, fields[f]);
+     if (!dest || upb_Array_Size(dest) != upb_Array_Size(incoming)) abort();
+-    for (size_t i = 0; i < upb_Array_Size(incoming); i += stride) {
++    for (size_t j = 0; j < count; ++j) {
++      size_t i = indices[j];
++      if (i >= upb_Array_Size(incoming)) abort();
+       upb_StringView src = upb_Array_Get(incoming, i).str_val;
+       // DeepClone copies repeated payloads even at length zero.
+       // Keep a valid source address for that zero-byte memcpy.
+@@ -116,13 +117,13 @@
+ static void measure(enum operation op, size_t n) {
+   uint64_t samples[256];
+   for (int i = 0; i < 16; ++i) operations(op, n);
+-  uint64_t start = now(CLOCK_PROCESS_CPUTIME_ID);
++  uint64_t start = now(CLOCK_THREAD_CPUTIME_ID);
+   for (int i = 0; i < 256; ++i) {
+     uint64_t wall = now(CLOCK_MONOTONIC);
+     operations(op, n);
+     samples[i] = now(CLOCK_MONOTONIC) - wall;
+   }
+-  uint64_t cpu = now(CLOCK_PROCESS_CPUTIME_ID) - start;
++  uint64_t cpu = now(CLOCK_THREAD_CPUTIME_ID) - start;
+   qsort(samples, 256, sizeof(uint64_t), order);
+   printf("%" PRIu64 " %" PRIu64 " %" PRIu64 "\n", cpu, samples[127], samples[253]);
+ }
+@@ -133,6 +134,8 @@
+   upb_StringView encoded = encode(msg, arena);
+   if (encoded.size != size || (size && memcmp(encoded.data, data, size))) abort();
+ }
++
++#include "disposal.c"
+
+ int main(int argc, char** argv) {
+   if (argc != 7) return 2;
+@@ -148,11 +151,17 @@
+   wire_len = read_file(argv[2], wire, sizeof wire);
+   size_t original_len = read_file(argv[3], expected, sizeof expected);
+   size_t edited_len = read_file(argv[4], edited, sizeof edited);
+-  stride = strtoull(argv[5], NULL, 10);
+-  if (stride > sizeof wire) abort();
+-  upb_Message* donor = upb_Message_New(table, owner);
++  for (char* p = strtok(argv[5], ","); p; p = strtok(NULL, ",")) {
++    char* end;
++    unsigned long long i = strtoull(p, &end, 10);
++    if (*end || count == 1024 || i >= 1024) abort();
++    indices[count++] = (size_t)i;
++  }
++  if (!count) abort();
++  upb_Arena* replacements = upb_Arena_New();
++  upb_Message* donor = upb_Message_New(table, replacements);
+   if (upb_Decode(edited, edited_len, donor, table, NULL,
+-                 kUpb_DecodeOption_CheckRequired, owner) != kUpb_DecodeStatus_Ok)
++                 kUpb_DecodeOption_CheckRequired, replacements) != kUpb_DecodeStatus_Ok)
+     abort();
+   edits = donor;
+   upb_Message* msg = parse(owner);
+@@ -172,9 +181,18 @@
+   if (!strcmp(argv[1], "parse")) op = PARSE;
+   else if (!strcmp(argv[1], "edit")) op = PARSE_EDIT;
+   else if (!strcmp(argv[1], "reclone")) source = copy(source, owner);
+-  else if (strcmp(argv[1], "clone") && strcmp(argv[1], "check")) abort();
+-  if (strcmp(argv[1], "check")) measure(op, strtoull(argv[6], NULL, 10));
++  if (!strcmp(argv[1], "check")) {
++    check_transfer(replacements, edited, edited_len);
++    replacements = NULL;
++  } else if (!strcmp(argv[1], "local") || !strcmp(argv[1], "remote")) {
++    measure_drop(!strcmp(argv[1], "remote"));
++  } else if (!strcmp(argv[1], "clone") || !strcmp(argv[1], "edit")) {
++    measure(op, strtoull(argv[6], NULL, 10));
++  } else {
++    abort();
++  }
+ #endif
++  if (replacements) upb_Arena_Free(replacements);
+   upb_Arena_Free(owner);
+   return 0;
+ }
+--- a/timing.rs
++++ b/timing.rs
+@@ -1,12 +1,12 @@
+ #[cfg(not(feature = "count"))]
+-fn cpu_ns() -> u64 {
++pub(crate) fn cpu_ns() -> u64 {
+     let mut ts = libc::timespec {
+         tv_sec: 0,
+         tv_nsec: 0,
+     };
+     // SAFETY: clock_gettime writes exactly one timespec to this live buffer.
+     assert_eq!(
+-        unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) },
++        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) },
+         0
+     );
+     ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
