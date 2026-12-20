@@ -410,6 +410,31 @@ from 136.1 to 29.4 MB for zeros and from 130.6 to 19.9 MB for verified
 noise. The four 128 KiB throughput ratios ranged from 0.957× to 0.982×
 against stock. Smaller replies improved only with the native client.
 
+### Reusing a receive buffer
+
+An [isolated decoder trial](../evidence/scheduling-20261219/rollover/)
+avoided growth in six of 14 cases by copying the incomplete prefix.
+It stays disabled. Median end-to-end p99 in ms across six fixed-peer
+blocks follows. Each RPC exchanges 32 messages. The varied endpoint
+runs native before, native with the trial or Tonic, always with Prost.
+The other endpoint uses Tonic. Each Tonic control is an independent run.
+
+| Endpoint | Mode | Protobuf bytes | Before | Trial | Tonic | Missed offers before / trial / Tonic |
+|---|---|---:|---:|---:|---:|---:|
+| Server | Pipeline | 53 | 2.721 | 2.214 | 2.199 | 16 / 0 / 0 |
+| Server | Pipeline | 54 | 4.393 | 3.692 | 2.138 | 0 / 15 / 0 |
+| Server | Pipeline | 55 | 2.597 | 2.178 | 2.454 | 19 / 0 / 29 |
+| Client | Pipeline | 53 | 2.409 | 2.203 | 2.685 | 0 / 0 / 0 |
+| Client | Pipeline | 54 | 2.365 | 1.943 | 6.880 | 13 / 5 / 5 |
+| Client | Pipeline | 55 | 11.187 | 2.091 | 5.047 | 51 / 0 / 27 |
+| Server | Ping-pong | 54 | 4.839 | 6.373 | 6.720 | 0 / 0 / 0 |
+| Client | Ping-pong | 54 | 10.486 | 11.165 | 9.360 | 0 / 0 / 0 |
+
+Each arm received 24,000 offers per pipeline row and 6,000 per ping-pong
+row. Losses before dispatch and large outliers limit comparisons. The
+[full table](../evidence/scheduling-20261219/rollover/peer.md) includes
+p50, worst p99, lag, CPU, memory, paired wins and passes under a 20 ms limit.
+
 ### Scheduled calls
 
 **No valid latency ranking.** [108 untraced runs](../evidence/upload-20261219/scheduled.csv)

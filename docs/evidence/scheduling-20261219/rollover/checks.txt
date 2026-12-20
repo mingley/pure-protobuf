@@ -1,0 +1,19 @@
+running 14 tests
+test h2_backend::codec::framed_read::tests::a_large_length_uses_available_space_before_reserving_the_body ... ok
+test h2_backend::codec::framed_read::tests::an_exhausted_short_tail_cannot_force_a_large_body_reservation ... ok
+test h2_backend::codec::framed_read::tests::exhausted_read_waits_for_input_before_replacing_a_shared_buffer ... ok
+test h2_backend::codec::framed_read::tests::full_sized_held_frames_do_not_become_the_idle_read_buffer ... ok
+test h2_backend::codec::framed_read::tests::idle_reader_accounts_for_a_prefix_hidden_during_growth ... ok
+test h2_backend::codec::framed_read::tests::idle_reader_reclaims_a_short_tail_and_releases_larger_allocations ... ok
+test h2_backend::codec::framed_read::tests::partial_frame_at_eof_is_an_error ... ok
+test h2_backend::codec::framed_read::tests::partial_frames_reuse_available_space_with_live_payloads ... ok
+test h2_backend::codec::framed_read::tests::reads_two_settings_acks_then_eof ... ok
+test h2_backend::codec::framed_read::tests::rejects_an_oversized_length ... ok
+test h2_backend::codec::framed_read::tests::released_rollover_window_fits_a_split_frame_without_growing ... ok
+test h2_backend::codec::framed_read::tests::smaller_frames_cannot_hide_an_oversized_receive_allocation ... ok
+test h2_backend::codec::framed_read::tests::splits_two_buffered_frames ... ok
+test h2_backend::codec::framed_read::tests::waits_for_the_payload ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1102 filtered out; finished in 0.03s
+
+test result: ok. 1116 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.02s

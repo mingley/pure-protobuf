@@ -1,6 +1,10 @@
 # Receive credit, stream cancellation and RPC scheduling
 
-December 19, 2026 · AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota, shared host · dev-loop
+December 19–20, 2026 · AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota, shared host · dev-loop
+
+The [rollover measurements](rollover/) compare read-buffer growth
+with the cost of moving incomplete frames. The [scheduled runs](rollover/peer.md)
+vary the client and server separately with a fixed Tonic peer.
 
 ## Changes in the runtime
 

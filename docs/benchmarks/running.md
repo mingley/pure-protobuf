@@ -124,6 +124,8 @@ The [submission tests](../evidence/scheduling-20261219/readers/submission/#verif
 check order and cancellation on a dedicated HTTP/2 sender.
 The [dispatcher replay](../evidence/scheduling-20261219/dispatcher/#verification-and-replay)
 runs constant arrivals, ready tasks and a single-threaded clock control.
+For incomplete DATA, the [buffer replay](../evidence/scheduling-20261219/rollover/#replay)
+runs isolated decoder cycles and matched-load, fixed-peer comparisons.
 
 ### Earlier transport runs
 

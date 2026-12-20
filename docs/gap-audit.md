@@ -72,7 +72,7 @@ Only close a comparison when the public path passes its controls.
 | --- | --- | --- |
 | Server · SV-09 and RX-10 | Four replies with a fixed client, then vary the stream length | Measure time to first reply and completion, server CPU and allocated bytes. Keep slow readers and cancellation tests. |
 | Client · CL-09p | Deadline behavior on isolated cores with a fixed server | Separate generator lag, client scheduling and decode. Count rejected and unfinished offers. |
-| HTTP/2 · RX-13 | Measure small echoes and the cost of holding the previous frame across a read | Keep fragmented headers, zero credit, TLS and overload controls. Track allocations separately from copied bytes. |
+| HTTP/2 · RX-13 | The [released-buffer trial](evidence/scheduling-20261219/rollover/) traded copies for less growth in six of 14 decoder cases. Reproduce on both SX servers. | Measure split frequency, live allocations, dedicated-host p99 and CPU. Keep held slices, flow limits, TLS and overload controls. |
 
 ## Compatibility and release
 

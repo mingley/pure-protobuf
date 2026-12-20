@@ -1,0 +1,16 @@
+running 1 test
+test h2_backend::codec::framed_read::tests::released_rollover_window_fits_a_split_frame_without_growing ... FAILED
+
+failures:
+
+---- h2_backend::codec::framed_read::tests::released_rollover_window_fits_a_split_frame_without_growing stdout ----
+
+thread 'h2_backend::codec::framed_read::tests::released_rollover_window_fits_a_split_frame_without_growing' (3546476) panicked at pbrs-grpc/src/h2_backend/codec/framed_read.rs:1056:25:
+size=68 split=52
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    h2_backend::codec::framed_read::tests::released_rollover_window_fits_a_split_frame_without_growing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1115 filtered out; finished in 0.00s

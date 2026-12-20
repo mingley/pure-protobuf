@@ -1,0 +1,82 @@
+diff --git a/pbrs-grpc/src/h2_backend/codec/framed_read.rs b/pbrs-grpc/src/h2_backend/codec/framed_read.rs
+index 57c6c4190..3225e3469 100644
+--- a/pbrs-grpc/src/h2_backend/codec/framed_read.rs
++++ b/pbrs-grpc/src/h2_backend/codec/framed_read.rs
+@@ -993,6 +993,77 @@ mod tests {
+         assert_eq!(second.as_ref(), packet);
+     }
+
++    #[test]
++    fn released_rollover_window_fits_a_split_frame_without_growing() {
++        use std::io::Cursor;
++
++        fn next(reader: &mut FramedRead<Cursor<Vec<u8>>>) -> BytesMut {
++            match reader.poll_frame(&mut Context::from_waker(Waker::noop())) {
++                Poll::Ready(Ok(Some(bytes))) => bytes,
++                other => panic!("expected DATA, got {other:?}"),
++            }
++        }
++
++        // Fill a window with 54-byte messages plus both headers. Vary the
++        // first frame so the final split is independent of the message size.
++        fn batch(size: usize) -> Vec<u8> {
++            let mut input = data_frame(68 + size % 68);
++            input.extend(data_frame(68).repeat(size / 68 - 1));
++            input
++        }
++
++        let normal = super::INITIAL_READ_BUFFER_CAPACITY;
++        for size in [68, 67, 69, 16_384 + 9, 65_536 + 9, 1024 * 1024 + 9] {
++            let mut wire = data_frame(size);
++            wire[9..].fill(0xab);
++            for split in [52, 0, 1, 2, 3, 9] {
++                for hold in [true, false] {
++                    let mut input = batch(normal);
++                    input.extend(data_frame(68));
++                    let mut reader = FramedRead::new(Cursor::new(input));
++                    reader.set_max_frame_size(1024 * 1024);
++                    for _ in 1..normal / 68 {
++                        drop(next(&mut reader));
++                    }
++                    // The old owner outlives the first read into the next
++                    // allocation. Bytes can return a smaller window here.
++                    let old = next(&mut reader);
++                    assert_eq!(reader.buf.capacity(), 0);
++                    let first = next(&mut reader).freeze();
++                    assert_eq!(old.as_ref(), data_frame(68));
++                    drop(old);
++                    let origin = first.as_ptr();
++                    let window = reader.buf.capacity() + first.len();
++                    let held = hold.then_some(first);
++
++                    let fill = reader.buf.capacity() - split;
++                    let input = reader.get_mut().get_mut();
++                    input.extend(batch(fill));
++                    input.extend_from_slice(&wire);
++                    for _ in 0..fill / 68 {
++                        drop(next(&mut reader));
++                    }
++                    assert_eq!(&reader.buf[..], &wire[..split]);
++                    let last = next(&mut reader);
++                    assert_eq!(last.as_ref(), wire);
++                    if let Some(held) = held {
++                        assert_ne!(last.as_ptr(), origin);
++                        assert_eq!(held.as_ref(), data_frame(68));
++                    } else if size <= window {
++                        let start = last.as_ptr();
++                        drop(last);
++                        // capacity() alone can hide a large consumed prefix.
++                        assert!(
++                            !reader.buf.try_reclaim(normal + 1),
++                            "size={size} split={split}"
++                        );
++                        assert_eq!(start, origin);
++                    }
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn idle_reader_reclaims_a_short_tail_and_releases_larger_allocations() {
+         use tokio::io::{AsyncReadExt, AsyncWrite};

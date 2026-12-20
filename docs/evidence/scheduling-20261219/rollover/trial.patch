@@ -1,0 +1,24 @@
+diff --git a/pbrs-grpc/src/h2_backend/codec/framed_read.rs b/pbrs-grpc/src/h2_backend/codec/framed_read.rs
+index 3225e3469..dbd891db8 100644
+--- a/pbrs-grpc/src/h2_backend/codec/framed_read.rs
++++ b/pbrs-grpc/src/h2_backend/codec/framed_read.rs
+@@ -668,14 +668,16 @@ impl Decoder for H2FrameDecoder {
+                 } else {
+                     total.max(INITIAL_READ_BUFFER_CAPACITY)
+                 };
+-                let additional = target - src.len();
+-                if target > self.window || !src.try_reclaim(additional) {
++                // A rollover can leave a smaller allocation. Reuse it if
++                // the frame fits, keeping the staged target for large frames.
++                let needed = total.min(target);
++                if needed > self.window || !src.try_reclaim(needed - src.len()) {
+                     // Growth may keep the consumed prefix, exposing only
+                     // the tail of the new allocation through capacity().
+                     // If the owner changed this overestimates retention
+                     // until the next idle check or buffer rollover.
+                     let prefix = self.window.saturating_sub(src.capacity());
+-                    src.reserve(additional);
++                    src.reserve(target - src.len());
+                     self.window = prefix.saturating_add(src.capacity());
+                 }
+             }
