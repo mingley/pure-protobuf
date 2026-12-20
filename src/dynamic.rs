@@ -292,26 +292,37 @@ impl MessageDescriptor {
     // declaration's scope, which can be in a different file from its host.
     #[cfg(any(feature = "codegen", feature = "rust-out-extensions"))]
     pub(crate) fn verified_string_extensions(&self) -> Result<Vec<u32>, u32> {
-        // Check the whole host before publishing any policy. A declaration
-        // from another file may have been compiled against a wider range.
+        // Validate both kinds before using a field number as a policy key.
+        // Manually assembled pools can disagree with the field map's keys.
         let mut tags = Vec::new();
-        for field in self.fields.values() {
-            if field.extension_utf8_policy() != Some(true) {
+        for (&key, field) in &self.fields {
+            let Some(verify) = field.extension_utf8_policy() else {
                 continue;
-            }
+            };
             let number = field.number;
-            if !(1..=wire::MAX_FIELD_NUMBER).contains(&number)
+            if key != number
+                || !(1..=wire::MAX_FIELD_NUMBER).contains(&number)
                 || (19_000..=19_999).contains(&number)
-                || !self
-                    .extension_ranges
-                    .iter()
-                    .any(|&(start, end)| (start..end).contains(&number))
             {
                 return Err(number);
             }
-            tags.push(number);
+            if verify {
+                // A declaration can come from a file compiled against a
+                // wider extension range than the current host.
+                if !self.in_extension_range(number) {
+                    return Err(number);
+                }
+                tags.push(number);
+            }
         }
         Ok(tags)
+    }
+
+    #[cfg(any(feature = "codegen", feature = "rust-out-extensions"))]
+    pub(crate) fn in_extension_range(&self, number: u32) -> bool {
+        self.extension_ranges
+            .iter()
+            .any(|&(start, end)| (start..end).contains(&number))
     }
 
     pub fn builder(full_name: impl Into<String>) -> MessageDescriptorBuilder {

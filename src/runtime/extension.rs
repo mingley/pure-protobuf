@@ -103,24 +103,7 @@ mod utf8 {
             let unchecked = host.fields.values().filter_map(|field| {
                 (field.extension_utf8_policy() == Some(false)).then_some(field.number)
             });
-            // SAFETY: AssociatedMiniTable returns the generated table after
-            // OnceLock finishes linking it. The allocation stays live and
-            // immutable. This borrow is local and only getters are stored.
-            let table =
-                unsafe { M::mini_table().0.as_ref() }.ok_or("missing extendee MiniTable")?;
-            if tags.iter().any(|&n| self.unchecked.contains(table, n))
-                || unchecked
-                    .clone()
-                    .any(|n| table.verifies_extension(n) || self.verified.contains(table, n))
-            {
-                return Err("conflicting extension UTF-8 policy");
-            }
-            for &n in &tags {
-                self.verified.insert::<M>(table, n);
-            }
-            for n in unchecked {
-                self.unchecked.insert::<M>(table, n);
-            }
+            self.register_tags::<M>(&tags, unchecked)?;
             Ok(tags.len())
         }
 
@@ -128,9 +111,9 @@ mod utf8 {
         /// schema's UTF-8 policy and the extended message's generated type.
         /// Use the exact generated type that will be parsed. Separately
         /// generated copies of a schema have distinct MiniTables.
-        /// Repeated registration of the same pair is harmless. A pool's
-        /// explicit non-verifying extension cannot be overridden. Ordinary
-        /// fields always take precedence over extension registrations.
+        /// Repeated registration of the same pair is harmless. An explicit
+        /// unchecked declaration in a generated table or pool cannot be
+        /// overridden. Ordinary fields take precedence over registrations.
         pub fn register<M: crate::Message + AssociatedMiniTable>(
             &mut self,
             number: u32,
@@ -141,16 +124,42 @@ mod utf8 {
             {
                 return Err("invalid extension field number");
             }
-            let table = M::mini_table().0;
-            if table.is_null() {
-                return Err("missing extendee MiniTable");
-            }
-            #[cfg(feature = "reflect")]
-            if self.unchecked.contains(table, number) {
+            self.register_tags::<M>(&[number], std::iter::empty())
+        }
+
+        fn register_tags<M: AssociatedMiniTable>(
+            &mut self,
+            verified: &[u32],
+            unchecked: impl Iterator<Item = u32> + Clone,
+        ) -> Result<(), &'static str> {
+            // SAFETY: AssociatedMiniTable returns the generated table after
+            // OnceLock finishes linking it. The allocation stays live and
+            // immutable. This borrow is local and only getters are stored.
+            let table =
+                unsafe { M::mini_table().0.as_ref() }.ok_or("missing extendee MiniTable")?;
+            if verified.iter().any(|&n| self.is_unchecked(table, n))
+                || unchecked.clone().any(|n| {
+                    table.has_extension_policy(n, true) || self.verified.contains(table, n)
+                })
+            {
                 return Err("conflicting extension UTF-8 policy");
             }
-            self.verified.insert::<M>(table, number);
+            for &n in verified {
+                self.verified.insert::<M>(table, n);
+            }
+            #[cfg(feature = "reflect")]
+            for n in unchecked {
+                self.unchecked.insert::<M>(table, n);
+            }
             Ok(())
+        }
+
+        fn is_unchecked(&self, table: &MiniTable, number: u32) -> bool {
+            #[cfg(feature = "reflect")]
+            if self.unchecked.contains(table, number) {
+                return true;
+            }
+            table.has_extension_policy(number, false)
         }
 
         /// Publish the complete registry. The first lookup freezes the policy
@@ -164,7 +173,8 @@ mod utf8 {
 
     pub(crate) fn verifies_utf8(table: &MiniTable, number: u32) -> bool {
         let registry = REGISTRY.get_or_init(Hosts::default);
-        table.verifies_extension(number) || registry.contains(std::ptr::from_ref(table), number)
+        table.has_extension_policy(number, true)
+            || registry.contains(std::ptr::from_ref(table), number)
     }
 }
 

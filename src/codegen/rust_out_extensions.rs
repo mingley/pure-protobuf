@@ -1,6 +1,6 @@
 //! Add schema-specific string extension checks to Google's Rust MiniTables.
 
-use crate::DescriptorPool;
+use crate::{DescriptorPool, runtime::MiniTable};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{io, path::Path};
 
@@ -10,6 +10,7 @@ const CHECKED: &str = "::protobuf::__internal::runtime::build_mini_table_with_ex
 struct Policy {
     host: String,
     tags: Vec<u32>,
+    required: bool,
     found: bool,
 }
 
@@ -20,13 +21,15 @@ struct Policy {
 /// the same inputs as `--rust_out`, including the extension declarations.
 /// Pass a dedicated output directory containing bindings for every message
 /// that owns a verified string extension in the pool. Each host must occur
-/// exactly once. A missing or ambiguous host, an illegal verified string
-/// tag or a tag outside its host's extension ranges fails before any files
+/// exactly once. A missing or ambiguous host, an illegal tag number or a
+/// verified tag outside its host's extension ranges fails before any files
 /// are rewritten. For hosts in other crates, use `RustOutUtf8Extensions` instead.
+/// A host with only unchecked extensions can be absent. When present, its
+/// declarations prevent a later registration from enabling verification.
 ///
-/// Enable `rust-out-extensions` on the runtime. Only the build dependency
-/// needs `codegen`. The generated tables borrow static field numbers. Valid
-/// extensions round-trip as unknown fields.
+/// Enable `rust-out-extensions` on the runtime even for unchecked-only hosts.
+/// Only the build dependency needs `codegen`. The generated tables borrow
+/// static extension policies. Valid extensions round-trip as unknown fields.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -44,12 +47,22 @@ pub fn prepare_rust_out_with_extensions(
     let mut policies = BTreeMap::new();
     for host in pool.collect_names() {
         let message = pool.get_message(&host).expect("name from pool");
-        let tags = message.verified_string_extensions().map_err(|number| {
+        let mut tags = message.verified_string_extensions().map_err(|number| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("invalid verified string extension number {number} for {host}"),
+                format!("invalid extension number {number} for {host}"),
             )
         })?;
+        let required = !tags.is_empty();
+        // Both passes visit fields in number order. Only encode unchecked
+        // declarations that belong to this host's extension ranges.
+        for field in message.fields.values() {
+            if field.extension_utf8_policy() == Some(false)
+                && message.in_extension_range(field.number)
+            {
+                tags.push(field.number | MiniTable::UNCHECKED_EXTENSION);
+            }
+        }
         if !tags.is_empty() {
             // upb_generator/minitable/names.cc MangleName. Generated Rust
             // paths vary by protoc version, nesting and reserved names.
@@ -59,6 +72,7 @@ pub fn prepare_rust_out_with_extensions(
                 Policy {
                     host,
                     tags,
+                    required,
                     found: false,
                 },
             );
@@ -69,7 +83,7 @@ pub fn prepare_rust_out_with_extensions(
     super::rust_out::visit(dir.as_ref(), &mut |path, source| {
         validate(path, source, &mut policies)
     })?;
-    if let Some(policy) = policies.values().find(|p| !p.found) {
+    if let Some(policy) = policies.values().find(|p| p.required && !p.found) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("missing generated MiniTable for {}", policy.host),
@@ -282,6 +296,65 @@ mod tests {
     }
 
     #[test]
+    fn unchecked_hosts_are_optional_and_replace_legacy_lists() -> io::Result<()> {
+        let root = scratch("unchecked-hosts")?;
+        let file = root.join("host.u.pb.rs");
+        let legacy = INIT.replace(BUILD, &format!("{CHECKED}&[103], "));
+        fs::write(&file, [HEADER, &legacy, DECL].concat())?;
+        let hosts = ["p.Outer.Foo", "p.External"];
+        let mut pool = schema(&hosts);
+        for host in hosts {
+            let mut message = (*pool.get_message(host).unwrap()).clone();
+            message.fields.get_mut(&103).unwrap().utf8_validate = false;
+            pool.register_message(message);
+        }
+        prepare_rust_out_with_extensions(&root, &pool)?;
+        let once = fs::read_to_string(&file)?;
+        prepare_rust_out_with_extensions(&root, &pool)?;
+        let twice = fs::read_to_string(&file)?;
+        prepare_rust_out_with_extensions(&root, &DescriptorPool::new())?;
+        let plain = fs::read_to_string(&file)?;
+        fs::remove_dir_all(root)?;
+        let key = 103 | MiniTable::UNCHECKED_EXTENSION;
+        assert!(once.contains(&format!("{CHECKED}&[{key}], ")));
+        assert_eq!(twice, once);
+        assert_eq!(plain, [HEADER, INIT, DECL].concat());
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_unchecked_numbers_cannot_alias_policy_keys() -> io::Result<()> {
+        let root = scratch("unchecked-keys")?;
+        let file = root.join("host.u.pb.rs");
+        let original = [HEADER, INIT, DECL].concat();
+        fs::write(&file, &original)?;
+        let host = "p.Outer.Foo";
+        let mut pool = schema(&[host]);
+        let mut message = (*pool.get_message(host).unwrap()).clone();
+        message.extension_ranges = vec![(0, u32::MAX)];
+        let flagged = 103 | MiniTable::UNCHECKED_EXTENSION;
+        for (key, number) in [
+            (0, 0),
+            (19_000, 19_000),
+            (1 << 29, 1 << 29),
+            (flagged, flagged),
+            (104, 103), // Same number as the verified field under a different key.
+        ] {
+            let mut stale = message.clone();
+            let mut field = label(host, number);
+            field.field_type = FieldType::Bytes;
+            stale.fields.insert(key, field);
+            pool.register_message(stale);
+            let error = prepare_rust_out_with_extensions(&root, &pool).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        }
+        let after = fs::read_to_string(file)?;
+        fs::remove_dir_all(root)?;
+        assert_eq!(after, original);
+        Ok(())
+    }
+
+    #[test]
     fn missing_host_leaves_existing_files_untouched() -> io::Result<()> {
         let root = scratch("missing-host")?;
         let source = [HEADER, INIT, DECL].concat();
@@ -346,6 +419,7 @@ mod tests {
             Policy {
                 host: "p.Foo".to_owned(),
                 tags: vec![7, 103],
+                required: true,
                 found: false,
             },
         )]);

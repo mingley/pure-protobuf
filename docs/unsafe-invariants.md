@@ -62,11 +62,14 @@ of required or nested fields depend on the original descriptors. Use
 `MiniTable::new` for hand-built tables and finish edits before publication.
 With [generated extension checks](upb.md#validate-strings-and-extensions),
 `build_mini_table_with_extensions` uses the same descriptor and allocation.
-Each table borrows a sorted static slice of verified extension numbers for
-its own message. Build the slice from the same descriptors as the bindings.
+Each table borrows one sorted static slice of extension policies built
+from the same descriptors as the bindings. Verified extensions keep their
+29-bit field numbers. Explicitly unchecked declarations follow with bit 31
+set. The generator validates the numbers and map keys before encoding them.
+Older slices contain only verified entries. An absent number carries no policy.
 
 [Extension registration](../src/runtime/extension.rs) borrows the generated
-host's MiniTable to compare a pool's declarations with its compiled checks.
+host's MiniTable to check manual and pool registrations against its declarations.
 The unsafe `AssociatedMiniTable` implementation must publish the aligned,
 immutable table only after linking. The generated getter uses `OnceLock`
 and keeps the allocation alive for the process. Registration rejects null,
@@ -356,7 +359,7 @@ python3 scripts/miri-zero-defaults.py
 python3 scripts/miri-grpc-kernels.py
 PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   cargo miri test --locked --manifest-path tests/rust_out_conformance/Cargo.toml \
-  --features formats extension_policy_is_scoped
+  --features formats extensions::
 PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   cargo miri test --locked --manifest-path rust_out_shared/Cargo.toml \
   --lib --test accessors_map_test --test accessors_repeated_test --test message_copy_merge_test
