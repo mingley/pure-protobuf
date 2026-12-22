@@ -699,6 +699,44 @@ async fn grpc_web_preserves_producer_status_and_ordered_response_trailers() {
 }
 
 #[tokio::test]
+async fn grpc_web_oversized_handler_error_before_first_message() {
+    struct Oversized;
+    impl pbrs_grpc::Greeter for Oversized {
+        async fn say_hello(
+            &self,
+            _: Request<HelloRequest>,
+        ) -> Result<Response<HelloReply>, Status> {
+            let mut status = Status::aborted("aborted");
+            // Fill the map before the encoder adds the protocol fields.
+            let fields = status.metadata_mut();
+            for i in 0..24_576 {
+                fields.insert(format!("x-extra-{i}"), "v").expect("fits");
+            }
+            Err(status)
+        }
+    }
+
+    let (addr, _guard) = common::serve(Oversized, ServerConfig::new())
+        .await
+        .expect("server");
+    let mut peer = RawWebPeer::connect(addr).await;
+    for content_type in ["application/grpc-web", "application/grpc-web-text"] {
+        let request = request_body(content_type, &hello_request("ada"), false);
+        let answer = peer.call(SAY_HELLO, content_type, request).await;
+        assert!(
+            !answer
+                .headers
+                .keys()
+                .any(|k| k.as_str().starts_with("x-extra-"))
+        );
+        let body = answer.expect_ok_web(content_type);
+        assert!(body.messages.is_empty());
+        body.expect_status(Code::ResourceExhausted);
+        assert!(body.trailers.keys().all(|key| key.starts_with("grpc-")));
+    }
+}
+
+#[tokio::test]
 async fn binary_grpc_web_immediate_unimplemented_uses_body_trailers() {
     let (addr, _guard) = spawn_greeter_server(ServerConfig::new()).await;
     let mut peer = RawWebPeer::connect(addr).await;
