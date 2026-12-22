@@ -2,7 +2,7 @@
 
 [Run locally](running.md) · [RPC cases](../evidence/scheduling-20261219/endpoints/cases.md) · [Codec and kernel cases](../evidence/upload-20261219/cases.md) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
 
-December 19–20, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
+December 19–22, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
 
 Times and rates are medians. Speedups are medians of ratios **within each
 block**, so dividing the displayed columns can give a different answer.
@@ -184,6 +184,26 @@ three edits the separate [boundary controls](../evidence/kernel-short-owners/spa
 showed just 4/8 wins against both Rust controls on glibc and 5/8 on
 jemalloc for parse and edit. C won all 208 parse-and-edit comparisons
 in the original matrix.
+
+### Repeated byte edits
+
+Two disabled storage trials used the same 1,024 distinct eight-byte
+values. Median CPU ns on glibc follow. Compare each trial with its own
+two baseline runs and C upb 35.1 FASTTABLE. The clone loop repeatedly
+copies a prepared source. Page sharing has already frozen that source.
+
+| Trial | Operation | Base | Repeat | Trial | C upb |
+|---|---|---:|---:|---:|---:|
+| [Promotion](../evidence/kernel-short-owners/sparse/promotion/) | Clone after every value changed | 4,437 | 4,464 | 4,489 | 7,540 |
+| [Pages](../evidence/kernel-short-owners/sparse/pages/) | Parse and replace every other value | 43,141 | 43,251 | 26,576 | 8,512 |
+| Pages | Clone after replacing every other value | 29,008 | 28,813 | 147 | 7,413 |
+| Pages | Clone after every value changed | 4,239 | 4,145 | 146 | 7,301 |
+
+Promotion recovered the cost of cloning a fully edited array but slowed
+the third edit. Pages cut the half-edited clone from 1,036 allocation
+requests to two. After clearing a fully edited array they held 31,976
+bytes until drop, up from 17,032. C won all 208 parse-and-edit pairs
+in each primary comparison. Both trials also lost on small inputs.
 
 ## gRPC with the same codec
 

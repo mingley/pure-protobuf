@@ -80,6 +80,11 @@ message. For mixed records, `read` visits one selected field, `tree` requests
 mutable access, `eq` compares materialized messages, `view` compares fresh
 messages and `forward` parses and serializes in one iteration.
 
+For [repeated byte edits](README.md#repeated-byte-edits), use the
+[promotion](../evidence/kernel-short-owners/sparse/promotion/) and
+[page](../evidence/kernel-short-owners/sparse/pages/) replay instructions.
+Both include allocator traces and separate transfer and disposal checks.
+
 ## Message codecs
 
 Build the [fixture driver](../../tests/proof/codec_benchmark/README.md)

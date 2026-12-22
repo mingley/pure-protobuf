@@ -16641,8 +16641,57 @@
    "relates": [
     "UK-07ai"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / mutable5 and research11"
+   "status": "done",
+   "implementer": "Codex / mutable5 and research11",
+   "evidence": [
+    "Promotion at 2b925ac78, reports 642e7d80c. Pages at b33dc71f5, reports 57a2079d0. Both are disabled patches on top of the same 353b28fc export. Commands and hashes in each report.",
+    "Both native test exports and strict-provenance Miri passed. Promotion ran 7 generated and 10 private tests under Miri, pages ran 9 and 13. Both allocators passed all 30 detached worker checks per arm with upb 35.1 FASTTABLE.",
+    "Local dev-loop. Each experiment has 4,608 primary, 2,880 boundary and 5,120 cluster and disposal samples. Promotion recovered fully edited clone parity but lost on three edits. The page trial reached 147 ns per frozen half-edited clone on glibc. C won all 208 primary parse-and-edit comparisons in each trial. Memory retained after clear rose by 14,944 bytes on a fully edited array of 1,024 short values.",
+    "docs/evidence/kernel-short-owners/sparse/promotion/README.md",
+    "docs/evidence/kernel-short-owners/sparse/pages/README.md"
+   ]
+  },
+  {
+   "id": "UK-07au",
+   "title": "Separate borrowed byte conversion from preserving a cloned array",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07at"
+   ],
+   "read": [
+    "docs/evidence/kernel-short-owners/sparse/pages/",
+    "src/repeated.rs",
+    "src/string.rs",
+    "src/runtime/byte_run.rs",
+    "docs/unsafe-invariants.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-short-owners/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/",
+    "docs/benchmarks.md"
+   ],
+   "deliverable": "Measure the first freeze, the first subsequent write and retained storage through clear. Isolate the allocation from converting a borrowed setter input. Keep trials in an exported copy of the runtime.",
+   "accept": [
+    "Use identical repeat, both allocators and pinned C upb. Include tiny, mixed-width and repeated overwrites, prior views, clone before and after arena fusion, worker disposal and strict Miri. Reject changes that regress the public path."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07at"
+   ],
+   "status": "pending"
   },
   {
    "id": "UK-07ai",

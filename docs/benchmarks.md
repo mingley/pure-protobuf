@@ -16,7 +16,7 @@ tables](evidence/upload-20261219/cases.md) measure in-process operations.
 | Question | Start here |
 | --- | --- |
 | How much does a generated message cost? | [Generated Rust](benchmarks/README.md#generated-rust) · [Short packed reads](evidence/scheduling-20261219/packed/first/) |
-| What happens with Google's bindings? | [Wire kernel](benchmarks/README.md#google-wire-kernel) · [Clones after edits](evidence/kernel-short-owners/) · [Sparse replacements](evidence/kernel-short-owners/sparse/owned/) · [Allocator replay](evidence/kernel-short-owners/allocator/) |
+| What happens with Google's bindings? | [Wire kernel](benchmarks/README.md#google-wire-kernel) · [Clones after edits](evidence/kernel-short-owners/) · [Sparse replacements](evidence/kernel-short-owners/sparse/owned/) · [Allocator replay](evidence/kernel-short-owners/allocator/) · [Promotion and pages](benchmarks/README.md#repeated-byte-edits) |
 | How do the transports compare with one codec? | [gRPC](benchmarks/README.md#grpc-with-the-same-codec) |
 | Do more connections help both endpoints? | [One versus four](evidence/scheduling-20261219/connections.md) · [Equal counts against Tonic](evidence/scheduling-20261219/pool-peers.md) |
 | How does a blocked request scale with the queue? | [Admission timings](evidence/scheduling-20261219/admission-queue/indexed/) · [Waiting for a stream ID](evidence/scheduling-20261219/readers/overtakes/) · [Last available slot](evidence/scheduling-20261219/readers/challenge/) · [FIFO submission test](evidence/scheduling-20261219/readers/submission/) · [One fixed Tonic server](benchmarks/README.md#two-replies-from-a-fixed-tonic-server) |
