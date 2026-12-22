@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::h2_backend::frame::{util, Error, Frame, FrameSize, Head, Kind, StreamId};
+use crate::h2_backend::frame::{Frame, FrameSize, Head, Kind, Reason, StreamId, util};
 use crate::h2_backend::tracing;
 use bytes::{BufMut, BytesMut};
 
@@ -48,7 +48,7 @@ pub const DEFAULT_INITIAL_WINDOW_SIZE: u32 = 65_535;
 pub const DEFAULT_MAX_FRAME_SIZE: FrameSize = 16_384;
 
 /// INITIAL_WINDOW_SIZE upper bound
-pub const MAX_INITIAL_WINDOW_SIZE: usize = (1 << 31) - 1;
+pub const MAX_INITIAL_WINDOW_SIZE: u32 = (1 << 31) - 1;
 
 /// MAX_FRAME_SIZE upper bound
 pub const MAX_MAX_FRAME_SIZE: FrameSize = (1 << 24) - 1;
@@ -126,38 +126,32 @@ impl Settings {
         self.header_table_size = size;
     }
 
-    pub fn load(head: Head, payload: &[u8]) -> Result<Settings, Error> {
+    /// RFC 9113 §§6.5 and 6.5.2 distinguish framing, flow control and protocol errors.
+    pub fn load(head: Head, payload: &[u8]) -> Result<Settings, Reason> {
         use self::Setting::*;
 
-        debug_assert_eq!(head.kind(), crate::h2_backend::frame::Kind::Settings);
+        debug_assert_eq!(head.kind(), Kind::Settings);
 
         if !head.stream_id().is_zero() {
-            return Err(Error::InvalidStreamId);
+            return Err(Reason::PROTOCOL_ERROR);
         }
 
-        // Load the flag
-        let flag = SettingsFlags::load(head.flag());
-
-        if flag.is_ack() {
-            // Ensure that the payload is empty
+        if SettingsFlags::load(head.flag()).is_ack() {
             if !payload.is_empty() {
-                return Err(Error::InvalidPayloadLength);
+                return Err(Reason::FRAME_SIZE_ERROR);
             }
-
-            // Return the ACK frame
             return Ok(Settings::ack());
         }
 
-        // Ensure the payload length is correct, each setting is 6 bytes long.
-        if payload.len() % 6 != 0 {
-            tracing::debug!("invalid settings payload length; len={:?}", payload.len());
-            return Err(Error::InvalidPayloadAckSettings);
+        let entries = payload.chunks_exact(6);
+        if !entries.remainder().is_empty() {
+            return Err(Reason::FRAME_SIZE_ERROR);
         }
 
         let mut settings = Settings::default();
         debug_assert!(!settings.flags.is_ack());
 
-        for raw in payload.chunks(6) {
+        for raw in entries {
             match Setting::load(raw) {
                 Some(HeaderTableSize(val)) => {
                     settings.header_table_size = Some(val);
@@ -167,24 +161,23 @@ impl Settings {
                         settings.enable_push = Some(val);
                     }
                     _ => {
-                        return Err(Error::InvalidSettingValue);
+                        return Err(Reason::PROTOCOL_ERROR);
                     }
                 },
                 Some(MaxConcurrentStreams(val)) => {
                     settings.max_concurrent_streams = Some(val);
                 }
                 Some(InitialWindowSize(val)) => {
-                    if val as usize > MAX_INITIAL_WINDOW_SIZE {
-                        return Err(Error::InvalidSettingValue);
-                    } else {
-                        settings.initial_window_size = Some(val);
+                    if val > MAX_INITIAL_WINDOW_SIZE {
+                        return Err(Reason::FLOW_CONTROL_ERROR);
                     }
+                    settings.initial_window_size = Some(val);
                 }
                 Some(MaxFrameSize(val)) => {
                     if DEFAULT_MAX_FRAME_SIZE <= val && val <= MAX_MAX_FRAME_SIZE {
                         settings.max_frame_size = Some(val);
                     } else {
-                        return Err(Error::InvalidSettingValue);
+                        return Err(Reason::PROTOCOL_ERROR);
                     }
                 }
                 Some(MaxHeaderListSize(val)) => {
@@ -195,7 +188,7 @@ impl Settings {
                         settings.enable_connect_protocol = Some(val);
                     }
                     _ => {
-                        return Err(Error::InvalidSettingValue);
+                        return Err(Reason::PROTOCOL_ERROR);
                     }
                 },
                 None => {}

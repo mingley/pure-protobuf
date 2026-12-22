@@ -1,4 +1,4 @@
-use crate::h2_backend::frame::{Error, Frame, Head, Kind, StreamId};
+use crate::h2_backend::frame::{Frame, Head, Kind, Reason, StreamId};
 use crate::h2_backend::tracing;
 use bytes::BufMut;
 
@@ -53,26 +53,14 @@ impl Ping {
         self.payload
     }
 
-    /// Builds a `Ping` frame from a raw frame.
-    pub fn load(head: Head, bytes: &[u8]) -> Result<Ping, Error> {
-        debug_assert_eq!(head.kind(), crate::h2_backend::frame::Kind::Ping);
+    /// RFC 9113 §6.7 requires stream zero and exactly eight payload bytes.
+    pub fn load(head: Head, bytes: &[u8]) -> Result<Ping, Reason> {
+        debug_assert_eq!(head.kind(), Kind::Ping);
 
-        // PING frames are not associated with any individual stream. If a PING
-        // frame is received with a stream identifier field value other than
-        // 0x0, the recipient MUST respond with a connection error
-        // (Section 5.4.1) of type PROTOCOL_ERROR.
         if !head.stream_id().is_zero() {
-            return Err(Error::InvalidStreamId);
+            return Err(Reason::PROTOCOL_ERROR);
         }
-
-        // In addition to the frame header, PING frames MUST contain 8 octets of opaque
-        // data in the payload.
-        if bytes.len() != 8 {
-            return Err(Error::BadFrameSize);
-        }
-
-        let mut payload = [0; 8];
-        payload.copy_from_slice(bytes);
+        let payload = bytes.try_into().map_err(|_| Reason::FRAME_SIZE_ERROR)?;
 
         // The PING frame defines the following flags:
         //

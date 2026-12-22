@@ -135,15 +135,12 @@ impl<T> fmt::Debug for Frame<T> {
 /// Errors that can occur during parsing an HTTP/2 frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// A length value other than 8 was set on a PING message.
+    /// A GOAWAY or WINDOW_UPDATE frame had an invalid size.
     BadFrameSize,
 
     /// The padding length was larger than the frame-header-specified
     /// length of the payload.
     TooMuchPadding,
-
-    /// An invalid setting value was provided
-    InvalidSettingValue,
 
     /// An invalid window update value
     InvalidWindowUpdateValue,
@@ -152,13 +149,7 @@ pub enum Error {
     /// value necessary for the specific frame type.
     InvalidPayloadLength,
 
-    /// Received a payload with an ACK settings frame
-    InvalidPayloadAckSettings,
-
     /// An invalid stream identifier was provided.
-    ///
-    /// This is returned if a SETTINGS or PING frame is received with a stream
-    /// identifier other than zero.
     InvalidStreamId,
 
     /// A request or response is malformed.
