@@ -272,6 +272,7 @@ pub struct LoadCliArgs {
     pub first_response_latency: bool,
     pub reply_gap: Duration,
     pub response_channel_depth: Option<usize>,
+    pub data_frame_budget: Option<usize>,
     pub transport: Option<LoadTransport>,
     pub codec: Option<LoadCodec>,
     pub gzip: bool,
@@ -556,6 +557,30 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         None
     };
 
+    let data_frame_budget = if has_flag(args, "--data-frame-budget") {
+        if args.get(1).map(String::as_str) != Some("load-server")
+            || (has_flag(args, "--transport") && transport != Some(LoadTransport::Native))
+        {
+            return Err("--data-frame-budget requires a native load-server".into());
+        }
+        for flag in ["--data-frame-budget", "--transport"] {
+            let mut matches = args
+                .iter()
+                .filter(|arg| arg.split('=').next() == Some(flag));
+            if matches.nth(1).is_some() {
+                return Err(format!("duplicate {flag}"));
+            }
+        }
+        Some(
+            get_arg_val(args, "--data-frame-budget")
+                .filter(|v| v.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|v| v.parse::<usize>().ok())
+                .ok_or("--data-frame-budget requires an unsigned integer")?,
+        )
+    } else {
+        None
+    };
+
     let codec = if let Some(val) = get_arg_val(args, "--codec") {
         Some(val.parse::<LoadCodec>()?)
     } else {
@@ -767,6 +792,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         first_response_latency,
         reply_gap,
         response_channel_depth,
+        data_frame_budget,
         transport,
         codec,
         gzip,
@@ -799,6 +825,7 @@ pub fn extended_usage() -> String {
            --shape <SHAPE>          Load call shape: unary, server_stream, bidi, client_stream (default: unary)\n  \
            --req-bytes <N>          Unary request payload bytes (default: 0)\n  \
            --resp-bytes <N>         Unary response bytes, or bytes per streaming message (default: 0; 1024 with --benchmark-service)\n  \
+           --data-frame-budget <N> Native load-server inbound DATA accounting budget in units\n  \
            --reply-gap-ms <MS>      load-server --codec=prost: delay between streaming replies (0..=1000, default: 0)\n  \
            --response-channel-depth <N>  load-server --codec=prost: buffered server-stream replies (1..=64, default: 8)\n  \
            --first-response-latency Report time from scheduled start to first valid decoded reply (server_stream)\n  \
@@ -1767,6 +1794,23 @@ fn prost_compression(
     }
 }
 
+fn native_load_server_config(opts: &LoadCliArgs) -> (pbrs_grpc::ServerConfig, String) {
+    let mut config = native_server_config(
+        opts.window_mode,
+        opts.small_window_size,
+        opts.small_window_override,
+        opts.max_message_size,
+    )
+    .send_compressed(opts.gzip);
+    let suffix = if let Some(units) = opts.data_frame_budget {
+        config = config.data_frame_budget(units);
+        format!(" data_frame_budget={}", config.data_budget())
+    } else {
+        String::new()
+    };
+    (config, suffix)
+}
+
 /// Separate-process peer for the load workload, with explicit response compression.
 async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), String> {
     let host = get_arg_val(args, "--host").unwrap_or_else(|| "127.0.0.1".into());
@@ -1823,7 +1867,7 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
     } else {
         format!(" reply_gap_ms={}", opts.reply_gap.as_millis())
     };
-    println!(
+    let ready = format!(
         "READY port={} addr={} transport={} codec={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}{depth}",
         addr.port(),
         addr,
@@ -1842,6 +1886,7 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
     );
     match transport {
         LoadTransport::Native => {
+            let (config, budget) = native_load_server_config(&opts);
             let router = if opts.codec == Some(LoadCodec::Prost) {
                 native_prost::router(opts.reply_gap, opts.response_channel_depth)
             } else if opts.payload_pattern == payload::Pattern::Noise {
@@ -1849,15 +1894,8 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
             } else {
                 create_dual_server(opts.max_message_size)
             }
-            .config(
-                native_server_config(
-                    opts.window_mode,
-                    opts.small_window_size,
-                    opts.small_window_override,
-                    opts.max_message_size,
-                )
-                .send_compressed(opts.gzip),
-            );
+            .config(config);
+            println!("{ready}{budget}");
             if let Some(tls) = native_tls {
                 router
                     .serve_tls_with_shutdown(listener, std::future::pending(), tls)
@@ -1871,6 +1909,7 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
             }
         }
         LoadTransport::Tonic => {
+            println!("{ready}");
             serve_load_tonic(
                 listener,
                 opts.max_message_size,
@@ -2847,6 +2886,9 @@ struct ScaleCliArgs {
 }
 
 fn parse_scale_cli_args(args: &[String]) -> Result<ScaleCliArgs, String> {
+    if has_flag(args, "--data-frame-budget") {
+        return Err("--data-frame-budget requires a native load-server".into());
+    }
     let transport = get_arg_val(args, "--transport")
         .as_deref()
         .unwrap_or("native")
@@ -3479,6 +3521,47 @@ mod tests {
             });
             Ok(pbrs_grpc::Response::new(stream))
         }
+    }
+
+    #[test]
+    fn data_frame_budget_is_an_opt_in_native_load_server_setting() {
+        let server = |flags: &[&str]| {
+            let mut args = load_args(flags);
+            args[1] = "load-server".into();
+            parse_load_cli_args(&args)
+        };
+        let flag = "--data-frame-budget";
+        let (config, suffix) = native_load_server_config(&server(&[]).unwrap());
+        let default = pbrs_grpc::ServerConfig::default().data_budget();
+        assert_eq!(config.data_budget(), default);
+        assert!(suffix.is_empty());
+        let tonic = server(&["--transport=tonic"]).unwrap();
+        assert_eq!(tonic.data_frame_budget, None);
+        let zero = server(&["--data-frame-budget=0"]).unwrap();
+        assert_eq!(zero.data_frame_budget, Some(0));
+        for units in [0, 1, default, usize::MAX] {
+            let value = units.to_string();
+            let opts = server(&["--transport", "native", flag, &value]).unwrap();
+            let (configured, suffix) = native_load_server_config(&opts);
+            assert_eq!(configured, config.data_frame_budget(units));
+            assert_eq!(suffix, format!(" data_frame_budget={units}"));
+        }
+
+        let overflow = format!("{}0", usize::MAX);
+        for invalid in ["", "-1", "+1", "1.5", overflow.as_str()] {
+            assert!(server(&[&format!("{flag}={invalid}")]).is_err());
+        }
+        assert!(server(&[flag]).is_err());
+        assert!(server(&["--data-frame-budget=1", flag, "2"]).is_err());
+        assert!(server(&["--transport=tonic", flag, "1"]).is_err());
+        assert!(server(&["--transport=native", "--transport=tonic", flag, "1"]).is_err());
+        let mut args = load_args(&[flag, "1"]);
+        for role in ["load", "load-control", "client", "server", "smoke"] {
+            args[1] = role.into();
+            assert!(parse_load_cli_args(&args).is_err(), "{role}");
+        }
+        args[1] = "scale".into();
+        assert!(parse_scale_cli_args(&args).is_err());
     }
 
     #[test]
