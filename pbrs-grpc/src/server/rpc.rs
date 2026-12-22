@@ -8,7 +8,9 @@ use super::accept::Server;
 use super::accept::{IncomingAccept, PeerCred};
 #[allow(unused_imports, reason = "intra-doc links resolve against these names")]
 use super::dispatch::Service;
-use super::drain::{CancelOnDrop, ResponseWriter, hold_cancel, notify_deadline, run_handler};
+use super::drain::{
+    CancelOnDrop, ResponseWriter, hold_cancel, notify_deadline, run_handler, send_rejection,
+};
 use super::http_name::{self, HttpStr};
 use super::router::split_path;
 use crate::codec::CodecMessage;
@@ -26,7 +28,7 @@ use crate::telemetry::{
 };
 use crate::tls::PeerIdentity;
 use crate::transport::h2::{RecvStream, SendResponse};
-use crate::wire::{WireStream, read_one_message, send_trailers_only};
+use crate::wire::{WireStream, read_one_message};
 #[cfg(feature = "grpc-web")]
 use futures_util::future::Either;
 use std::future::Future;
@@ -637,19 +639,12 @@ impl Rpc {
         } else {
             status
         };
-        #[cfg(feature = "grpc-web")]
-        if let Some(web) = self.web {
-            crate::web::send_trailers_only(
-                &mut self.respond,
-                web,
-                status.clone(),
-                &Metadata::new(),
-            );
-        } else {
-            send_trailers_only(&mut self.respond, status.clone(), &Metadata::new());
-        }
-        #[cfg(not(feature = "grpc-web"))]
-        send_trailers_only(&mut self.respond, status.clone(), &Metadata::new());
+        let status = send_rejection(
+            &mut self.respond,
+            status,
+            #[cfg(feature = "grpc-web")]
+            self.web,
+        );
         if let Some(obs) = &self.observer {
             obs.on_rejection(&RejectionEvent {
                 call: labels,
@@ -907,8 +902,7 @@ impl<T> Prepared<Response<T>> {
                 Ok(response) => send(&writer, response, respond, &labels).await,
                 Err(status) => {
                     super::deadline::before_commit(&writer.call).await;
-                    writer.reject(&mut respond, &status);
-                    status
+                    writer.reject(&mut respond, status)
                 }
             };
             end_call(

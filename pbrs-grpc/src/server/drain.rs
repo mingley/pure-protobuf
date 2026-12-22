@@ -373,6 +373,20 @@ pub(super) struct ResponseWriter {
     pub(super) web: Option<crate::web::WebContext>,
 }
 
+/// Report the status we could encode, even when the caller supplied more
+/// metadata than the response can hold.
+pub(super) fn send_rejection(
+    respond: &mut backend::SendResponse,
+    status: Status,
+    #[cfg(feature = "grpc-web")] web: Option<crate::web::WebContext>,
+) -> Status {
+    #[cfg(feature = "grpc-web")]
+    if let Some(web) = web {
+        return crate::web::send_trailers_only(respond, web, status, &Metadata::new());
+    }
+    crate::wire::send_trailers_only(respond, status, &Metadata::new())
+}
+
 impl ResponseWriter {
     // A writer can observe the reset before the deadline owner gets a turn.
     // Keep its provenance separate from the status of the failed operation.
@@ -393,18 +407,17 @@ impl ResponseWriter {
     }
 
     /// Rejected by the handler or interceptor before response headers.
-    pub(super) fn reject(&self, respond: &mut backend::SendResponse, status: &Status) {
-        #[cfg(feature = "grpc-web")]
-        if let Some(web) = self.web {
-            crate::web::send_trailers_only(respond, web, status.clone(), &Metadata::new());
-        } else {
-            crate::wire::send_trailers_only(respond, status.clone(), &Metadata::new());
-        }
-        #[cfg(not(feature = "grpc-web"))]
-        crate::wire::send_trailers_only(respond, status.clone(), &Metadata::new());
+    pub(super) fn reject(&self, respond: &mut backend::SendResponse, status: Status) -> Status {
+        let status = send_rejection(
+            respond,
+            status,
+            #[cfg(feature = "grpc-web")]
+            self.web,
+        );
         if let Some(tap) = &self.binlog {
-            tap.log_trailer(&Metadata::new(), status);
+            tap.log_trailer(&Metadata::new(), &status);
         }
+        status
     }
 
     fn headers(
