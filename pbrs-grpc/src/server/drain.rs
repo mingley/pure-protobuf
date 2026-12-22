@@ -628,11 +628,12 @@ impl ResponseWriter {
         trailers: Metadata,
     ) -> Status {
         before_commit(&self.call).await;
-        let map = match self.trailer_fields(&mut status, trailers) {
+        let fields = self.trailer_fields(&mut status, trailers);
+        before_commit(&self.call).await;
+        let map = match fields {
             Ok(map) => map,
             Err(error) => return error,
         };
-        before_commit(&self.call).await;
         match send.send_trailers(map) {
             Ok(()) => status,
             Err(error) => Status::from_h2_send(error),
@@ -648,11 +649,12 @@ impl ResponseWriter {
         mut status: Status,
         trailers: Metadata,
     ) -> Status {
-        let map = match self.trailer_fields(&mut status, trailers) {
+        let fields = self.trailer_fields(&mut status, trailers);
+        before_commit(&self.call).await;
+        let map = match fields {
             Ok(map) => map,
             Err(error) => return error,
         };
-        before_commit(&self.call).await;
         self.call.deadline.web_frame_started();
         match crate::web::send_trailers(send, mode, text, map, self.wire.send_buffer).await {
             Ok(()) => {
