@@ -170,9 +170,10 @@ impl WebContext {
 
     /// Supply CORS defaults after application metadata is added. Explicit
     /// application headers remain authoritative.
-    pub(crate) fn apply_cors(self, headers: &mut HeaderMap) {
+    pub(crate) fn apply_cors(self, headers: &mut HeaderMap) -> Result<(), Status> {
+        use crate::metadata::too_many_headers;
         if !self.enabled {
-            return;
+            return Ok(());
         }
         let varies = headers.get_all(VARY).iter().any(|value| {
             value.to_str().is_ok_and(|value| {
@@ -183,7 +184,9 @@ impl WebContext {
             })
         });
         if !varies {
-            headers.append(VARY, HeaderValue::from_static("origin"));
+            headers
+                .try_append(VARY, HeaderValue::from_static("origin"))
+                .map_err(too_many_headers)?;
         }
         let origin = if headers.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN) {
             None
@@ -197,13 +200,18 @@ impl WebContext {
             })
         };
         if let Some(origin) = origin {
-            headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            headers
+                .try_insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin)
+                .map_err(too_many_headers)?;
             if !headers.contains_key(ACCESS_CONTROL_EXPOSE_HEADERS) {
                 // Native CORS does not opt in to credentials. For ordinary
                 // browser requests this exposes custom response metadata too.
-                headers.insert(ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("*"));
+                headers
+                    .try_insert(ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("*"))
+                    .map_err(too_many_headers)?;
             }
         }
+        Ok(())
     }
 }
 
@@ -293,8 +301,9 @@ pub(crate) fn send_http_rejection(
             .headers_mut()
             .insert(http::header::ALLOW, HeaderValue::from_static("POST"));
     }
-    web.apply_cors(response.headers_mut());
-    respond.send_response(response, true).ok();
+    if web.apply_cors(response.headers_mut()).is_ok() {
+        respond.send_response(response, true).ok();
+    }
 }
 
 /// Send initial gRPC-Web response headers.
@@ -315,7 +324,7 @@ pub(crate) fn send_ok_headers(
         headers.insert(GRPC_ENCODING, encoding_value(codec));
     }
     md.write_to(headers)?;
-    web.apply_cors(headers);
+    web.apply_cors(headers)?;
     respond
         .send_response(res, false)
         .map_err(|e| Status::internal(e.to_string()))
@@ -327,8 +336,8 @@ pub(crate) fn send_trailers_only(
     web: WebContext,
     status: Status,
     extra_headers: &Metadata,
-) {
-    send_trailers_only_inner(respond, web, status, extra_headers, None);
+) -> Status {
+    send_trailers_only_inner(respond, web, status, extra_headers, None)
 }
 
 /// Reject an unsupported request coding and advertise the supported codings.
@@ -350,37 +359,47 @@ pub(crate) fn send_encoding_rejection(
 fn send_trailers_only_inner(
     respond: &mut backend::SendResponse,
     web: WebContext,
-    status: Status,
+    mut status: Status,
     extra_headers: &Metadata,
     accept_compressed: Option<bool>,
-) {
-    let mut res = match Response::builder()
-        .status(StatusCode::OK)
-        .header(http::header::CONTENT_TYPE, web.mode.content_type())
-        .body(())
-    {
-        Ok(r) => r,
-        Err(_) => return,
-    };
-    extra_headers.write_to(res.headers_mut()).ok();
-    web.apply_cors(res.headers_mut());
-    if let Some(accept_compressed) = accept_compressed {
-        res.headers_mut().insert(
-            GRPC_ACCEPT_ENCODING,
-            accept_encoding_value(accept_compressed),
-        );
+) -> Status {
+    // Render the whole body before committing headers. Retry only encoding,
+    // never a transport write that might already have reached the peer.
+    let prepared =
+        trailers_only_response(web, &status, extra_headers, accept_compressed).or_else(|error| {
+            status = error;
+            trailers_only_response(web, &status, &Metadata::new(), accept_compressed)
+        });
+    if let Ok((response, frame)) = prepared {
+        respond
+            .send_response(response, false)
+            .and_then(|mut send| send.send_data(frame, true))
+            .ok();
     }
-    let Ok(mut send) = respond.send_response(res, false) else {
-        return;
-    };
-    if let Ok(frame) = trailer_frame(&status) {
-        let frame = if web.mode.is_text() {
-            TEXT_BASE64.encode(frame).into()
-        } else {
-            frame
-        };
-        send.send_data(frame, true).ok();
+    status
+}
+
+fn trailers_only_response(
+    web: WebContext,
+    status: &Status,
+    extra_headers: &Metadata,
+    accept_compressed: Option<bool>,
+) -> Result<(Response<()>, Bytes), Status> {
+    let mut response = Response::new(());
+    let headers = response.headers_mut();
+    headers.insert(http::header::CONTENT_TYPE, web.mode.content_type());
+    if let Some(accept) = accept_compressed {
+        headers.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(accept));
     }
+    extra_headers.write_to(headers)?;
+    web.apply_cors(headers)?;
+    let frame = trailer_frame(status)?;
+    let frame = if web.mode.is_text() {
+        TEXT_BASE64.encode(frame).into()
+    } else {
+        frame
+    };
+    Ok((response, frame))
 }
 
 /// Queue a trailers-only body while preserving serialization and send errors.
@@ -390,22 +409,11 @@ pub(crate) fn try_send_trailers_only(
     status: &Status,
     extra_headers: &Metadata,
 ) -> Result<(), Status> {
-    let mut response = Response::new(());
-    response
-        .headers_mut()
-        .insert(http::header::CONTENT_TYPE, web.mode.content_type());
-    extra_headers.write_to(response.headers_mut())?;
-    web.apply_cors(response.headers_mut());
-    let frame = trailer_frame(status)?;
-    let frame = if web.mode.is_text() {
-        TEXT_BASE64.encode(frame).into()
-    } else {
-        frame
-    };
-    let mut send = respond
+    let (response, frame) = trailers_only_response(web, status, extra_headers, None)?;
+    respond
         .send_response(response, false)
-        .map_err(Status::from_h2_send)?;
-    send.send_data(frame, true).map_err(Status::from_h2_send)
+        .and_then(|mut send| send.send_data(frame, true))
+        .map_err(Status::from_h2_send)
 }
 
 /// Prepare a gRPC-Web deadline ending after the response writer is destroyed.
@@ -544,10 +552,9 @@ pub(crate) async fn send_trailers(
     send: &mut backend::SendStream,
     mode: Mode,
     text: &mut TextEncoder,
-    status: &Status,
+    frame: Bytes,
     send_buffer: usize,
 ) -> Result<(), Status> {
-    let frame = trailer_frame(status)?;
     if !mode.is_text() {
         return send_bytes(send, frame, true, send_buffer).await;
     }
@@ -681,21 +688,36 @@ fn decode_text_message<T: CodecMessage>(
     decode_frame(frame, limits, accept_gzip, codec)
 }
 
-fn trailer_frame(status: &Status) -> Result<Bytes, Status> {
-    let trailers = grpc_trailers(status)?;
-    let mut block = BytesMut::new();
-    for (name, value) in &trailers {
-        block.extend_from_slice(name.as_str().as_bytes());
-        block.extend_from_slice(b": ");
-        block.extend_from_slice(value.as_bytes());
-        block.extend_from_slice(b"\r\n");
+pub(crate) fn trailer_frame(status: &Status) -> Result<Bytes, Status> {
+    if status.is_bare_ok() {
+        return Ok(Bytes::from_static(b"\x80\0\0\0\x10grpc-status: 0\r\n"));
     }
-    let len = u32::try_from(block.len())
-        .map_err(|_| Status::internal("gRPC-Web trailer block too large"))?;
-    let mut frame = BytesMut::with_capacity(5 + block.len());
+    trailer_frame_from_fields(grpc_trailers(status)?)
+}
+
+fn trailer_frame_from_fields(trailers: HeaderMap) -> Result<Bytes, Status> {
+    // Include the five-byte prefix and each line's ": " and "\r\n".
+    // Bound the allocation and the wire length before copying any values.
+    let too_large = || Status::internal("gRPC-Web trailer block too large");
+    let capacity = trailers
+        .iter()
+        .try_fold(5usize, |size, (name, value)| {
+            size.checked_add(name.as_str().len())?
+                .checked_add(value.len())?
+                .checked_add(4)
+        })
+        .filter(|&size| isize::try_from(size).is_ok())
+        .ok_or_else(too_large)?;
+    let len = u32::try_from(capacity - 5).map_err(|_| too_large())?;
+    let mut frame = BytesMut::with_capacity(capacity);
     frame.put_u8(0x80);
     frame.put_u32(len);
-    frame.extend_from_slice(&block);
+    for (name, value) in &trailers {
+        frame.extend_from_slice(name.as_str().as_bytes());
+        frame.extend_from_slice(b": ");
+        frame.extend_from_slice(value.as_bytes());
+        frame.extend_from_slice(b"\r\n");
+    }
     Ok(frame.freeze())
 }
 
@@ -707,6 +729,29 @@ mod tests {
     use base64::engine::general_purpose::STANDARD;
     use bytes::{BufMut, BytesMut};
     use http::{HeaderMap, HeaderValue, StatusCode};
+
+    #[test]
+    fn response_cors_respects_remaining_header_capacity() {
+        let web = WebContext {
+            mode: Mode::Binary,
+            enabled: true,
+            allow_origin: Some("*"),
+        };
+        // Vary, allowed origin and exposed headers each need one slot.
+        let mut fields = HeaderMap::new();
+        for i in 0..24_576 {
+            let name = http::HeaderName::try_from(format!("x-extra-{i}")).expect("name");
+            fields.insert(name, HeaderValue::from_static("v"));
+        }
+        for i in 0..3 {
+            let error = web
+                .apply_cors(&mut fields.clone())
+                .expect_err("too few slots");
+            assert_eq!(error.code(), Code::ResourceExhausted);
+            fields.remove(format!("x-extra-{i}"));
+        }
+        web.apply_cors(&mut fields).expect("three slots left");
+    }
 
     #[test]
     fn response_cors_matches_origin_and_preserves_vary() {
@@ -737,7 +782,7 @@ mod tests {
                 http::header::VARY,
                 HeaderValue::from_static("accept-encoding"),
             );
-            web.apply_cors(&mut response);
+            web.apply_cors(&mut response).expect("CORS defaults");
             assert_eq!(
                 response
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -773,7 +818,7 @@ mod tests {
                 http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
                 HeaderValue::from_static("x-custom"),
             );
-            web.apply_cors(&mut explicit);
+            web.apply_cors(&mut explicit).expect("CORS defaults");
             assert_eq!(
                 explicit
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -792,7 +837,7 @@ mod tests {
                 http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
                 HeaderValue::from_static("https://override.example"),
             );
-            web.apply_cors(&mut origin_only);
+            web.apply_cors(&mut origin_only).expect("CORS defaults");
             assert_eq!(
                 origin_only
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -809,7 +854,7 @@ mod tests {
                 http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
                 HeaderValue::from_static("x-custom"),
             );
-            web.apply_cors(&mut exposure_only);
+            web.apply_cors(&mut exposure_only).expect("CORS defaults");
             assert_eq!(
                 exposure_only
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -834,17 +879,17 @@ mod tests {
                 HeaderValue::from_static("https://override.example"),
             );
             let before = unchanged.clone();
-            disabled.apply_cors(&mut unchanged);
+            disabled.apply_cors(&mut unchanged).expect("CORS defaults");
             assert_eq!(unchanged, before);
             let mut empty = HeaderMap::new();
-            disabled.apply_cors(&mut empty);
+            disabled.apply_cors(&mut empty).expect("CORS defaults");
             assert!(empty.is_empty());
         }
 
         let web = WebContext::new(Mode::Binary, &HeaderMap::new(), CorsPolicy::DenyAll, true);
         let mut response = HeaderMap::new();
         response.insert(http::header::VARY, HeaderValue::from_static("*"));
-        web.apply_cors(&mut response);
+        web.apply_cors(&mut response).expect("CORS defaults");
         assert_eq!(response.get_all(http::header::VARY).iter().count(), 1);
         assert_eq!(
             response.get(http::header::VARY),
@@ -875,12 +920,32 @@ mod tests {
 
     #[test]
     fn encodes_trailer_frame() {
-        let frame = trailer_frame(&Status::ok()).expect("frame");
-        assert_eq!(frame.first(), Some(&0x80));
-        assert!(
-            frame
-                .windows("grpc-status: 0\r\n".len())
-                .any(|window| { window == b"grpc-status: 0\r\n" })
+        let empty = super::trailer_frame_from_fields(HeaderMap::new()).expect("empty");
+        assert_eq!(empty.as_ref(), b"\x80\0\0\0\0");
+        let ok = trailer_frame(&Status::ok()).expect("success");
+        assert_eq!(ok.as_ref(), b"\x80\0\0\0\x10grpc-status: 0\r\n");
+    }
+
+    #[test]
+    fn trailer_frame_keeps_encoded_fields_and_repeated_values() {
+        let details = bytes::Bytes::from_static(&[0, 1, 2]);
+        let mut status = Status::with_details(Code::Aborted, "done%", details);
+        status.set_retry_pushback(crate::Pushback::DoNotRetry);
+        for value in ["first", "second"] {
+            status
+                .metadata_mut()
+                .insert("x-final", value)
+                .expect("field");
+        }
+        let body = b"grpc-status: 10\r\ngrpc-message: done%25\r\n\
+                     grpc-retry-pushback-ms: -1\r\ngrpc-status-details-bin: AAEC\r\n\
+                     x-final: first\r\nx-final: second\r\n";
+        let mut expected = vec![0x80];
+        expected.extend_from_slice(&u32::try_from(body.len()).expect("length").to_be_bytes());
+        expected.extend_from_slice(body);
+        assert_eq!(
+            trailer_frame(&status).expect("frame").as_ref(),
+            expected.as_slice()
         );
     }
 

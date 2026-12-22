@@ -731,6 +731,18 @@ impl Status {
         self.code == Code::Ok
     }
 
+    /// Whether only `grpc-status: 0` goes on the wire. Binary error details
+    /// are sent only on non-OK responses.
+    #[inline]
+    pub(crate) fn is_bare_ok(&self) -> bool {
+        self.is_ok()
+            && self.detail.as_ref().is_none_or(|detail| {
+                detail.message.is_empty()
+                    && detail.metadata.is_empty()
+                    && detail.retry_pushback.is_none()
+            })
+    }
+
     /// The server's `grpc-retry-pushback-ms` trailer, if present.
     ///
     /// A valid delay replaces the computed backoff. Negative, malformed or

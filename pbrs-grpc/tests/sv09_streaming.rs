@@ -11,6 +11,7 @@
 mod common;
 
 use common::{ServerGuard, req};
+use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, Payload, VecSink};
 use pbrs_grpc::hello::{HelloReply, HelloRequest};
 use pbrs_grpc::{Channel, Code, Request, Response, Rpc, Server, Service, Status, Streaming};
 use std::sync::Arc;
@@ -113,6 +114,203 @@ async fn closed_bursts_keep_order_across_the_wire_batch_boundary() {
             finish_before_headers: true,
         })
         .await;
+    }
+}
+
+struct ProducerStatus;
+
+impl Service for ProducerStatus {
+    const NAME: &'static str = "sv09.ProducerStatus";
+
+    async fn call(&self, rpc: Rpc) {
+        // HeaderMap holds 24,576 distinct names. Both sets share x-final.
+        let extra = match rpc.method() {
+            "Overflow" => 12_288,
+            "ProtocolOverflow" => 12_287,
+            "ErrorOverflow" | "HandlerOverflow" | "RejectOverflow" => 24_575,
+            _ => 0,
+        };
+        let combined = matches!(
+            rpc.method(),
+            "Overflow" | "ProtocolOverflow" | "Combined" | "Aborted"
+        );
+        let sensitive = rpc.method() == "Sensitive";
+        let mut status = match rpc.method() {
+            "Bare" => Status::ok(),
+            "Aborted" | "ErrorOverflow" | "HandlerOverflow" | "RejectOverflow" => {
+                Status::aborted("done%")
+            }
+            _ => Status::ok().with_message("done%"),
+        };
+        if rpc.method() != "Bare" {
+            status.metadata_mut().insert("x-final", "producer").unwrap();
+            for i in 0..extra {
+                status
+                    .metadata_mut()
+                    .insert(format!("x-producer-{i}"), "v")
+                    .unwrap();
+            }
+            status.set_retry_pushback(pbrs_grpc::Pushback::Delay(Duration::from_millis(17)));
+        }
+        if rpc.method() == "RejectOverflow" {
+            return rpc.reject(status);
+        }
+        let early = rpc.method() == "HandlerOverflow";
+        rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+            if early {
+                return Err(status);
+            }
+            let (tx, stream) = Streaming::channel(2);
+            tx.send(HelloReply::new()).await?;
+            tx.fail(status).await;
+            let mut response = Response::new(stream);
+            if sensitive {
+                response.trailers_mut().mark_sensitive("x-final");
+            }
+            if combined {
+                response.trailers_mut().insert("x-final", "response")?;
+                for i in 0..extra {
+                    response
+                        .trailers_mut()
+                        .insert(format!("x-response-{i}"), "v")?;
+                }
+            }
+            Ok::<_, Status>(response)
+        })
+        .await;
+    }
+}
+
+// Read the HTTP/2 fields directly. The gRPC client collapses successful
+// completion to EOF and cannot tell us whether grpc-message survived.
+async fn producer_status_trailers(method: &str) -> http::HeaderMap {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let (peer, io) = tokio::io::duplex(64 * 1024);
+        let sink = Arc::new(VecSink::new());
+        let log = BinaryLogger::new(BinaryLogFilter::parse("*").unwrap(), sink.clone());
+        let serving = tokio::spawn(
+            Server::new(ProducerStatus)
+                .binary_logger(log)
+                .serve_connection(io),
+        );
+        let (mut client, connection) = h2::client::handshake(peer).await.unwrap();
+        let driver = tokio::spawn(connection);
+        let request = http::Request::post(format!("http://localhost/sv09.ProducerStatus/{method}"))
+            .header("content-type", "application/grpc")
+            .header("te", "trailers")
+            .body(())
+            .unwrap();
+        let (reply, mut upload) = client.send_request(request, false).unwrap();
+        upload
+            .send_data(bytes::Bytes::from_static(&[0; 5]), true)
+            .unwrap();
+        let (head, mut body) = reply.await.unwrap().into_parts();
+        let trailers = if matches!(method, "HandlerOverflow" | "RejectOverflow") {
+            assert!(body.is_end_stream());
+            let mut fields = head.headers;
+            assert_eq!(fields.remove("content-type").unwrap(), "application/grpc");
+            fields
+        } else {
+            let mut data = Vec::new();
+            while let Some(chunk) = body.data().await {
+                data.extend_from_slice(&chunk.unwrap());
+            }
+            assert_eq!(data, [0; 5]);
+            body.trailers().await.unwrap().unwrap()
+        };
+        drop((body, upload, client));
+        driver.await.unwrap().unwrap();
+        serving.await.unwrap().unwrap();
+        let records = sink.records();
+        let mut logged = records
+            .iter()
+            .filter_map(|r| match r.entry.payload.as_ref() {
+                Some(Payload::Trailer(t)) => Some(t),
+                _ => None,
+            });
+        let terminal = logged.next().expect("server trailer log");
+        assert!(logged.next().is_none());
+        assert_eq!(
+            terminal.status_code.to_string(),
+            trailers.get("grpc-status").unwrap().to_str().unwrap()
+        );
+        if method == "Sensitive" {
+            assert_eq!(
+                terminal.metadata,
+                [("x-final".to_owned(), b"[REDACTED]".to_vec())]
+            );
+        }
+        trailers
+    })
+    .await
+    .expect("producer did not terminate")
+}
+
+fn expected_status(code: &'static str, values: &[&'static str]) -> http::HeaderMap {
+    use http::HeaderValue;
+    let mut fields = http::HeaderMap::new();
+    fields.insert("grpc-status", HeaderValue::from_static(code));
+    if !values.is_empty() {
+        fields.insert("grpc-message", HeaderValue::from_static("done%25"));
+        fields.insert("grpc-retry-pushback-ms", HeaderValue::from_static("17"));
+        for &value in values {
+            fields.append("x-final", HeaderValue::from_static(value));
+        }
+    }
+    fields
+}
+
+#[tokio::test]
+async fn producer_status_bare_success_and_failure_keep_their_fields() {
+    assert_eq!(
+        producer_status_trailers("Bare").await,
+        expected_status("0", &[])
+    );
+    assert_eq!(
+        producer_status_trailers("Aborted").await,
+        expected_status("10", &["producer"])
+    );
+}
+
+#[tokio::test]
+async fn producer_status_ok_preserves_message_metadata_and_pushback() {
+    assert_eq!(
+        producer_status_trailers("Decorated").await,
+        expected_status("0", &["producer"])
+    );
+}
+
+#[tokio::test]
+async fn producer_status_honors_marker_only_response_when_logging() {
+    assert_eq!(
+        producer_status_trailers("Sensitive").await,
+        expected_status("0", &["producer"])
+    );
+}
+
+#[tokio::test]
+async fn producer_status_ok_appends_to_response_trailers() {
+    assert_eq!(
+        producer_status_trailers("Combined").await,
+        expected_status("0", &["response", "producer"])
+    );
+}
+
+#[tokio::test]
+async fn producer_status_reports_overflow_with_and_without_protocol_fields() {
+    let mut expected = expected_status("8", &[]);
+    expected.insert(
+        "grpc-message",
+        http::HeaderValue::from_static("too many metadata fields"),
+    );
+    for method in [
+        "Overflow",
+        "ProtocolOverflow",
+        "ErrorOverflow",
+        "HandlerOverflow",
+        "RejectOverflow",
+    ] {
+        assert_eq!(producer_status_trailers(method).await, expected, "{method}");
     }
 }
 

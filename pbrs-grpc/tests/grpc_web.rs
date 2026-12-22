@@ -248,6 +248,7 @@ impl WebAnswer {
 struct ParsedWebBody {
     messages: Vec<Bytes>,
     trailers: HashMap<String, String>,
+    raw_trailers: Bytes,
 }
 
 impl ParsedWebBody {
@@ -273,15 +274,17 @@ fn parse_web_body(mut body: &[u8]) -> ParsedWebBody {
         body = &body[len..];
         if flag & 0x80 != 0 {
             assert!(trailers.is_none(), "duplicate trailers");
-            trailers = Some(parse_trailers(&payload));
+            trailers = Some(payload);
         } else {
             assert_eq!(flag, 0, "unexpected message flags");
             messages.push(payload);
         }
     }
+    let raw_trailers = trailers.expect("trailers frame");
     ParsedWebBody {
         messages,
-        trailers: trailers.expect("trailers frame"),
+        trailers: parse_trailers(&raw_trailers),
+        raw_trailers,
     }
 }
 
@@ -636,6 +639,101 @@ async fn binary_grpc_web_server_streaming_uses_body_trailers() {
             .collect::<Vec<_>>(),
         ["ada".to_owned(), "bob".to_owned()]
     );
+}
+
+#[tokio::test]
+async fn grpc_web_preserves_producer_status_and_ordered_response_trailers() {
+    use pbrs_grpc::{Greeter, Pushback, Streaming};
+    use std::time::Duration;
+
+    struct Producer;
+    impl Greeter for Producer {
+        async fn server_hello(
+            &self,
+            request: Request<HelloRequest>,
+        ) -> Result<Response<Streaming<HelloReply>>, Status> {
+            let code = if common::name_of_request(request.get_ref()) == "ok" {
+                Code::Ok
+            } else {
+                Code::Aborted
+            };
+            let mut status = Status::new(code, "done%");
+            status.metadata_mut().insert("x-final", "producer")?;
+            status.set_retry_pushback(Pushback::Delay(Duration::from_millis(17)));
+            let (tx, stream) = Streaming::channel(2);
+            tx.send(HelloReply::new()).await?;
+            tx.fail(status).await;
+            let mut response = Response::new(stream);
+            response.trailers_mut().insert("x-final", "response")?;
+            Ok(response)
+        }
+    }
+
+    let (addr, _guard) = common::serve(Producer, ServerConfig::new())
+        .await
+        .expect("server");
+    let mut peer = RawWebPeer::connect(addr).await;
+    for content_type in ["application/grpc-web", "application/grpc-web-text"] {
+        for (name, code, expected) in [
+            ("ok", Code::Ok, &["response", "producer"][..]),
+            ("aborted", Code::Aborted, &["producer"][..]),
+        ] {
+            let request = request_body(content_type, &hello_request(name), false);
+            let body = peer
+                .call(SERVER_HELLO, content_type, request)
+                .await
+                .expect_ok_web(content_type);
+            assert_eq!(body.messages, [Bytes::new()]);
+            body.expect_status(code);
+            assert_eq!(body.trailers["grpc-message"], "done%25");
+            assert_eq!(body.trailers["grpc-retry-pushback-ms"], "17");
+            // The convenience map keeps only the last value for a repeated key.
+            let values: Vec<_> = std::str::from_utf8(&body.raw_trailers)
+                .expect("trailer block")
+                .lines()
+                .filter_map(|line| line.strip_prefix("x-final: "))
+                .collect();
+            assert_eq!(values, expected, "{content_type} {name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn grpc_web_oversized_handler_error_before_first_message() {
+    struct Oversized;
+    impl pbrs_grpc::Greeter for Oversized {
+        async fn say_hello(
+            &self,
+            _: Request<HelloRequest>,
+        ) -> Result<Response<HelloReply>, Status> {
+            let mut status = Status::aborted("aborted");
+            // Fill the map before the encoder adds the protocol fields.
+            let fields = status.metadata_mut();
+            for i in 0..24_576 {
+                fields.insert(format!("x-extra-{i}"), "v").expect("fits");
+            }
+            Err(status)
+        }
+    }
+
+    let (addr, _guard) = common::serve(Oversized, ServerConfig::new())
+        .await
+        .expect("server");
+    let mut peer = RawWebPeer::connect(addr).await;
+    for content_type in ["application/grpc-web", "application/grpc-web-text"] {
+        let request = request_body(content_type, &hello_request("ada"), false);
+        let answer = peer.call(SAY_HELLO, content_type, request).await;
+        assert!(
+            !answer
+                .headers
+                .keys()
+                .any(|k| k.as_str().starts_with("x-extra-"))
+        );
+        let body = answer.expect_ok_web(content_type);
+        assert!(body.messages.is_empty());
+        body.expect_status(Code::ResourceExhausted);
+        assert!(body.trailers.keys().all(|key| key.starts_with("grpc-")));
+    }
 }
 
 #[tokio::test]

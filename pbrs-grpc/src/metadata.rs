@@ -541,6 +541,24 @@ impl Metadata {
             }
             self.headers_mut().append(name.clone(), value.clone());
         }
+        self.merge_sensitive_keys(other);
+    }
+
+    /// A response can mark a producer's trailer as sensitive without setting a value.
+    pub(crate) fn has_trailer_data(&self) -> bool {
+        self.sensitive_keys.is_some() || !self.is_empty()
+    }
+
+    /// The caller discards the partially merged destination on overflow.
+    pub(crate) fn try_merge(&mut self, other: &Self) -> Result<(), Status> {
+        if other.map.is_some() {
+            other.write_to(self.headers_mut())?;
+        }
+        self.merge_sensitive_keys(other);
+        Ok(())
+    }
+
+    fn merge_sensitive_keys(&mut self, other: &Self) {
         if let Some(other_sens) = &other.sensitive_keys {
             let set = self
                 .sensitive_keys
@@ -724,7 +742,7 @@ impl Metadata {
     }
 }
 
-fn too_many_headers(_: http::header::MaxSizeReached) -> Status {
+pub(crate) fn too_many_headers(_: http::header::MaxSizeReached) -> Status {
     Status::resource_exhausted("too many metadata fields")
 }
 
@@ -1450,6 +1468,17 @@ mod tests {
         assert_eq!(dst.get_bin("blob-bin").as_deref(), Some(&[1u8][..]));
         assert_eq!(dst.get_all("grpc-status").count(), 0);
         assert_eq!(src.get("x-from"), Some("a"));
+    }
+
+    #[test]
+    fn checked_merge_keeps_both_sets_of_sensitive_keys() {
+        let mut response = Metadata::new();
+        response.mark_sensitive("x-response");
+        let mut status = Metadata::new();
+        status.mark_sensitive("x-status");
+        response.try_merge(&status).expect("merge");
+        assert!(response.is_sensitive("x-response"));
+        assert!(response.is_sensitive("x-status"));
     }
 
     #[test]
