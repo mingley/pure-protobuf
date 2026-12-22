@@ -215,11 +215,7 @@ fn bare_ok_trailer_map() -> HeaderMap {
 }
 
 pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
-    if status.code() == Code::Ok
-        && status.message().is_empty()
-        && status.metadata().is_empty()
-        && status.retry_pushback().is_none()
-    {
+    if status.is_bare_ok() {
         // The overwhelmingly common case: one static header, no formatting.
         return Ok(bare_ok_trailer_map());
     }

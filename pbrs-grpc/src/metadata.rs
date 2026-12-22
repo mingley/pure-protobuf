@@ -544,6 +544,11 @@ impl Metadata {
         self.merge_sensitive_keys(other);
     }
 
+    /// A response can mark a producer's trailer as sensitive without setting a value.
+    pub(crate) fn has_trailer_data(&self) -> bool {
+        self.sensitive_keys.is_some() || !self.is_empty()
+    }
+
     /// The caller discards the partially merged destination on overflow.
     pub(crate) fn try_merge(&mut self, other: &Self) -> Result<(), Status> {
         if other.map.is_some() {
