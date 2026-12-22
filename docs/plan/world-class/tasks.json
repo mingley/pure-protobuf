@@ -2991,6 +2991,52 @@
    ]
   },
   {
+   "id": "RX-10bn",
+   "title": "Compare server DATA accounting limits with fixed Tonic peers",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "rpc-bench/src/main.rs",
+    "rpc-bench/src/process.rs",
+    "pbrs-grpc/src/transport/h2.rs",
+    "pbrs-grpc/src/config.rs"
+   ],
+   "write": [
+    "rpc-bench/",
+    "docs/benchmarks.md",
+    "docs/benchmarks/",
+    "docs/evidence/server-readers-20261222/",
+    "docs/gap-audit.md",
+    "docs/resource-budgets.md"
+   ],
+   "deliverable": "Expose an optional benchmark-only native server DATA frame budget. Check how much of the difference in failed calls can be explained by the automatic budget in pinned h2.",
+   "accept": [
+    "Keep production defaults and the Tonic implementation unchanged. Verify CLI validation and selected settings. Compare the native default, an intermediate bound and the matched budget with repeat controls. Record every failure, drop, tail latency, CPU placement and peak RSS."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10bf",
+    "RX-10bg",
+    "RX-10bl"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / evidence"
+  },
+  {
    "id": "RX-10ak",
    "title": "Wake waiting stream readers after releasing HTTP/2 locks",
    "lane": "SV",
