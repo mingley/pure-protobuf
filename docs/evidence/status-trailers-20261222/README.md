@@ -90,6 +90,14 @@ open. Repeat with `python3 scripts/current-h2-soak.py` and
 `--source "$(git rev-parse HEAD)" --duration 60 --build-profile debug --output "$out"`
 with a separate fresh output path for each run.
 
+The [older server](https://github.com/mingley/pure-protobuf/commit/44a9faae56fb6ea95b30c313eb685698d9f66859)
+finished [all 133 cycles](base-reader.json.gz) in a separate run.
+A [test-only follow-up](https://github.com/mingley/pure-protobuf/commit/0a5936bf16d7679e7fd6f2df973e00f34141d951)
+records elapsed time, the actual pause, received and produced counts
+and the longest and final gaps between reads on failure.
+The [instrumented check](clock-reader.json.gz) also completed 132 cycles.
+All reader checks used the same process limits and requested 60 seconds.
+
 The [peer results](interop.csv) include 194 passes and 32 unsupported
 cases. The first 190 outcomes match the [earlier runs](../control-frames-20261220/interop.csv).
 All 36 C++ combinations passed in both the earlier and current checkouts,

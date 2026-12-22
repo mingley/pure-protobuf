@@ -2983,8 +2983,12 @@
    "relates": [
     "RX-10bh"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / server_readers"
+   "status": "done",
+   "implementer": "Codex / server_readers",
+   "evidence": [
+    "docs/evidence/status-trailers-20261222/ links the original d5af1cd1d failure at cycle 3, the passing 136-cycle repeat, the earlier 44a9faae5 baseline with 133 cycles and the test-only diagnostic at 0a5936bf1 with 132 cycles. Each used the same 300 ms deadline, workload and limits.",
+    "A stream failure now reports actual pause, elapsed time, longest and last gaps, and received and produced counts. The timeout remains unexplained. These are short debug runs."
+   ]
   },
   {
    "id": "RX-10ak",
