@@ -1,0 +1,11 @@
+f4380e773b9ce777ffa3e65a3ce20ca5b00367a0
+Tue Dec 22 21:38:11 UTC 2026
+cargo fmt --all -- --check passed
+pbrs library and upb_kernel
+test runtime::mini_table::tests::single_varint_index_requires_an_exact_verified_frame ... ok
+test result: ok. 307 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.80s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+Generated record consumer
+test single_scalar_survives_absent_child_reads_and_the_first_edit ... ok
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Tue Dec 22 21:45:34 UTC 2026

@@ -195,6 +195,11 @@ took 39.89 and FASTTABLE took 40.79. The tiny response still took
 and GoogleMessage2 tiny clone-and-read slowed against both Rust controls.
 All 40 cases and allocation counts are in the linked tables.
 
+A [scalar-only trial](../evidence/kernel-short-owners/scalar/) reproduced
+the tiny request improvement, from 49.61 to 36.33 ns. Both typical
+GoogleMessage1 parses slowed against each identical control. The tiny
+response still lost to both C builds. This patch stays disabled.
+
 ### Repeated byte edits
 
 Two disabled storage trials used the same 1,024 distinct eight-byte

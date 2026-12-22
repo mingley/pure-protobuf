@@ -17147,8 +17147,12 @@
    "relates": [
     "UK-07aw"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / kernel_review"
+   "status": "done",
+   "implementer": "Codex / kernel_review",
+   "evidence": [
+    "docs/evidence/kernel-short-owners/scalar/ records the disabled f4380e773 change, controls, replay, 2,880 timings, 240 unchanged allocation comparisons and 307 library, 67 upb and 27 generated tests.",
+    "The tiny request beat C upb and FASTTABLE. The tiny response lost to both. Typical GoogleMessage1 parse regressed against both Rust controls. Stopped before full qualification and conformance."
+   ]
   },
   {
    "id": "UK-07ai",
