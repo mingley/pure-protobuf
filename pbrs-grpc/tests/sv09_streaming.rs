@@ -116,6 +116,111 @@ async fn closed_bursts_keep_order_across_the_wire_batch_boundary() {
     }
 }
 
+struct ProducerStatus;
+
+impl Service for ProducerStatus {
+    const NAME: &'static str = "sv09.ProducerStatus";
+
+    async fn call(&self, rpc: Rpc) {
+        let combined = matches!(rpc.method(), "Combined" | "Aborted");
+        let mut status = match rpc.method() {
+            "Bare" => Status::ok(),
+            "Aborted" => Status::aborted("done%"),
+            _ => Status::ok().with_message("done%"),
+        };
+        if rpc.method() != "Bare" {
+            status.metadata_mut().insert("x-final", "producer").unwrap();
+            status.set_retry_pushback(pbrs_grpc::Pushback::Delay(Duration::from_millis(17)));
+        }
+        rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+            let (tx, stream) = Streaming::channel(2);
+            tx.send(HelloReply::new()).await?;
+            tx.fail(status).await;
+            let mut response = Response::new(stream);
+            if combined {
+                response.trailers_mut().insert("x-final", "response")?;
+            }
+            Ok::<_, Status>(response)
+        })
+        .await;
+    }
+}
+
+// Read the HTTP/2 fields directly. The gRPC client collapses successful
+// completion to EOF and cannot tell us whether grpc-message survived.
+async fn producer_status_trailers(method: &str) -> http::HeaderMap {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let (peer, io) = tokio::io::duplex(64 * 1024);
+        let serving = tokio::spawn(Server::new(ProducerStatus).serve_connection(io));
+        let (mut client, connection) = h2::client::handshake(peer).await.unwrap();
+        let driver = tokio::spawn(connection);
+        let request = http::Request::post(format!("http://localhost/sv09.ProducerStatus/{method}"))
+            .header("content-type", "application/grpc")
+            .header("te", "trailers")
+            .body(())
+            .unwrap();
+        let (reply, mut upload) = client.send_request(request, false).unwrap();
+        upload
+            .send_data(bytes::Bytes::from_static(&[0; 5]), true)
+            .unwrap();
+        let mut body = reply.await.unwrap().into_body();
+        let mut data = Vec::new();
+        while let Some(chunk) = body.data().await {
+            data.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(data, [0; 5]);
+        let trailers = body.trailers().await.unwrap().unwrap();
+        drop((body, upload, client));
+        driver.await.unwrap().unwrap();
+        serving.await.unwrap().unwrap();
+        trailers
+    })
+    .await
+    .expect("producer did not terminate")
+}
+
+fn expected_status(code: &'static str, values: &[&'static str]) -> http::HeaderMap {
+    use http::HeaderValue;
+    let mut fields = http::HeaderMap::new();
+    fields.insert("grpc-status", HeaderValue::from_static(code));
+    if !values.is_empty() {
+        fields.insert("grpc-message", HeaderValue::from_static("done%25"));
+        fields.insert("grpc-retry-pushback-ms", HeaderValue::from_static("17"));
+        for value in values {
+            fields.append("x-final", HeaderValue::from_static(value));
+        }
+    }
+    fields
+}
+
+#[tokio::test]
+async fn producer_status_bare_success_and_failure_keep_their_fields() {
+    assert_eq!(
+        producer_status_trailers("Bare").await,
+        expected_status("0", &[])
+    );
+    assert_eq!(
+        producer_status_trailers("Aborted").await,
+        expected_status("10", &["producer"])
+    );
+}
+
+#[tokio::test]
+async fn producer_status_ok_preserves_message_metadata_and_pushback() {
+    assert_eq!(
+        producer_status_trailers("Decorated").await,
+        expected_status("0", &["producer"])
+    );
+}
+
+#[tokio::test]
+async fn producer_status_ok_appends_to_response_trailers() {
+    assert_eq!(
+        producer_status_trailers("Combined").await,
+        expected_status("0", &["response", "producer"])
+    );
+}
+
 #[tokio::test]
 async fn a_ready_response_queue_respects_an_exhausted_task_budget() {
     use pbrs_grpc::telemetry::{CallLabels, LifecycleObserver};
