@@ -2781,7 +2781,7 @@
     "pbrs-grpc/src/stream.rs"
    ],
    "write": [
-    "pbrs-grpc/src/web/frame.rs",
+    "pbrs-grpc/src/web/",
     "docs/evidence/status-trailers-20261222/",
     "docs/gap-audit.md"
    ],
@@ -2842,6 +2842,49 @@
    ],
    "relates": [
     "RX-10bh"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / evidence"
+  },
+  {
+   "id": "RX-10bk",
+   "title": "Report the effective status when rejecting a call before its first reply",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "pbrs-grpc/src/wire/send.rs",
+    "pbrs-grpc/src/server/drain.rs",
+    "pbrs-grpc/src/stream.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/",
+    "pbrs-grpc/src/wire/",
+    "pbrs-grpc/src/web/",
+    "pbrs-grpc/tests/",
+    "docs/evidence/status-trailers-20261222/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Encode a complete terminal response before sending and report the same status to observers when metadata exceeds the map capacity.",
+   "accept": [
+    "Exercise early rejection, handler errors, native trailers-only responses, binary and text Web streams. Retain ordinary response codes and bounded behavior."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10bj"
    ],
    "status": "in_progress",
    "implementer": "Codex / evidence"
