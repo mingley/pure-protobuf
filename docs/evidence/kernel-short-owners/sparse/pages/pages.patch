@@ -1,0 +1,172 @@
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -263,8 +263,8 @@
+     }
+ }
+
+-// The first two short replacements live beside the validated run. Slots
+-// are materialized once for raw access, appends or later replacements.
++// The first two short replacements live beside the validated run. Larger
++// arrays can add distinct short replacements in write-once pages.
+ // A published edit never moves and never points back into its donor.
+ #[derive(Debug)]
+ pub struct ArrayItems(Storage);
+@@ -281,15 +281,56 @@
+ #[derive(Debug)]
+ struct Edits {
+     short: [OnceLock<(u32, InlineBytes)>; 2],
++    pages: OnceLock<Arc<Pages>>,
+     slots: SharedSlots<FieldKind>,
+     published: OnceLock<Published>,
+ }
+
++const PAGE_LEN: usize = 32;
++type Page = [OnceLock<InlineBytes>; PAGE_LEN];
++
++#[derive(Debug)]
++struct Pages {
++    directory: Box<[OnceLock<Box<Page>>]>,
++    frozen: OnceLock<()>,
++}
++
++impl Pages {
++    fn new(len: usize) -> Self {
++        Self {
++            directory: (0..len.div_ceil(PAGE_LEN))
++                .map(|_| OnceLock::new())
++                .collect(),
++            frozen: OnceLock::new(),
++        }
++    }
++
++    // Only the exclusive generated setter can initialize a cell. No
++    // other array can reach this directory until this barrier is set.
++    // Never thaw it, even if every other clone has since been dropped.
++    fn snapshot(self: &Arc<Self>) -> Arc<Self> {
++        self.frozen.get_or_init(|| ());
++        Arc::clone(self)
++    }
++
++    fn get(&self, index: usize) -> Option<&[u8]> {
++        let page = self.directory.get(index / PAGE_LEN)?.get()?;
++        page[index % PAGE_LEN].get().map(InlineBytes::as_slice)
++    }
++
++    fn insert(&self, index: usize, value: InlineBytes) {
++        debug_assert!(self.frozen.get().is_none());
++        let page = self.directory[index / PAGE_LEN]
++            .get_or_init(|| Box::new([const { OnceLock::new() }; PAGE_LEN]));
++        page[index % PAGE_LEN].set(value).expect("fresh page entry");
++    }
++}
++
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ enum Published {
+-    // A raw read can materialize slots while views still point into short.
++    // Raw reads and paged arrays retain indices into the stable edits.
+     Indexed,
+-    // An exclusive generated write gives each edit an ordinary byte header.
++    // The ordinary slot path has no indices pointing into the edits.
+     Headers,
+ }
+
+@@ -297,19 +338,28 @@
+     fn new() -> Self {
+         Self {
+             short: [const { OnceLock::new() }; 2],
++            pages: OnceLock::new(),
+             slots: Vec::new().into(),
+             published: OnceLock::new(),
+         }
+     }
+
+-    fn copy_short(&self) -> Box<Self> {
++    fn copy_edits(&self) -> Box<Self> {
+         Box::new(Self {
+             short: self.short.clone(),
++            pages: self
++                .pages
++                .get()
++                .map(|p| OnceLock::from(p.snapshot()))
++                .unwrap_or_default(),
+             ..Self::new()
+         })
+     }
+
+     fn get(&self, index: usize) -> Option<&[u8]> {
++        if let Some(bytes) = self.pages.get().and_then(|pages| pages.get(index)) {
++            return Some(bytes);
++        }
+         self.short
+             .iter()
+             .filter_map(OnceLock::get)
+@@ -443,13 +493,16 @@
+         let Storage::Parsed { run, edits } = &self.0 else {
+             return Err(value);
+         };
+-        if edits.get().is_some_and(|e| {
+-            // Overwriting a previously edited slot resumes ordinary
+-            // header ownership and replacement, including after fusion.
+-            e.published.get().is_some()
+-                || e.short[1].get().is_some()
+-                || e.short[0].get().is_some_and(|(i, _)| *i as usize == index)
+-        }) || index >= run.len()
++        let len = run.len();
++        if index >= len
++            || edits.get().is_some_and(|e| {
++                e.published.get().is_some()
++                    || (len < PAGE_LEN && e.short[1].get().is_some())
++                    || e.pages
++                        .get()
++                        .is_some_and(|pages| pages.frozen.get().is_some())
++                    || e.get(index).is_some()
++            })
+         {
+             return Err(value);
+         }
+@@ -468,6 +521,13 @@
+         // before changing the caller-visible message or creating edits.
+         drop(value);
+         let state = edits.get_or_init(|| Box::new(Edits::new()));
++        if state.short[1].get().is_some() {
++            state
++                .pages
++                .get_or_init(|| Arc::new(Pages::new(len)))
++                .insert(index, inline);
++            return Ok(());
++        }
+         let next = usize::from(state.short[0].get().is_some());
+         state.short[next]
+             .set((index as u32, inline))
+@@ -505,7 +565,7 @@
+                 run: view.run.clone(),
+                 edits: view
+                     .edits
+-                    .map(|state| OnceLock::from(state.copy_short()))
++                    .map(|state| OnceLock::from(state.copy_edits()))
+                     .unwrap_or_default(),
+             });
+         }
+@@ -536,7 +596,7 @@
+             {
+                 let old = Self::identity(source_slots);
+                 let (state, published) = match pending {
+-                    Some(edits) => (edits.copy_short(), Published::Indexed),
++                    Some(edits) => (edits.copy_edits(), Published::Indexed),
+                     None => (Box::new(Edits::new()), Published::Headers),
+                 };
+                 let new = Self::identity(&state.slots);
+@@ -606,6 +666,13 @@
+                             index: index as u32,
+                         })
+                         .collect();
++                    // Pages can hold many edits. Keep their indices (and
++                    // the first two) instead of allocating a header per
++                    // edit. Publication disables all further short edits.
++                    if state.pages.get().is_some() {
++                        *state.slots.borrow_mut() = items;
++                        return Published::Indexed;
++                    }
+                     // The short records are immutable and have distinct
+                     // validated indices. Keep them alive for existing views.
+                     // Raw access never reads or writes the array's RefCell.
