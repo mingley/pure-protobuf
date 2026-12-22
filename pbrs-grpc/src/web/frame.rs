@@ -686,19 +686,28 @@ fn trailer_frame(status: &Status) -> Result<Bytes, Status> {
 }
 
 fn trailer_frame_from_fields(trailers: HeaderMap) -> Result<Bytes, Status> {
-    let mut block = BytesMut::new();
-    for (name, value) in &trailers {
-        block.extend_from_slice(name.as_str().as_bytes());
-        block.extend_from_slice(b": ");
-        block.extend_from_slice(value.as_bytes());
-        block.extend_from_slice(b"\r\n");
-    }
-    let len = u32::try_from(block.len())
-        .map_err(|_| Status::internal("gRPC-Web trailer block too large"))?;
-    let mut frame = BytesMut::with_capacity(5 + block.len());
+    // Include the five-byte prefix and each line's ": " and "\r\n".
+    // Bound the allocation and the wire length before copying any values.
+    let too_large = || Status::internal("gRPC-Web trailer block too large");
+    let capacity = trailers
+        .iter()
+        .try_fold(5usize, |size, (name, value)| {
+            size.checked_add(name.as_str().len())?
+                .checked_add(value.len())?
+                .checked_add(4)
+        })
+        .filter(|&size| isize::try_from(size).is_ok())
+        .ok_or_else(too_large)?;
+    let len = u32::try_from(capacity - 5).map_err(|_| too_large())?;
+    let mut frame = BytesMut::with_capacity(capacity);
     frame.put_u8(0x80);
     frame.put_u32(len);
-    frame.extend_from_slice(&block);
+    for (name, value) in &trailers {
+        frame.extend_from_slice(name.as_str().as_bytes());
+        frame.extend_from_slice(b": ");
+        frame.extend_from_slice(value.as_bytes());
+        frame.extend_from_slice(b"\r\n");
+    }
     Ok(frame.freeze())
 }
 
@@ -878,12 +887,32 @@ mod tests {
 
     #[test]
     fn encodes_trailer_frame() {
-        let frame = trailer_frame(&Status::ok()).expect("frame");
-        assert_eq!(frame.first(), Some(&0x80));
-        assert!(
-            frame
-                .windows("grpc-status: 0\r\n".len())
-                .any(|window| { window == b"grpc-status: 0\r\n" })
+        let empty = super::trailer_frame_from_fields(HeaderMap::new()).expect("empty");
+        assert_eq!(empty.as_ref(), b"\x80\0\0\0\0");
+        let ok = trailer_frame(&Status::ok()).expect("success");
+        assert_eq!(ok.as_ref(), b"\x80\0\0\0\x10grpc-status: 0\r\n");
+    }
+
+    #[test]
+    fn trailer_frame_keeps_encoded_fields_and_repeated_values() {
+        let details = bytes::Bytes::from_static(&[0, 1, 2]);
+        let mut status = Status::with_details(Code::Aborted, "done%", details);
+        status.set_retry_pushback(crate::Pushback::DoNotRetry);
+        for value in ["first", "second"] {
+            status
+                .metadata_mut()
+                .insert("x-final", value)
+                .expect("field");
+        }
+        let body = b"grpc-status: 10\r\ngrpc-message: done%25\r\n\
+                     grpc-retry-pushback-ms: -1\r\ngrpc-status-details-bin: AAEC\r\n\
+                     x-final: first\r\nx-final: second\r\n";
+        let mut expected = vec![0x80];
+        expected.extend_from_slice(&u32::try_from(body.len()).expect("length").to_be_bytes());
+        expected.extend_from_slice(body);
+        assert_eq!(
+            trailer_frame(&status).expect("frame").as_ref(),
+            expected.as_slice()
         );
     }
 
