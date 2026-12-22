@@ -289,6 +289,12 @@ use the same deadline and process limits in debug and release. Each profile
 has two reader runs and a separate mixed run. The reports retain command
 lines, compiler versions, executable hashes and every recorded drain.
 
+The [December 22 checks](evidence/status-trailers-20261222/#verification)
+reproduced the timeout on d5af1cd1d in cycle three. The identical binary
+then finished 136 cycles at the same 300 ms deadline. The independent
+mixed resource test finished 18 cycles. A passing repeat leaves the
+intermittent delay unresolved.
+
 Run from a clean Linux checkout using Rust 1.100. For the published inputs
 use [7d65afde](https://github.com/mingley/pure-protobuf/commit/7d65afde2f2a774a9d754d0404891ae4949841eb).
 

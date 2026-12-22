@@ -360,6 +360,15 @@ A [private submission driver](../evidence/scheduling-20261219/readers/submission
 eliminated those 32 overtakes in a wire test. Its effect on native call
 latency and throughput remains unmeasured.
 
+### gRPC-Web trailer frames
+
+The [Web encoder](../evidence/status-trailers-20261222/#web-trailer-allocations)
+now returns static bytes for plain success. The 21-byte frame went
+from five allocation requests to zero. With repeated metadata the
+137-byte frame went from 13 to eight. The 8,681-byte frame fell from
+40,347 to 14,995 requested bytes. Counts include reallocations and
+exclude base64 conversion and transport.
+
 ### Client response registration
 
 The [registration fix](../evidence/registration-20261220/) allows a

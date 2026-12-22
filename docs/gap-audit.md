@@ -49,6 +49,7 @@ cross-implementation comparisons, raw data and [replay commands](benchmarks/runn
 | [Cancellation while sizing](evidence/scheduling-20261219/README.md#sizing-and-application-failures) | At 5a7cedff and c0de9bf3 the 96 upload checks and eight single-request cases passed. A selected user error keeps its status and metadata. | Check independently scheduled bidi failures, slow codecs and observers under load. Synchronous callbacks cannot be interrupted. |
 | [Remote resets](../pbrs-grpc/tests/server_stream_reset.rs) | Peer cancellation during blocked output and a reset between writes each reach observers once. A sibling survives overload, both resets and a deadline on the same connection. | Repeat with independent network peers under sustained load. |
 | [Request admission](evidence/upload-20261219/README.md#waking-the-http2-driver) | The client releases both HTTP/2 locks before calling the waker. Swapping only the unchanged server moved a median by 18.3%. | Keep the reentry tests. Recheck contention on dedicated cores before attributing throughput changes. |
+| [Final status and Web trailers](evidence/status-trailers-20261222/) | The server retains successful producer fields, preserves repeated trailers and reports oversized status metadata consistently. The Web encoder builds a plain success frame without allocating. | Measure full binary and text calls including base64 and socket writes. Run sustained resource tests. |
 | [Response registration](evidence/registration-20261220/) | At a2841fe7, a new or migrating reader clones its waker outside the stream mutex and rechecks for a response or reset. Ready and same-task polls still use one lock. | Check the other read, send, drain and driver callbacks. Track [first registration costs](evidence/registration-20261220/cases.md) in longer runs. |
 | [HTTP/2 control frames](evidence/control-frames-20261220/) | Both endpoints now preserve frame size and flow control errors. The server sent GOAWAY for a maximum frame size of 16,383 and acknowledged 16,384. | The pinned upstream probes still report framing 5/6 and TLS 0/3. Keep independent frame checks separate from official qualification. |
 | [Queued cancellations](../pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs) | Removing queued DATA lets the reset follow the opening headers even at zero credit. [Writer counters](evidence/kernel-rpc-20261219/send-counts.txt) show fewer capacity checks. | Exercise queue pressure with simultaneous streams. Observe contention separately from method counts. |
@@ -86,8 +87,9 @@ Only close a comparison when the public path passes its controls.
 - Both clients passed the [grpc-go retry comparison](../tests/interop/README.md#retry-replay-and-throttling)
   in seven calls and nine attempts each. Extend the plaintext upload test
   to concurrent outages, TLS and cancellation during backoff.
-- Reproduce the [paused-reader timeouts](resource-budgets.md#http2-resource-checks)
-  on a dedicated host. Measure scheduler delays and HTTP/2 window updates
+- The [paused-reader timeout](resource-budgets.md#http2-resource-checks)
+  recurred in cycle three at d5af1cd1d. The same binary then completed
+  136 cycles. Repeat on a dedicated host. Measure scheduler delays and HTTP/2 window updates
   with the same 300 ms deadline.
 - Complete [sustained resource testing](resource-campaign.md) before extending
   [deployment claims](release-readiness.md). Compare both endpoints on

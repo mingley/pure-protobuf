@@ -1,0 +1,103 @@
+01e50ef711b8ae81caa6d96bd3de3950ccb967e2
+running 3 tests
+test producer_status_bare_success_and_failure_keep_their_fields ... ok
+test producer_status_ok_appends_to_response_trailers ... FAILED
+test producer_status_ok_preserves_message_metadata_and_pushback ... FAILED
+
+failures:
+
+---- producer_status_ok_appends_to_response_trailers stdout ----
+
+thread 'producer_status_ok_appends_to_response_trailers' panicked at pbrs-grpc/tests/sv09_streaming.rs:218:5:
+assertion `left == right` failed
+  left: {"grpc-status": "0", "grpc-message": "done%25", "grpc-retry-pushback-ms": "17", "x-final": "response"}
+ right: {"grpc-status": "0", "grpc-message": "done%25", "grpc-retry-pushback-ms": "17", "x-final": "response", "x-final": "producer"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- producer_status_ok_preserves_message_metadata_and_pushback stdout ----
+
+thread 'producer_status_ok_preserves_message_metadata_and_pushback' panicked at pbrs-grpc/tests/sv09_streaming.rs:210:5:
+assertion `left == right` failed
+  left: {"grpc-status": "0"}
+ right: {"grpc-status": "0", "grpc-message": "done%25", "grpc-retry-pushback-ms": "17", "x-final": "producer"}
+
+failures:
+    producer_status_ok_appends_to_response_trailers
+    producer_status_ok_preserves_message_metadata_and_pushback
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pbrs-grpc --test sv09_streaming`
+
+929cb886cc954ebe8c00ca7d0ab2b272974f3582
+running 5 tests
+test producer_status_bare_success_and_failure_keep_their_fields ... ok
+test producer_status_honors_marker_only_response_when_logging ... FAILED
+test producer_status_ok_appends_to_response_trailers ... ok
+test producer_status_ok_preserves_message_metadata_and_pushback ... ok
+test producer_status_reports_overflow_with_and_without_protocol_fields ... FAILED
+
+failures:
+
+---- producer_status_honors_marker_only_response_when_logging stdout ----
+
+thread 'producer_status_honors_marker_only_response_when_logging' panicked at pbrs-grpc/tests/sv09_streaming.rs:222:13:
+assertion `left == right` failed
+  left: [("x-final", [112, 114, 111, 100, 117, 99, 101, 114])]
+ right: [("x-final", [91, 82, 69, 68, 65, 67, 84, 69, 68, 93])]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- producer_status_reports_overflow_with_and_without_protocol_fields stdout ----
+
+thread 'producer_status_reports_overflow_with_and_without_protocol_fields' panicked at pbrs-grpc/tests/sv09_streaming.rs:201:43:
+called `Result::unwrap()` on an `Err` value: Error { kind: Reset(StreamId(1), CANCEL, Remote) }
+
+failures:
+    producer_status_honors_marker_only_response_when_logging
+    producer_status_reports_overflow_with_and_without_protocol_fields
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.90s
+
+error: test failed, to rerun pass `-p pbrs-grpc --test sv09_streaming`
+
+acc6044ccffad387590f74854151a5c022bb880f
+running 1 test
+test grpc_web_oversized_handler_error_before_first_message ... FAILED
+
+failures:
+
+---- grpc_web_oversized_handler_error_before_first_message stdout ----
+
+thread 'grpc_web_oversized_handler_error_before_first_message' panicked at pbrs-grpc/tests/grpc_web.rs:116:35:
+data: Error { kind: Reset(StreamId(1), CANCEL, Remote) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+failures:
+    grpc_web_oversized_handler_error_before_first_message
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p pbrs-grpc --test grpc_web`
+
+running 1 test
+test producer_status_reports_overflow_with_and_without_protocol_fields ... FAILED
+
+failures:
+
+---- producer_status_reports_overflow_with_and_without_protocol_fields stdout ----
+
+thread 'producer_status_reports_overflow_with_and_without_protocol_fields' panicked at pbrs-grpc/tests/sv09_streaming.rs:233:9:
+assertion `left == right` failed
+  left: "10"
+ right: "8"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+failures:
+    producer_status_reports_overflow_with_and_without_protocol_fields
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.22s
+
+error: test failed, to rerun pass `-p pbrs-grpc --test sv09_streaming`
+error: 2 targets failed:
+    `-p pbrs-grpc --test grpc_web`
+    `-p pbrs-grpc --test sv09_streaming`

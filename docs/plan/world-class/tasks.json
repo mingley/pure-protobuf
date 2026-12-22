@@ -2763,8 +2763,12 @@
    "relates": [
     "RX-10be"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / evidence"
+   "status": "done",
+   "implementer": "Codex / evidence",
+   "evidence": [
+    "The raw response tests failed on 01e50ef71 and now pass at d5af1cd1d. Successful producer fields survive, response values come first and binary logs retain both sets of sensitive markers.",
+    "docs/evidence/status-trailers-20261222/ covers 2,499 native and 1,236 all-feature tests, 194 peer passes and 32 unsupported cases. The 300 ms reader deadline failed once. The same binary completed 136 cycles on repeat."
+   ]
   },
   {
    "id": "RX-10bi",
@@ -2803,8 +2807,12 @@
    "relates": [
     "RX-10bh"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / server_readers"
+   "status": "done",
+   "implementer": "Codex / server_readers",
+   "evidence": [
+    "Compared 0d670ef50 with e12985b2c in docs/evidence/status-trailers-20261222/allocations.csv. All 15 outputs agreed with independent formatting in 64 repetitions per input. Plain success takes zero allocation requests and the large status dropped from 24 to 13.",
+    "Binary and text gRPC-Web tests pass at d5af1cd1d. End-to-end Web throughput remains open."
+   ]
   },
   {
    "id": "RX-10bj",
@@ -2843,8 +2851,11 @@
    "relates": [
     "RX-10bh"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / evidence"
+   "status": "done",
+   "implementer": "Codex / evidence",
+   "evidence": [
+    "At d5af1cd1d native trailers-only replies write protocol fields and metadata directly into the response with checked insertions. Ordering, compression negotiation and three overflow cases pass. See docs/evidence/status-trailers-20261222/focused.txt."
+   ]
   },
   {
    "id": "RX-10bk",
@@ -2886,8 +2897,11 @@
    "relates": [
     "RX-10bj"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / evidence"
+   "status": "done",
+   "implementer": "Codex / evidence",
+   "evidence": [
+    "The acc6044cc tests saw different logged and sent codes and a Web reset. At d5af1cd1d both native rejection paths and both Web modes send the fallback without partial metadata. The CORS tests also cover one, two and three remaining header slots. See docs/evidence/status-trailers-20261222/regressions.txt."
+   ]
   },
   {
    "id": "RX-10bl",
@@ -2930,6 +2944,47 @@
    ],
    "status": "in_progress",
    "implementer": "Codex"
+  },
+  {
+   "id": "RX-10bm",
+   "title": "Capture progress when the paused stream exceeds its deadline",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "scripts/current-h2-soak.py",
+    "pbrs-grpc/tests/resource_qualification.rs",
+    "docs/resource-budgets.md"
+   ],
+   "write": [
+    "pbrs-grpc/tests/resource_qualification.rs",
+    "docs/resource-budgets.md",
+    "docs/evidence/status-trailers-20261222/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate the intentional 60 ms reader pause from actual reply progress and time between messages at a failure.",
+   "accept": [
+    "Keep 128 replies, the 1 KiB receive window, the 300 ms deadline and the process bounds. Preserve each failed and successful report. Run the earlier server as a control."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10bh"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / server_readers"
   },
   {
    "id": "RX-10ak",
