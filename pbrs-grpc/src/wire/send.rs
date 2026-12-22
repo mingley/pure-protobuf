@@ -224,6 +224,16 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
         return Ok(bare_ok_trailer_map());
     }
     let mut map = HeaderMap::with_capacity(6);
+    write_grpc_trailers(status, &mut map)?;
+    Ok(map)
+}
+
+// A trailers-only response may already contain application headers.
+fn write_grpc_trailers(status: &Status, map: &mut HeaderMap) -> Result<(), Status> {
+    let mut insert = |name, value| {
+        map.try_insert(name, value)
+            .map_err(|_| Status::resource_exhausted("too many metadata fields"))
+    };
     // The gRPC wire codes are fixed decimal strings. Constructing a static
     // value avoids allocating and copying a formatted integer on this path.
     let code = match status.code() {
@@ -245,11 +255,11 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
         Code::DataLoss => const { HeaderValue::from_static("15") },
         Code::Unauthenticated => const { HeaderValue::from_static("16") },
     };
-    map.insert(GRPC_STATUS, code);
+    insert(GRPC_STATUS, code)?;
     if !status.message().is_empty() {
         let encoded = percent_encode(status.message());
         let val = HeaderValue::from_str(&encoded).map_err(|e| Status::internal(e.to_string()))?;
-        map.insert(GRPC_MESSAGE, val);
+        insert(GRPC_MESSAGE, val)?;
     }
     match status.retry_pushback() {
         Some(Pushback::Delay(delay)) => {
@@ -263,11 +273,11 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
                 HeaderValue::from_str(&millis.to_string())
                     .map_err(|e| Status::internal(e.to_string()))?
             };
-            map.insert(GRPC_RETRY_PUSHBACK_MS, val);
+            insert(GRPC_RETRY_PUSHBACK_MS, val)?;
         }
         Some(Pushback::DoNotRetry) => {
             let val = HeaderValue::from_static("-1");
-            map.insert(GRPC_RETRY_PUSHBACK_MS, val);
+            insert(GRPC_RETRY_PUSHBACK_MS, val)?;
         }
         None => {}
     }
@@ -277,10 +287,35 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
     {
         let encoded = STANDARD_NO_PAD.encode(details);
         let val = HeaderValue::try_from(encoded).map_err(|e| Status::internal(e.to_string()))?;
-        map.insert(GRPC_STATUS_DETAILS_BIN, val);
+        insert(GRPC_STATUS_DETAILS_BIN, val)?;
     }
-    status.metadata().write_to(&mut map)?;
-    Ok(map)
+    status.metadata().write_to(map)
+}
+
+fn trailers_only_response(
+    status: &Status,
+    extra_headers: &Metadata,
+    accept_gzip: Option<bool>,
+) -> Result<Response<()>, Status> {
+    let mut response = Response::new(());
+    let headers = response.headers_mut();
+    headers.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
+    if let Some(gzip) = accept_gzip {
+        headers.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(gzip));
+    }
+    extra_headers.write_to(headers)?;
+    write_grpc_trailers(status, headers)?;
+    Ok(response)
+}
+
+fn trailers_only_with_fallback(
+    status: &Status,
+    extra_headers: &Metadata,
+    accept_gzip: Option<bool>,
+) -> Result<Response<()>, Status> {
+    // Discard the partial response and send only the encoding error.
+    trailers_only_response(status, extra_headers, accept_gzip)
+        .or_else(|error| trailers_only_response(&error, &Metadata::new(), accept_gzip))
 }
 
 /// Answer with headers only, folding `grpc-status` into them.
@@ -292,21 +327,9 @@ pub(crate) fn send_trailers_only(
     status: Status,
     extra_headers: &Metadata,
 ) {
-    let mut res = match Response::builder()
-        .status(StatusCode::OK)
-        .header(http::header::CONTENT_TYPE, APPLICATION_GRPC)
-        .body(())
-    {
-        Ok(r) => r,
-        Err(_) => return,
-    };
-    extra_headers.write_to(res.headers_mut()).ok();
-    if let Ok(trailers) = grpc_trailers(&status) {
-        for (k, v) in &trailers {
-            res.headers_mut().append(k, v.clone());
-        }
+    if let Ok(response) = trailers_only_with_fallback(&status, extra_headers, None) {
+        respond.send_response(response, true).ok();
     }
-    respond.send_response(res, true).ok();
 }
 
 /// Queue a trailers-only response while preserving serialization and send errors.
@@ -315,14 +338,7 @@ pub(crate) fn try_send_trailers_only(
     status: &Status,
     extra_headers: &Metadata,
 ) -> Result<(), Status> {
-    let mut response = Response::new(());
-    response
-        .headers_mut()
-        .insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
-    extra_headers.write_to(response.headers_mut())?;
-    for (key, value) in &grpc_trailers(status)? {
-        response.headers_mut().append(key, value.clone());
-    }
+    let response = trailers_only_response(status, extra_headers, None)?;
     respond
         .send_response(response, true)
         .map(|_| ())
@@ -336,21 +352,71 @@ pub(crate) fn try_send_trailers_only(
 /// unsupported `grpc-encoding`, so the client knows what to retry with. Sending
 /// it on every rejection costs one header and keeps the logic in one place.
 pub(crate) fn reject(respond: &mut backend::SendResponse, status: Status, accept_gzip: bool) {
-    let mut res = match Response::builder()
-        .status(StatusCode::OK)
-        .header(http::header::CONTENT_TYPE, APPLICATION_GRPC)
-        .header(GRPC_ACCEPT_ENCODING, accept_encoding_value(accept_gzip))
-        .body(())
+    if let Ok(response) = trailers_only_with_fallback(&status, &Metadata::new(), Some(accept_gzip))
     {
-        Ok(r) => r,
-        Err(_) => return,
-    };
-    if let Ok(trailers) = grpc_trailers(&status) {
-        for (k, v) in &trailers {
-            res.headers_mut().append(k, v.clone());
-        }
+        respond.send_response(response, true).ok();
     }
-    respond.send_response(res, true).ok();
+}
+
+#[test]
+fn trailers_only_preserves_field_order_and_encoding() -> Result<(), Status> {
+    let mut extra = Metadata::new();
+    extra.insert("x-order", "first")?;
+    let mut status = Status::aborted("done%").with_retry_pushback(Pushback::DoNotRetry);
+    status.metadata_mut().insert("x-order", "second")?;
+    for gzip in [None, Some(false), Some(true)] {
+        let response = trailers_only_response(&status, &extra, gzip)?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut expected = HeaderMap::new();
+        expected.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
+        if let Some(gzip) = gzip {
+            expected.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(gzip));
+        }
+        expected.insert(GRPC_STATUS, HeaderValue::from_static("10"));
+        expected.insert(GRPC_MESSAGE, HeaderValue::from_static("done%25"));
+        expected.insert(GRPC_RETRY_PUSHBACK_MS, HeaderValue::from_static("-1"));
+        expected.append("x-order", HeaderValue::from_static("first"));
+        expected.append("x-order", HeaderValue::from_static("second"));
+        assert_eq!(response.headers(), &expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn trailers_only_overflow_never_returns_partial_metadata() -> Result<(), Status> {
+    // HeaderMap holds 24,576 distinct names. Cover overflow in the combined
+    // metadata, at grpc-status insertion and at the last rejection field.
+    for (initial, terminal, gzip) in [
+        (12_288, 12_288, None),
+        (24_575, 0, None),
+        (0, 24_574, Some(true)),
+    ] {
+        let mut extra = Metadata::new();
+        for i in 0..initial {
+            extra.insert(format!("x-initial-{i}"), "v")?;
+        }
+        let mut status = Status::new(Code::Aborted, "");
+        for i in 0..terminal {
+            status
+                .metadata_mut()
+                .insert(format!("x-terminal-{i}"), "v")?;
+        }
+        assert!(matches!(trailers_only_response(&status, &extra, gzip),
+            Err(error) if error.code() == Code::ResourceExhausted));
+        let response = trailers_only_with_fallback(&status, &extra, gzip)?;
+        let mut expected = HeaderMap::new();
+        expected.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
+        if let Some(gzip) = gzip {
+            expected.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(gzip));
+        }
+        expected.insert(GRPC_STATUS, HeaderValue::from_static("8"));
+        expected.insert(
+            GRPC_MESSAGE,
+            HeaderValue::from_static("too many metadata fields"),
+        );
+        assert_eq!(response.headers(), &expected);
+    }
+    Ok(())
 }
 
 /// Answer [`RequestReject`]: gRPC trailers-only, or a bare HTTP status.
