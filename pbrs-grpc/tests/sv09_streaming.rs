@@ -11,6 +11,7 @@
 mod common;
 
 use common::{ServerGuard, req};
+use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, Payload, VecSink};
 use pbrs_grpc::hello::{HelloReply, HelloRequest};
 use pbrs_grpc::{Channel, Code, Request, Response, Rpc, Server, Service, Status, Streaming};
 use std::sync::Arc;
@@ -126,12 +127,17 @@ impl Service for ProducerStatus {
         let extra = match rpc.method() {
             "Overflow" => 12_288,
             "ProtocolOverflow" => 12_287,
+            "ErrorOverflow" => 24_575,
             _ => 0,
         };
-        let combined = extra > 0 || matches!(rpc.method(), "Combined" | "Aborted");
+        let combined = matches!(
+            rpc.method(),
+            "Overflow" | "ProtocolOverflow" | "Combined" | "Aborted"
+        );
+        let sensitive = rpc.method() == "Sensitive";
         let mut status = match rpc.method() {
             "Bare" => Status::ok(),
-            "Aborted" => Status::aborted("done%"),
+            "Aborted" | "ErrorOverflow" => Status::aborted("done%"),
             _ => Status::ok().with_message("done%"),
         };
         if rpc.method() != "Bare" {
@@ -149,6 +155,9 @@ impl Service for ProducerStatus {
             tx.send(HelloReply::new()).await?;
             tx.fail(status).await;
             let mut response = Response::new(stream);
+            if sensitive {
+                response.trailers_mut().mark_sensitive("x-final");
+            }
             if combined {
                 response.trailers_mut().insert("x-final", "response")?;
                 for i in 0..extra {
@@ -168,7 +177,13 @@ impl Service for ProducerStatus {
 async fn producer_status_trailers(method: &str) -> http::HeaderMap {
     tokio::time::timeout(Duration::from_secs(3), async {
         let (peer, io) = tokio::io::duplex(64 * 1024);
-        let serving = tokio::spawn(Server::new(ProducerStatus).serve_connection(io));
+        let sink = Arc::new(VecSink::new());
+        let log = BinaryLogger::new(BinaryLogFilter::parse("*").unwrap(), sink.clone());
+        let serving = tokio::spawn(
+            Server::new(ProducerStatus)
+                .binary_logger(log)
+                .serve_connection(io),
+        );
         let (mut client, connection) = h2::client::handshake(peer).await.unwrap();
         let driver = tokio::spawn(connection);
         let request = http::Request::post(format!("http://localhost/sv09.ProducerStatus/{method}"))
@@ -190,6 +205,25 @@ async fn producer_status_trailers(method: &str) -> http::HeaderMap {
         drop((body, upload, client));
         driver.await.unwrap().unwrap();
         serving.await.unwrap().unwrap();
+        let records = sink.records();
+        let mut logged = records
+            .iter()
+            .filter_map(|r| match r.entry.payload.as_ref() {
+                Some(Payload::Trailer(t)) => Some(t),
+                _ => None,
+            });
+        let terminal = logged.next().expect("server trailer log");
+        assert!(logged.next().is_none());
+        assert_eq!(
+            terminal.status_code.to_string(),
+            trailers.get("grpc-status").unwrap().to_str().unwrap()
+        );
+        if method == "Sensitive" {
+            assert_eq!(
+                terminal.metadata,
+                [("x-final".to_owned(), b"[REDACTED]".to_vec())]
+            );
+        }
         trailers
     })
     .await
@@ -231,6 +265,14 @@ async fn producer_status_ok_preserves_message_metadata_and_pushback() {
 }
 
 #[tokio::test]
+async fn producer_status_honors_marker_only_response_when_logging() {
+    assert_eq!(
+        producer_status_trailers("Sensitive").await,
+        expected_status("0", &["producer"])
+    );
+}
+
+#[tokio::test]
 async fn producer_status_ok_appends_to_response_trailers() {
     assert_eq!(
         producer_status_trailers("Combined").await,
@@ -245,7 +287,7 @@ async fn producer_status_reports_overflow_with_and_without_protocol_fields() {
         "grpc-message",
         http::HeaderValue::from_static("too many metadata fields"),
     );
-    for method in ["Overflow", "ProtocolOverflow"] {
+    for method in ["Overflow", "ProtocolOverflow", "ErrorOverflow"] {
         assert_eq!(producer_status_trailers(method).await, expected, "{method}");
     }
 }
