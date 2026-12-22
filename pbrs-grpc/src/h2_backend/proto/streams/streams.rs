@@ -2537,14 +2537,32 @@ impl OpaqueStreamRef {
     }
     /// Called by a client to check for a received response.
     pub fn poll_response(&mut self, cx: &Context) -> Poll<Result<Response<()>, proto::Error>> {
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
-        let mut stream = me.store.resolve(self.key);
-
-        me.actions
-            .recv
-            .poll_response(cx, &mut stream, &mut me.counts)
+        // Clone and drop can both reenter the engine. An unused replacement
+        // must outlive the guard if a response or reset wins the race.
+        let mut replacement = None;
+        loop {
+            let mut guard = self.inner.lock().unwrap();
+            let me = &mut *guard;
+            let mut stream = me.store.resolve(self.key);
+            if let Poll::Ready(result) = me.actions.recv.poll_response(&mut stream) {
+                return Poll::Ready(result);
+            }
+            let task = &mut stream.recv_task;
+            if task.as_ref().is_some_and(|old| old.will_wake(cx.waker())) {
+                return Poll::Pending;
+            }
+            // Detach the previous reader on the first pass. Its drop or the
+            // new clone can deliver HEADERS or a reset. Resolve the stream and
+            // recheck before installing the replacement on the second pass.
+            let installed = replacement.is_some();
+            let previous = std::mem::replace(task, replacement);
+            drop(guard);
+            drop(previous);
+            if installed {
+                return Poll::Pending;
+            }
+            replacement = Some(cx.waker().clone());
+        }
     }
 
     /// Called by a client to check for informational responses (1xx status codes)

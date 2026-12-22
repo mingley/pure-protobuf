@@ -486,16 +486,15 @@ impl Recv {
         }
     }
 
-    /// Called by the client to get the response.
+    /// Check for a response. The caller registers a pending reader under
+    /// the same stream lock.
     ///
     /// The response future matches this head immediately. Out of line, the
     /// response landed in this return slot and was copied out again.
     #[inline(always)]
     pub fn poll_response(
         &mut self,
-        cx: &Context,
         stream: &mut store::Ptr,
-        counts: &mut Counts,
     ) -> Poll<Result<Response<()>, proto::Error>> {
         use super::peer::PollMessage::*;
 
@@ -528,7 +527,6 @@ impl Recv {
                         )));
                     }
 
-                    counts.wakes.register(&mut stream.recv_task, cx);
                     return Poll::Pending;
                 }
             }

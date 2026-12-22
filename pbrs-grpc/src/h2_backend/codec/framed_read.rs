@@ -304,22 +304,12 @@ fn decode_frame_other(
     }
 
     let frame = match head.kind() {
-        Kind::Settings => {
-            let res = frame::Settings::load(head, &bytes[frame::HEADER_LEN..]);
-            res.map_err(|e| {
-                proto_err!(conn: "failed to load SETTINGS frame; err={:?}", e);
-                Error::library_go_away(Reason::PROTOCOL_ERROR)
-            })?
-            .into()
-        }
-        Kind::Ping => {
-            let res = frame::Ping::load(head, &bytes[frame::HEADER_LEN..]);
-            res.map_err(|e| {
-                proto_err!(conn: "failed to load PING frame; err={:?}", e);
-                Error::library_go_away(Reason::PROTOCOL_ERROR)
-            })?
-            .into()
-        }
+        Kind::Settings => frame::Settings::load(head, &bytes[frame::HEADER_LEN..])
+            .map_err(Error::library_go_away)?
+            .into(),
+        Kind::Ping => frame::Ping::load(head, &bytes[frame::HEADER_LEN..])
+            .map_err(Error::library_go_away)?
+            .into(),
         Kind::WindowUpdate => {
             let res = frame::WindowUpdate::load(head, &bytes[frame::HEADER_LEN..]);
             res.map_err(|e| {
