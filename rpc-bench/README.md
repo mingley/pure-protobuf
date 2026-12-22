@@ -637,6 +637,13 @@ native or Tonic. The default is 8 slots, and the accepted range is 1 through
 This setting changes the server producer channel. Client concurrency and
 HTTP/2 flow-control windows have their own settings.
 
+Use `load-server --transport native --data-frame-budget 8388608` to
+match the framing allowance that Tonic's pinned h2 0.4.19 selects for
+a 16 MiB connection window. The native default is 25,600 units. The
+optional `data_frame_budget` field on the `READY` line confirms an
+explicit setting. This controls accounting for small DATA frames.
+Flow-control windows and the send buffer have separate limits.
+
 To measure a paced producer, add `--reply-gap-ms=20` to each
 `load-server --codec=prost` command and keep the client command unchanged.
 Both servers enqueue the first reply immediately.

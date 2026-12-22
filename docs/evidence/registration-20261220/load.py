@@ -45,23 +45,28 @@ def child_cpu():
     return u.ru_utime + u.ru_stime
 
 
-def run(before, after, arm, case, masks, duration=DURATION, *, servers=False):
+def run(before, after, arm, case, masks, duration=DURATION, *,
+        servers=False, frame_budget=None, fixed_client="tonic", warmup=WARMUP):
     name, shape, messages, req, resp, cap, rate, gap = case
     env = dict(os.environ, TOKIO_WORKER_THREADS="2")
     sizes = ["--payload-pattern", "noise", "--req-bytes", str(req), "--resp-bytes", str(resp)]
     binary = after if arm == "after" else before
     wire = "pbrs" if name == "generated" and arm != "tonic" else "prost"
     transport = "tonic" if arm == "tonic" else "native"
-    fixed = (before, "tonic", "prost")
+    assert fixed_client == "tonic" or (servers and fixed_client == "native")
+    fixed = (before, fixed_client, "prost")
     subject = (binary, transport, wire)
     srv, cli = (subject, fixed) if servers else (fixed, subject)
     server_cmd = ["taskset", "-c", masks[0], srv[0], "load-server", "--transport", srv[1],
                   "--codec", srv[2], "--port", "0", *sizes]
     client_cmd = ["taskset", "-c", masks[1], cli[0], "load", "--transport", cli[1],
-                  "--codec", cli[2], "--connections", "1", "--warmup-rpcs", str(WARMUP),
+                  "--codec", cli[2], "--connections", "1", "--warmup-rpcs", str(warmup),
                   "--shape", shape, "--stream-msgs", str(messages), "--max-in-flight", str(cap),
                   "--duration-secs", str(duration), "--distribution", "constant" if rate else "closed",
                   *sizes]
+    if frame_budget is not None:
+        assert servers and srv[1] == "native"
+        server_cmd += ["--data-frame-budget", str(frame_budget)]
     if name == "tls":
         data = Path("pbrs-grpc/tests/tls_data")
         server_cmd += ["--tls-cert", data / "server.crt", "--tls-key", data / "server.key"]
@@ -78,6 +83,8 @@ def run(before, after, arm, case, masks, duration=DURATION, *, servers=False):
         try:
             ready = server.stdout.readline().strip()
             assert f"transport={srv[1]} codec={srv[2]}" in ready and "payload_pattern=noise" in ready, ready
+            if frame_budget is not None:
+                assert f"data_frame_budget={frame_budget}" in ready.split(), ready
             if gap:
                 assert f"reply_gap_ms={gap}" in ready
             path = Path(folder) / "result.json"

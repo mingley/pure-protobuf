@@ -3011,7 +3011,8 @@
     "docs/benchmarks/",
     "docs/evidence/server-readers-20261222/",
     "docs/gap-audit.md",
-    "docs/resource-budgets.md"
+    "docs/resource-budgets.md",
+    "docs/evidence/registration-20261220/load.py"
    ],
    "deliverable": "Expose an optional benchmark-only native server DATA frame budget. Check how much of the difference in failed calls can be explained by the automatic budget in pinned h2.",
    "accept": [
