@@ -2736,11 +2736,14 @@
    ],
    "write": [
     "pbrs-grpc/src/server/",
+    "pbrs-grpc/src/metadata.rs",
+    "pbrs-grpc/src/web/frame.rs",
     "pbrs-grpc/src/wire.rs",
     "pbrs-grpc/src/wire/",
     "pbrs-grpc/tests/",
-    "docs/evidence/server-readers-20261222/",
-    "docs/gap-audit.md"
+    "docs/evidence/status-trailers-20261222/",
+    "docs/gap-audit.md",
+    "pbrs-grpc/src/status.rs"
    ],
    "deliverable": "Check if the native success shortcut can omit fields supplied by a producer. Keep the ordinary status-only path efficient.",
    "accept": [
@@ -2759,6 +2762,86 @@
    ],
    "relates": [
     "RX-10be"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / evidence"
+  },
+  {
+   "id": "RX-10bi",
+   "title": "Build gRPC-Web trailer frames without copying the completed block",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "pbrs-grpc/src/wire/send.rs",
+    "pbrs-grpc/src/server/drain.rs",
+    "pbrs-grpc/src/stream.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/web/frame.rs",
+    "docs/evidence/status-trailers-20261222/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Write final gRPC-Web trailers directly into the output frame.",
+   "accept": [
+    "Check exact bytes for repeated values and both Web encodings. Measure allocation or copy costs against the prior encoder."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10bh"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / server_readers"
+  },
+  {
+   "id": "RX-10bj",
+   "title": "Keep native trailers-only responses within the header map limit",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "pbrs-grpc/src/wire/send.rs",
+    "pbrs-grpc/src/server/drain.rs",
+    "pbrs-grpc/src/stream.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/wire/send.rs",
+    "docs/evidence/status-trailers-20261222/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Encode status directly into the final headers with checked capacity and a bounded fallback.",
+   "accept": [
+    "Preserve content type, compression negotiation, ordering and error propagation. Test the union of independently valid large maps."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10bh"
    ],
    "status": "in_progress",
    "implementer": "Codex / evidence"
