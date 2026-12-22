@@ -127,7 +127,7 @@ impl Service for ProducerStatus {
         let extra = match rpc.method() {
             "Overflow" => 12_288,
             "ProtocolOverflow" => 12_287,
-            "ErrorOverflow" => 24_575,
+            "ErrorOverflow" | "HandlerOverflow" | "RejectOverflow" => 24_575,
             _ => 0,
         };
         let combined = matches!(
@@ -137,7 +137,9 @@ impl Service for ProducerStatus {
         let sensitive = rpc.method() == "Sensitive";
         let mut status = match rpc.method() {
             "Bare" => Status::ok(),
-            "Aborted" | "ErrorOverflow" => Status::aborted("done%"),
+            "Aborted" | "ErrorOverflow" | "HandlerOverflow" | "RejectOverflow" => {
+                Status::aborted("done%")
+            }
             _ => Status::ok().with_message("done%"),
         };
         if rpc.method() != "Bare" {
@@ -150,7 +152,14 @@ impl Service for ProducerStatus {
             }
             status.set_retry_pushback(pbrs_grpc::Pushback::Delay(Duration::from_millis(17)));
         }
+        if rpc.method() == "RejectOverflow" {
+            return rpc.reject(status);
+        }
+        let early = rpc.method() == "HandlerOverflow";
         rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+            if early {
+                return Err(status);
+            }
             let (tx, stream) = Streaming::channel(2);
             tx.send(HelloReply::new()).await?;
             tx.fail(status).await;
@@ -195,13 +204,20 @@ async fn producer_status_trailers(method: &str) -> http::HeaderMap {
         upload
             .send_data(bytes::Bytes::from_static(&[0; 5]), true)
             .unwrap();
-        let mut body = reply.await.unwrap().into_body();
-        let mut data = Vec::new();
-        while let Some(chunk) = body.data().await {
-            data.extend_from_slice(&chunk.unwrap());
-        }
-        assert_eq!(data, [0; 5]);
-        let trailers = body.trailers().await.unwrap().unwrap();
+        let (head, mut body) = reply.await.unwrap().into_parts();
+        let trailers = if matches!(method, "HandlerOverflow" | "RejectOverflow") {
+            assert!(body.is_end_stream());
+            let mut fields = head.headers;
+            assert_eq!(fields.remove("content-type").unwrap(), "application/grpc");
+            fields
+        } else {
+            let mut data = Vec::new();
+            while let Some(chunk) = body.data().await {
+                data.extend_from_slice(&chunk.unwrap());
+            }
+            assert_eq!(data, [0; 5]);
+            body.trailers().await.unwrap().unwrap()
+        };
         drop((body, upload, client));
         driver.await.unwrap().unwrap();
         serving.await.unwrap().unwrap();
@@ -287,7 +303,13 @@ async fn producer_status_reports_overflow_with_and_without_protocol_fields() {
         "grpc-message",
         http::HeaderValue::from_static("too many metadata fields"),
     );
-    for method in ["Overflow", "ProtocolOverflow", "ErrorOverflow"] {
+    for method in [
+        "Overflow",
+        "ProtocolOverflow",
+        "ErrorOverflow",
+        "HandlerOverflow",
+        "RejectOverflow",
+    ] {
         assert_eq!(producer_status_trailers(method).await, expected, "{method}");
     }
 }
