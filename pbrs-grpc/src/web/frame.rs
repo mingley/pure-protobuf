@@ -170,9 +170,10 @@ impl WebContext {
 
     /// Supply CORS defaults after application metadata is added. Explicit
     /// application headers remain authoritative.
-    pub(crate) fn apply_cors(self, headers: &mut HeaderMap) {
+    pub(crate) fn apply_cors(self, headers: &mut HeaderMap) -> Result<(), Status> {
+        use crate::metadata::too_many_headers;
         if !self.enabled {
-            return;
+            return Ok(());
         }
         let varies = headers.get_all(VARY).iter().any(|value| {
             value.to_str().is_ok_and(|value| {
@@ -183,7 +184,9 @@ impl WebContext {
             })
         });
         if !varies {
-            headers.append(VARY, HeaderValue::from_static("origin"));
+            headers
+                .try_append(VARY, HeaderValue::from_static("origin"))
+                .map_err(too_many_headers)?;
         }
         let origin = if headers.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN) {
             None
@@ -197,13 +200,18 @@ impl WebContext {
             })
         };
         if let Some(origin) = origin {
-            headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            headers
+                .try_insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin)
+                .map_err(too_many_headers)?;
             if !headers.contains_key(ACCESS_CONTROL_EXPOSE_HEADERS) {
                 // Native CORS does not opt in to credentials. For ordinary
                 // browser requests this exposes custom response metadata too.
-                headers.insert(ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("*"));
+                headers
+                    .try_insert(ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("*"))
+                    .map_err(too_many_headers)?;
             }
         }
+        Ok(())
     }
 }
 
@@ -293,8 +301,9 @@ pub(crate) fn send_http_rejection(
             .headers_mut()
             .insert(http::header::ALLOW, HeaderValue::from_static("POST"));
     }
-    web.apply_cors(response.headers_mut());
-    respond.send_response(response, true).ok();
+    if web.apply_cors(response.headers_mut()).is_ok() {
+        respond.send_response(response, true).ok();
+    }
 }
 
 /// Send initial gRPC-Web response headers.
@@ -315,7 +324,7 @@ pub(crate) fn send_ok_headers(
         headers.insert(GRPC_ENCODING, encoding_value(codec));
     }
     md.write_to(headers)?;
-    web.apply_cors(headers);
+    web.apply_cors(headers)?;
     respond
         .send_response(res, false)
         .map_err(|e| Status::internal(e.to_string()))
@@ -383,7 +392,7 @@ fn trailers_only_response(
         headers.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(accept));
     }
     extra_headers.write_to(headers)?;
-    web.apply_cors(headers);
+    web.apply_cors(headers)?;
     let frame = trailer_frame(status)?;
     let frame = if web.mode.is_text() {
         TEXT_BASE64.encode(frame).into()
@@ -722,6 +731,29 @@ mod tests {
     use http::{HeaderMap, HeaderValue, StatusCode};
 
     #[test]
+    fn response_cors_respects_remaining_header_capacity() {
+        let web = WebContext {
+            mode: Mode::Binary,
+            enabled: true,
+            allow_origin: Some("*"),
+        };
+        // Vary, allowed origin and exposed headers each need one slot.
+        let mut fields = HeaderMap::new();
+        for i in 0..24_576 {
+            let name = http::HeaderName::try_from(format!("x-extra-{i}")).expect("name");
+            fields.insert(name, HeaderValue::from_static("v"));
+        }
+        for i in 0..3 {
+            let error = web
+                .apply_cors(&mut fields.clone())
+                .expect_err("too few slots");
+            assert_eq!(error.code(), Code::ResourceExhausted);
+            fields.remove(format!("x-extra-{i}"));
+        }
+        web.apply_cors(&mut fields).expect("three slots left");
+    }
+
+    #[test]
     fn response_cors_matches_origin_and_preserves_vary() {
         for (policy, origin, expected) in [
             (CorsPolicy::DenyAll, Some("https://app.example"), None),
@@ -750,7 +782,7 @@ mod tests {
                 http::header::VARY,
                 HeaderValue::from_static("accept-encoding"),
             );
-            web.apply_cors(&mut response);
+            web.apply_cors(&mut response).expect("CORS defaults");
             assert_eq!(
                 response
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -786,7 +818,7 @@ mod tests {
                 http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
                 HeaderValue::from_static("x-custom"),
             );
-            web.apply_cors(&mut explicit);
+            web.apply_cors(&mut explicit).expect("CORS defaults");
             assert_eq!(
                 explicit
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -805,7 +837,7 @@ mod tests {
                 http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
                 HeaderValue::from_static("https://override.example"),
             );
-            web.apply_cors(&mut origin_only);
+            web.apply_cors(&mut origin_only).expect("CORS defaults");
             assert_eq!(
                 origin_only
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -822,7 +854,7 @@ mod tests {
                 http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
                 HeaderValue::from_static("x-custom"),
             );
-            web.apply_cors(&mut exposure_only);
+            web.apply_cors(&mut exposure_only).expect("CORS defaults");
             assert_eq!(
                 exposure_only
                     .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -847,17 +879,17 @@ mod tests {
                 HeaderValue::from_static("https://override.example"),
             );
             let before = unchanged.clone();
-            disabled.apply_cors(&mut unchanged);
+            disabled.apply_cors(&mut unchanged).expect("CORS defaults");
             assert_eq!(unchanged, before);
             let mut empty = HeaderMap::new();
-            disabled.apply_cors(&mut empty);
+            disabled.apply_cors(&mut empty).expect("CORS defaults");
             assert!(empty.is_empty());
         }
 
         let web = WebContext::new(Mode::Binary, &HeaderMap::new(), CorsPolicy::DenyAll, true);
         let mut response = HeaderMap::new();
         response.insert(http::header::VARY, HeaderValue::from_static("*"));
-        web.apply_cors(&mut response);
+        web.apply_cors(&mut response).expect("CORS defaults");
         assert_eq!(response.get_all(http::header::VARY).iter().count(), 1);
         assert_eq!(
             response.get(http::header::VARY),

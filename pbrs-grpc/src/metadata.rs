@@ -742,7 +742,7 @@ impl Metadata {
     }
 }
 
-fn too_many_headers(_: http::header::MaxSizeReached) -> Status {
+pub(crate) fn too_many_headers(_: http::header::MaxSizeReached) -> Status {
     Status::resource_exhausted("too many metadata fields")
 }
 

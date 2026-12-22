@@ -228,7 +228,7 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
 fn write_grpc_trailers(status: &Status, map: &mut HeaderMap) -> Result<(), Status> {
     let mut insert = |name, value| {
         map.try_insert(name, value)
-            .map_err(|_| Status::resource_exhausted("too many metadata fields"))
+            .map_err(crate::metadata::too_many_headers)
     };
     // The gRPC wire codes are fixed decimal strings. Constructing a static
     // value avoids allocating and copying a formatted integer on this path.
