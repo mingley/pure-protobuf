@@ -544,10 +544,9 @@ pub(crate) async fn send_trailers(
     send: &mut backend::SendStream,
     mode: Mode,
     text: &mut TextEncoder,
-    fields: HeaderMap,
+    frame: Bytes,
     send_buffer: usize,
 ) -> Result<(), Status> {
-    let frame = trailer_frame_from_fields(fields)?;
     if !mode.is_text() {
         return send_bytes(send, frame, true, send_buffer).await;
     }
@@ -681,7 +680,10 @@ fn decode_text_message<T: CodecMessage>(
     decode_frame(frame, limits, accept_gzip, codec)
 }
 
-fn trailer_frame(status: &Status) -> Result<Bytes, Status> {
+pub(crate) fn trailer_frame(status: &Status) -> Result<Bytes, Status> {
+    if status.is_bare_ok() {
+        return Ok(Bytes::from_static(b"\x80\0\0\0\x10grpc-status: 0\r\n"));
+    }
     trailer_frame_from_fields(grpc_trailers(status)?)
 }
 

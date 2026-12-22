@@ -593,11 +593,12 @@ impl ResponseWriter {
         }
     }
 
-    async fn trailer_fields(
+    async fn encode_trailers<T>(
         &self,
         status: &mut Status,
         mut trailers: Metadata,
-    ) -> Result<http::HeaderMap, Status> {
+        encode: impl Fn(&Status) -> Result<T, Status>,
+    ) -> Result<T, Status> {
         // Successful streams can carry trailers from both the response and
         // the producer. Keep their values in that order, including repeats.
         if status.is_ok() && trailers.has_trailer_data() {
@@ -608,18 +609,18 @@ impl ResponseWriter {
         }
         // Even if the metadata fits, adding the protocol fields can exceed
         // HeaderMap's capacity. Report the error on the wire and in the log.
-        let fields = grpc_trailers(status).or_else(|error| {
+        let encoded = encode(status).or_else(|error| {
             *status = error;
-            grpc_trailers(status)
+            encode(status)
         });
         // Encoding and a log sink can each consume the remaining deadline.
         before_commit(&self.call).await;
-        let fields = fields?;
+        let encoded = encoded?;
         if let Some(tap) = &self.binlog {
             tap.log_trailer(status.metadata(), status);
             before_commit(&self.call).await;
         }
-        Ok(fields)
+        Ok(encoded)
     }
 
     async fn trailers(
@@ -629,7 +630,10 @@ impl ResponseWriter {
         trailers: Metadata,
     ) -> Status {
         before_commit(&self.call).await;
-        let map = match self.trailer_fields(&mut status, trailers).await {
+        let map = match self
+            .encode_trailers(&mut status, trailers, grpc_trailers)
+            .await
+        {
             Ok(map) => map,
             Err(error) => return error,
         };
@@ -648,12 +652,15 @@ impl ResponseWriter {
         mut status: Status,
         trailers: Metadata,
     ) -> Status {
-        let map = match self.trailer_fields(&mut status, trailers).await {
-            Ok(map) => map,
+        let frame = match self
+            .encode_trailers(&mut status, trailers, crate::web::trailer_frame)
+            .await
+        {
+            Ok(frame) => frame,
             Err(error) => return error,
         };
         self.call.deadline.web_frame_started();
-        match crate::web::send_trailers(send, mode, text, map, self.wire.send_buffer).await {
+        match crate::web::send_trailers(send, mode, text, frame, self.wire.send_buffer).await {
             Ok(()) => {
                 self.call.deadline.web_frame_finished();
                 status
