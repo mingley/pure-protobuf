@@ -544,10 +544,10 @@ pub(crate) async fn send_trailers(
     send: &mut backend::SendStream,
     mode: Mode,
     text: &mut TextEncoder,
-    status: &Status,
+    fields: HeaderMap,
     send_buffer: usize,
 ) -> Result<(), Status> {
-    let frame = trailer_frame(status)?;
+    let frame = trailer_frame_from_fields(fields)?;
     if !mode.is_text() {
         return send_bytes(send, frame, true, send_buffer).await;
     }
@@ -682,7 +682,10 @@ fn decode_text_message<T: CodecMessage>(
 }
 
 fn trailer_frame(status: &Status) -> Result<Bytes, Status> {
-    let trailers = grpc_trailers(status)?;
+    trailer_frame_from_fields(grpc_trailers(status)?)
+}
+
+fn trailer_frame_from_fields(trailers: HeaderMap) -> Result<Bytes, Status> {
     let mut block = BytesMut::new();
     for (name, value) in &trailers {
         block.extend_from_slice(name.as_str().as_bytes());

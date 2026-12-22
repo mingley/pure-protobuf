@@ -122,7 +122,13 @@ impl Service for ProducerStatus {
     const NAME: &'static str = "sv09.ProducerStatus";
 
     async fn call(&self, rpc: Rpc) {
-        let combined = matches!(rpc.method(), "Combined" | "Aborted");
+        // HeaderMap holds 24,576 distinct names. Both sets share x-final.
+        let extra = match rpc.method() {
+            "Overflow" => 12_288,
+            "ProtocolOverflow" => 12_287,
+            _ => 0,
+        };
+        let combined = extra > 0 || matches!(rpc.method(), "Combined" | "Aborted");
         let mut status = match rpc.method() {
             "Bare" => Status::ok(),
             "Aborted" => Status::aborted("done%"),
@@ -130,6 +136,12 @@ impl Service for ProducerStatus {
         };
         if rpc.method() != "Bare" {
             status.metadata_mut().insert("x-final", "producer").unwrap();
+            for i in 0..extra {
+                status
+                    .metadata_mut()
+                    .insert(format!("x-producer-{i}"), "v")
+                    .unwrap();
+            }
             status.set_retry_pushback(pbrs_grpc::Pushback::Delay(Duration::from_millis(17)));
         }
         rpc.server_streaming(move |_: Request<HelloRequest>| async move {
@@ -139,6 +151,11 @@ impl Service for ProducerStatus {
             let mut response = Response::new(stream);
             if combined {
                 response.trailers_mut().insert("x-final", "response")?;
+                for i in 0..extra {
+                    response
+                        .trailers_mut()
+                        .insert(format!("x-response-{i}"), "v")?;
+                }
             }
             Ok::<_, Status>(response)
         })
@@ -186,7 +203,7 @@ fn expected_status(code: &'static str, values: &[&'static str]) -> http::HeaderM
     if !values.is_empty() {
         fields.insert("grpc-message", HeaderValue::from_static("done%25"));
         fields.insert("grpc-retry-pushback-ms", HeaderValue::from_static("17"));
-        for value in values {
+        for &value in values {
             fields.append("x-final", HeaderValue::from_static(value));
         }
     }
@@ -219,6 +236,18 @@ async fn producer_status_ok_appends_to_response_trailers() {
         producer_status_trailers("Combined").await,
         expected_status("0", &["response", "producer"])
     );
+}
+
+#[tokio::test]
+async fn producer_status_reports_overflow_with_and_without_protocol_fields() {
+    let mut expected = expected_status("8", &[]);
+    expected.insert(
+        "grpc-message",
+        http::HeaderValue::from_static("too many metadata fields"),
+    );
+    for method in ["Overflow", "ProtocolOverflow"] {
+        assert_eq!(producer_status_trailers(method).await, expected, "{method}");
+    }
 }
 
 #[tokio::test]

@@ -205,7 +205,7 @@ fn two_piece_data_only_groups_one_complete_message_under_the_frame_limit() {
 }
 
 /// `grpc-status: 0` and nothing else, from the trailer pool.
-pub(crate) fn bare_ok_trailer_map() -> HeaderMap {
+fn bare_ok_trailer_map() -> HeaderMap {
     // The queued frame owns these fields across awaits and worker migration.
     crate::h2_backend::header_pool::take(crate::h2_backend::header_pool::Slot::Trailers, || {
         let mut map = HeaderMap::with_capacity(1);

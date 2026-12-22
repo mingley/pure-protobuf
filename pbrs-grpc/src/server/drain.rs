@@ -593,6 +593,34 @@ impl ResponseWriter {
         }
     }
 
+    fn trailer_fields(
+        &self,
+        status: &mut Status,
+        mut trailers: Metadata,
+    ) -> Result<http::HeaderMap, Status> {
+        // Successful streams can carry trailers from both the response and
+        // the producer. Keep their values in that order, including repeats.
+        if status.is_ok() && !trailers.is_empty() {
+            match trailers.try_merge(status.metadata()) {
+                Ok(()) => *status.metadata_mut() = trailers,
+                Err(error) => *status = error,
+            }
+        }
+        // Even if the metadata fits, adding the protocol fields can exceed
+        // HeaderMap's capacity. Report the error on the wire and in the log.
+        let fields = match grpc_trailers(status) {
+            Err(error) if status.is_ok() => {
+                *status = error;
+                grpc_trailers(status)
+            }
+            result => result,
+        };
+        if let Some(tap) = &self.binlog {
+            tap.log_trailer(status.metadata(), status);
+        }
+        fields
+    }
+
     async fn trailers(
         &self,
         send: &mut backend::SendStream,
@@ -600,22 +628,11 @@ impl ResponseWriter {
         trailers: Metadata,
     ) -> Status {
         before_commit(&self.call).await;
-        let bare = status.is_ok() && trailers.is_empty();
-        if status.is_ok() && !bare {
-            *status.metadata_mut() = trailers;
-        }
-        if let Some(tap) = &self.binlog {
-            tap.log_trailer(status.metadata(), &status);
-        }
-        before_commit(&self.call).await;
-        let map = if bare {
-            crate::wire::bare_ok_trailer_map()
-        } else {
-            match grpc_trailers(&status) {
-                Ok(map) => map,
-                Err(error) => return error,
-            }
+        let map = match self.trailer_fields(&mut status, trailers) {
+            Ok(map) => map,
+            Err(error) => return error,
         };
+        before_commit(&self.call).await;
         match send.send_trailers(map) {
             Ok(()) => status,
             Err(error) => Status::from_h2_send(error),
@@ -631,15 +648,13 @@ impl ResponseWriter {
         mut status: Status,
         trailers: Metadata,
     ) -> Status {
-        if status.is_ok() && !trailers.is_empty() {
-            *status.metadata_mut() = trailers;
-        }
-        if let Some(tap) = &self.binlog {
-            tap.log_trailer(status.metadata(), &status);
-        }
+        let map = match self.trailer_fields(&mut status, trailers) {
+            Ok(map) => map,
+            Err(error) => return error,
+        };
         before_commit(&self.call).await;
         self.call.deadline.web_frame_started();
-        match crate::web::send_trailers(send, mode, text, &status, self.wire.send_buffer).await {
+        match crate::web::send_trailers(send, mode, text, map, self.wire.send_buffer).await {
             Ok(()) => {
                 self.call.deadline.web_frame_finished();
                 status
