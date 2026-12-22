@@ -594,6 +594,7 @@ async fn run_resource_cycles(campaign: bool) {
 
         // Deliberately hold the consumer without reading; then validate every response.
         let part = slow_payload.clone();
+        let slow_started = Instant::now();
         let mut slow = client
             .server_hello(Request::new(req("slow-reader")))
             .await
@@ -667,12 +668,36 @@ async fn run_resource_cycles(campaign: bool) {
             !calls.producer_done.load(Ordering::SeqCst),
             "producer must be blocked"
         );
+        // Exclude the intentional pause from gaps between reads. Capture
+        // progress before a failed stream is dropped and its producer exits.
+        let resumed = Instant::now();
+        let mut last_progress = resumed;
+        let mut longest_gap = Duration::ZERO;
         let mut received = 0;
-        while let Some(reply) = slow.message().await.expect("stream response") {
-            assert_eq!(name_of(&reply), part);
-            received += 1;
+        loop {
+            let next = slow.message().await;
+            let now = Instant::now();
+            let last_gap = now.duration_since(last_progress);
+            longest_gap = longest_gap.max(last_gap);
+            match next {
+                Ok(Some(reply)) => {
+                    assert_eq!(name_of(&reply), part);
+                    received += 1;
+                    last_progress = now;
+                }
+                Ok(None) if received == 128 => break,
+                failure => panic!(
+                    "slow reader cycle {cycle}, received={received}, produced={}, producer_done={}, \
+                     elapsed_us={}, pause_us={}, longest_gap_us={}, last_gap_us={}: {failure:?}",
+                    calls.producer_sent.load(Ordering::SeqCst),
+                    calls.producer_done.load(Ordering::SeqCst),
+                    now.duration_since(slow_started).as_micros(),
+                    resumed.duration_since(stall_started).as_micros(),
+                    longest_gap.as_micros(),
+                    last_gap.as_micros(),
+                ),
+            }
         }
-        assert_eq!(received, 128);
         drop(slow);
         wait_for_idle(&calls, &server_tracker, &client_tracker).await;
         assert_eq!(calls.producer_sent.load(Ordering::SeqCst), 128);
