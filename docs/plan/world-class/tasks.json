@@ -2544,6 +2544,54 @@
    "implementer": "Codex / perf22"
   },
   {
+   "id": "RX-10be",
+   "title": "Defer materializing successful trailers until the HTTP/2 encoder needs fields",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md",
+    "pbrs-grpc/src/wire/send.rs",
+    "pbrs-grpc/src/h2_backend/frame/headers.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/drain.rs",
+    "pbrs-grpc/src/wire.rs",
+    "pbrs-grpc/src/wire/",
+    "pbrs-grpc/src/transport/",
+    "pbrs-grpc/src/h2_backend/share.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/streams.rs",
+    "pbrs-grpc/src/h2_backend/frame/headers.rs",
+    "docs/evidence/trailers-20261222/",
+    "docs/benchmarks/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check if queued bare success replies can avoid building a HeaderMap on the producer thread. Preserve custom, empty and sensitive fields.",
+   "accept": [
+    "Count work across both producer and encoder, including cold caches and table changes. Verify the exact decoded trailers. Test the native server with a fixed Tonic client and both identical controls. Retain negative results."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / frames22"
+  },
+  {
    "id": "RX-10ak",
    "title": "Wake waiting stream readers after releasing HTTP/2 locks",
    "lane": "SV",
@@ -16692,6 +16740,53 @@
     "UK-07at"
    ],
    "status": "pending"
+  },
+  {
+   "id": "UK-07av",
+   "title": "Reuse verified wire skips for short canonical field reads",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "src/runtime/canonical.rs",
+    "src/runtime/layout/owned.rs",
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/canonical.rs",
+    "src/runtime/layout/owned.rs",
+    "src/runtime/",
+    "tests/",
+    "docs/evidence/kernel-short-owners/",
+    "docs/benchmarks/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Measure short lookups on canonical input and the cost of wrapper getters independently. Keep bounded fallback for groups and long prefixes.",
+   "accept": [
+    "Check all wire widths, absence and fallback. Compare both tiny RPC losses and control shapes to the same baseline, its repeat and optimized C upb. Report regressions and preserve unsuccessful changes as evidence only."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07an"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / pages22"
   },
   {
    "id": "UK-07ai",
