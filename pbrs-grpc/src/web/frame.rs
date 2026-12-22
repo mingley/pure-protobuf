@@ -327,8 +327,8 @@ pub(crate) fn send_trailers_only(
     web: WebContext,
     status: Status,
     extra_headers: &Metadata,
-) {
-    send_trailers_only_inner(respond, web, status, extra_headers, None);
+) -> Status {
+    send_trailers_only_inner(respond, web, status, extra_headers, None)
 }
 
 /// Reject an unsupported request coding and advertise the supported codings.
@@ -350,37 +350,47 @@ pub(crate) fn send_encoding_rejection(
 fn send_trailers_only_inner(
     respond: &mut backend::SendResponse,
     web: WebContext,
-    status: Status,
+    mut status: Status,
     extra_headers: &Metadata,
     accept_compressed: Option<bool>,
-) {
-    let mut res = match Response::builder()
-        .status(StatusCode::OK)
-        .header(http::header::CONTENT_TYPE, web.mode.content_type())
-        .body(())
-    {
-        Ok(r) => r,
-        Err(_) => return,
-    };
-    extra_headers.write_to(res.headers_mut()).ok();
-    web.apply_cors(res.headers_mut());
-    if let Some(accept_compressed) = accept_compressed {
-        res.headers_mut().insert(
-            GRPC_ACCEPT_ENCODING,
-            accept_encoding_value(accept_compressed),
-        );
+) -> Status {
+    // Render the whole body before committing headers. Retry only encoding,
+    // never a transport write that might already have reached the peer.
+    let prepared =
+        trailers_only_response(web, &status, extra_headers, accept_compressed).or_else(|error| {
+            status = error;
+            trailers_only_response(web, &status, &Metadata::new(), accept_compressed)
+        });
+    if let Ok((response, frame)) = prepared {
+        respond
+            .send_response(response, false)
+            .and_then(|mut send| send.send_data(frame, true))
+            .ok();
     }
-    let Ok(mut send) = respond.send_response(res, false) else {
-        return;
-    };
-    if let Ok(frame) = trailer_frame(&status) {
-        let frame = if web.mode.is_text() {
-            TEXT_BASE64.encode(frame).into()
-        } else {
-            frame
-        };
-        send.send_data(frame, true).ok();
+    status
+}
+
+fn trailers_only_response(
+    web: WebContext,
+    status: &Status,
+    extra_headers: &Metadata,
+    accept_compressed: Option<bool>,
+) -> Result<(Response<()>, Bytes), Status> {
+    let mut response = Response::new(());
+    let headers = response.headers_mut();
+    headers.insert(http::header::CONTENT_TYPE, web.mode.content_type());
+    if let Some(accept) = accept_compressed {
+        headers.insert(GRPC_ACCEPT_ENCODING, accept_encoding_value(accept));
     }
+    extra_headers.write_to(headers)?;
+    web.apply_cors(headers);
+    let frame = trailer_frame(status)?;
+    let frame = if web.mode.is_text() {
+        TEXT_BASE64.encode(frame).into()
+    } else {
+        frame
+    };
+    Ok((response, frame))
 }
 
 /// Queue a trailers-only body while preserving serialization and send errors.
@@ -390,22 +400,11 @@ pub(crate) fn try_send_trailers_only(
     status: &Status,
     extra_headers: &Metadata,
 ) -> Result<(), Status> {
-    let mut response = Response::new(());
-    response
-        .headers_mut()
-        .insert(http::header::CONTENT_TYPE, web.mode.content_type());
-    extra_headers.write_to(response.headers_mut())?;
-    web.apply_cors(response.headers_mut());
-    let frame = trailer_frame(status)?;
-    let frame = if web.mode.is_text() {
-        TEXT_BASE64.encode(frame).into()
-    } else {
-        frame
-    };
-    let mut send = respond
+    let (response, frame) = trailers_only_response(web, status, extra_headers, None)?;
+    respond
         .send_response(response, false)
-        .map_err(Status::from_h2_send)?;
-    send.send_data(frame, true).map_err(Status::from_h2_send)
+        .and_then(|mut send| send.send_data(frame, true))
+        .map_err(Status::from_h2_send)
 }
 
 /// Prepare a gRPC-Web deadline ending after the response writer is destroyed.

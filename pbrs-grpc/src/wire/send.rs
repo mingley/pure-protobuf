@@ -305,13 +305,15 @@ fn trailers_only_response(
 }
 
 fn trailers_only_with_fallback(
-    status: &Status,
+    status: &mut Status,
     extra_headers: &Metadata,
     accept_gzip: Option<bool>,
 ) -> Result<Response<()>, Status> {
     // Discard the partial response and send only the encoding error.
-    trailers_only_response(status, extra_headers, accept_gzip)
-        .or_else(|error| trailers_only_response(&error, &Metadata::new(), accept_gzip))
+    trailers_only_response(status, extra_headers, accept_gzip).or_else(|error| {
+        *status = error;
+        trailers_only_response(status, &Metadata::new(), accept_gzip)
+    })
 }
 
 /// Answer with headers only, folding `grpc-status` into them.
@@ -320,12 +322,13 @@ fn trailers_only_with_fallback(
 /// raised before any message could be produced.
 pub(crate) fn send_trailers_only(
     respond: &mut backend::SendResponse,
-    status: Status,
+    mut status: Status,
     extra_headers: &Metadata,
-) {
-    if let Ok(response) = trailers_only_with_fallback(&status, extra_headers, None) {
+) -> Status {
+    if let Ok(response) = trailers_only_with_fallback(&mut status, extra_headers, None) {
         respond.send_response(response, true).ok();
     }
+    status
 }
 
 /// Queue a trailers-only response while preserving serialization and send errors.
@@ -347,8 +350,9 @@ pub(crate) fn try_send_trailers_only(
 /// The gRPC spec requires `grpc-accept-encoding` on a rejection caused by an
 /// unsupported `grpc-encoding`, so the client knows what to retry with. Sending
 /// it on every rejection costs one header and keeps the logic in one place.
-pub(crate) fn reject(respond: &mut backend::SendResponse, status: Status, accept_gzip: bool) {
-    if let Ok(response) = trailers_only_with_fallback(&status, &Metadata::new(), Some(accept_gzip))
+pub(crate) fn reject(respond: &mut backend::SendResponse, mut status: Status, accept_gzip: bool) {
+    if let Ok(response) =
+        trailers_only_with_fallback(&mut status, &Metadata::new(), Some(accept_gzip))
     {
         respond.send_response(response, true).ok();
     }
@@ -399,7 +403,8 @@ fn trailers_only_overflow_never_returns_partial_metadata() -> Result<(), Status>
         }
         assert!(matches!(trailers_only_response(&status, &extra, gzip),
             Err(error) if error.code() == Code::ResourceExhausted));
-        let response = trailers_only_with_fallback(&status, &extra, gzip)?;
+        let response = trailers_only_with_fallback(&mut status, &extra, gzip)?;
+        assert_eq!(status.code(), Code::ResourceExhausted);
         let mut expected = HeaderMap::new();
         expected.insert(http::header::CONTENT_TYPE, APPLICATION_GRPC);
         if let Some(gzip) = gzip {
