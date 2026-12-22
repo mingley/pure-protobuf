@@ -1,0 +1,16 @@
+profile,binary,passed,failed,ignored,measured,filtered
+native,pbrs_grpc,1121,0,0,0,0
+native,adaptive_window,5,0,0,0,0
+native,cl07_preface,10,0,0,0,0
+native,framing_overflow,3,0,0,0,0
+native,gaps,6,0,0,0,0
+native,hostile,42,0,0,0,0
+native,interop_assertions,47,0,0,0,0
+native,message_size,7,0,0,0,0
+native,pre_shape_reset,3,0,0,0,0
+native,resource_bounds,25,0,0,0,0
+native,retry_safety,21,0,0,0,0
+native,rpc,12,0,0,0,0
+native,serving,1085,0,0,0,0
+native,tls,27,0,0,0,0
+features,pbrs_grpc,1187,0,0,0,0

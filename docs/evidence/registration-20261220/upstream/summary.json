@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "source_sha": "d1487957db6658bc532b72871775148229836627",
+  "go_version": "go version go1.25.3 linux/amd64",
+  "profiles": {
+    "framing": {
+      "schema_version": 1,
+      "suite": "upstream_http2_server",
+      "mode": "framing",
+      "source_sha": "d1487957db6658bc532b72871775148229836627",
+      "process_exit_code": 0,
+      "cases": [
+        {
+          "name": "TestSoonAllSettingsFramesAcked",
+          "status": "passed"
+        },
+        {
+          "name": "TestSoonClientPrefaceWithStreamId",
+          "status": "passed"
+        },
+        {
+          "name": "TestSoonClientShortSettings",
+          "status": "passed"
+        },
+        {
+          "name": "TestSoonShortPreface",
+          "status": "passed"
+        },
+        {
+          "name": "TestSoonSmallMaxFrameSize",
+          "status": "failed"
+        },
+        {
+          "name": "TestSoonTLSApplicationProtocol",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonTLSBadCipherSuites",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonTLSMaxVersion",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonUnknownFrameType",
+          "status": "passed"
+        }
+      ],
+      "qualified": false,
+      "failures": [
+        "TestSoonSmallMaxFrameSize: failed",
+        "native source dirty or cached binary provenance unverified"
+      ],
+      "go_version": "go version go1.25.3 linux/amd64",
+      "go_binary_sha256": "7569f0e7c7de2fba6cf7947a9bff14c7b40650238b1481af58222605a3a570cc",
+      "native_binary_sha256": "1d07786af575ae5efdc33cdba7ca488eb9b9e2d8739d3988701a5385bb7b2904",
+      "native_git_sha": "a2841fe7f559081aa1056f7f935ffb218e414952",
+      "native_dirty": false,
+      "raw_log": "framing-go.log",
+      "server_log": "framing-server.log"
+    },
+    "tls": {
+      "schema_version": 1,
+      "suite": "upstream_http2_server",
+      "mode": "tls",
+      "source_sha": "d1487957db6658bc532b72871775148229836627",
+      "process_exit_code": 0,
+      "cases": [
+        {
+          "name": "TestSoonAllSettingsFramesAcked",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonClientPrefaceWithStreamId",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonClientShortSettings",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonShortPreface",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonSmallMaxFrameSize",
+          "status": "skipped"
+        },
+        {
+          "name": "TestSoonTLSApplicationProtocol",
+          "status": "failed"
+        },
+        {
+          "name": "TestSoonTLSBadCipherSuites",
+          "status": "failed"
+        },
+        {
+          "name": "TestSoonTLSMaxVersion",
+          "status": "failed"
+        },
+        {
+          "name": "TestSoonUnknownFrameType",
+          "status": "skipped"
+        }
+      ],
+      "qualified": false,
+      "failures": [
+        "TestSoonTLSApplicationProtocol: failed",
+        "TestSoonTLSBadCipherSuites: failed",
+        "TestSoonTLSMaxVersion: failed",
+        "native source dirty or cached binary provenance unverified"
+      ],
+      "go_version": "go version go1.25.3 linux/amd64",
+      "go_binary_sha256": "7569f0e7c7de2fba6cf7947a9bff14c7b40650238b1481af58222605a3a570cc",
+      "native_binary_sha256": "1d07786af575ae5efdc33cdba7ca488eb9b9e2d8739d3988701a5385bb7b2904",
+      "native_git_sha": "a2841fe7f559081aa1056f7f935ffb218e414952",
+      "native_dirty": false,
+      "raw_log": "tls-go.log",
+      "server_log": "tls-server.log"
+    }
+  },
+  "qualified": false
+}

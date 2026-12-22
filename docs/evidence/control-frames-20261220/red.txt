@@ -1,0 +1,40 @@
+872836ee42ba64f6e3b3b196af0db2b56431c00b
+
+running 1 test
+test h2_backend::fuzz_bridge::tests::control_frame_reasons_survive_fragmentation_and_client_shutdown ... FAILED
+
+failures:
+
+---- h2_backend::fuzz_bridge::tests::control_frame_reasons_survive_fragmentation_and_client_shutdown stdout ----
+
+thread 'h2_backend::fuzz_bridge::tests::control_frame_reasons_survive_fragmentation_and_client_shutdown' panicked at pbrs-grpc/src/h2_backend/fuzz_bridge.rs:402:9:
+assertion `left == right` failed
+  left: [PROTOCOL_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR]
+ right: [FRAME_SIZE_ERROR, FRAME_SIZE_ERROR, FLOW_CONTROL_ERROR, FRAME_SIZE_ERROR, FRAME_SIZE_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR, PROTOCOL_ERROR]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    h2_backend::fuzz_bridge::tests::control_frame_reasons_survive_fragmentation_and_client_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1120 filtered out; finished in 0.01s
+
+running 2 tests
+test control_frames::malformed_settings_and_ping_send_goaway_before_eof ... FAILED
+test control_frames::max_frame_size_boundaries_and_valid_ping ... ok
+
+failures:
+
+---- control_frames::malformed_settings_and_ping_send_goaway_before_eof stdout ----
+
+thread 'control_frames::malformed_settings_and_ping_send_goaway_before_eof' panicked at pbrs-grpc/tests/hostile/control_frames.rs:88:5:
+assertion `left == right` failed
+  left: [GoAway(PROTOCOL_ERROR), GoAway(PROTOCOL_ERROR), GoAway(PROTOCOL_ERROR), GoAway(PROTOCOL_ERROR)]
+ right: [GoAway(FRAME_SIZE_ERROR), GoAway(FLOW_CONTROL_ERROR), GoAway(FRAME_SIZE_ERROR), GoAway(FRAME_SIZE_ERROR)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    control_frames::malformed_settings_and_ping_send_goaway_before_eof
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.01s

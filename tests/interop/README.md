@@ -237,6 +237,8 @@ That harness:
 
 Upstream `TestMain` can return exit **0** even if advisory `TestSoon*` cases fail. A cached native binary selected with `--skip-rust-build` remains explicitly unqualified.
 
+The [December 22 Linux rerun](../../docs/evidence/control-frames-20261220/) reproduced framing **5/6** and TLS **0/3** on 44a9faae5. An independent exchange saw the expected GOAWAY on the same server binary.
+
 The **2026-09-24 local macOS Go 1.25.3 run** remains framing **5/6** and TLS **0/3**. A separate standard-library socket diagnostic on the cached, unqualified native binary (SHA-256 `a4fa7a289441c8addc956e1e972e4ac8dde1821f0ea419a602260c444a79c251`) received initial SETTINGS, then GOAWAY with code 1 (`PROTOCOL_ERROR`), then EOF for `SETTINGS_MAX_FRAME_SIZE=16383`; a 16384 control received a SETTINGS ACK.
 
 The pinned Go `parseFrame` does not construct `GoAwayFrame`. `TestSoonSmallMaxFrameSize` expects the string `Got goaway frame` even though its helper returns nil after a GOAWAY. Its EOF is therefore not evidence of a missing server GOAWAY, and the original Go result is **not** relabeled as passed.
@@ -244,7 +246,7 @@ The pinned Go `parseFrame` does not construct `GoAwayFrame`. `TestSoonSmallMaxFr
 The TLS cases likewise do not demonstrate a server flaw:
 
 * `h2c` ALPN receives `no_application_protocol`, not the old test's `EOF` or `broken pipe` text.
-* The TLS 1.1 case has contradictory Go client MinVersion TLS 1.2 and MaxVersion TLS 1.1, so it errors before connecting.
+* The TLS 1.1 case has contradictory Go client MinVersion TLS 1.2 and MaxVersion TLS 1.1. Go can open TCP but fails before sending ClientHello.
 * The bad-TLS-1.2-cipher test leaves TLS 1.3 enabled.
 
 A verified standard-library TLS handshake with one banned TLS 1.2 cipher (`AES128-SHA`) was rejected when forced to TLS 1.2. The same check negotiated TLS 1.3 AEAD and `h2` when TLS 1.3 was allowed. This does not prove rejection of every weak cipher or acceptance of TLS 1.1.

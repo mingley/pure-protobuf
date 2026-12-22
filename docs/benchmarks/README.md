@@ -185,6 +185,16 @@ showed just 4/8 wins against both Rust controls on glibc and 5/8 on
 jemalloc for parse and edit. C won all 208 parse-and-edit comparisons
 in the original matrix.
 
+### Reading a field after parsing
+
+The [short field trials](../evidence/kernel-short-owners/lookup/) remain
+disabled. In a 12-block dev-loop, retaining the index of the only field
+reduced the tiny request from 50.58 to 36.39 CPU ns. Optimized C upb
+took 39.89 and FASTTABLE took 40.79. The tiny response still took
+62.75 against 54.75 and 58.12 ns. GoogleMessage1 proto2 typical reads
+and GoogleMessage2 tiny clone-and-read slowed against both Rust controls.
+All 40 cases and allocation counts are in the linked tables.
+
 ### Repeated byte edits
 
 Two disabled storage trials used the same 1,024 distinct eight-byte
@@ -344,6 +354,18 @@ blocks. Throughput without a pause fell 9.4%. The patch stays disabled.
 A [private submission driver](../evidence/scheduling-20261219/readers/submission/)
 eliminated those 32 overtakes in a wire test. Its effect on native call
 latency and throughput remains unmeasured.
+
+### Client response registration
+
+The [registration fix](../evidence/registration-20261220/) allows a
+waker to reenter the connection during cloning. In eight paired
+dev-loop blocks against a fixed Tonic server, upload throughput was
+0.957× the old client and 0.930× its identical repeat. TLS was
+0.967× and 0.977×. Unary p99 rose 8.0% against the first control and
+0.6% against the second. The [ten cases](../evidence/registration-20261220/cases.md)
+include CPU, tail latency, placements and all drops. No scheduled
+window met both the lag and delivery requirements. Overload p99 was
+1.830× Tonic's. This change fixes a deadlock risk.
 
 ### Client workers
 

@@ -1,0 +1,34 @@
+dca271e6795af0841bcd87945b6dc733ccdb8be5
+
+running 5 tests
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::admission_rechecks_capacity_opened_by_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::pending_response_reuses_one_waker_clone_after_migration ... FAILED
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::ready_response_skips_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone ... FAILED
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_reset_received_by_waker_clone ... FAILED
+
+failures:
+
+---- h2_backend::proto::streams::streams::retirement_tests::replace_waiter::pending_response_reuses_one_waker_clone_after_migration stdout ----
+
+thread 'h2_backend::proto::streams::streams::retirement_tests::replace_waiter::pending_response_reuses_one_waker_clone_after_migration' panicked at pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs:2411:9:
+waker cloned under the stream mutex
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone stdout ----
+
+thread 'h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone' panicked at pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs:2411:9:
+waker cloned under the stream mutex
+
+---- h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_reset_received_by_waker_clone stdout ----
+
+thread 'h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_reset_received_by_waker_clone' panicked at pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs:2411:9:
+waker cloned under the stream mutex
+
+
+failures:
+    h2_backend::proto::streams::streams::retirement_tests::replace_waiter::pending_response_reuses_one_waker_clone_after_migration
+    h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone
+    h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_reset_received_by_waker_clone
+
+test result: FAILED. 2 passed; 3 failed; 0 ignored; 0 measured; 1115 filtered out; finished in 0.00s

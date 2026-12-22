@@ -2492,12 +2492,53 @@
     "RX-10ak",
     "RX-10ay"
    ],
-   "status": "in_progress",
+   "status": "done",
    "evidence": [
-    "8943f329 reproduced the held mutex on a response waker clone. The disabled response trial passed four targeted tests and 1,118 library tests. Measure the extra lock acquisition and check other waits, interop, cancellation and migration.",
-    "docs/evidence/scheduling-20261219/readers/registration/README.md"
+    "Three custom response waker clones observed a held stream mutex at dca271e6. At a2841fe7, clone and drop run unlocked. The recheck handles migration, HEADERS or reset during registration. Ready and same-task polls still need one lock.",
+    "Passed 3,683 default tests, 136 feature-specific integration tests, 1,186 all-feature library tests, 92 strict Miri tests and 158 peer checks. Compression cases and the original upstream probes remain separate. Short resource checks returned to zero at all drains.",
+    "320 fixed-server windows with both identical controls show mixed costs. Upload throughput was 0.957x and 0.930x, TLS 0.967x and 0.977x. All scheduled cases missed lag or delivery criteria. Retain this for correctness. RX-10bc covers the remaining callbacks.",
+    "docs/evidence/registration-20261220/README.md"
    ],
    "implementer": "Codex / admit6"
+  },
+  {
+   "id": "RX-10bc",
+   "title": "Check waker callbacks in the remaining stream and driver waits",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "RX-10bb"
+   ],
+   "read": [
+    "docs/evidence/registration-20261220/README.md",
+    "docs/unsafe-invariants.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/",
+    "docs/evidence/registration-20261220/",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Identify any other callback that runs under the stream mutex during DATA, trailer, informational response, push, send, drain or driver registration.",
+   "accept": [
+    "Use bounded checks on the actual wait paths. Keep drain retirement accounting and same-task replacement exact. Test callback delivery and cancellation before changing any registration."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "F2"
+   ],
+   "relates": [
+    "RX-10bb"
+   ],
+   "status": "pending"
   },
   {
    "id": "RX-10bd",
@@ -2631,6 +2672,50 @@
    ],
    "relates": [
     "RX-10"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / server_readers"
+  },
+  {
+   "id": "RX-10bg",
+   "title": "Compare evenly spaced server request reader turns under sustained pressure",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/evidence/scheduling-20261219/readers/",
+    "pbrs-grpc/src/h2_backend/proto/connection.rs",
+    "pbrs-grpc/src/config.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/",
+    "pbrs-grpc/tests/",
+    "docs/evidence/server-readers-20261222/",
+    "docs/evidence/registration-20261220/",
+    "docs/benchmarks/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Measure reader scheduling at smaller credit intervals after the first crossing. Preserve the upper bound on turns without a read, the configured budget, and all client behavior.",
+   "accept": [
+    "Compare the original and revised reader schedules. Check delayed handlers, unread workloads, rearming after credit, and ordinary performance. Report failed offers and generator delays separately."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10bf"
    ],
    "status": "in_progress",
    "implementer": "Codex / server_readers"
@@ -16802,6 +16887,7 @@
    "write": [
     "src/runtime/canonical.rs",
     "src/runtime/layout/owned.rs",
+    "bench/kernel/tests/verified.rs",
     "src/runtime/",
     "tests/",
     "docs/evidence/kernel-short-owners/",
@@ -16829,8 +16915,114 @@
    "relates": [
     "UK-07an"
    ],
+   "status": "done",
+   "implementer": "Codex / pages22",
+   "evidence": [
+    "At c573ed655, 9613788d and 761fc140 retained all allocation counts across 40 cases, 2,880 timings and 240 checks. Both lost both tiny RPC parse-and-read cases to optimized C upb and FASTTABLE and regressed tiny Google messages. Both remain disabled.",
+    "The stacked trial passed 308 library, 67 kernel and 27 generated checks. No full grid or adoption claim.",
+    "docs/evidence/kernel-short-owners/lookup/README.md"
+   ]
+  },
+  {
+   "id": "UK-07aw",
+   "title": "Record verified single-field frames without rescanning their prefixes",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "src/runtime/canonical.rs",
+    "src/runtime/layout/owned.rs",
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/canonical.rs",
+    "src/runtime/layout/owned.rs",
+    "bench/kernel/tests/verified.rs",
+    "src/runtime/",
+    "tests/",
+    "docs/evidence/kernel-short-owners/",
+    "docs/benchmarks/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Use the existing field index for verified scalar and submessage frames. Check the two small RPC reads and unrelated mixed records.",
+   "accept": [
+    "Keep layout, canonical acceptance and materialization behavior unchanged. Cover presence, mutation, full parsing and allocation controls. Compare to an identical repeat and optimized upb."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07av"
+   ],
+   "status": "done",
+   "implementer": "Codex / kernel_review",
+   "evidence": [
+    "On an independent 40-case screen 61daae7c3 reduced request parse and read to 36.39 ns from 50.58 and 51.92. C upb measured 39.89 ns and FASTTABLE 40.79. Responses and mixed records still lost. Keep the trial disabled.",
+    "The trial passed 307 library, 67 kernel and 28 generated checks. The 2,880 timings and 240 allocation checks do not qualify a full grid.",
+    "docs/evidence/kernel-short-owners/lookup/README.md"
+   ]
+  },
+  {
+   "id": "UK-07ax",
+   "title": "Isolate the short varint fast path on a single-field message",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "src/runtime/canonical.rs",
+    "src/runtime/layout/owned.rs",
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/canonical.rs",
+    "src/runtime/layout/owned.rs",
+    "bench/kernel/tests/verified.rs",
+    "src/runtime/",
+    "tests/",
+    "docs/evidence/kernel-short-owners/",
+    "docs/benchmarks/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate scalar verification from child handling and shared lookup changes. Check the small request result against mixed and larger messages.",
+   "accept": [
+    "Compare scalar and combined changes against both identical controls and both C implementations. Preserve parse, mutation, and empty-field behavior across generated messages. Retain all performance losses."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07aw"
+   ],
    "status": "in_progress",
-   "implementer": "Codex / pages22"
+   "implementer": "Codex / kernel_review"
   },
   {
    "id": "UK-07ai",
@@ -17952,8 +18144,13 @@
     "H2-08",
     "IO-11"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / lockreview11"
+   "status": "done",
+   "implementer": "Codex / lockreview11",
+   "evidence": [
+    "Both native regression tests failed at 872836ee. At 44a9faae5 both endpoints preserve FRAME_SIZE_ERROR for invalid control lengths, FLOW_CONTROL_ERROR for an excessive initial window and PROTOCOL_ERROR for invalid maximum frame sizes.",
+    "14 native targets passed 2,414 tests and the all-feature library passed 1,187. Matched 190 case outcomes from a2841fe7. The original Go profiles still report framing 5/6 and TLS 0/3. A separate check read the GOAWAY and ACK on the same freshly built server binary.",
+    "docs/evidence/control-frames-20261220/README.md"
+   ]
   },
   {
    "id": "H2-09",

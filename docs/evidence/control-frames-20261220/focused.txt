@@ -1,0 +1,5 @@
+44a9faae56fb6ea95b30c313eb685698d9f66859
+native test h2_backend::fuzz_bridge::tests::control_frame_reasons_survive_fragmentation_and_client_shutdown ... ok
+native test control_frames::malformed_settings_and_ping_send_goaway_before_eof ... ok
+native test control_frames::max_frame_size_boundaries_and_valid_ping ... ok
+features test h2_backend::fuzz_bridge::tests::control_frame_reasons_survive_fragmentation_and_client_shutdown ... ok

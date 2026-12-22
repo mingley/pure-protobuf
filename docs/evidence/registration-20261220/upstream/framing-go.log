@@ -1,0 +1,26 @@
+=== RUN   TestSoonClientShortSettings
+--- PASS: TestSoonClientShortSettings (0.00s)
+=== RUN   TestSoonShortPreface
+--- PASS: TestSoonShortPreface (0.01s)
+=== RUN   TestSoonUnknownFrameType
+    http2interop.go:195: Got frame SETTINGS
+    http2interop.go:195: Got frame SETTINGS
+    http2interop.go:195: Got frame WINDOW_UPDATE
+--- PASS: TestSoonUnknownFrameType (0.00s)
+=== RUN   TestSoonClientPrefaceWithStreamId
+--- PASS: TestSoonClientPrefaceWithStreamId (0.00s)
+=== RUN   TestSoonTLSApplicationProtocol
+--- SKIP: TestSoonTLSApplicationProtocol (0.00s)
+=== RUN   TestSoonTLSMaxVersion
+--- SKIP: TestSoonTLSMaxVersion (0.00s)
+=== RUN   TestSoonTLSBadCipherSuites
+--- SKIP: TestSoonTLSBadCipherSuites (0.00s)
+=== RUN   TestSoonSmallMaxFrameSize
+    http2interop_test.go:171: Error EOF not in [Got goaway frame]
+--- FAIL: TestSoonSmallMaxFrameSize (0.00s)
+=== RUN   TestSoonAllSettingsFramesAcked
+--- PASS: TestSoonAllSettingsFramesAcked (0.00s)
+FAIL
+
+--- STDERR ---
+{"cases":[{"name":"TestSoonClientShortSettings","passed":true},{"name":"TestSoonShortPreface","passed":true},{"name":"TestSoonUnknownFrameType","passed":true},{"name":"TestSoonClientPrefaceWithStreamId","passed":true},{"name":"TestSoonTLSApplicationProtocol","passed":false,"skipped":true},{"name":"TestSoonTLSMaxVersion","passed":false,"skipped":true},{"name":"TestSoonTLSBadCipherSuites","passed":false,"skipped":true},{"name":"TestSoonSmallMaxFrameSize","passed":false},{"name":"TestSoonAllSettingsFramesAcked","passed":true}]}

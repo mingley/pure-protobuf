@@ -188,6 +188,12 @@ compare endpoints within the same rate. Every offer counts. The
 [generator lag limit](../benchmark-contract.md)
 applies even when all calls complete.
 
+The [response registration replay](../evidence/registration-20261220/README.md#reproduce)
+runs a fixed Tonic server, two identical native client controls, the
+modified native client and Tonic. It checks every offer and retains
+queue overflows. Run `python3 -B docs/evidence/registration-20261220/report.py`
+to regenerate the tables from the archive.
+
 ### Read streaming results
 
 One call finishes when the client receives the last reply and status.

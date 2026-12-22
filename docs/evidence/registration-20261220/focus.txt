@@ -1,0 +1,20 @@
+a2841fe7f559081aa1056f7f935ffb218e414952
+
+running 15 tests
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::a_replaced_sender_keeps_its_reservation ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::admission_rechecks_capacity_opened_by_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::admission_replacement_can_open_capacity_from_drop ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::admission_replacement_preserves_cancellation_and_uncontended_setup ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::changing_driver_tasks_preserves_the_next_write_wake ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::clean_client_retirement_releases_stale_tasks_after_unlock ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::clean_server_retirement_releases_stale_task_after_unlock ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::drain_replaces_both_the_reset_and_drain_registrations ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::pending_push_reader_only_wakes_on_eof ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::pending_response_reuses_one_waker_clone_after_migration ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::ready_response_skips_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::reset_wakes_only_the_current_response_reader ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_headers_received_by_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_rechecks_reset_received_by_waker_clone ... ok
+test h2_backend::proto::streams::streams::retirement_tests::replace_waiter::response_then_body_go_only_to_the_current_reader ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 1105 filtered out; finished in 0.00s

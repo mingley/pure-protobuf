@@ -24,7 +24,10 @@ The [four focused tests](checks.txt) passed with the trial, including
 a registration replacement followed by an equivalent poll. All 1,118
 gRPC library tests passed. Neither suite measures the latency impact.
 
-**Keep this change disabled.** The extra lock acquisition needs a
+**This prototype remains disabled.** The [follow-up](../../../registration-20261220/)
+also detaches the stale reader before invoking either callback.
+
+The extra lock acquisition needs a
 fixed-peer latency and CPU comparison. Informational headers, push,
 DATA, trailers, send and drain waits and driver registration still use
 the shared helper. Each needs its own check for an event arriving during

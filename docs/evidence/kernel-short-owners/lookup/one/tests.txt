@@ -1,0 +1,10 @@
+61daae7c3cb31133da81f58d5bcb111c1beb61e3
+Tue Dec 22 21:27:43 UTC 2026
+pbrs library and upb_kernel
+test runtime::mini_table::tests::single_field_index_requires_an_exact_verified_frame ... ok
+test result: ok. 307 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.30s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+Generated record consumer
+test single_child_survives_inline_and_shared_owner_edits ... ok
+test single_scalar_survives_absent_child_reads_and_the_first_edit ... ok
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

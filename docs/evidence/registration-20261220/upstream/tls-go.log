@@ -1,0 +1,25 @@
+=== RUN   TestSoonClientShortSettings
+--- SKIP: TestSoonClientShortSettings (0.00s)
+=== RUN   TestSoonShortPreface
+--- SKIP: TestSoonShortPreface (0.00s)
+=== RUN   TestSoonUnknownFrameType
+--- SKIP: TestSoonUnknownFrameType (0.00s)
+=== RUN   TestSoonClientPrefaceWithStreamId
+--- SKIP: TestSoonClientPrefaceWithStreamId (0.00s)
+=== RUN   TestSoonTLSApplicationProtocol
+    http2interop_test.go:171: Error remote error: tls: no application protocol not in [EOF broken pipe]
+--- FAIL: TestSoonTLSApplicationProtocol (0.01s)
+=== RUN   TestSoonTLSMaxVersion
+    http2interop_test.go:171: Error tls: no supported versions satisfy MinVersion and MaxVersion not in [EOF server selected unsupported protocol]
+--- FAIL: TestSoonTLSMaxVersion (0.00s)
+=== RUN   TestSoonTLSBadCipherSuites
+    http2interop_test.go:171: Error Expected GoAway Frame &{Header:{Length:30 Type:SETTINGS Flags:0 Reserved: StreamID:0} Params:[{Identifier:SETTINGS_HEADER_TABLE_SIZE Value:4096} {Identifier:SETTINGS_MAX_CONCURRENT_STREAMS Value:256} {Identifier:SETTINGS_INITIAL_WINDOW_SIZE Value:8388608} {Identifier:SETTINGS_MAX_FRAME_SIZE Value:1048576} {Identifier:SETTINGS_MAX_HEADER_LIST_SIZE Value:16384}]} not in [EOF Got goaway frame]
+--- FAIL: TestSoonTLSBadCipherSuites (0.01s)
+=== RUN   TestSoonSmallMaxFrameSize
+--- SKIP: TestSoonSmallMaxFrameSize (0.00s)
+=== RUN   TestSoonAllSettingsFramesAcked
+--- SKIP: TestSoonAllSettingsFramesAcked (0.00s)
+FAIL
+
+--- STDERR ---
+{"cases":[{"name":"TestSoonClientShortSettings","passed":false,"skipped":true},{"name":"TestSoonShortPreface","passed":false,"skipped":true},{"name":"TestSoonUnknownFrameType","passed":false,"skipped":true},{"name":"TestSoonClientPrefaceWithStreamId","passed":false,"skipped":true},{"name":"TestSoonTLSApplicationProtocol","passed":false},{"name":"TestSoonTLSMaxVersion","passed":false},{"name":"TestSoonTLSBadCipherSuites","passed":false},{"name":"TestSoonSmallMaxFrameSize","passed":false,"skipped":true},{"name":"TestSoonAllSettingsFramesAcked","passed":false,"skipped":true}]}

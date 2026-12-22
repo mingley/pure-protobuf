@@ -1,0 +1,30 @@
+base c573ed65599a31fe68bf7a85fb099ca97690c4be
+lookup 9613788d47b014c8de4e13eaf474fcae19eddf9c
+payload 761fc140fa768283b0a3b058dd49c2a109bb7e71
+Tue Dec 22 21:18:55 UTC 2026
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-unknown-linux-gnu
+release: 1.100.0
+LLVM version: 23.1.5
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+Linux 6.18.64 x86_64 GNU/Linux
+model name	: AMD EPYC 9V74 80-Core Processor
+CPU 3, 256 batches after 16 warmups, seed 7164
+Reused reference built by bench/kernel.sh
+7ed3614735afb75a1275e1624f43036d51041bf5
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-unknown-linux-gnu
+release: 1.100.0
+LLVM version: 23.1.5
+gcc (Debian 14.2.0-19) 14.2.0
+libprotoc 35.1
+35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03
+ad14fdcd0da6fa09632443356f797d124e70f3f11cb6b4f12ced3318e0258505  protobuf-4.35.1-release/libupb/upb/upb.c
+f564d1f3bb9e1a477a30e683c4d994a113fb6efcd98b51b6ae95cbe9ee4c936b  protobuf-4.35.1-release/libupb/third_party/utf8_range/utf8_range.c
+7d65afde2f2a774a9d754d0404891ae4949841eb

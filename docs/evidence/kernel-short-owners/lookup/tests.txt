@@ -1,0 +1,10 @@
+761fc140fa768283b0a3b058dd49c2a109bb7e71
+Tue Dec 22 21:19:46 UTC 2026
+pbrs library and upb_kernel
+test runtime::canonical::tests::verified_prefix_defers_groups_and_fields_beyond_the_eighth_tag ... ok
+test runtime::canonical::tests::verified_prefix_skips_each_wire_type_and_preserves_the_matched_length ... ok
+test result: ok. 308 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.22s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Generated record consumer
+test verified_rpc_getters_stop_at_the_end_of_each_payload ... ok
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
