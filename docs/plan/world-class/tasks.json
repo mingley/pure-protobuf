@@ -2581,8 +2581,11 @@
    "relates": [
     "RX-10"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / perf22"
+   "status": "done",
+   "implementer": "Codex / perf22",
+   "evidence": [
+    "At 49b908200, accepting a queued stream took one shared lock instead of two. All 2,294 selected tests passed. With one fixed Tonic client, ping-pong achieved 0.914× and 0.907× the two native controls. The independent patch stays disabled. See docs/evidence/server-readers-20261222/ for counts, all 640 windows and replay."
+   ]
   },
   {
    "id": "RX-10be",
@@ -2629,8 +2632,11 @@
    "relates": [
     "RX-10"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / frames22"
+   "status": "done",
+   "implementer": "Codex / frames22",
+   "evidence": [
+    "At 8b9488bc8, 32 queued successes built two maps instead of 32, with 30 HPACK replays on both paths. All 1,122 tests passed. Generated unary throughput fell to 0.877× and 0.968× the controls. This patch predates the producer status fix. Keep it disabled. See docs/evidence/server-readers-20261222/ for the patch, counter and paired results."
+   ]
   },
   {
    "id": "RX-10bf",
@@ -2673,8 +2679,11 @@
    "relates": [
     "RX-10"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / server_readers"
+   "status": "done",
+   "implementer": "Codex / server_readers",
+   "evidence": [
+    "At f486f8cfa, 1,123 tests passed and active readers consumed a burst that previously closed the connection. Holding reads for seven accepts still failed. In eight overload windows there were no failed dispatches, but the client dropped 42,913 of 250,000 offers. Upload lost to both controls. See docs/evidence/server-readers-20261222/ for both regression logs and the disabled trial."
+   ]
   },
   {
    "id": "RX-10bg",
@@ -2717,8 +2726,11 @@
    "relates": [
     "RX-10bf"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / server_readers"
+   "status": "done",
+   "implementer": "Codex / server_readers",
+   "evidence": [
+    "At 433f053f1, 1,125 tests passed including both reader schedules and the unread limit. Of 250,000 overload offers, none failed after dispatch but the client dropped 49,424. The generated unary throughput ratios were 0.841× and 0.940×. No scheduled window passed delivery and lag. See docs/evidence/server-readers-20261222/ for the disabled patch and eight-block results."
+   ]
   },
   {
    "id": "RX-10bh",
@@ -2942,8 +2954,11 @@
     "RX-10bh",
     "RX-10bk"
    ],
-   "status": "in_progress",
-   "implementer": "Codex"
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Tested d5af1cd1d against 44a9faae5 twice and Tonic 0.14.6 with the same Tonic client in 320 windows. Streaming throughput was 0.998× Tonic and ping-pong p99 was 1.068×. Overload delivered 195,014 of 250,000 calls, below both old controls and Tonic. No scheduled window passed both checks. Keep the correctness fix. See docs/evidence/status-trailers-20261222/cases.md and compare.sh for all outcomes and replay."
+   ]
   },
   {
    "id": "RX-10bm",
@@ -3034,8 +3049,11 @@
     "RX-10bg",
     "RX-10bl"
    ],
-   "status": "in_progress",
-   "implementer": "Codex / evidence"
+   "status": "done",
+   "implementer": "Codex / evidence",
+   "evidence": [
+    "Added the opt-in native load-server budget in 9683cad9a. All 237 selected benchmark tests, Clippy and formatting passed. A 13-byte request from Tonic failed at 242 units and passed at 243. Native passed at zero. With Tonic as client the default server lost 13,477 and 11,426 dispatches under overload. Both larger limits lost zero but dropped more offers. All 180 scheduled windows missed the delivery or lag screen. See docs/evidence/server-readers-20261222/budgets.md and method.md for all 216 windows and replay."
+   ]
   },
   {
    "id": "RX-10ak",

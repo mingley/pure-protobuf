@@ -1,0 +1,4 @@
+before QUEUED_ACCEPT shared_locks=2
+after QUEUED_ACCEPT shared_locks=1
+base queued=32 producer_takes=32 producer_builds=32 encoder_takes=0 encoder_builds=0 replayed=30 total_builds=32
+trial queued=32 producer_takes=0 producer_builds=0 encoder_takes=2 encoder_builds=2 replayed=30 total_builds=2

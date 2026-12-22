@@ -165,6 +165,14 @@ budget. Larger non-final DATA restores `size - 256` units up to the cap.
 Queued and discarded frames share this budget. Reading or clearing a queue
 returns queued charges. A small read can also repay discarded charges.
 
+Server requests can consume this budget even when the application
+payload is empty. A [two-reply request](evidence/server-readers-20261222/method.md#separating-the-data-budget-from-flow-control)
+uses 13 bytes on the wire before HTTP/2 framing. A non-final DATA frame
+of this size costs 243 units. Without reads, 105 fit and the next
+exceeds the default. Sending the same request with `END_STREAM` on
+its DATA frame avoids this charge. Check the sender's frame boundaries
+and the number of queued requests before raising `ServerConfig::data_frame_budget`.
+
 Default clients reserve up to 1,024 small response events per connection,
 one per stream. Reading an event or clearing the queue returns the slot.
 With two [73-byte replies per stream](evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md#two-unread-replies),

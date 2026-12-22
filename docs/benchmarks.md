@@ -21,6 +21,8 @@ tables](evidence/upload-20261219/cases.md) measure in-process operations.
 | How do the transports compare with one codec? | [gRPC](benchmarks/README.md#grpc-with-the-same-codec) |
 | Do more connections help both endpoints? | [One versus four](evidence/scheduling-20261219/connections.md) · [Equal counts against Tonic](evidence/scheduling-20261219/pool-peers.md) |
 | How does a blocked request scale with the queue? | [Admission timings](evidence/scheduling-20261219/admission-queue/indexed/) · [Waiting for a stream ID](evidence/scheduling-20261219/readers/overtakes/) · [Last available slot](evidence/scheduling-20261219/readers/challenge/) · [FIFO submission test](evidence/scheduling-20261219/readers/submission/) · [One fixed Tonic server](benchmarks/README.md#two-replies-from-a-fixed-tonic-server) |
+| How does the final status affect native calls? | [Fixed Tonic client](evidence/status-trailers-20261222/#native-server) · [All ten cases](evidence/status-trailers-20261222/cases.md) |
+| Why can short streaming calls fail under load? | [Queued DATA](evidence/server-readers-20261222/) · [Two fixed clients](evidence/server-readers-20261222/budgets.md) · [Four experiments](evidence/server-readers-20261222/cases.md) |
 | How much does a Web trailer frame allocate? | [Encoder checks](evidence/status-trailers-20261222/) · [All 15 inputs](evidence/status-trailers-20261222/allocations.csv) |
 | How much does safe response registration cost? | [Fixed Tonic server](evidence/registration-20261220/) · [All cases](evidence/registration-20261220/cases.md) |
 | Where do scheduled offers stall? | [Offered load](benchmarks/README.md#scheduled-calls) · [Dispatcher and idle clock](evidence/scheduling-20261219/dispatcher/) |

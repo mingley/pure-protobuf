@@ -369,6 +369,45 @@ from five allocation requests to zero. With repeated metadata the
 40,347 to 14,995 requested bytes. Counts include reallocations and
 exclude base64 conversion and transport.
 
+### Native server with a fixed Tonic client
+
+The [status correction](../evidence/status-trailers-20261222/#native-server)
+preserves producer fields. These closed-loop rates are medians of
+eight short local runs. The last four columns are medians of paired
+ratios from the same blocks. The two old server controls are identical.
+Higher throughput and lower p99 help.
+
+| Closed case | Native RPC/s | Tonic RPC/s | vs before | vs repeat | vs Tonic | p99 vs Tonic |
+|---|---:|---:|---:|---:|---:|---:|
+| empty | 13,797 | 13,118 | 1.002 | 1.028 | 1.016 | 0.926 |
+| unary | 34,122 | 31,944 | 0.937 | 1.030 | 1.112 | 0.939 |
+| generated | 34,347 | 30,905 | 1.064 | 1.049 | 1.114 | 0.975 |
+| tls | 32,364 | 30,177 | 1.065 | 0.988 | 1.057 | 0.958 |
+| stream | 40,542 | 41,501 | 0.977 | 1.020 | 0.998 | 0.962 |
+| upload | 33,086 | 28,703 | 1.035 | 0.973 | 1.166 | 0.939 |
+| ping | 7,350 | 7,464 | 1.009 | 1.080 | 1.030 | 1.068 |
+
+Prost 0.14.4 throughout except the native generated servers, which
+use pbrs. Tonic 0.14.6 served the comparison and drove every arm.
+Ping-pong had a lower raw rate than Tonic but a higher paired ratio.
+Unary, TLS, stream and upload changed direction between controls.
+None of the 96 [scheduled windows](../evidence/status-trailers-20261222/cases.md)
+met the delivery and lag requirements. The corrected server lost
+19,819 dispatched calls under overload and its client dropped 35,167
+of 250,000 offers. Tonic lost no dispatched calls but dropped 49,062.
+
+### Server DATA accounting
+
+In a [separate comparison](../evidence/server-readers-20261222/#varying-the-server-limit-and-the-client)
+each client offered 187,500 two-reply calls per server under overload.
+With the Tonic client the two native default runs lost 13,477 and
+11,426 dispatched calls. A 65,536-unit limit and Tonic's 8,388,608-unit
+allowance removed dispatched failures but dropped 36,749 and 38,876
+offers before dispatch. The native client had no dispatched failures at
+any limit. It ends the stream on the short DATA frame. None of the 180
+[scheduled windows](../evidence/server-readers-20261222/budgets.md)
+met both delivery and lag requirements. Production limits are unchanged.
+
 ### Client response registration
 
 The [registration fix](../evidence/registration-20261220/) allows a

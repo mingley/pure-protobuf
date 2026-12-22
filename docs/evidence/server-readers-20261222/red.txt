@@ -1,0 +1,39 @@
+7b5888a2b445a51d6c736b49e90ef46ca584807e
+test h2_backend::response_reserve_tests::server_request_burst_gives_active_readers_a_turn ... FAILED
+test h2_backend::response_reserve_tests::server_request_burst_without_readers_keeps_the_limit ... ok
+
+failures:
+
+---- h2_backend::response_reserve_tests::server_request_burst_gives_active_readers_a_turn stdout ----
+
+thread 'h2_backend::response_reserve_tests::server_request_burst_gives_active_readers_a_turn' (62251) panicked at pbrs-grpc/src/h2_backend/response_reserve_tests.rs:188:71:
+called `Result::unwrap()` on an `Err` value: Error { kind: GoAway(b"", ENHANCE_YOUR_CALM, Library) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    h2_backend::response_reserve_tests::server_request_burst_gives_active_readers_a_turn
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1121 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pbrs-grpc --lib`
+
+b256c0eab42a1eae8b4ce0d0f3b0b371127d7acf
+running 3 tests
+test h2_backend::response_reserve_tests::server_request_burst_gives_active_readers_a_turn ... ok
+test h2_backend::response_reserve_tests::server_request_burst_gives_delayed_readers_a_turn ... FAILED
+test h2_backend::response_reserve_tests::server_request_burst_without_readers_keeps_the_limit ... ok
+
+failures:
+
+---- h2_backend::response_reserve_tests::server_request_burst_gives_delayed_readers_a_turn stdout ----
+
+thread 'h2_backend::response_reserve_tests::server_request_burst_gives_delayed_readers_a_turn' (84801) panicked at pbrs-grpc/src/h2_backend/response_reserve_tests.rs:188:67:
+called `Result::unwrap()` on an `Err` value: Error { kind: GoAway(b"", ENHANCE_YOUR_CALM, Library) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    h2_backend::response_reserve_tests::server_request_burst_gives_delayed_readers_a_turn
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 1121 filtered out; finished in 0.01s

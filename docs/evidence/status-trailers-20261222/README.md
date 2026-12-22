@@ -56,8 +56,60 @@ with [e12985b2c](https://github.com/mingley/pure-protobuf/commit/e12985b2c8cb909
 on Linux x86-64 using Rust 1.100.0 in the test profile. The later
 rejection and CORS changes leave these encoder functions unchanged.
 Counts exclude input construction, text-mode base64, socket writes and
-client work. They measure allocation demand. End-to-end throughput
-and tail latency still need a separate comparison.
+client work. End-to-end Web throughput and tail latency remain
+unmeasured.
+
+## Native server
+
+[All ten cases](cases.md) · [320 windows](samples.jsonl.gz) · [Build and run](compare.sh)
+
+Keep the change for correctness. [Paired throughput](cases.md#paired-ratios)
+exceeded both copies of the old server on empty, generated unary
+and ping-pong. Empty and ping-pong each beat the first control in only
+four of eight blocks. Generated unary ranged from 0.952× to 1.107×
+against that control across the two CPU placements. Unary, TLS,
+server streaming and upload each lost to one copy of the old server
+and beat the other. Against Tonic, stream throughput was 0.998×,
+stream server CPU per success was 1.023× and ping-pong p99 was 1.068×.
+
+| Load | Offered per arm | Corrected OK | Failed after dispatch | Dropped by client | Before OK | Repeat OK | Tonic OK |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Constant | 100,000 | 97,925 | 0 | 2,075 | 98,944 | 98,233 | 97,408 |
+| Delayed | 65,008 | 63,777 | 1,062 | 169 | 63,975 | 62,182 | 64,550 |
+| Overload | 250,000 | 195,014 | 19,819 | 35,167 | 201,796 | 201,277 | 200,938 |
+
+Overload p99 was 1.604× the old server, 1.231× the repeat and 1.810×
+Tonic in paired medians. First-reply p99 on delayed calls lost to the
+first control in every block. All 96 scheduled windows failed the
+delivery or generator-lag check. Treat these as observed regressions
+to investigate. The runs cannot establish their cause or a capacity
+limit.
+
+The [baseline](https://github.com/mingley/pure-protobuf/commit/44a9faae56fb6ea95b30c313eb685698d9f66859)
+served `before`, `repeat` and Tonic 0.14.6. The [corrected server](https://github.com/mingley/pure-protobuf/commit/d5af1cd1d4cc66517c201f519b28bf1e1186bee4)
+served `after`. Every arm used the same baseline Tonic client. Both
+sides used Prost 0.14.4 except the native servers in `generated`,
+which used pbrs. The native cases use HTTP/2 directly. They do
+not exercise the Web encoder.
+
+Local Linux x86-64, AMD EPYC 9V74, Rust 1.100.0 and locked release
+builds. The [driver](../registration-20261220/load.py) rotates four
+arms over eight blocks. Each arm starts a fresh client and server with
+two Tokio workers apiece. CPU pairs swap on alternate blocks.
+[Case definitions](../registration-20261220/) give the concurrency,
+sizes and scheduling rules. The driver checks every offer and the
+full response body. Completion latency includes failed RPCs, omits
+client drops and includes scheduling lag. First responses can include
+calls that fail later. The [budget comparison](../server-readers-20261222/)
+examines the different server framing limits separately.
+
+Run from the repository root on Linux with CPUs 0–3 available.
+
+```bash
+d=docs/evidence/status-trailers-20261222
+python3 -B docs/evidence/registration-20261220/report.py "$d/samples.jsonl.gz" | cmp - "$d/cases.md"
+bash "$d/compare.sh" "$(mktemp -d)/servers"
+```
 
 ## Verification
 
