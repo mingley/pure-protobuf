@@ -276,6 +276,20 @@ fn every_varint_length_for_every_scalar() {
         1 << 63,
         u64::MAX,
     ];
+    let mut bodies = Vec::new();
+    for value in values {
+        for len in 1..=11 {
+            let mut body = Vec::new();
+            padded_varint(value, len, &mut body);
+            bodies.push(body);
+        }
+    }
+    // The tenth byte holds one bit. More would not fit in 64.
+    for last in [2, 3, 0x40, 0x7f] {
+        for rest in [0x80, 0xff] {
+            bodies.push(raw(&[&[rest; 9], &[last]]));
+        }
+    }
     for case in CASES {
         if ![
             "Singular", "Explicit", "Packed", "Unpacked", "Maps", "Choice", "Lists", "Defaults",
@@ -286,21 +300,19 @@ fn every_varint_length_for_every_scalar() {
             continue;
         }
         for number in 1..=40 {
-            for value in values {
-                for len in 1..=11 {
-                    let mut body = Vec::new();
-                    padded_varint(value, len, &mut body);
-                    case.run(&raw(&[&key(number, 0), &body]));
-                    // A packed run, then a valid field for a bad length to eat.
-                    let run = raw(&[&[1], &body[..], &[2]]);
+            for body in &bodies {
+                case.run(&raw(&[&key(number, 0), body]));
+                // A packed run, then a valid field for a bad length to eat.
+                for before in [1, 37] {
+                    let run = raw(&[&vec![1; before], body, &[2]]);
                     case.run(&raw(&[&field(number, &run), &key(number, 0), &[1]]));
-                    for cut in 1..=run.len() {
+                    for cut in before..=run.len() {
                         case.run(&raw(&[&field(number, &run[..cut]), &[0x80, 0x01, 0x05]]));
                     }
-                    // A map entry with this value, and one with this key.
-                    case.run(&field(number, &raw(&[&key(2, 0), &body])));
-                    case.run(&field(number, &raw(&[&key(1, 0), &body])));
                 }
+                // A map entry with this value, and one with this key.
+                case.run(&field(number, &raw(&[&key(2, 0), body])));
+                case.run(&field(number, &raw(&[&key(1, 0), body])));
             }
             for len in 0..=33 {
                 case.run(&field(number, &vec![0x41; len]));
@@ -566,6 +578,18 @@ fn long_packed_fields() {
                 }
                 *body.last_mut().expect("not empty") = 1;
                 case.run(&raw(&[&field(number, &body), &field(number, &body)]));
+
+                // Varints of every length, then one that is too large.
+                let mut body = Vec::new();
+                while body.len() < len {
+                    let value = rng.next() >> rng.below(64);
+                    let padding = if rng.percent(5) { rng.below(11) } else { 1 };
+                    padded_varint(value, padding, &mut body);
+                }
+                case.run(&field(number, &body));
+                let at = rng.below(body.len());
+                body.splice(at..at, [0xff; 10]);
+                case.run(&field(number, &body));
             }
         }
     }
