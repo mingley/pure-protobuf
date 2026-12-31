@@ -1838,7 +1838,7 @@ fn parse_json_duration(value: &serde_json::Value) -> Result<Duration, Status> {
         .ok_or_else(|| Status::invalid_argument(format!("invalid duration {raw:?}")))
 }
 
-fn parse_duration_str(raw: &str) -> Option<Duration> {
+pub(crate) fn parse_duration_str(raw: &str) -> Option<Duration> {
     let digits = raw.strip_suffix('s')?;
     if digits.is_empty() || digits.starts_with('-') {
         return None;

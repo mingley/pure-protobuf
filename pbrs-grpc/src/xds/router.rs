@@ -4,7 +4,7 @@ use super::bootstrap::{Target, XdsBootstrap};
 use super::driver::{Driver, Settings};
 use super::resource::{
     Action, Fault, HashSource, HeaderMatcher, HeaderValueMatcher, Listener, PathMatcher, Route,
-    RouteConfig, TextMatcher, TextPattern, VirtualHost, WeightedCluster, code_from_http,
+    RouteConfig, VirtualHost, WeightedCluster, code_from_http,
 };
 use crate::client::channel::ChannelLocal;
 use crate::config::ChannelConfig;
@@ -231,6 +231,8 @@ impl Router {
                 let mut local = ChannelLocal::clone(&root.local);
                 local.interceptors = Arc::from([]);
                 local.service_config = pick.service_config;
+                // The cluster decides whether its connections use TLS.
+                local.https = pick.view.channel.local.https;
                 local.xds = Some(Routed {
                     limit: pick.view.max_requests.map(|max| Limit {
                         in_flight: Arc::clone(&pick.view.in_flight),
@@ -479,24 +481,9 @@ fn header_matches(rule: &HeaderMatcher, metadata: &Metadata) -> bool {
         (HeaderValueMatcher::Range { start, end }, Some(value)) => value
             .parse::<i64>()
             .is_ok_and(|value| (*start..*end).contains(&value)),
-        (HeaderValueMatcher::Text(rule), Some(value)) => text_matches(rule, &value),
+        (HeaderValueMatcher::Text(rule), Some(value)) => rule.matches(&value),
     };
     hit != rule.invert
-}
-
-fn text_matches(rule: &TextMatcher, value: &str) -> bool {
-    let value = if rule.ignore_case {
-        Cow::Owned(value.to_ascii_lowercase())
-    } else {
-        Cow::Borrowed(value)
-    };
-    match &rule.pattern {
-        TextPattern::Exact(want) => *value == **want,
-        TextPattern::Prefix(want) => value.starts_with(want.as_str()),
-        TextPattern::Suffix(want) => value.ends_with(want.as_str()),
-        TextPattern::Contains(want) => value.contains(want.as_str()),
-        TextPattern::Regex(pattern) => pattern.matches(&value),
-    }
 }
 
 /// Combine the hash policies, as Envoy does.

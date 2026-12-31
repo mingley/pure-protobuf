@@ -1,7 +1,9 @@
 //! The xDS bootstrap document: which control plane to ask, and who we are.
 
 use super::proto::envoy::config::core::v3 as core_pb;
+use super::security::CertificateFiles;
 use crate::config::ChannelConfig;
+use crate::service_config::parse_duration_str;
 use crate::status::Status;
 use crate::tls::{ClientTls, Identity};
 use crate::{Channel, resolver::ResolverConfig};
@@ -20,7 +22,8 @@ use std::time::Duration;
 /// [`ResolverConfig::with_xds_bootstrap`](crate::resolver::ResolverConfig::with_xds_bootstrap)
 /// supplies one.
 ///
-/// Supported fields are `xds_servers`, `node`, `authorities` and
+/// Supported fields are `xds_servers`, `node`, `authorities`,
+/// `certificate_providers` (`file_watcher`) and
 /// `client_default_listener_resource_name_template`. Channel credentials may
 /// be `insecure` or `tls`. Unknown fields and credential types are skipped.
 #[derive(Clone)]
@@ -33,6 +36,7 @@ pub(super) struct Parsed {
     servers: Arc<[Server]>,
     authorities: BTreeMap<String, Authority>,
     listener_template: String,
+    certificates: BTreeMap<String, CertificateFiles>,
 }
 
 struct Authority {
@@ -130,6 +134,7 @@ impl XdsBootstrap {
                 authorities,
                 listener_template: string(&raw, "client_default_listener_resource_name_template")?
                     .unwrap_or_else(|| "%s".to_owned()),
+                certificates: parse_certificates(&raw)?,
             }),
         })
     }
@@ -150,6 +155,10 @@ impl XdsBootstrap {
                 "set GRPC_XDS_BOOTSTRAP or GRPC_XDS_BOOTSTRAP_CONFIG, or pass ResolverConfig::with_xds_bootstrap",
             )),
         }
+    }
+
+    pub(super) fn certificates(&self, provider: &str) -> Option<&CertificateFiles> {
+        self.inner.certificates.get(provider)
     }
 
     pub(super) fn node(&self) -> &core_pb::Node {
@@ -289,6 +298,52 @@ fn parse_server(raw: &Value) -> Result<Server, Status> {
         })?,
         uri,
     })
+}
+
+/// Providers with an unknown plugin are left out. A cluster that names one is
+/// rejected.
+fn parse_certificates(raw: &Value) -> Result<BTreeMap<String, CertificateFiles>, Status> {
+    let mut providers = BTreeMap::new();
+    for (name, provider) in field(raw, "certificate_providers", Value::as_object)?
+        .into_iter()
+        .flatten()
+    {
+        if string(provider, "plugin_name")?.as_deref() != Some("file_watcher") {
+            continue;
+        }
+        let config = provider.get("config").unwrap_or(&Value::Null);
+        let bad = |what: &str| invalid(format_args!("certificate provider {name:?} {what}"));
+        let path = |field| string(config, field).map(|path| path.map(PathBuf::from));
+        if string(config, "spiffe_trust_bundle_map_file")?.is_some() {
+            return Err(bad(
+                "uses spiffe_trust_bundle_map_file, which is not supported",
+            ));
+        }
+        let identity = match (path("certificate_file")?, path("private_key_file")?) {
+            (Some(certificate), Some(key)) => Some((certificate, key)),
+            (None, None) => None,
+            _ => return Err(bad("needs both certificate_file and private_key_file")),
+        };
+        let ca = path("ca_certificate_file")?;
+        if ca.is_none() && identity.is_none() {
+            return Err(bad("names no files"));
+        }
+        let refresh = match string(config, "refresh_interval")? {
+            None => Duration::from_secs(600),
+            Some(text) => {
+                parse_duration_str(&text).ok_or_else(|| bad("has a bad refresh_interval"))?
+            }
+        };
+        providers.insert(
+            name.clone(),
+            CertificateFiles {
+                ca,
+                identity,
+                refresh,
+            },
+        );
+    }
+    Ok(providers)
 }
 
 fn parse_node(raw: &Value) -> Result<core_pb::Node, Status> {

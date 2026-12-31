@@ -19,12 +19,14 @@ use super::proto::envoy::service::discovery::v3 as discovery_pb;
 use super::proto::envoy::r#type::matcher::v3 as matcher_pb;
 use super::proto::envoy::r#type::v3 as type_pb;
 use super::proto::{udpa, xds};
+use super::security::{self, Security};
 use crate::service_config::{LbPolicyConfig, MethodConfig, RetryPolicy, ServiceConfig};
 use crate::status::Code;
 use pbrs::prelude::*;
 use pbrs::rt::LazyStr;
 use pbrs::{MapView, ProtoStr, wkt};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -217,6 +219,23 @@ pub(super) struct TextMatcher {
     pub(super) ignore_case: bool,
 }
 
+impl TextMatcher {
+    pub(super) fn matches(&self, value: &str) -> bool {
+        let value = if self.ignore_case {
+            Cow::Owned(value.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(value)
+        };
+        match &self.pattern {
+            TextPattern::Exact(want) => *value == **want,
+            TextPattern::Prefix(want) => value.starts_with(want.as_str()),
+            TextPattern::Suffix(want) => value.ends_with(want.as_str()),
+            TextPattern::Contains(want) => value.contains(want.as_str()),
+            TextPattern::Regex(pattern) => pattern.matches(&value),
+        }
+    }
+}
+
 /// Patterns are lower case when the matcher ignores case.
 #[derive(Debug, PartialEq)]
 pub(super) enum TextPattern {
@@ -259,6 +278,9 @@ pub(super) struct Cluster {
     /// Service config `outlier_detection` settings, without a child policy.
     pub(super) outlier: Option<Value>,
     pub(super) max_requests: u32,
+    /// TLS for connections to the endpoints. `None` leaves it to the
+    /// application.
+    pub(super) security: Option<Arc<Security>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -339,7 +361,7 @@ pub(super) fn parse(kind: Kind, any: &wkt::Any) -> (Option<String>, Result<Resou
     }
 }
 
-fn text(value: &ProtoStr) -> String {
+pub(super) fn text(value: &ProtoStr) -> String {
     value.to_cow_lossy().into_owned()
 }
 
@@ -349,7 +371,7 @@ fn url_is(any: &wkt::Any, name: &str) -> bool {
         .is_ok_and(|url| url.rsplit('/').next() == Some(name))
 }
 
-fn decode<M: pbrs::Parse + Default>(any: &wkt::Any, what: &str) -> Result<M, Invalid> {
+pub(super) fn decode<M: pbrs::Parse + Default>(any: &wkt::Any, what: &str) -> Result<M, Invalid> {
     M::parse(any.value()).map_err(|error| format!("cannot decode {what}: {error}"))
 }
 
@@ -819,7 +841,7 @@ fn parse_header_matcher(rule: &route_pb::HeaderMatcher) -> Result<HeaderMatcher,
     })
 }
 
-fn parse_text_matcher(rule: &matcher_pb::StringMatcher) -> Result<TextMatcher, Invalid> {
+pub(super) fn parse_text_matcher(rule: &matcher_pb::StringMatcher) -> Result<TextMatcher, Invalid> {
     // `ignore_case` does not apply to a regex, which has its own flag for it.
     let ignore_case = rule.ignore_case() && !rule.has_safe_regex();
     let fold = |value: &ProtoStr| {
@@ -854,10 +876,6 @@ fn parse_text_matcher(rule: &matcher_pb::StringMatcher) -> Result<TextMatcher, I
 fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
     if !cluster.transport_socket_matches().is_empty() {
         return Err("transport_socket_matches is not supported".to_owned());
-    }
-    if cluster.has_transport_socket() {
-        // Ignoring this would send plaintext where TLS was asked for.
-        return Err("transport_socket is not supported by this client".to_owned());
     }
     if cluster.has_lrs_server() && !cluster.lrs_server().has_self() {
         return Err("lrs_server must be self".to_owned());
@@ -900,6 +918,20 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
             other => return Err(format!("unsupported cluster discovery type {}", other.0)),
         }
     };
+    let security = if !cluster.has_transport_socket() {
+        None
+    } else {
+        // An error here also keeps plaintext away from a cluster that asks
+        // for something else.
+        let host = match &discovery {
+            Discovery::Endpoints(_) => None,
+            Discovery::Dns(target) => target.rsplit_once(':').map(|(host, _)| host),
+            Discovery::Aggregate(_) => {
+                return Err("transport_socket does not apply to an aggregate cluster".to_owned());
+            }
+        };
+        Some(Arc::new(security::parse(cluster.transport_socket(), host)?))
+    };
     let (lb_policy, by_locality) = if cluster.has_load_balancing_policy() {
         convert_policy(cluster.load_balancing_policy(), 0)?
     } else {
@@ -923,6 +955,7 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         by_locality,
         outlier,
         max_requests,
+        security,
     })
 }
 

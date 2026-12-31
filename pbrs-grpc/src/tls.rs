@@ -111,6 +111,50 @@ fn native_roots() -> Result<RootCertStore, Status> {
     roots_from_certs(loaded.certs)
 }
 
+#[cfg(feature = "xds")]
+pub(crate) fn roots_from_pem(pem: &[u8]) -> Result<RootCertStore, Status> {
+    roots_from_certs(certs_from_pem(pem)?)
+}
+
+/// The operating system's roots with the `native-roots` feature, and the
+/// bundled public roots without it.
+#[cfg(feature = "xds")]
+pub(crate) fn system_roots() -> Result<RootCertStore, Status> {
+    #[cfg(feature = "native-roots")]
+    return native_roots();
+    #[cfg(not(feature = "native-roots"))]
+    Ok(webpki_roots())
+}
+
+/// An `h2` client configuration whose verifier the caller builds. Sessions
+/// are not resumed, because resuming would skip that verifier.
+#[cfg(feature = "xds")]
+pub(crate) fn client_config(
+    identity: Option<Identity>,
+    enable_sni: bool,
+    verifier: impl FnOnce(
+        rustls::crypto::WebPkiSupportedAlgorithms,
+    ) -> Arc<dyn RustlsServerCertVerifier>,
+) -> Result<Arc<RustlsClientConfig>, Status> {
+    let provider = provider()?;
+    let verifier = verifier(provider.signature_verification_algorithms);
+    let builder = RustlsClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| Status::internal(format!("tls versions: {e}")))?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier);
+    let mut config = match identity {
+        None => builder.with_no_client_auth(),
+        Some(id) => builder
+            .with_client_auth_cert(id.certs, id.key)
+            .map_err(|e| Status::invalid_argument(format!("client certificate: {e}")))?,
+    };
+    config.alpn_protocols = vec![ALPN_H2.to_vec()];
+    config.enable_sni = enable_sni;
+    config.resumption = rustls::client::Resumption::disabled();
+    Ok(Arc::new(config))
+}
+
 fn server_name(name: &str) -> Result<ServerName<'static>, Status> {
     ServerName::try_from(name)
         .map_err(|_| Status::invalid_argument(format!("invalid TLS server name {name:?}")))
@@ -351,15 +395,16 @@ fn der_length(input: &mut &[u8]) -> Option<usize> {
     Some(len)
 }
 
-/// URI entries of the leaf certificate's subject alternative names (A87).
+/// Subject alternative names of the leaf certificate, each with its
+/// general-name tag.
 ///
 /// Walks the DER structure positionally (certificate → TBSCertificate →
 /// extensions → subjectAltName → general names) instead of scanning for
-/// bytes, so a URI-looking byte string anywhere else in the certificate
-/// cannot match. Any malformation yields an empty list, which fails the
-/// SPIFFE check closed: the expected ID can never equal "no names".
-fn uri_subject_alternative_names(leaf_der: &[u8]) -> Vec<&str> {
-    fn inner(leaf_der: &[u8]) -> Option<Vec<&str>> {
+/// bytes, so a name-looking byte string anywhere else in the certificate
+/// cannot match. Any malformation yields an empty list, which fails every
+/// name check closed.
+pub(crate) fn subject_alternative_names(leaf_der: &[u8]) -> Vec<(u8, &[u8])> {
+    fn inner(leaf_der: &[u8]) -> Option<Vec<(u8, &[u8])>> {
         let mut outer = leaf_der;
         let (tag, certificate) = der_tlv(&mut outer)?;
         if tag != 0x30 || !outer.is_empty() {
@@ -379,7 +424,7 @@ fn uri_subject_alternative_names(leaf_der: &[u8]) -> Vec<&str> {
         for _ in 0..6 {
             der_tlv(&mut tbs)?;
         }
-        let mut uris = Vec::new();
+        let mut found = Vec::new();
         while !tbs.is_empty() {
             let (tag, value) = der_tlv(&mut tbs)?;
             if tag != 0xa3 {
@@ -417,20 +462,23 @@ fn uri_subject_alternative_names(leaf_der: &[u8]) -> Vec<&str> {
                     }
                     let mut names = sequence;
                     while !names.is_empty() {
-                        let (tag, name) = der_tlv(&mut names)?;
-                        if tag == 0x86 {
-                            // uniformResourceIdentifier.
-                            if let Ok(uri) = std::str::from_utf8(name) {
-                                uris.push(uri);
-                            }
-                        }
+                        found.push(der_tlv(&mut names)?);
                     }
                 }
             }
         }
-        Some(uris)
+        Some(found)
     }
     inner(leaf_der).unwrap_or_default()
+}
+
+/// URI entries of the leaf certificate's subject alternative names (A87).
+fn uri_subject_alternative_names(leaf_der: &[u8]) -> Vec<&str> {
+    subject_alternative_names(leaf_der)
+        .into_iter()
+        .filter(|(tag, _)| *tag == 0x86)
+        .filter_map(|(_, name)| std::str::from_utf8(name).ok())
+        .collect()
 }
 
 /// A WebPKI server verifier with an added SPIFFE ID constraint (A87).
@@ -975,6 +1023,9 @@ pub struct ClientTls {
     connector: TlsConnector,
     server_name: ServerName<'static>,
     observer: Option<HandshakeObserver>,
+    /// Supplies the configuration of each connection in place of `config`.
+    #[cfg(feature = "xds")]
+    source: Option<Arc<crate::xds::TlsSource>>,
 }
 
 impl fmt::Debug for ClientTls {
@@ -1020,7 +1071,34 @@ impl ClientTls {
             config,
             server_name,
             observer: None,
+            #[cfg(feature = "xds")]
+            source: None,
         })
+    }
+
+    /// Ask `source` for the configuration of every new connection.
+    #[cfg(feature = "xds")]
+    pub(crate) fn from_source(
+        server_name: &str,
+        source: Arc<crate::xds::TlsSource>,
+    ) -> Result<Self, Status> {
+        // Trusts nobody, so using it by mistake would only fail.
+        let mut tls = build_client(
+            server_name.to_owned(),
+            RootCertStore::empty(),
+            None,
+            Vec::new(),
+            None,
+        )?;
+        tls.source = Some(source);
+        Ok(tls)
+    }
+
+    /// Report handshakes to the observer of `other`.
+    #[cfg(feature = "xds")]
+    pub(crate) fn observed_like(mut self, other: Option<&Self>) -> Self {
+        self.observer = other.and_then(|other| other.observer.clone());
+        self
     }
 
     /// Verify `server_name` against Mozilla's roots ([`webpki_roots`]).
@@ -1195,8 +1273,16 @@ impl ClientTls {
         tcp: TcpStream,
     ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, Status> {
         let started = Instant::now();
-        let mut stream = self
-            .connector
+        #[cfg(feature = "xds")]
+        let supplied = match &self.source {
+            Some(source) => Some(TlsConnector::from(Box::pin(source.config()).await?)),
+            None => None,
+        };
+        #[cfg(feature = "xds")]
+        let connector = supplied.as_ref().unwrap_or(&self.connector);
+        #[cfg(not(feature = "xds"))]
+        let connector = &self.connector;
+        let mut stream = connector
             .connect(self.server_name.clone(), tcp)
             .await
             .map_err(tls_handshake_status)?;
@@ -1310,6 +1396,8 @@ fn build_client(
         config,
         server_name,
         observer: None,
+        #[cfg(feature = "xds")]
+        source: None,
     })
 }
 
@@ -1319,7 +1407,7 @@ fn build_client(
 /// crl.pem` accepts every `good`/`spiffe` leaf and rejects both `revoked`
 /// leaves. The CA key never entered the tree. Must not be used anywhere else.
 #[cfg(test)]
-mod fixtures {
+pub(crate) mod fixtures {
     /// Trust anchor for every GF-06 leaf below.
     pub(crate) const CA: &str = "-----BEGIN CERTIFICATE-----\n\
         MIIBcjCCARigAwIBAgIUSSEFcIqrWyZEN071uqfWgfrou74wCgYIKoZIzj0EAwIw\n\

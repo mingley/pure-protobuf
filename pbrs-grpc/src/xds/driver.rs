@@ -13,6 +13,7 @@ use super::resource::{
     VirtualHost,
 };
 use super::router::{ClusterView, Routes, Table, TableWatch};
+use super::security::Security;
 use crate::client::pool;
 use crate::config::ChannelConfig;
 use crate::resolver::{
@@ -112,6 +113,8 @@ struct ClusterState {
     generation: u64,
     names: HashMap<String, ChildNames>,
     in_flight: Arc<AtomicU32>,
+    /// TLS that the channel was built with. A change needs a new channel.
+    security: Option<Arc<Security>>,
     /// Why the channel could not be built.
     broken: Option<Status>,
     view: Arc<ClusterView>,
@@ -301,7 +304,14 @@ impl Driver {
         let mut errors = Vec::new();
         let mut seen = HashSet::new();
         for any in resources {
-            let (name, parsed) = resource::parse(kind, any);
+            let (name, mut parsed) = resource::parse(kind, any);
+            if let Ok(Resource::Cluster(cluster)) = &parsed {
+                if let Some(security) = &cluster.security {
+                    if let Err(error) = security.check(&self.settings.bootstrap) {
+                        parsed = Err(error);
+                    }
+                }
+            }
             let entry = name
                 .as_ref()
                 .and_then(|name| self.cache.get_mut(&(kind, name.clone())));
@@ -544,8 +554,19 @@ impl Driver {
             .map(|state| std::mem::take(&mut state.names))
             .unwrap_or_default();
         names.retain(|leaf, _| leaves.iter().any(|current| current.name == *leaf));
-        let (endpoints, config) = lay_out(&leaves, &mut names);
+        let (mut endpoints, config) = lay_out(&leaves, &mut names);
         let config = config.to_string();
+        let mut security = leaves
+            .first()
+            .and_then(|leaf| leaf.cluster.security.clone());
+        if leaves.iter().any(|leaf| leaf.cluster.security != security) {
+            // One channel carries them all.
+            security = None;
+            endpoints.clear();
+            error = Some(Status::unavailable(format!(
+                "clusters under xDS aggregate {name:?} have different TLS settings"
+            )));
+        }
         if endpoints.is_empty() && error.is_none() {
             error = Some(Status::unavailable(format!(
                 "xDS cluster {name:?} has no usable endpoints"
@@ -565,7 +586,22 @@ impl Driver {
             .any(|leaf| resource::hashes_requests(&leaf.cluster.lb_policy));
         let error = error.filter(|_| endpoints.is_empty());
 
-        if !self.clusters.contains_key(name) {
+        if self
+            .clusters
+            .get(name)
+            .is_none_or(|state| state.security != security)
+        {
+            let (tls, unusable) = match &security {
+                None => (self.settings.tls.clone(), None),
+                Some(security) => match security.client_tls(&self.settings.bootstrap) {
+                    Ok(tls) => (Some(tls.observed_like(self.settings.tls.as_ref())), None),
+                    Err(status) => (self.settings.tls.clone(), Some(status)),
+                },
+            };
+            if unusable.is_some() {
+                // Without its TLS the cluster must not be contacted at all.
+                endpoints.clear();
+            }
             let initial = Arc::new(
                 Resolution::from_endpoints(endpoints.clone(), 0)
                     .with_config(ConfigUpdate::Document(config.clone())),
@@ -576,11 +612,12 @@ impl Driver {
                 name,
                 authority,
                 self.settings.config,
-                self.settings.tls.clone(),
+                tls,
                 initial,
                 receiver,
             )
             .await;
+            let broken = unusable.or(broken);
             let in_flight = Arc::new(AtomicU32::new(0));
             let view = Arc::new(ClusterView {
                 channel: channel.clone(),
@@ -598,6 +635,7 @@ impl Driver {
                     generation: 0,
                     names,
                     in_flight,
+                    security,
                     broken,
                     view: Arc::clone(&view),
                 },
@@ -606,6 +644,9 @@ impl Driver {
         }
         let state = self.clusters.get_mut(name)?;
         state.names = names;
+        if state.broken.is_some() {
+            endpoints.clear();
+        }
         let next = Resolution::from_endpoints(endpoints, state.generation + 1)
             .with_config(ConfigUpdate::Document(config));
         let changed = {
@@ -698,6 +739,7 @@ impl Driver {
                         by_locality: false,
                         outlier: None,
                         max_requests: cluster.max_requests,
+                        security: cluster.security.clone(),
                     });
                 }
             },

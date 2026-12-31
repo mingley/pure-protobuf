@@ -31,7 +31,7 @@ connects these feature rows to SDK parity and production tests.
 | A90 | Health `List` method | shipped | `Health::list`. |
 | A18 | TCP user timeout | shipped | Native Linux channels and accepted TCP sockets derive `TCP_USER_TIMEOUT` from the HTTP/2 PING acknowledgement timeout when keepalive is enabled. A positive environment setting overrides the derived value. The explicit channel option takes precedence, including zero to restore the kernel default. [Socket tests](../pbrs-grpc/src/tcp.rs) · [Transport controls and platform scope](guides/transport-controls.md) |
 | A61 | IPv4/IPv6 dualstack backends | partial | `pick_first` interleaves families, staggers full handshakes and selects the first READY connection. The delay defaults to 250 ms. After `f1677ea`, [`happy_eyeballs_delay`](guides/transport-controls.md#race-resolved-addresses) makes it configurable in the gRFC's 100 ms–2 s range. The [resolver snapshot](../pbrs-grpc/src/resolver/snapshot.rs) still exposes a flat address list. Multi-address endpoint groups and RFC 6724 destination sorting remain open. [A61 proposal](https://github.com/grpc/proposal/blob/master/A61-IPv4-IPv6-dualstack-backends.md) |
-| A101 | SNI setting and SNI/SAN validation | partial | `ClientTls` constructors take an explicit server name for SNI and certificate verification, independent of the dial address. xDS-driven name handling is not implemented. |
+| A101 | SNI setting and SNI/SAN validation | partial | `ClientTls` constructors take an explicit server name for SNI and certificate verification, independent of the dial address. xDS clusters can set `sni` and `auto_sni_san_validation`. `auto_host_sni` works for LOGICAL_DNS clusters only. |
 | A105 | `max_concurrent_streams` connection scaling | planned | Grow the pool when the server lowers the stream cap. |
 | G1 | True binary metadata | boundary | [Draft extension](https://github.com/grpc/proposal/blob/master/G1-true-binary-metadata.md): negotiation of setting `0xfe03` and NUL-prefixed wire values are absent. CH-09 tested ordinary base64 metadata with grpc-go and C++. The [base protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md#requests) permits comma-joined binary headers. |
 
@@ -95,12 +95,12 @@ connects these feature rows to SDK parity and production tests.
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A29 | xDS TLS security | planned | With the xDS client (SDS-delivered roots/identities). |
+| A29 | xDS TLS security | partial | Clients: `UpstreamTlsContext` with `file_watcher` certificate providers, mutual TLS and certificate name rules for each cluster. Settings that cannot be enforced reject the cluster. Servers cannot take TLS from xDS. [Security](../pbrs-grpc/src/xds/security.rs) · [Guide](guides/xds.md) |
 | A41 | xDS RBAC | planned | RBAC filter from xDS route config. |
 | A43 | gRPC authorization API | shipped | `authz::{Policy, StaticDataProvider, FileWatcherProvider, AuthzInterceptor}`; `Server`/`Router::authorization_policy`; deny-first/default-deny, SAN/subject principals, header matching; denied calls are `PERMISSION_DENIED` without handler execution. |
-| A65 | xDS mTLS creds in bootstrap | planned | With xDS bootstrap. |
+| A65 | xDS mTLS creds in bootstrap | shipped | `tls` channel credentials for the control plane, with its own CA and client certificate files. |
 | A69 | CRL enhancements | partial | Fail-closed CRL checking on pinned-CA constructors (`mtls_with_crl`, `ca_with_crl`, `ca_mtls_with_crl`): full-chain status required, unknown status and expired CRLs reject; fixtures cross-checked with `openssl verify -crl_check` (GF-06, in-`tls.rs` tests). The provider abstraction and asynchronous directory refresh remain open. [Native TLS APIs](../pbrs-grpc/src/tls.rs) · [A69 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A69-crl-enhancements.md) |
-| A82 | xDS system root certs | planned | With xDS bootstrap. |
+| A82 | xDS system root certs | shipped | `system_root_certs`, which must come with a certificate name rule. |
 | A83 | xDS GCP authn filter | boundary | GCP-only; not in the portable kernel. |
 | A87 | mTLS SPIFFE support | partial | Exact-match SPIFFE ID constraint on the leaf URI SAN, checked after WebPKI verification (`mtls_spiffe`, `ca_spiffe`, `ca_mtls_spiffe`); can only reject more, never a skip-verify path (GF-06, in-`tls.rs` tests). Selecting a trust bundle by SPIFFE trust domain and receiving the xDS configuration remain open. [Native TLS APIs](../pbrs-grpc/src/tls.rs) · [A87 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A87-mtls-spiffe-support.md) |
 | A97 | xDS JWT call creds | planned | JWT call credentials (also usable without xDS). |

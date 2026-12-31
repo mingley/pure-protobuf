@@ -62,7 +62,8 @@
 - The optional `xds` feature routes calls with an xDS control plane. Connect
   to `xds:///service` and supply a bootstrap document. Routes, weighted
   clusters, locality failover, retries, timeouts, circuit breaking, outlier
-  detection and fault injection apply to all four native call types. See the
+  detection and fault injection apply to all four native call types. Clusters
+  can require TLS and mutual TLS. See the
   [guide](docs/guides/xds.md) for limits.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use

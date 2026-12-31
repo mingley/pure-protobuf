@@ -51,10 +51,39 @@ The bootstrap `channel_creds` protect the connection to the control plane.
 `certificate_file` and `private_key_file`, and uses the bundled public roots
 when no CA file is set. Files are read again for every new connection.
 
-Connections to backends use what you connect with: plaintext for
-`connect_uri`, or your TLS settings for `connect_tls_uri`. A cluster that
-configures `transport_socket` is rejected, so a request to it fails rather
-than going out in plaintext.
+A cluster with a TLS `transport_socket` gets TLS connections with the
+settings the control plane sent, whichever function you connect with. Other
+clusters use what you connect with: plaintext for `connect_uri`, or your TLS
+settings for `connect_tls_uri`.
+
+Certificates come from `file_watcher` providers in the bootstrap document:
+
+```json
+"certificate_providers": {
+  "default": {
+    "plugin_name": "file_watcher",
+    "config": {
+      "ca_certificate_file": "/etc/certs/ca.pem",
+      "certificate_file": "/etc/certs/client.pem",
+      "private_key_file": "/etc/certs/client.key",
+      "refresh_interval": "600s"
+    }
+  }
+}
+```
+
+A new connection reads the files again once they are older than
+`refresh_interval`. If they cannot be read then, the previous certificates
+stay in use. `system_root_certs` uses the operating system's roots with the
+`native-roots` feature, and the bundled public roots without it.
+
+A backend is accepted when its certificate chains to the CA and matches
+`match_subject_alt_names`, or matches the SNI with
+`auto_sni_san_validation`. With neither, any certificate from that CA is
+accepted, and `system_root_certs` is rejected because every public site would
+pass. A cluster is also rejected if it asks for anything else this client
+cannot enforce, such as certificate hashes or a CRL. It is never contacted in
+plaintext instead.
 
 ## Limits
 
@@ -62,6 +91,9 @@ than going out in plaintext.
   or invalid one is rejected, and the last good version stays in use.
 - Load is not reported to the control plane (LRS).
 - tonic clients cannot run over an `xds:` channel. Native clients can.
+- Clusters under one aggregate cluster must have the same TLS settings.
+- `auto_host_sni` works for LOGICAL_DNS clusters. EDS endpoints use `sni`.
+- `spiffe_trust_bundle_map_file` is not supported.
 - Circuit breaking and drops do not apply to aggregate clusters.
 - LOGICAL_DNS clusters need DNS bounds from `ResolverConfig::with_dns`.
 - Servers cannot get their configuration from xDS.

@@ -31,9 +31,11 @@ mod pattern;
 pub(crate) mod proto;
 mod resource;
 mod router;
+mod security;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use bootstrap::Target;
 pub use bootstrap::XdsBootstrap;
 pub(crate) use router::{Decision, InFlight, Routed, Router};
+pub(crate) use security::TlsSource;
