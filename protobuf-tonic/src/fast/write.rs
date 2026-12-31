@@ -16,8 +16,8 @@ use std::mem::MaybeUninit;
 const SCRATCH: usize = 8192;
 /// Payloads above this size go straight to the destination.
 const DIRECT: usize = 1024;
-/// Room for a 10-byte varint or 8-byte value plus a 5-byte key, and for
-/// the bytes below a varint that its 8-byte store may touch.
+/// Room for a 10-byte varint or 8-byte value and then a key, which needs
+/// 18 bytes because its 8-byte store may touch the bytes below it.
 const SCALAR: usize = 32;
 
 /// Receives output that no longer fits the stack buffer, last part first.
@@ -54,6 +54,80 @@ const fn spread(x: u64) -> u64 {
     let x = (x & 0x0000_0000_0fff_ffff) | ((x & 0x00ff_ffff_f000_0000) << 4);
     let x = (x & 0x0000_3fff_0000_3fff) | ((x & 0x0fff_c000_0fff_c000) << 2);
     (x & 0x007f_007f_007f_007f) | ((x & 0x3f80_3f80_3f80_3f80) << 1)
+}
+
+/// The bytes of a varint below 2^56, lowest first, and their number.
+#[inline(always)]
+const fn varint(value: u64) -> (u64, usize) {
+    let len = varint_len(value);
+    let more = CONTINUATION & ((1 << (8 * (len - 1))) - 1);
+    (spread(value) | more, len)
+}
+
+/// Write a varint that ends before `p` and return its start.
+///
+/// # Safety
+/// 18 bytes before `p` are writable and free: a varint takes up to 10,
+/// and its store touches the 8 bytes before `p`.
+#[inline(always)]
+unsafe fn varint_before(p: *mut u8, value: u64) -> *mut u8 {
+    // SAFETY: the caller made room.
+    unsafe {
+        if value < 0x80 {
+            let p = p.sub(1);
+            p.write(value as u8);
+            return p;
+        }
+        long_varint_before(p, value, varint)
+    }
+}
+
+/// Any value, with no branch on its length up to eight bytes.
+///
+/// # Safety
+/// As [`varint_before`].
+#[inline(always)]
+unsafe fn long_varint_before(
+    p: *mut u8,
+    value: u64,
+    varint: impl Fn(u64) -> (u64, usize),
+) -> *mut u8 {
+    // SAFETY: the caller made room. The 8-byte store ends at `p`, and the
+    // bytes it touches below the varint are free.
+    unsafe {
+        if value >= 1 << 56 {
+            return wide_varint_before(p, value);
+        }
+        let (bytes, len) = varint(value);
+        let bytes = bytes << (64 - 8 * len);
+        p.sub(8)
+            .cast::<[u8; 8]>()
+            .write_unaligned(bytes.to_le_bytes());
+        p.sub(len)
+    }
+}
+
+/// Nine and ten bytes.
+///
+/// # Safety
+/// 10 bytes before `p` are writable and free.
+#[inline(never)]
+unsafe fn wide_varint_before(p: *mut u8, value: u64) -> *mut u8 {
+    let len = varint_len(value);
+    // SAFETY: the caller made room for `len <= 10` bytes.
+    unsafe {
+        let p = p.sub(len);
+        p.cast::<[u8; 8]>()
+            .write_unaligned((spread(value) | CONTINUATION).to_le_bytes());
+        let high = value >> 56;
+        if len == 10 {
+            p.add(8).write(high as u8 | 0x80);
+            p.add(9).write((high >> 7) as u8);
+        } else {
+            p.add(8).write(high as u8);
+        }
+        p
+    }
 }
 
 /// Copy at most 32 bytes. Returns every copied byte in some lane of the
@@ -146,61 +220,11 @@ impl Writer<'_> {
     }
 
     /// # Safety
-    /// At least [`SCALAR`] bytes of room, less what was used since.
-    /// A varint needs 10 bytes.
-    #[inline(always)]
-    unsafe fn raw_varint(&mut self, value: u64) {
-        // SAFETY: the caller made room. The 8-byte store ends at the old
-        // `p`, and the bytes it touches below the new `p` are free.
-        unsafe {
-            if value < 0x80 {
-                self.p = self.p.sub(1);
-                self.p.write(value as u8);
-            } else if value < 1 << 56 {
-                let len = varint_len(value);
-                let more = CONTINUATION & ((1 << (8 * (len - 1))) - 1);
-                let bytes = (spread(value) | more) << (64 - 8 * len);
-                self.p
-                    .sub(8)
-                    .cast::<[u8; 8]>()
-                    .write_unaligned(bytes.to_le_bytes());
-                self.p = self.p.sub(len);
-            } else {
-                self.wide_varint(value);
-            }
-        }
-    }
-
-    /// Nine and ten bytes.
-    ///
-    /// # Safety
-    /// At least 10 bytes of room.
-    #[inline(never)]
-    unsafe fn wide_varint(&mut self, value: u64) {
-        let len = varint_len(value);
-        // SAFETY: the caller made room for `len <= 10` bytes.
-        unsafe {
-            self.p = self.p.sub(len);
-            self.p
-                .cast::<[u8; 8]>()
-                .write_unaligned((spread(value) | CONTINUATION).to_le_bytes());
-            let high = value >> 56;
-            if len == 10 {
-                self.p.add(8).write(high as u8 | 0x80);
-                self.p.add(9).write((high >> 7) as u8);
-            } else {
-                self.p.add(8).write(high as u8);
-            }
-        }
-    }
-
-    /// # Safety
-    /// At least 8 bytes of room.
+    /// At least 18 bytes of room.
     #[inline(always)]
     unsafe fn raw_tag(&mut self, tag: u32) {
-        // SAFETY: as `raw_varint`, for at most five bytes and the eight
-        // bytes that the store touches.
-        unsafe { self.raw_varint(u64::from(tag)) }
+        // SAFETY: the caller's promise, unchanged.
+        unsafe { self.p = varint_before(self.p, u64::from(tag)) }
     }
 
     /// Write a key.
@@ -217,7 +241,7 @@ impl Writer<'_> {
         self.ensure(SCALAR);
         // SAFETY: a varint takes 10 bytes, which leaves room for the key.
         unsafe {
-            self.raw_varint(value);
+            self.p = varint_before(self.p, value);
             self.raw_tag(tag);
         }
     }
@@ -271,22 +295,224 @@ impl Writer<'_> {
         unsafe {
             self.p = self.p.sub(len);
             copy(value.as_ptr(), self.p, len);
-            self.raw_varint(len as u64);
+            self.p = varint_before(self.p, len as u64);
             self.raw_tag(tag);
         }
     }
 
     /// Write varints so that they read in slice order.
+    #[inline]
     pub(super) fn varints<T: Copy>(&mut self, values: &[T], to_wire: impl Fn(T) -> u64) {
-        const BLOCK: usize = 64;
+        #[cfg(target_arch = "x86_64")]
+        if values.len() >= 16 && has_fast_pdep() {
+            // SAFETY: the CPU has the features.
+            return unsafe { self.varints_pdep(values, to_wire) };
+        }
+        self.varints_with(values, to_wire, varint);
+    }
+
+    /// # Safety
+    /// The CPU must have the enabled features.
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "bmi1,bmi2,lzcnt")]
+    unsafe fn varints_pdep<T: Copy>(&mut self, values: &[T], to_wire: impl Fn(T) -> u64) {
+        self.varints_with(values, to_wire, |value| {
+            let len = varint_len(value);
+            let more = CONTINUATION & ((1 << (8 * (len - 1))) - 1);
+            let spread = std::arch::x86_64::_pdep_u64(value, !CONTINUATION);
+            (spread | more, len)
+        });
+    }
+
+    #[inline(always)]
+    fn varints_with<T: Copy>(
+        &mut self,
+        values: &[T],
+        to_wire: impl Fn(T) -> u64,
+        varint: impl Fn(u64) -> (u64, usize),
+    ) {
+        const BLOCK: usize = 8;
         for block in values.rchunks(BLOCK) {
             self.ensure(BLOCK * 10 + SCALAR);
+            let mut p = self.p;
+            let bits = block.iter().fold(0, |bits, &value| bits | to_wire(value));
+            if bits < 0x80 {
+                if let Ok(block) = <[T; BLOCK]>::try_from(block) {
+                    let bytes = block.map(|value| to_wire(value) as u8);
+                    // SAFETY: `ensure` made room for the whole block.
+                    unsafe {
+                        self.p = p.sub(BLOCK);
+                        self.p.cast::<[u8; BLOCK]>().write(bytes);
+                    }
+                    continue;
+                }
+                for &value in block.iter().rev() {
+                    // SAFETY: `ensure` made room for the whole block.
+                    unsafe {
+                        p = p.sub(1);
+                        p.write(to_wire(value) as u8);
+                    }
+                }
+                self.p = p;
+                continue;
+            }
+            if bits < 0x4000 {
+                for &value in block.iter().rev() {
+                    let value = to_wire(value) as u16;
+                    let long = u16::from(value >= 0x80);
+                    let bytes = value & 0x7f | long << 7 | (value >> 7) << 8;
+                    let bytes = bytes << (8 * (1 - long));
+                    // SAFETY: `ensure` made room for the whole block, and
+                    // the byte below a short value is free.
+                    unsafe {
+                        p.sub(2)
+                            .cast::<[u8; 2]>()
+                            .write_unaligned(bytes.to_le_bytes());
+                        p = p.sub(1 + usize::from(long));
+                    }
+                }
+                self.p = p;
+                continue;
+            }
             for &value in block.iter().rev() {
                 // SAFETY: `ensure` made room for the whole block.
-                unsafe { self.raw_varint(to_wire(value)) }
+                p = unsafe { long_varint_before(p, to_wire(value), &varint) };
             }
+            self.p = p;
         }
     }
+}
+
+/// Whether the CPU deposits bits in one step. Older AMD ones have the
+/// instruction in slow microcode, and lack these other features.
+#[cfg(target_arch = "x86_64")]
+fn has_fast_pdep() -> bool {
+    std::is_x86_feature_detected!("bmi1")
+        && std::is_x86_feature_detected!("bmi2")
+        && std::is_x86_feature_detected!("lzcnt")
+        && (std::is_x86_feature_detected!("vaes") || std::is_x86_feature_detected!("avx512f"))
+}
+
+/// Front-to-back output for a message of a few plain fields, written in
+/// place. Nothing in such a message needs a length before its content, so
+/// it does not need the stack buffer.
+///
+/// Invariant: `p <= end`, and at least `SLACK` more bytes are writable.
+#[derive(Debug)]
+pub struct Flat<'b> {
+    p: *mut u8,
+    end: *mut u8,
+    /// Set if the message did not fit its measured length.
+    failed: bool,
+    region: PhantomData<&'b mut [u8]>,
+}
+
+/// Bytes after the message that a varint store may touch.
+const SLACK: usize = 8;
+
+impl Flat<'_> {
+    /// Advance over `n` bytes and return their start.
+    #[inline(always)]
+    fn take(&mut self, n: usize) -> Option<*mut u8> {
+        if self.end as usize - (self.p as usize) < n {
+            self.failed = true;
+            return None;
+        }
+        let at = self.p;
+        // SAFETY: just checked against `end`.
+        self.p = unsafe { self.p.add(n) };
+        Some(at)
+    }
+
+    #[inline(always)]
+    fn varint(&mut self, value: u64) {
+        if value < 0x80 {
+            if let Some(at) = self.take(1) {
+                // SAFETY: `take` returned one writable byte.
+                unsafe { at.write(value as u8) }
+            }
+            return;
+        }
+        let (bytes, len) = varint(value & ((1 << 56) - 1));
+        if value < 1 << 56 {
+            if let Some(at) = self.take(len) {
+                // SAFETY: `at` is before `end`, and the store ends within
+                // the slack.
+                unsafe { at.cast::<[u8; 8]>().write_unaligned(bytes.to_le_bytes()) }
+            }
+            return;
+        }
+        let mut rest = value;
+        for _ in 1..varint_len(value) {
+            self.varint_byte(rest as u8 | 0x80);
+            rest >>= 7;
+        }
+        self.varint_byte(rest as u8);
+    }
+
+    fn varint_byte(&mut self, byte: u8) {
+        if let Some(at) = self.take(1) {
+            // SAFETY: `take` returned one writable byte.
+            unsafe { at.write(byte) }
+        }
+    }
+
+    /// Write a key and a varint.
+    #[inline(always)]
+    pub(super) fn varint_field(&mut self, value: u64, tag: u32) {
+        self.varint(u64::from(tag));
+        self.varint(value);
+    }
+
+    /// Write a key and fixed-width bytes.
+    #[inline(always)]
+    pub(super) fn fixed_field<const N: usize>(&mut self, value: [u8; N], tag: u32) {
+        self.varint(u64::from(tag));
+        if let Some(at) = self.take(N) {
+            // SAFETY: `take` returned `N` writable bytes.
+            unsafe { at.cast::<[u8; N]>().write_unaligned(value) }
+        }
+    }
+
+    /// Write a key, a length and bytes.
+    #[inline(always)]
+    pub(super) fn bytes_field(&mut self, value: &[u8], tag: u32) {
+        self.varint(u64::from(tag));
+        self.varint(value.len() as u64);
+        if let Some(at) = self.take(value.len()) {
+            // SAFETY: `take` returned that many writable bytes, and a
+            // region that is being filled cannot overlap `value`.
+            unsafe { copy(value.as_ptr(), at, value.len()) }
+        }
+    }
+}
+
+/// Encode a message of plain fields in place. Returns `false`, with
+/// nothing written, if the target has no room for that or if `len` is not
+/// the length of the message.
+#[inline(always)]
+pub(super) fn encode_flat<T: Target>(
+    target: &mut T,
+    len: usize,
+    write: impl FnOnce(&mut Flat<'_>),
+) -> bool {
+    let Some(base) = len.checked_add(SLACK).and_then(|room| target.region(room)) else {
+        return false;
+    };
+    let mut flat = Flat {
+        p: base,
+        // SAFETY: the region holds `len + SLACK` bytes.
+        end: unsafe { base.add(len) },
+        failed: false,
+        region: PhantomData,
+    };
+    write(&mut flat);
+    if flat.failed || flat.p != flat.end {
+        return false;
+    }
+    // SAFETY: every byte before `p` was written.
+    unsafe { target.commit(len) };
+    true
 }
 
 /// A destination that can hand out one uninitialized region.
@@ -310,7 +536,12 @@ impl Target for Vec<u8> {
         unsafe { self.set_len(self.len() + n) }
     }
     fn append(&mut self, bytes: &[u8]) {
-        self.extend_from_slice(bytes);
+        if self.capacity() == 0 {
+            // Allocates once, without the growth policy.
+            *self = bytes.to_vec();
+        } else {
+            self.extend_from_slice(bytes);
+        }
     }
 }
 

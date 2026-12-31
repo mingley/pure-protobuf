@@ -97,7 +97,7 @@ pub mod __private {
 
     pub use super::read::{Cur, Cx, skip};
     pub use super::ty::*;
-    pub use super::write::Writer;
+    pub use super::write::{Flat, Writer};
     pub use ::prost;
     pub use bytes;
     pub use tonic::codec::{DecodeBuf, EncodeBuf};
@@ -112,10 +112,7 @@ pub mod __private {
 
     #[inline]
     pub fn decode<M: Wire + prost::Message + Default>(input: Bytes) -> Result<M, DecodeError> {
-        let backing = Backing::Lazy {
-            base: input.as_ptr(),
-            promote: &mut || input.clone(),
-        };
+        let backing = Backing::Input(&input);
         match read(&input, &mut Cx { backing }) {
             Some(message) => Ok(message),
             None => explain(input),
@@ -148,7 +145,7 @@ pub mod __private {
         let (bytes, aliased) = match cx.backing {
             Backing::Shared(bytes) => (Some(bytes), true),
             Backing::Moved(bytes) => (Some(bytes), false),
-            Backing::Lazy { .. } | Backing::Copy => (None, false),
+            Backing::Lazy { .. } | Backing::Input(_) | Backing::Copy => (None, false),
         };
         match (message, bytes) {
             (Some(message), bytes) => {
@@ -163,22 +160,31 @@ pub mod __private {
         }
     }
 
+    #[inline(always)]
+    fn encode_into<M: Wire + prost::Message>(message: &M, target: &mut impl write::Target) {
+        if M::FLAT {
+            let len = message.encoded_len();
+            if write::encode_flat(target, len, |w| message.write_flat(w)) {
+                return;
+            }
+        }
+        write::encode(target, || message.encoded_len(), |w| message.write(w));
+    }
+
     #[inline]
     pub fn encode_to_vec<M: Wire + prost::Message>(message: &M) -> Vec<u8> {
         let mut out = Vec::new();
-        write::encode(&mut out, || message.encoded_len(), |w| message.write(w));
+        encode_into(message, &mut out);
         out
     }
 
     #[inline]
     pub fn encode<M: Wire + prost::Message, B: BufMut>(message: &M, buf: &mut B) {
-        let mut target = write::Plain(buf);
-        write::encode(&mut target, || message.encoded_len(), |w| message.write(w));
+        encode_into(message, &mut write::Plain(buf));
     }
 
     #[inline]
     pub fn encode_frame<M: Wire + prost::Message>(message: &M, buf: &mut EncodeBuf<'_>) {
-        let mut target = write::Framed(buf);
-        write::encode(&mut target, || message.encoded_len(), |w| message.write(w));
+        encode_into(message, &mut write::Framed(buf));
     }
 }
