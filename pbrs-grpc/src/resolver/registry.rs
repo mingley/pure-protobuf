@@ -44,6 +44,8 @@ pub struct ResolverConfig {
     dns_provider: Option<Arc<dyn DnsLookup>>,
     txt_provider: Option<Arc<dyn TxtLookup>>,
     pub(crate) service_config_fallback: Option<ServiceConfigFallback>,
+    #[cfg(feature = "xds")]
+    xds_bootstrap: Option<crate::xds::XdsBootstrap>,
 }
 
 #[derive(Clone)]
@@ -176,6 +178,21 @@ impl ResolverConfig {
         self
     }
 
+    /// Use this bootstrap for `xds:` targets instead of the environment.
+    ///
+    /// Clusters that resolve through DNS also need [`Self::with_dns`].
+    #[cfg(feature = "xds")]
+    #[must_use]
+    pub fn with_xds_bootstrap(mut self, bootstrap: crate::xds::XdsBootstrap) -> Self {
+        self.xds_bootstrap = Some(bootstrap);
+        self
+    }
+
+    #[cfg(feature = "xds")]
+    pub(crate) fn xds_bootstrap(&self) -> Option<&crate::xds::XdsBootstrap> {
+        self.xds_bootstrap.as_ref()
+    }
+
     /// DNS bounds, or `None` for [`Self::static_only`].
     #[must_use]
     pub fn dns(&self) -> Option<&DnsConfig> {
@@ -221,6 +238,16 @@ impl BuiltResolver {
     #[must_use]
     pub fn once(initial: Arc<Resolution>) -> Self {
         let (_, watch) = watch::channel(Arc::clone(&initial));
+        Self {
+            initial,
+            watch,
+            task: None,
+        }
+    }
+
+    /// A resolver that another owner feeds through `watch`.
+    #[cfg(feature = "xds")]
+    pub(crate) fn fed(initial: Arc<Resolution>, watch: watch::Receiver<Arc<Resolution>>) -> Self {
         Self {
             initial,
             watch,

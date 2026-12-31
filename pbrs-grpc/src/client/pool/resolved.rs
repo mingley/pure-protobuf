@@ -286,12 +286,17 @@ pub(crate) enum RequestMetadata<'a> {
     Native(&'a Metadata),
     #[cfg(feature = "tonic")]
     Headers(&'a http::HeaderMap),
+    /// The xDS route already hashed the request.
+    #[cfg(feature = "xds")]
+    Hash(u64),
 }
 
 impl RequestMetadata<'_> {
     fn hash(self, policy: &LbPolicy) -> Option<u64> {
         match self {
             Self::Native(md) => policy.request_hash(md),
+            #[cfg(feature = "xds")]
+            Self::Hash(hash) => Some(hash),
             #[cfg(feature = "tonic")]
             Self::Headers(headers) => {
                 if !policy.uses_request_hash() {

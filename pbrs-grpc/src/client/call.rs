@@ -705,17 +705,12 @@ async fn grab_wait<R: Runtime>(
     inner: Arc<ChannelInner>,
     obs: Option<Arc<dyn LifecycleObserver>>,
     health: Option<Arc<crate::service_config::ServiceConfigState>>,
-    metadata: Option<&crate::metadata::Metadata>,
+    metadata: Option<super::pool::RequestMetadata<'_>>,
     cancel_rx: crate::rpc_cancel::RpcCancel,
     deadline: Option<tokio::time::Instant>,
     wait_for_ready: bool,
 ) -> Result<LiveConn, Status> {
-    let acquire = inner.acquire(
-        wait_for_ready,
-        obs.as_deref(),
-        health,
-        metadata.map(super::pool::RequestMetadata::Native),
-    );
+    let acquire = inner.acquire(wait_for_ready, obs.as_deref(), health, metadata);
     tokio::pin!(acquire);
     let raced = match poll_now(acquire.as_mut()) {
         Some(result) if deadline.is_none() => return result,
@@ -784,6 +779,18 @@ pub(crate) fn reject_attempt(
         guard.reject(reason, status);
     }
 }
+
+/// Held until the RPC ends: the channel's concurrency slot, and for a routed
+/// RPC its place under the cluster's circuit breaker.
+#[cfg(feature = "xds")]
+pub(crate) struct RpcPermit {
+    _slot: Option<OwnedSemaphorePermit>,
+    _cluster: Option<crate::xds::InFlight>,
+}
+
+/// The channel's concurrency slot, held until the RPC ends.
+#[cfg(not(feature = "xds"))]
+pub(crate) type RpcPermit = OwnedSemaphorePermit;
 
 impl super::Channel {
     pub(crate) fn apply_response_hooks<T>(
@@ -875,14 +882,59 @@ impl super::Channel {
         Ok(())
     }
 
-    pub(crate) fn take_rpc_slot(&self) -> Result<Option<OwnedSemaphorePermit>, Status> {
-        match &self.local.rpc_slots {
-            None => Ok(None),
+    pub(crate) fn take_rpc_slot(&self) -> Result<Option<RpcPermit>, Status> {
+        let slot = match &self.local.rpc_slots {
+            None => None,
             Some(slots) => match slots.clone().try_acquire_owned() {
-                Ok(permit) => Ok(Some(permit)),
-                Err(_) => Err(Status::resource_exhausted("too many concurrent RPCs")),
+                Ok(permit) => Some(permit),
+                Err(_) => return Err(Status::resource_exhausted("too many concurrent RPCs")),
             },
+        };
+        #[cfg(feature = "xds")]
+        if let Some(routed) = &self.local.xds {
+            let cluster = routed.admit()?;
+            return Ok(Some(RpcPermit {
+                _slot: slot,
+                _cluster: cluster,
+            }));
         }
+        #[cfg(feature = "xds")]
+        let slot = slot.map(|slot| RpcPermit {
+            _slot: Some(slot),
+            _cluster: None,
+        });
+        Ok(slot)
+    }
+
+    /// Send this RPC to the cluster its xDS route names. `None` on every
+    /// other kind of channel, and once the RPC has its route.
+    #[cfg(feature = "xds")]
+    pub(crate) fn xds_route<T>(
+        &self,
+        path: &'static str,
+        req: &mut Request<T>,
+    ) -> Option<crate::xds::Decision> {
+        let super::pool::Endpoint::Xds(router) = &self.inner.endpoint else {
+            return None;
+        };
+        if self.local.xds.is_some() {
+            return None;
+        }
+        let state = self.local.service_config.get();
+        let prepared = self.prepare_outbound(path, req, state.as_deref());
+        Some(router.route(self, path, req, prepared))
+    }
+
+    /// What a hashing policy hashes for this RPC.
+    fn request_metadata<'a>(
+        &self,
+        md: Option<&'a crate::metadata::Metadata>,
+    ) -> Option<super::pool::RequestMetadata<'a>> {
+        #[cfg(feature = "xds")]
+        if let Some(hash) = self.local.xds.as_ref().and_then(|routed| routed.hash) {
+            return Some(super::pool::RequestMetadata::Hash(hash));
+        }
+        md.map(super::pool::RequestMetadata::Native)
     }
 
     /// Wait for a live HTTP/2 sender, redialing this slot if the current one
@@ -939,7 +991,7 @@ impl super::Channel {
             inner,
             obs,
             self.health_directive(),
-            md,
+            self.request_metadata(md),
             cancel_rx.clone(),
             deadline,
             wait_for_ready,

@@ -47,6 +47,21 @@ enum PolicyValidation {
 }
 
 impl ServiceConfig {
+    /// One entry that covers every method (an xDS route).
+    #[cfg(feature = "xds")]
+    pub(crate) fn for_every_method(config: MethodConfig) -> Self {
+        Self {
+            methods: vec![MethodConfigEntry {
+                names: vec![MethodName::default()],
+                config,
+            }],
+            lb_policies: Vec::new(),
+            throttling: None,
+            health_service_name: None,
+            health_check_config: false,
+        }
+    }
+
     /// Parse a JSON service-config document.
     ///
     /// Returns [`Code::InvalidArgument`] naming the first invalid entry.

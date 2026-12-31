@@ -7,8 +7,9 @@ with `pbrs`-generated v3 protos, and do not take a dependency on
 (concrete ask: unseal `TransportStream`) and `tonic-xds`/`envoy-types`
 as behavior and coverage references.
 
-**Status:** Draft for maintainer review; no code ships with this
-document. **Baseline:** `2598aa12` on 2026-09-28. **Supersedes:** the
+**Status:** Implemented as proposed on 2026-12-31, in the optional `xds`
+feature of `pbrs-grpc` rather than a separate crate. See the
+[guide](../guides/xds.md). **Baseline:** `2598aa12` on 2026-09-28. **Supersedes:** the
 scope portion of EX-07 (the versioned contract now lives in
 [the xDS contract](../xds-contract.md)). **Companion:**
 [the xDS contract](../xds-contract.md) (XD-01's second deliverable).

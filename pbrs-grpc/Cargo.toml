@@ -65,6 +65,10 @@ tracing = { version = "0.1.40", default-features = false, features = ["std"] }
 webpki-roots = "1"
 ruzstd = { version = "0.9", optional = true }
 
+[[example]]
+name = "xds_client"
+required-features = ["xds"]
+
 [features]
 # Emit verbose HTTP/2 backend `trace!` events and `trace_span!` spans. Off by
 # default so hot poll/HPACK callsites compile out without imposing a
@@ -101,6 +105,9 @@ tonic-gzip = ["tonic", "tonic/gzip"]
 # HTTP/2 gRPC-Web server responses. Off by default; native gRPC behavior and
 # default dependency graph stay unchanged.
 grpc-web = []
+# xDS client: `xds:///` targets configured by an Envoy-compatible control
+# plane. Off by default; adds no dependencies.
+xds = []
 
 [dev-dependencies]
 # Direct trait path for the optional Tonic executor compatibility oracle.

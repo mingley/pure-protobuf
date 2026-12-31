@@ -462,7 +462,7 @@ impl ResponseMode for Unary {
 }
 
 struct Bidi {
-    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    permit: Option<crate::client::call::RpcPermit>,
 }
 
 // For preclosed input, snapshot the first flag on receipt of the head
@@ -623,7 +623,7 @@ pub(super) async fn execute_bidi<
     labels: Option<Box<OwnedCallLabels>>,
     call: &mut CallGuard,
     rx: Streaming<Req>,
-    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    permit: Option<crate::client::call::RpcPermit>,
 ) -> Result<Response<Streaming<Resp>>, Status> {
     execute_with::<Req, Resp, Bidi>(prepared, labels, call, rx, Bidi { permit }).await
 }

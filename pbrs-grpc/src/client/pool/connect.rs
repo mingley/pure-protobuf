@@ -80,6 +80,8 @@ async fn handshake_io(
         Endpoint::Balanced(_) => Err(Status::unavailable(
             "balanced endpoints require an endpoint identity to dial",
         )),
+        #[cfg(feature = "xds")]
+        Endpoint::Xds(_) => Err(Status::unavailable("the request has no xDS route")),
     }
 }
 

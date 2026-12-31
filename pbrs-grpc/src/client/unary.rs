@@ -621,6 +621,11 @@ impl super::Channel {
         Req: CodecMessage + Send + 'static,
         Resp: CodecMessage + Send + 'static,
     {
+        #[cfg(feature = "xds")]
+        if let Some(routed) = self.xds_route(path, &mut req) {
+            let call = routed.channel.unary(path, req);
+            return routed.finish(call);
+        }
         let state = self.local.service_config.get();
         let prepared = self.prepare_outbound(path, &mut req, state.as_deref());
         let cancel = crate::rpc_cancel::RpcCancel::new_unary(self.local.binlog.is_some());

@@ -101,7 +101,7 @@ struct WireInput<T> {
     /// Ends a bidi request pump without marking clean EOF as cancellation.
     outbound_completion: Option<tokio::sync::oneshot::Sender<()>>,
     /// Remains occupied until drop even after the response ends.
-    rpc_slot: Option<tokio::sync::OwnedSemaphorePermit>,
+    rpc_slot: Option<crate::client::call::RpcPermit>,
     channelz: Option<ChannelzStream>,
 }
 
@@ -541,7 +541,7 @@ impl<T> Streaming<T> {
     /// Occupy a [`crate::Channel::max_concurrent_rpcs`] slot until drop.
     pub(crate) fn bind_rpc_slot(
         mut self,
-        rpc_slot: Option<tokio::sync::OwnedSemaphorePermit>,
+        rpc_slot: Option<crate::client::call::RpcPermit>,
     ) -> Self {
         if let Source::Wire(wire) = &mut self.source {
             wire.rpc_slot = rpc_slot;

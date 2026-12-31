@@ -343,6 +343,15 @@ mod tonic_transport {
     }
 
     fn check_policies(channel: &Channel, path: &str) -> Result<(), Status> {
+        #[cfg(feature = "xds")]
+        if matches!(
+            channel.inner.endpoint,
+            crate::client::pool::Endpoint::Xds(_)
+        ) {
+            return Err(Status::unimplemented(
+                "xds: channels do not carry tonic HTTP bodies yet; use the native call methods",
+            ));
+        }
         let defaults = default_channel_config();
         if !channel.local.interceptors.is_empty()
             || !channel.local.response_interceptors.is_empty()

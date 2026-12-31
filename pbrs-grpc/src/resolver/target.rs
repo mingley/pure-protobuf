@@ -49,6 +49,11 @@ pub fn parse_target_uri(input: &str) -> Result<ParsedTarget, Status> {
         )));
     }
     let scheme = scheme.to_ascii_lowercase();
+    if scheme == "xds" {
+        return Err(Status::invalid_argument(
+            "an xds: target needs the `xds` feature of pbrs-grpc and Channel::connect_uri",
+        ));
+    }
     if !matches!(
         scheme.as_str(),
         "dns" | "passthrough" | "ipv4" | "ipv6" | "unix" | "unix-abstract"

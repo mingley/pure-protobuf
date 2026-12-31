@@ -1628,6 +1628,11 @@ impl super::Channel {
         Req: CodecMessage + Send + 'static,
         Resp: CodecMessage + Send + 'static,
     {
+        #[cfg(feature = "xds")]
+        if let Some(routed) = self.xds_route(path, &mut req) {
+            let call = routed.channel.server_streaming(path, req);
+            return routed.finish(call);
+        }
         let channel = self.clone();
         let state = channel.local.service_config.get();
         let prepared = channel.prepare_outbound(path, &mut req, state.as_deref());
@@ -2121,6 +2126,14 @@ impl super::Channel {
         Req: CodecMessage + Send + 'static,
         Resp: CodecMessage + Send + 'static,
     {
+        #[cfg(feature = "xds")]
+        if let Some(routed) = self.xds_route(path, &mut req) {
+            let (input, call) =
+                routed
+                    .channel
+                    .client_streaming_with_input(path, req, native_sender, input);
+            return (input, routed.finish(call));
+        }
         let state = self.local.service_config.get();
         let prepared = self.prepare_outbound(path, &mut req, state.as_deref());
         let wire = self.wire_for(path, state.as_deref());
@@ -2509,6 +2522,13 @@ impl super::Channel {
         Req: CodecMessage + Send + 'static,
         Resp: CodecMessage + Send + 'static,
     {
+        #[cfg(feature = "xds")]
+        if let Some(routed) = self.xds_route(path, &mut req) {
+            let (input, call) = routed
+                .channel
+                .bidi_with_input(path, req, native_sender, input);
+            return (input, routed.finish(call));
+        }
         let channel = self.clone();
         let state = channel.local.service_config.get();
         let prepared = channel.prepare_outbound(path, &mut req, state.as_deref());

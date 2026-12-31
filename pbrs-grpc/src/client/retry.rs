@@ -15,7 +15,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinSet;
 
 /// A peer result can be selected before expiry, then spend the rest of
@@ -471,7 +470,7 @@ pub(crate) struct HedgeUnary {
     pub(crate) call_guard: CallGuard,
     pub(crate) owned_labels: Option<Box<OwnedCallLabels>>,
     pub(crate) observer: Option<Arc<dyn LifecycleObserver>>,
-    pub(crate) permit: Option<OwnedSemaphorePermit>,
+    pub(crate) permit: Option<super::call::RpcPermit>,
     pub(crate) binlog: Option<crate::binlog::CallLogger>,
 }
 

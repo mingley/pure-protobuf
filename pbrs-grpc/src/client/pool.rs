@@ -35,7 +35,7 @@ use std::task::Poll;
 use std::time::Duration;
 #[cfg(unix)]
 use tokio::net::UnixStream;
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Mutex, Semaphore, watch};
 use tokio::task::JoinSet;
 
 mod balanced;
@@ -406,6 +406,9 @@ pub(crate) enum Endpoint {
     },
     /// Full-URI identities, separate from public resolver address identity.
     Balanced(Arc<balanced::Balanced>),
+    /// Every RPC moves to a cluster's channel before it needs a connection.
+    #[cfg(feature = "xds")]
+    Xds(Arc<crate::xds::Router>),
 }
 
 impl Endpoint {
@@ -417,6 +420,8 @@ impl Endpoint {
             Self::Once => "once".to_owned(),
             Self::Resolved { display, .. } => display.clone(),
             Self::Balanced(state) => state.display.to_owned(),
+            #[cfg(feature = "xds")]
+            Self::Xds(_) => "xds".to_owned(),
         }
     }
 
@@ -614,6 +619,10 @@ pub(crate) async fn connect_uri_inner(
     tls: Option<ClientTls>,
     resolver: ResolverConfig,
 ) -> Result<Channel, Status> {
+    #[cfg(feature = "xds")]
+    if let Some(target) = crate::xds::Target::parse(uri) {
+        return connect_xds(uri, target?, config, tls, resolver).await;
+    }
     let target = parse_target_uri(uri)?;
     if tls.is_some() && matches!(target.scheme.as_str(), "unix" | "unix-abstract") {
         return Err(Status::invalid_argument(
@@ -658,6 +667,78 @@ pub(crate) async fn connect_uri_inner(
         shared,
         channelz,
     ))
+}
+
+#[cfg(feature = "xds")]
+async fn connect_xds(
+    uri: &str,
+    target: crate::xds::Target,
+    config: ChannelConfig,
+    tls: Option<ClientTls>,
+    resolver: ResolverConfig,
+) -> Result<Channel, Status> {
+    let authority: Authority = Target::from(target.authority().to_owned()).parse()?;
+    let router =
+        crate::xds::Router::start(target, authority.clone(), config, tls.clone(), resolver).await?;
+    let channelz = crate::channelz::Registry::global_shared().register_channel(uri, uri);
+    Ok(finish_channel(
+        Endpoint::Xds(router),
+        authority,
+        config.into(),
+        tls,
+        Vec::new(),
+        None,
+        SharedServiceConfig::default(),
+        channelz,
+    ))
+}
+
+/// The channel behind one xDS cluster. `updates` carries its endpoints and
+/// load balancing policy. A cluster whose channel cannot be built gets one
+/// that never connects, and the reason.
+#[cfg(feature = "xds")]
+pub(crate) async fn connect_xds_cluster(
+    name: &str,
+    authority: Authority,
+    config: ChannelConfig,
+    tls: Option<ClientTls>,
+    initial: Arc<Resolution>,
+    updates: watch::Receiver<Arc<Resolution>>,
+) -> (Channel, Option<Status>) {
+    let display = format!("xds cluster {name}");
+    let channelz = crate::channelz::Registry::global_shared().register_channel(&display, &display);
+    let shared = SharedServiceConfig::default();
+    let started = resolved::start(
+        crate::resolver::BuiltResolver::fed(initial, updates),
+        shared.clone(),
+        channelz.id(),
+        config.age_grace(),
+        None,
+    )
+    .await;
+    let (endpoint, handle, broken) = match started {
+        Ok((picker, handle)) => (
+            Endpoint::Resolved {
+                display,
+                current: handle.watch.clone(),
+                picker,
+            },
+            Some(handle),
+            None,
+        ),
+        Err(status) => (Endpoint::Once, None, Some(status)),
+    };
+    let channel = finish_channel(
+        endpoint,
+        authority,
+        config.into(),
+        tls,
+        Vec::new(),
+        handle,
+        shared,
+        channelz,
+    );
+    (channel, broken)
 }
 
 #[allow(
@@ -747,6 +828,8 @@ pub(crate) fn finish_channel_with_executor(
             service_config,
             retry_stats: Arc::new(RetryStatsRecorder::new()),
             binlog: None,
+            #[cfg(feature = "xds")]
+            xds: None,
         }),
     }
 }
@@ -817,6 +900,8 @@ impl ChannelInner {
                 picker.borrow().as_ref().is_some_and(|p| p.connected())
             }
             Endpoint::Balanced(state) => state.connected(),
+            #[cfg(feature = "xds")]
+            Endpoint::Xds(router) => router.connected(),
             _ => self.slots.iter().any(slot_connected),
         }
     }
@@ -1790,7 +1875,7 @@ pub(crate) fn attach_conn<T>(
     lease: Option<crate::keepalive::Lease>,
     driver: Option<watch::Sender<bool>>,
     reset: Option<crate::rpc_cancel::RpcCancel>,
-    rpc_slot: Option<OwnedSemaphorePermit>,
+    rpc_slot: Option<super::call::RpcPermit>,
     channelz_socket: Option<crate::channelz::SocketId>,
     load: AttemptLoad,
 ) -> crate::request::Response<Streaming<T>> {

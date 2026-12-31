@@ -127,4 +127,63 @@ fn main() {
             &[&proto_dir],
         )
         .expect("codegen xds ORCA");
+
+    if std::env::var_os("CARGO_FEATURE_XDS").is_some() {
+        compile_xds(&proto_dir);
+    }
+}
+
+/// The trimmed Envoy v3 API behind the `xds` feature. Regenerate the
+/// descriptor set with `scripts/gen-xds-fds.py`.
+///
+/// Each package compiles on its own and reaches the others by path, so the
+/// generated code can live below `crate::xds::proto`.
+fn compile_xds(proto_dir: &std::path::Path) {
+    let packages = [
+        "envoy.config.cluster.v3",
+        "envoy.config.core.v3",
+        "envoy.config.endpoint.v3",
+        "envoy.config.listener.v3",
+        "envoy.config.route.v3",
+        "envoy.extensions.clusters.aggregate.v3",
+        "envoy.extensions.filters.common.fault.v3",
+        "envoy.extensions.filters.http.fault.v3",
+        "envoy.extensions.filters.http.router.v3",
+        "envoy.extensions.filters.network.http_connection_manager.v3",
+        "envoy.extensions.load_balancing_policies.client_side_weighted_round_robin.v3",
+        "envoy.extensions.load_balancing_policies.least_request.v3",
+        "envoy.extensions.load_balancing_policies.pick_first.v3",
+        "envoy.extensions.load_balancing_policies.ring_hash.v3",
+        "envoy.extensions.load_balancing_policies.round_robin.v3",
+        "envoy.extensions.load_balancing_policies.wrr_locality.v3",
+        "envoy.extensions.transport_sockets.tls.v3",
+        "envoy.service.discovery.v3",
+        "envoy.type.matcher.v3",
+        "envoy.type.v3",
+        "udpa.type.v1",
+        "xds.type.v3",
+    ];
+    for package in packages {
+        let mut config = pbrs::codegen::Config::new();
+        config
+            .emit_kernel_stubs(true)
+            .emit_json(false)
+            .emit_text(false)
+            .emit_reflection(false)
+            .extern_path(".google.protobuf", "::pbrs::wkt")
+            .extern_path(".google.rpc", "crate::pb::status_pb");
+        for other in packages.iter().filter(|other| **other != package) {
+            config.extern_path(
+                format!(".{other}"),
+                format!(
+                    "crate::xds::proto::{}",
+                    other.replace(".type.", ".r#type.").replace('.', "::")
+                ),
+            );
+        }
+        let file = format!("{}.proto", package.replace('.', "_"));
+        config
+            .compile_descriptor_set(proto_dir.join("xds/client.fds"), &[&file], &[proto_dir])
+            .expect("codegen xDS client protos");
+    }
 }

@@ -210,5 +210,6 @@ before enabling either policy.
 ## Protocol limits
 
 The native listener requires HTTP/2. Plaintext uses prior knowledge.
-`xds:///` targets are unsupported. For xDS routing use a proxy or service mesh.
+`xds:///` targets need the optional `xds` feature. See [xDS routing](guides/xds.md)
+for its limits.
 See [protocol coverage](grfc.md) for additional compatibility limits.

@@ -137,6 +137,7 @@ the [production guide](https://github.com/mingley/pure-protobuf/blob/main/docs/g
 | `grpc-web` | 1.85 | HTTP/2 unary and server streaming with [explicit CORS controls](https://github.com/mingley/pure-protobuf/blob/main/docs/grpc.md#grpc-web) |
 | `native-roots` | 1.85 | Use the operating system's trust store |
 | `otel` | 1.85 | Install [OpenTelemetry observers](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/operations.md) |
+| `xds` | 1.85 | [Route calls](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/xds.md) with an xDS control plane |
 | `zstd` | 1.87 | Add Zstandard to the built-in gzip and deflate codecs |
 | `tonic`, `tonic-gzip` | 1.88 | Mount native and Tonic services together, optionally with Tonic gzip |
 | `copy-counts`, `h2-trace` | 1.85 | Instrument copies and scheduling or trace the HTTP/2 backend |

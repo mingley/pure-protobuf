@@ -485,6 +485,9 @@ pub(crate) struct ChannelLocal {
     pub(crate) retry_stats: Arc<RetryStatsRecorder>,
     /// Binary logger. Clones share it.
     pub(crate) binlog: Option<Arc<crate::binlog::BinaryLogger>>,
+    /// Set once a request has an xDS route.
+    #[cfg(feature = "xds")]
+    pub(crate) xds: Option<crate::xds::Routed>,
 }
 
 impl ChannelLocal {

@@ -24,7 +24,7 @@
 
 #![allow(missing_docs, reason = "messages come from the code generator")]
 
-mod status_pb {
+pub(crate) mod status_pb {
     include!(concat!(env!("OUT_DIR"), "/status.rs"));
 }
 

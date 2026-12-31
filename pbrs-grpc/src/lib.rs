@@ -353,6 +353,8 @@ mod tcp;
 mod tls;
 #[forbid(unsafe_code)]
 mod transport;
+#[cfg(feature = "xds")]
+pub mod xds;
 // Modified embedded upstream backend. Its synchronization and UTF-8 views
 // have scoped unsafe invariants; the transport seam remains safe-only.
 #[rustfmt::skip]

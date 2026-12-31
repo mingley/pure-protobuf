@@ -41,6 +41,27 @@ impl<T> Call<T> {
         }
     }
 
+    /// Hold the RPC back for `delay` (A33 fault injection). Cancelling the
+    /// call ends the wait, and `active` drops when the RPC resolves.
+    #[cfg(feature = "xds")]
+    pub(crate) fn delayed(mut self, delay: std::time::Duration, active: impl Send + 'static) -> Self
+    where
+        T: 'static,
+    {
+        let rpc = std::mem::replace(&mut self.fut, Box::pin(std::future::pending()));
+        let cancel = self.cancel.clone();
+        self.fut = Box::pin(async move {
+            let _active = active;
+            tokio::select! {
+                biased;
+                _ = cancel.wait() => {}
+                () = tokio::time::sleep(delay) => {}
+            }
+            rpc.await
+        });
+        self
+    }
+
     /// Cancel the RPC. A pending call can then return [`crate::Code::Cancelled`].
     pub fn cancel(&self) {
         self.cancel.signal();
