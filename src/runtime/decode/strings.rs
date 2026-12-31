@@ -1,11 +1,71 @@
 //! Collect repeated strings and bytes, including interleaved occurrences.
 use super::{
     Arena, EMPTY_BYTES, FieldKind, MessagePtr, MiniField, ParseError, WIRE_LEN, consume_same_tag,
-    read_string_bytes,
+    is_short_text, read_string_bytes,
 };
 use crate::runtime::byte_run::{ArrayItems, ByteRun};
 use std::collections::BTreeMap;
+use std::mem::MaybeUninit;
 use std::ops::Range;
+
+/// Positions of the values after a pending field's first run. A few of them
+/// need no allocation.
+struct Spans {
+    few: [MaybeUninit<Range<u32>>; Spans::FEW],
+    len: usize,
+    // Holds all of the spans once there are too many.
+    more: Vec<Range<u32>>,
+}
+
+impl Spans {
+    const FEW: usize = 8;
+
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            few: [const { MaybeUninit::uninit() }; Self::FEW],
+            len: 0,
+            more: Vec::new(),
+        }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, span: Range<u32>) {
+        if self.more.len() < self.more.capacity() {
+            self.more.push(span);
+        } else if let Some(slot) = self.few.get_mut(self.len) {
+            slot.write(span);
+            self.len += 1;
+        } else {
+            self.grow(span);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow(&mut self, span: Range<u32>) {
+        if self.more.is_empty() {
+            let mut more = Vec::with_capacity(4 * Self::FEW);
+            more.extend_from_slice(self);
+            self.more = more;
+        }
+        self.more.push(span);
+    }
+}
+
+impl std::ops::Deref for Spans {
+    type Target = [Range<u32>];
+
+    #[inline]
+    fn deref(&self) -> &[Range<u32>] {
+        if self.more.is_empty() {
+            // SAFETY: `push` wrote the first `len` places in order.
+            unsafe { std::slice::from_raw_parts(self.few.as_ptr().cast(), self.len) }
+        } else {
+            &self.more
+        }
+    }
+}
 
 // A later tag can resume a repeated field. Keep the compact first run
 // unchanged until then. Later spans refer only to this frame, which was
@@ -14,11 +74,11 @@ struct PendingBytes {
     index: usize,
     verify: bool,
     first: ByteRun,
-    later: Vec<Range<u32>>,
+    later: Spans,
 }
 
 impl PendingBytes {
-    #[inline]
+    #[inline(always)]
     fn push(&mut self, buf: &[u8], pos: &mut usize) -> Result<(), ParseError> {
         let value = read_string_bytes(buf, pos, self.verify)?;
         self.later.push((*pos - value.len()) as u32..*pos as u32);
@@ -35,9 +95,9 @@ impl PendingBytes {
         }
     }
 
-    fn finish(self, buf: &[u8]) -> ByteRun {
+    fn finish(&mut self, buf: &[u8]) -> ByteRun {
         if self.later.is_empty() {
-            return self.first;
+            return std::mem::replace(&mut self.first, ByteRun::EMPTY);
         }
         if let Some(run) = self.first.gather_fixed(buf, &self.later) {
             return run;
@@ -51,17 +111,21 @@ impl PendingBytes {
     }
 }
 
-// Most messages have at most one interleaved repeated byte field. Keep
-// that run on the stack, with logarithmic lookup for arbitrary schemas.
+// Most messages have at most two interleaved repeated byte fields. Keep
+// those in place, with logarithmic lookup for arbitrary schemas.
 #[derive(Default)]
 pub(super) struct PendingRuns {
     first: Option<(u32, PendingBytes)>,
+    second: Option<(u32, PendingBytes)>,
     rest: BTreeMap<u32, PendingBytes>,
 }
 impl PendingRuns {
+    #[inline(always)]
     fn insert(&mut self, field: u32, run: PendingBytes) {
         if self.first.is_none() {
             self.first = Some((field, run));
+        } else if self.second.is_none() {
+            self.second = Some((field, run));
         } else {
             self.rest.insert(field, run);
         }
@@ -72,15 +136,15 @@ impl PendingRuns {
         buf: &[u8],
         pos: &mut usize,
     ) -> Result<bool, ParseError> {
-        let Some(values) = self.get_mut(&number) else {
+        let Some(values) = self.get_mut(number) else {
             return Ok(false);
         };
         values.append(number, buf, pos)?;
         // When two repeated fields interleave, keep both accumulators
         // borrowed. Each short key selects its destination in one pass.
-        if self.rest.len() == 1 {
-            let (first_number, first) = self.first.as_mut().expect("pending field");
-            let (second_number, second) = self.rest.iter_mut().next().expect("one more field");
+        if let (Some((first_number, first)), Some((second_number, second)), true) =
+            (&mut self.first, &mut self.second, self.rest.is_empty())
+        {
             let first_tag = (*first_number << 3) | WIRE_LEN;
             let second_tag = (*second_number << 3) | WIRE_LEN;
             while let Some(&tag @ 0..=127) = buf.get(*pos) {
@@ -103,7 +167,7 @@ impl PendingRuns {
                 break;
             }
             let next = u32::from(tag >> 3);
-            let Some(values) = self.get_mut(&next) else {
+            let Some(values) = self.get_mut(next) else {
                 break;
             };
             *pos += 1;
@@ -112,22 +176,22 @@ impl PendingRuns {
         Ok(true)
     }
 
-    fn get_mut(&mut self, number: &u32) -> Option<&mut PendingBytes> {
-        let (first, run) = self.first.as_mut()?;
-        if *first == *number {
-            Some(run)
-        } else {
-            self.rest.get_mut(number)
+    fn get_mut(&mut self, number: u32) -> Option<&mut PendingBytes> {
+        for slot in [&mut self.first, &mut self.second] {
+            match slot {
+                Some((field, run)) if *field == number => return Some(run),
+                Some(_) => {}
+                None => return None,
+            }
         }
+        self.rest.get_mut(&number)
     }
     pub(super) fn is_empty(&self) -> bool {
         self.first.is_none()
     }
-    fn into_values(self) -> impl Iterator<Item = PendingBytes> {
-        self.first
-            .into_iter()
-            .map(|(_, r)| r)
-            .chain(self.rest.into_values())
+    fn values(&mut self) -> impl Iterator<Item = &mut PendingBytes> {
+        let few = self.first.iter_mut().chain(&mut self.second);
+        few.map(|(_, r)| r).chain(self.rest.values_mut())
     }
 }
 
@@ -136,10 +200,10 @@ pub(super) fn finish_bytes(
     ptr: MessagePtr<()>,
     table: &crate::runtime::MiniTable,
     arena: &Arena,
-    pending: PendingRuns,
+    pending: &mut PendingRuns,
     buf: &[u8],
 ) {
-    for values in pending.into_values() {
+    for values in pending.values() {
         let index = values.index;
         let raw = arena.alloc_array_storage(ArrayItems::parsed(values.finish(buf)));
         ptr.set_decoded_slot(index, &table.fields[index], FieldKind::Repeated(raw));
@@ -204,7 +268,7 @@ fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, usize, us
         return None;
     }
     let payload = &wire[prefix..end];
-    if verify && len != 0 && simdutf8::basic::from_utf8(payload).is_err() {
+    if verify && !is_short_text(payload) && simdutf8::basic::from_utf8(payload).is_err() {
         return None;
     }
     Some((prefix, width, n))
@@ -244,7 +308,7 @@ pub(super) fn decode_repeated_strings(
                     index: idx,
                     first,
                     verify,
-                    later: Vec::new(),
+                    later: Spans::new(),
                 },
             );
             return Ok(());
@@ -386,7 +450,7 @@ mod tests {
                             index: number as usize - 1,
                             verify: number == 2,
                             first: ByteRun::fixed(&[(number as u8) * 8 + 2, 0], 2, 2, 1),
-                            later: Vec::new(),
+                            later: Spans::new(),
                         },
                     );
                 }
@@ -395,10 +459,10 @@ mod tests {
                 wire.extend_from_slice(suffix);
                 let mut pos = 1;
                 assert!(pending.resume(1, &wire, &mut pos).is_err());
-                let bytes = pending.get_mut(&1).unwrap();
-                assert_eq!(bytes.later, [2..2, 10..11]);
-                let strings = pending.get_mut(&2).unwrap();
-                assert_eq!(strings.later, [5..6, 8..8]);
+                let bytes = pending.get_mut(1).unwrap();
+                assert_eq!(*bytes.later, [2..2, 10..11]);
+                let strings = pending.get_mut(2).unwrap();
+                assert_eq!(*strings.later, [5..6, 8..8]);
             }
         }
     }
@@ -414,7 +478,7 @@ mod tests {
                         index: number as usize - 1,
                         verify: number == 2,
                         first: ByteRun::fixed(&[tag, 0], 2, 2, 1),
-                        later: Vec::new(),
+                        later: Spans::new(),
                     },
                 );
             }
@@ -428,9 +492,56 @@ mod tests {
             pos = buf.len() + 1;
             buf.extend([18, 1, 255]);
             assert!(pending.resume(2, &buf, &mut pos).is_err());
-            let mut runs = pending.into_values().map(|v| v.finish(&buf));
+            let mut runs = pending.values().map(|v| v.finish(&buf));
             assert_eq!(runs.next().unwrap().get(2), Some([254].as_slice()));
             assert_eq!(runs.next().unwrap().len(), 2);
+        }
+    }
+
+    #[test]
+    fn interleaved_values_of_every_short_width_stay_apart() {
+        // Both sides of the room for spans in place, and of each block size.
+        let counts = [1, 2, 9, 10, 8, 33, 100];
+        for &count in &counts[..if cfg!(miri) { 4 } else { 7 }] {
+            for len in (0..=34).step_by(if cfg!(miri) { 7 } else { 1 }) {
+                let value = |list: usize, i: usize| -> Vec<u8> {
+                    (0..len)
+                        .map(|at| (list * 128 + i * 3 + at) as u8 & 0x7f)
+                        .collect()
+                };
+                let mut wire = Vec::new();
+                for i in 0..count {
+                    for (list, tag) in [(0, 10), (1, 18)] {
+                        wire.extend([tag, len as u8]);
+                        wire.extend(value(list, i));
+                    }
+                }
+                let mut pending = PendingRuns::default();
+                for (number, at) in [(1, 0), (2, len + 2)] {
+                    pending.insert(
+                        number,
+                        PendingBytes {
+                            index: 0,
+                            verify: number == 2,
+                            first: ByteRun::fixed(&wire[at..][..len + 2], 2, len + 2, 1),
+                            later: Spans::new(),
+                        },
+                    );
+                }
+                let mut pos = 2 * (len + 2) + 1;
+                if count > 1 {
+                    assert!(pending.resume(1, &wire, &mut pos).unwrap());
+                    assert_eq!(pos, wire.len());
+                }
+                for (list, values) in pending.values().enumerate() {
+                    let run = values.finish(&wire);
+                    assert_eq!(run.len(), count);
+                    assert!(run.canonical(list as u32 + 1).is_some());
+                    for i in 0..count {
+                        assert_eq!(run.get(i), Some(&value(list, i)[..]), "{count} {len}");
+                    }
+                }
+            }
         }
     }
 
@@ -445,7 +556,7 @@ mod tests {
                 index: 0,
                 verify: false,
                 first: ByteRun::fixed(&record, prefix, record.len(), 1),
-                later: Vec::new(),
+                later: Spans::new(),
             };
             // A different field separates the first two values. Resume at
             // a padded tag and length, then stop at a malformed value.

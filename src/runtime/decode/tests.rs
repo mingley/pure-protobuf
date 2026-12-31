@@ -450,3 +450,32 @@ fn closed_enum_map_unknown_entries_do_not_replace_valid_keys() {
         drop(Box::from_raw(enumeration.cast_mut()));
     }
 }
+
+#[test]
+fn short_text_is_always_valid_text() {
+    let pieces: [&[u8]; 9] = [
+        b"",
+        b"a",
+        b"plain",
+        "λ".as_bytes(),
+        "日".as_bytes(),
+        &[0x80],
+        &[0xc0, 0x80],
+        &[0xc3],
+        &[0xff],
+    ];
+    for a in pieces {
+        for b in pieces {
+            for c in pieces {
+                let bytes = [a, b, c].concat();
+                let valid = std::str::from_utf8(&bytes).is_ok();
+                assert!(valid || !super::is_short_text(&bytes), "{bytes:?}");
+                if bytes.is_ascii() {
+                    assert!(super::is_short_text(&bytes));
+                }
+            }
+        }
+    }
+    assert!(super::is_short_text("λλ000000".as_bytes()));
+    assert!(!super::is_short_text(&[b'a'; 17]));
+}

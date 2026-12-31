@@ -55,6 +55,36 @@ pub(super) type SharedFrame = Arc<Arc<[u8]>>;
 
 const _: () = assert!(std::mem::size_of::<ByteRun>() == 24);
 
+/// Write one record for each span: the header, then the value. All values
+/// have the same length of `N` to `2 * N` bytes, so two blocks that may
+/// overlap cover each of them.
+#[inline(always)]
+fn fill_short<const N: usize>(to: &mut [u8], header: &[u8], buf: &[u8], values: &[Range<u32>]) {
+    let Some(first) = values.first() else { return };
+    let len = first.len();
+    let width = header.len() + len;
+    assert!(N <= len && len <= 2 * N && matches!(header.len(), 2 | 3));
+    let key = [header[0], header[1]];
+    for (record, value) in to.chunks_exact_mut(width).zip(values) {
+        let from = &buf[value.start as usize..][..len];
+        let (Some(low), Some(high)) = (from.first_chunk::<N>(), from.last_chunk::<N>()) else {
+            return;
+        };
+        if let Some(to) = record.last_chunk_mut::<N>() {
+            *to = *high;
+        }
+        if let Some(to) = record[header.len()..].first_chunk_mut::<N>() {
+            *to = *low;
+        }
+        if let Some(to) = record.first_chunk_mut::<2>() {
+            *to = key;
+        }
+        if let [_, _, last] = header {
+            record[2] = *last;
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Variable {
     field: Option<std::num::NonZeroU32>,
@@ -149,16 +179,17 @@ impl ByteRun {
         let (head, tail) = Arc::get_mut(&mut wire)?.split_at_mut(first.len());
         head.copy_from_slice(first);
         // Fixed runs have a one-byte key and a one- or two-byte LEN.
-        // Use constant-size stores for the header of each short record.
-        let header = &first[..2];
-        for (record, span) in tail.chunks_exact_mut(usize::from(width)).zip(later) {
-            let (key, mut value) = record.split_at_mut(2);
-            key.copy_from_slice(header);
-            if prefix == 3 {
-                value[0] = first[2];
-                value = &mut value[1..];
+        let header = &first[..usize::from(prefix)];
+        match payload {
+            4..8 => fill_short::<4>(tail, header, buf, later),
+            8..=16 => fill_short::<8>(tail, header, buf, later),
+            _ => {
+                for (record, span) in tail.chunks_exact_mut(usize::from(width)).zip(later) {
+                    let (key, value) = record.split_at_mut(header.len());
+                    key.copy_from_slice(header);
+                    value.copy_from_slice(&buf[span.start as usize..span.end as usize]);
+                }
             }
-            value.copy_from_slice(&buf[span.start as usize..span.end as usize]);
         }
         Some(Self(Run::Fixed {
             wire,

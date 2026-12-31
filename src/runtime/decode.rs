@@ -452,7 +452,7 @@ fn decode_fields<const VERIFIED: bool>(
     })();
     // Commit valid prefixes, including from a partially successful merge.
     if let Some(table) = table.filter(|_| !VERIFIED && !pending.is_empty()) {
-        finish_bytes(ptr, table, context.arena, pending, buf);
+        finish_bytes(ptr, table, context.arena, &mut pending, buf);
     }
     result
 }
@@ -650,7 +650,18 @@ fn read_long_string<'a>(buf: &'a [u8], pos: &mut usize) -> Result<&'a [u8], Pars
     read_len_bytes(buf, pos)
 }
 
-#[inline]
+/// Whether this is text of up to 16 bytes that is all ASCII, or ASCII after
+/// some characters of two bytes. Other text has to be checked in full.
+#[inline(always)]
+fn is_short_text(bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    while let [0xc2..=0xdf, 0x80..=0xbf, more @ ..] = rest {
+        rest = more;
+    }
+    rest.len() <= 16 && super::short::block(rest) & (u128::MAX / 255 * 128) == 0
+}
+
+#[inline(always)]
 fn read_string_bytes<'a>(
     buf: &'a [u8],
     pos: &mut usize,
@@ -666,10 +677,15 @@ fn read_string_bytes<'a>(
         }
         _ => read_long_string(buf, pos)?,
     };
-    if verify && std::str::from_utf8(payload).is_err() {
+    if verify && !is_short_text(payload) && !is_text(payload) {
         return Err(ParseError::new("utf8"));
     }
     Ok(payload)
+}
+
+#[inline(never)]
+fn is_text(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok()
 }
 
 #[inline(always)]
