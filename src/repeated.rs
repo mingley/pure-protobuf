@@ -604,9 +604,10 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         #[cfg(feature = "fixed-kernel")]
         if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
             if let Some(bytes) = value.borrowed_bytes(crate::internal::Private) {
-                // SAFETY: as in `push_raw`. Only strings lend their bytes.
-                unsafe { crate::runtime::kernel_array_push_bytes(raw, bytes, arena) };
-                return;
+                // SAFETY: as in `push_raw`.
+                if unsafe { crate::runtime::kernel_array_push_bytes::<T>(raw, bytes, arena) } {
+                    return;
+                }
             }
         }
         if let Some(v) = self.vec() {

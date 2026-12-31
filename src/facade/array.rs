@@ -120,11 +120,19 @@ unsafe fn grow(h: *mut Header, list: *mut List, width: usize) -> *mut u8 {
         (*list).ptr.add((*list).len as usize * width)
     }
 }
-/// Pushes a string that need not be owned first.
+/// Pushes a string that need not be owned first. Returns false when `T` is not
+/// a string: any type can implement `IntoProxied` and claim to lend its bytes.
 #[inline]
-pub(crate) unsafe fn kernel_array_push_bytes(raw: RawRepeatedField, bytes: &[u8], arena: &Arena) {
-    // SAFETY: see the module.
-    unsafe { lists::push_string(arena.header(), list(raw), bytes) }
+pub(crate) unsafe fn kernel_array_push_bytes<T: 'static>(
+    raw: RawRepeatedField,
+    bytes: &[u8],
+    arena: &Arena,
+) -> bool {
+    if is_text::<T>() {
+        // SAFETY: see the module.
+        unsafe { lists::push_string(arena.header(), list(raw), bytes) }
+    }
+    is_text::<T>()
 }
 /// Pushes an empty message, which takes no allocation of its own. Returns
 /// false when `T` is not a message.
