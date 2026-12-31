@@ -94,9 +94,10 @@ that closes one. The number is a tenth of the streams closed in the last
 10 ms, at most an eighth of the peer limit, and zero once streams stop
 finishing. The peer limit still governs what reaches the wire.
 
-One tradeoff remains. If the connection drops while a request is queued
-this way, its loss counts as ambiguous, so it is not retried transparently.
-GOAWAY still proves such a request unprocessed.
+A request queued this way has sent nothing. If the connection drops first,
+the call is retried on a new connection. Calls the peer received still fail
+without replay. Uploads driven by the caller cannot be replayed once open,
+so they do not queue ahead and wait for a real slot.
 
 Same host and method. The previous build is current main at 67109277
 ([records](ahead.jsonl.gz)). The original client is cd51c093, from a
@@ -112,6 +113,16 @@ p99 in ms from the first run.
 
 In the original client's run at `quad`, p99 was 174.58 before and 40.60
 after, with Tonic at 47.45.
+
+Reporting unsent requests keeps that gain. Against d6d41640, on the same
+host ([records](unsent.jsonl.gz)):
+
+| Load | RPC/s vs d6d41640 | vs Tonic | d6d41640 p99 | After | Tonic |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| below | 0.997× | 1.006× | 1.83 | 1.76 | 2.16 |
+| double | 1.000× | 1.085× | 16.45 | 16.53 | 19.66 |
+| quad | 0.998× | 1.084× | 41.63 | 41.64 | 48.84 |
+| no-gap | 0.982× | 1.299× | 13.39 | 13.61 | 16.25 |
 
 ## Replay
 
