@@ -3,6 +3,7 @@
 use super::read::{CONTINUATION, Cur, Cx};
 use super::write::Writer;
 use bytes::Bytes;
+use pbrs::rt::{self, PackedCodec};
 use prost::encoding::{DecodeContext, WireType};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, Hash};
@@ -81,52 +82,53 @@ pub trait Packed: Ty {
     fn put_packed(self, values: &[Self::T], w: &mut Writer<'_>);
 }
 
-/// Number of varints that end in `bytes`.
-#[inline]
-fn count_varints(bytes: &[u8]) -> usize {
-    let (chunks, tail) = bytes.as_chunks::<32>();
-    let mut n = 0;
-    // A chunk counts at most 32, so a byte holds seven of them.
-    for group in chunks.chunks(7) {
-        let mut lanes = [0u8; 32];
-        for chunk in group {
-            for (lane, &byte) in lanes.iter_mut().zip(chunk) {
-                *lane += u8::from(byte < 0x80);
+/// Whether a varint of ten bytes ends in a byte above 1. Prost rejects
+/// it. The run decoder in pbrs drops the extra bits, as Google's does.
+fn overflows(bytes: &[u8]) -> bool {
+    // Bit `i` of `continued` is the continuation bit of byte `i - 9` of
+    // the current word, so the low nine bits belong to earlier bytes.
+    let mut continued = 0_u64;
+    let mut check = |word: u64| {
+        let ones = (word & CONTINUATION) >> 7;
+        let mask = ones.wrapping_mul(0x0102_0408_1020_4080) >> 56;
+        continued |= mask << 9;
+        // Keep a bit only if it starts nine set bits.
+        let mut nine = continued & (continued >> 1);
+        nine &= nine >> 2;
+        nine &= nine >> 4;
+        nine &= continued >> 8;
+        let mut last = nine & 0xff;
+        continued >>= 8;
+        while last != 0 {
+            if (word >> (8 * last.trailing_zeros())) as u8 > 1 {
+                return true;
             }
+            last &= last - 1;
         }
-        n += lanes.iter().map(|&lane| usize::from(lane)).sum::<usize>();
+        false
+    };
+    let (words, tail) = bytes.as_chunks::<8>();
+    if words.iter().any(|&word| check(u64::from_le_bytes(word))) {
+        return true;
     }
-    n + tail.iter().filter(|&&byte| byte < 0x80).count()
+    let mut last = [0; 8];
+    for (to, from) in last.iter_mut().zip(tail) {
+        *to = *from;
+    }
+    check(u64::from_le_bytes(last))
 }
 
-fn merge_varints<T>(values: &mut Vec<T>, run: Cur<'_>, from_wire: impl Fn(u64) -> T) -> Option<()> {
+fn merge_varints<P: PackedCodec>(values: &mut Vec<P::Elem>, run: Cur<'_>) -> Option<()> {
     let bytes = run.as_slice();
-    if bytes.last().is_some_and(|&byte| byte >= 0x80) {
+    // Ten bytes of nothing but one value are the shortest overflow.
+    if bytes.len() >= 10 && overflows(bytes) {
         return None;
     }
-    // Every value takes at least one byte, so the input bounds this.
-    values.reserve(count_varints(bytes));
-    let mut cur = run;
-    while let Some((word, rest)) = cur.array::<8>() {
-        if u64::from_le_bytes(word) & CONTINUATION == 0 {
-            values.extend(word.map(|byte| from_wire(u64::from(byte))));
-            cur = rest;
-            continue;
-        }
-        let (value, rest) = cur.varint()?;
-        values.push(from_wire(value));
-        cur = rest;
-    }
-    while cur.remaining() != 0 {
-        let (value, rest) = cur.varint()?;
-        values.push(from_wire(value));
-        cur = rest;
-    }
-    Some(())
+    P::decode(bytes, values).ok()
 }
 
 macro_rules! varint {
-    ($($(#[$doc:meta])* $name:ident($t:ty): |$from:ident| $from_wire:expr, |$to:ident| $to_wire:expr;)*) => {$(
+    ($($(#[$doc:meta])* $name:ident($t:ty, $packed:ident): |$from:ident| $from_wire:expr, |$to:ident| $to_wire:expr;)*) => {$(
         $(#[$doc])*
         #[derive(Clone, Copy, Debug)]
         pub struct $name;
@@ -148,7 +150,7 @@ macro_rules! varint {
 
         impl Packed for $name {
             fn merge_packed(self, values: &mut Vec<$t>, run: Cur<'_>) -> Option<()> {
-                merge_varints(values, run, |$from| $from_wire)
+                merge_varints::<rt::$packed>(values, run)
             }
             fn put_packed(self, values: &[$t], w: &mut Writer<'_>) {
                 w.varints(values, |$to| $to_wire);
@@ -159,19 +161,19 @@ macro_rules! varint {
 
 varint! {
     /// `int32` and enumerations.
-    Int32(i32): |v| v as i32, |v| v as u64;
+    Int32(i32, VarintI32): |v| v as i32, |v| v as u64;
     /// `int64`.
-    Int64(i64): |v| v as i64, |v| v as u64;
+    Int64(i64, VarintI64): |v| v as i64, |v| v as u64;
     /// `uint32`.
-    Uint32(u32): |v| v as u32, |v| u64::from(v);
+    Uint32(u32, VarintU32): |v| v as u32, |v| u64::from(v);
     /// `uint64`.
-    Uint64(u64): |v| v, |v| v;
+    Uint64(u64, VarintU64): |v| v, |v| v;
     /// `sint32`.
-    Sint32(i32): |v| ((v as u32) >> 1) as i32 ^ -((v & 1) as i32), |v| u64::from(((v << 1) ^ (v >> 31)) as u32);
+    Sint32(i32, ZigZag32): |v| ((v as u32) >> 1) as i32 ^ -((v & 1) as i32), |v| u64::from(((v << 1) ^ (v >> 31)) as u32);
     /// `sint64`.
-    Sint64(i64): |v| (v >> 1) as i64 ^ -((v & 1) as i64), |v| ((v << 1) ^ (v >> 63)) as u64;
+    Sint64(i64, ZigZag64): |v| (v >> 1) as i64 ^ -((v & 1) as i64), |v| ((v << 1) ^ (v >> 63)) as u64;
     /// `bool`.
-    Bool(bool): |v| v != 0, |v| u64::from(v);
+    Bool(bool, Bools): |v| v != 0, |v| u64::from(v);
 }
 
 macro_rules! fixed {
@@ -476,6 +478,11 @@ pub(super) const DEPTH: u32 = match UNLIMITED_DEPTH {
     Some(depth) => depth,
     None => 100,
 };
+
+#[cfg(test)]
+pub(super) fn contexts() -> &'static [DecodeContext] {
+    &CONTEXTS
+}
 
 fn context(depth: u32) -> DecodeContext {
     // Without a limit there is one context for every depth.
