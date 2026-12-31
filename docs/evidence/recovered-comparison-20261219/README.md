@@ -11,7 +11,7 @@ different kinds of allocation requests.
 | `kernel*` | `8839b7a0` against `b9cba930` and three Google builds. The earlier `kernel-fixed*` set uses `6f40bae6` before direct range iteration. |
 | `packed.csv`, `shuffled.csv` | `7e037541` against `b9cba930` with the same benchmark driver. `checks-*` uses `b1f61c06` before the mixed-width reader. |
 | `final-*.csv` | `8839b7a0` against the baseline `8b9cd665` and Tonic. The timing builds have counters disabled. The later `ca5ead46` preserves reset errors for blocked writes. |
-| `replay.csv` | Original [handoff patch](../handoff-20261219/send-room.patch) on `b9cba930`. [Replay](../../../HANDOFF.md). |
+| `replay.csv` | Original [handoff patch](../handoff-20261219/send-room.patch) on `b9cba930`. [Replay](../handoff-20261219/README.md). |
 | `room-*`, `copy-*` | Isolated whole-write experiment `51195f6b` against `8b9cd665`. The copy runs hold the same `8b9cd665` client fixed. |
 | `candidate-*` | Intermediate build `22be6a32`, including whole-write waiting, reader growth limits and the retry header check. |
 | `edge-*`, `reviewed-offers.csv` | `5f938750` adds queue bounds, preclosed upload checks and wakeup after releasing the DATA locks. It still waits for whole writes. |

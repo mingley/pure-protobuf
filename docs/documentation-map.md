@@ -1,27 +1,47 @@
 # Check a change
 
-Run these commands from the repository root. Use the pinned Rust toolchain.
-Install `protoc` for schema and guide tests.
+This page tells contributors which tests to run before sending a change.
+Run the commands from the repository root with the pinned Rust toolchain.
+Schema and guide tests also need `protoc`.
 
-| Change | First check |
+## Start with the area you changed
+
+| Change | Command |
 | --- | --- |
-| Core messages or wire format | `cargo test --locked -p pbrs --lib` |
+| Messages or wire format | `cargo test --locked -p pbrs --lib` |
 | Google kernel | `cargo test --locked -p pbrs --no-default-features --lib --test upb_kernel` |
-| gRPC | `cargo test --locked -p pbrs-grpc` |
-| Tonic integration | `cargo test --locked -p protobuf-tonic` |
+| Native gRPC | `cargo test --locked -p pbrs-grpc` |
+| Tonic adapter | `cargo test --locked -p protobuf-tonic` |
 | Guides and examples | `cargo test --locked -p pbrs --test documentation --test onboarding` |
-| Task dependencies | `python3 scripts/plan-lint.py` |
-| Whole workspace | `cargo fmt --all -- --check` and `cargo test --locked --workspace` |
+| Task records | `python3 scripts/plan-lint.py` |
 
-For wire changes, run the [Google conformance suite](../scripts/conformance.sh).
-For transport changes, include [gRPC peer tests](../scripts/grpc-interop.sh)
-and the [negative HTTP/2 cases](../tests/interop/README.md).
-Review [unsafe invariants](unsafe-invariants.md) before changing ownership
-or pointer lifetimes.
+Before you finish, format and test the whole workspace:
 
-Use `cargo doc --workspace --no-deps --open` for local APIs and
-[docs.rs](https://docs.rs/pbrs) for published versions.
-The [guides](README.md) cover usage. The [architecture](architecture.md)
-shows where to start reading code.
+```sh
+cargo fmt --all -- --check
+cargo test --locked --workspace
+```
 
-[Benchmark commands](benchmarks/running.md) · [Profiling](profiling.md) · [Release checks](release-readiness.md)
+## Add a check for riskier changes
+
+| If you changed | Also do this |
+| --- | --- |
+| How bytes are read or written | Run Google's [conformance suite](../scripts/conformance.sh) |
+| The transport | Run the [gRPC peer tests](../scripts/grpc-interop.sh) and the [negative HTTP/2 cases](../tests/interop/README.md) |
+| Ownership or pointer lifetimes | Read the [unsafe invariants](unsafe-invariants.md) first |
+| Something meant to be faster | [Run the benchmarks](benchmarks/running.md) before and after |
+
+`scripts/conformance.sh` needs Linux, CMake and a C++ toolchain.
+`scripts/grpc-interop.sh` needs Go and `protoc`.
+
+## Read the API documentation
+
+- For your checkout, run `cargo doc --workspace --no-deps --open`.
+- For published versions, use [docs.rs](https://docs.rs/pbrs).
+
+## Next steps
+
+- [Architecture](architecture.md): where to start reading the code
+- [Profiling](profiling.md): find out where time goes
+- [Open work](../TODO.md): choose something to improve
+- [Release checks](release-readiness.md): what must pass before publishing

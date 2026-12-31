@@ -1,56 +1,132 @@
-# Migrating to pure-protobuf
+# Migrate to pbrs and pbrs-grpc
 
-Choose which layer to migrate first: protobuf messages, the gRPC transport,
-or both. You can keep Tonic with `pbrs` messages, keep Prost messages on the
-native transport, or generate native `pbrs` messages and services together.
-The examples below cover those paths and the current limits of Google's
-`protobuf` 4.x compatibility.
+This page shows what changes in your code when you move from Prost, from
+Google's `protobuf` crate, or from Tonic. The wire format stays the same, so
+you can move one service at a time.
 
----
+**On this page**
 
-## 1. Migrating from Prost
+- [From Prost](#from-prost)
+- [From Google's protobuf crate](#from-googles-protobuf-crate)
+- [From Tonic to pbrs-grpc](#from-tonic-to-pbrs-grpc)
+- [Behavior that differs from Tonic](#behavior-differences-from-tonic-014)
 
-Start with the trait model. `pbrs` provides its own `Parse`, `Serialize`,
-`Clear`, and `Message` traits, shaped after the Google Protobuf v4 application
-API. Generated `pbrs` messages do not implement `prost::Message`; these are
-also distinct Rust traits from those exported by Google's crate.
+<a id="2-using-pbrs-with-existing-tonic-services"></a>
+<a id="keep-an-existing-tonic-prost-build-pipeline"></a>
 
-### Trait Comparison
-| Feature | Prost (`prost`) | pure-protobuf (`pbrs`) |
-|---|---|---|
-| **Core Trait** | `prost::Message` | `pbrs::Message` |
-| **Parsing** | `Message::decode(bytes)` | `Parse::parse(&bytes)` |
-| **Serialization** | `Message::encode(&mut buf)` | `Serialize::serialize(&self) -> Result<Vec<u8>, ...>` |
-| **Merge bytes into an existing message** | `Message::merge(&mut dst, bytes)` | `ClearAndParse::merge_from_bytes(&mut dst, bytes)` |
-| **Merge another message** | Encode the source, then call `merge` | `dst.merge_from(src.as_view())` |
-| **Field Presence** | `Option<T>` for optional / message | Accessors: `has_foo()`, `foo()`, `clear_foo()` |
-| **Repeated Fields** | `Vec<T>` | `RepeatedView<T>` / `Vec<T>` |
-| **String Fields** | Standard `String` | `ProtoString` fits 30 bytes inline on 64-bit targets and 26 on 32-bit targets. [Parsed fields](../design.md#parsing-and-buffer-ownership) may share input storage. |
+If you want to keep Tonic and change only the messages, follow
+[Use pbrs messages with Tonic](tonic.md) instead. It covers new stubs, an
+existing `tonic-prost-build` setup, and converting between Prost and pbrs
+messages.
 
-### Code Migration Example
+<a id="1-migrating-from-prost"></a>
+<a id="4-summary-of-code-generation-differences"></a>
 
-Replace `prost::Message::decode` / `encode` calls with the `Parse` and
-`Serialize` traits from `pbrs::prelude`.
+## From Prost
 
-```rust
-// Prost pattern:
-// use prost::Message;
-// let msg = MyMessage::decode(&bytes[..])?;
-// let mut out = Vec::new();
-// msg.encode(&mut out)?;
+### Change the build script
 
-// pbrs pattern:
-use pbrs::prelude::*;
+Replace `prost-build` with `pbrs::codegen`. Both use `protoc`.
 
-let msg = MyMessage::parse(&bytes)?;
-let out = msg.serialize()?;
+```toml
+[dependencies]
+pbrs = "0.3"
+
+[build-dependencies]
+pbrs = "0.3"
 ```
 
-### How do I merge two messages?
+These versions are not on crates.io yet. Until they are, also add this to
+`Cargo.toml`:
 
-Use `merge_from` when you already have a generated message. Borrow the
-source with `as_view()` to keep using it. With the default features, try
-this example using the bundled `Timestamp`.
+```toml
+[patch.crates-io]
+pbrs = { git = "https://github.com/mingley/pure-protobuf" }
+```
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    pbrs::codegen::Config::new()
+        .stubs(pbrs::codegen::Stubs::None)
+        .compile_protos(&["proto/greeter.proto"], &["proto"])?;
+    Ok(())
+}
+```
+
+`Stubs::None` generates messages only. Without it, the generator also writes
+`pbrs-grpc` services. The output file is named after the `.proto` file, not
+after the package as in Prost:
+
+```rust
+include!(concat!(env!("OUT_DIR"), "/greeter.rs"));
+```
+
+The [code generation guide](codegen.md) covers imports and other options.
+Well-known types such as `Timestamp` are in `pbrs::wkt`, so you do not need a
+separate `prost-types`.
+
+<a id="trait-comparison"></a>
+<a id="code-migration-example"></a>
+
+### Change the code that uses messages
+
+Prost messages have public fields. pbrs messages have accessor methods.
+
+```rust
+use pbrs::prelude::*;
+
+let mut reply = HelloReply::new();
+reply.set_message("hi");
+reply.detail_mut().set_level(3);
+reply.tags_mut().push("blue");
+
+let bytes = reply.serialize()?;
+let reply = HelloReply::parse(&bytes)?;
+assert_eq!(reply.message(), "hi");
+assert_eq!(reply.detail().level(), 3);
+```
+
+| Task | Prost | pbrs |
+| --- | --- | --- |
+| Decode | `M::decode(bytes)?` | `M::parse(&bytes)?` |
+| Encode | `m.encode_to_vec()` | `m.serialize()?` |
+| Read a string | `&m.name` | `m.name()` |
+| Set a field | `m.name = "a".into()` | `m.set_name("a")` |
+| Read an `optional` number | `m.code` | `m.code_opt()` |
+| Check a child message | `m.detail.is_some()` | `m.has_detail()` |
+| Edit a child message | `m.detail.get_or_insert_default()` | `m.detail_mut()` |
+| Append to a list | `m.tags.push(..)` | `m.tags_mut().push(..)` |
+| Merge encoded bytes | `m.merge(bytes)?` | `m.merge_from_bytes(&bytes)?` |
+| Match on a oneof | `match m.result` | `match m.result()` |
+
+To build a message in one expression, use the `proto!` macro:
+
+```rust
+let reply = proto!(HelloReply { message: "hi", code: 7 });
+```
+
+Generated types implement `Parse`, `Serialize` and `pbrs::Message`. They do
+not implement `prost::Message`, so a library that asks for that trait needs a
+conversion. `protobuf-tonic` has
+[functions for both directions](tonic.md#convert-between-the-two).
+
+### Know what decodes differently
+
+- **Required fields.** pbrs rejects a proto2 message with a missing required
+  field. Prost accepts it.
+- **Wrong wire types.** When a known field arrives with the wrong wire type,
+  pbrs keeps it as an unknown field. Prost returns an error.
+- **Unknown fields.** pbrs keeps them and writes them back.
+- **Lifetimes.** Parsed strings and bytes can
+  [share the input buffer](../design.md#parsing-and-buffer-ownership). A small
+  value can keep a large buffer alive.
+
+<a id="how-do-i-merge-two-messages"></a>
+
+### Merge two messages
+
+Use `merge_from` when you already have a second message. `as_view()` borrows
+it, so you can keep using it.
 
 ```rust
 use pbrs::prelude::*;
@@ -63,158 +139,198 @@ update.set_seconds(300);
 
 current.merge_from(update.as_view());
 assert_eq!((current.seconds(), current.nanos()), (300, 42));
-assert_eq!(update.nanos(), 0);
 ```
 
-The nanoseconds stay at 42 because `nanos` uses
+`nanos` stays at 42 because it has
 [implicit presence](https://protobuf.dev/programming-guides/field_presence/).
-To reset that value, call `current.set_nanos(0)` directly. If the input
-is already encoded, use `current.merge_from_bytes(bytes)?`. A tag present
-in the bytes can explicitly write zero.
+A zero in `update` means "not set". To reset the value, call
+`current.set_nanos(0)`. With `merge_from_bytes`, a zero that is written in the
+bytes does overwrite the value.
 
-On `main`, regenerate bindings to use [direct scalar merges](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/scalar-merge-20261213/README.md).
-They skip the temporary encoding for messages like `Timestamp` when the
-source contains no unknown fields. Other message shapes can still use an
-intermediate buffer.
+<a id="serialized-byte-order"></a>
 
-### Serialized byte order
+### Do not compare serialized bytes
 
-**Compare decoded values when migrating.** Generated `pbrs` messages
-write known fields by ascending field number, even when some fields live
-in separate storage. A `oneof` uses the number of its selected member.
-Unknown fields follow in capture order.
+pbrs and Prost can write the same message as different bytes. Both decoders
+accept both forms. For example, take a `oneof` with fields 1 and 7, and an
+ordinary field 4. With fields 7 and 4 set:
 
-Consider a `oneof` with fields 1 and 7 and an ordinary field 4. When
-field 7 is selected and field 4 is set, the two Rust generators can
-produce different bytes for the same values.
-
-| Encoder | Field order | Hex for `middle = 2` and `last = 3` |
+| Encoder | Field order | Hex |
 | --- | --- | --- |
-| `pbrs` and `protoc` 35.1 in this example | 4, 7 | `20 02 38 03` |
+| pbrs, protoc 35.1 | 4, 7 | `20 02 38 03` |
 | Prost 0.14.4 | 7, 4 | `38 03 20 02` |
 
-Prost places this `oneof` at the position of its lowest tag. Both Rust
-decoders accept both sequences. [Run the generated example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/writer-prefix-20261212/README.md#oneof-order)
-to check both selections.
+pbrs writes known fields by ascending number, then unknown fields in the order
+they arrived. Prost puts a `oneof` at the position of its lowest number.
+[Run this example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/writer-prefix-20261212/README.md#oneof-order).
 
-Version or invalidate byte-keyed caches, fingerprints and golden files
-when switching generators or regenerating bindings. Older `pbrs`
-generators also emitted inline fields first. Map iteration and unknown
-fields can change bytes too. [Protobuf leaves serialization order open](https://protobuf.dev/programming-guides/encoding/#field-order).
+Before you switch, invalidate caches, fingerprints and golden files that
+depend on serialized bytes. Do the same when you regenerate old bindings, and
+do not rely on the order of map entries.
+[Protobuf does not fix the byte order](https://protobuf.dev/programming-guides/encoding/#field-order).
 
----
+<a id="3-migrating-from-google-upb-protobuf-4x-crate"></a>
 
-## 2. Using pbrs with Existing Tonic Services
+## From Google's protobuf crate
 
-Keep Tonic when you want its routing, transport, and middleware stack. Generate
-Tonic-shaped service stubs and use the `protobuf-tonic` codec adapter:
+Google's `protobuf` 4.x crate wraps a C library and needs a C compiler. pbrs
+is written in Rust and builds with Cargo alone. `protoc` is still needed to
+compile `.proto` files.
+
+pbrs bindings follow the same Rust API: accessors, views, `proto!`, and the
+`Parse` and `Serialize` traits. Google's own
+[API test suites](../../v4_parity/README.md) compile against them without
+edits. To keep your `use protobuf::...` lines, rename the dependency. Use the
+same name in both tables:
 
 ```toml
 [dependencies]
-pbrs = "0.3"
-protobuf-tonic = "0.2"
-tonic = { version = "0.14", default-features = false, features = ["transport", "codegen"] }
+protobuf = { package = "pbrs", version = "0.3" }
+
+[build-dependencies]
+protobuf = { package = "pbrs", version = "0.3" }
 ```
 
-In `build.rs`, explicitly configure Tonic stub generation:
+Then generate the messages with that name:
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    pbrs::codegen::Config::new()
-        .emit_tonic_stubs(true)
-        .compile_protos(&["proto/service.proto"], &["proto"])?;
+    protobuf::codegen::Config::new()
+        .runtime_crate("protobuf")
+        .stubs(protobuf::codegen::Stubs::None)
+        .compile_protos(&["proto/greeter.proto"], &["proto"])?;
     Ok(())
 }
 ```
 
-This generates native async Tonic service traits and client/server stubs using
-`pbrs` message types through `protobuf_tonic::ProtobufCodec` instead of
-`prost::Message`.
+Three things differ:
 
-#### Keep an existing `tonic-prost-build` pipeline
+- pbrs does not provide the upb C interface, arenas or raw pointers.
+- A crate that depends on Google's `protobuf` crate cannot accept pbrs types.
+- Extensions have typed constants, which Google's generator does not emit for
+  Rust. See [typed extensions](reflection.md#typed-extensions).
 
-Projects that already configure `tonic-prost-build` can keep that service
-generator and redirect its messages and codec to pbrs:
+If you must keep the output of Google's own generator, pbrs has an
+[experimental runtime for it](../upb.md). It needs an extra build step.
 
-```rust
-tonic_prost_build::configure()
-    .codec_path("::protobuf_tonic::ProtobufCodec")
-    .extern_path(".my.api.v1", "crate::generated::my_api_v1")
-    .compile_protos(&["proto/service.proto"], &["proto"])?;
-```
+<a id="tonic-shaped-api-over-the-native-transport"></a>
 
-Generate `crate::generated::my_api_v1` with `pbrs::codegen` first. Add one
-`extern_path` mapping for every protobuf package used by the services,
-including imported packages. `codec_path` is global for a generation run, so
-every request and response type in that run must be a pbrs type; do not mix
-prost and pbrs messages in the same configured run. The
-`protobuf-tonic/tests/codec_path.rs` fixture verifies unary and bidirectional
-streaming calls generated this way with `tonic-prost-build` 0.14.6.
+## From Tonic to pbrs-grpc
 
-An application may still use both representations. Run the generator once for
-each package or message set: retain the default tonic/prost codec for existing
-packages, and set `codec_path` only for pbrs-backed packages. Both generated
-service modules can be mounted on the same tonic server. Native services can
-use the same pattern by combining the normal `pbrs` generator with
-`pbrs::codegen::prost_stubs` and the `pbrs-grpc/prost` feature (added in the
-older `0.1.0-alpha.3` preview and retained in `0.1.0`; the older
-`0.1.0-alpha.2` release did not include `prost`).
+`pbrs-grpc` replaces Tonic's server, channel and stubs. Pick a route by how
+much code you want to change:
 
-At a migration boundary, convert wire-compatible representations without a
-generated field-by-field adapter:
+| Route | Handlers | Messages |
+| --- | --- | --- |
+| [Tonic-shaped stubs](#keep-tonic-shaped-handlers) | Almost unchanged | pbrs |
+| [Prost messages](#keep-your-prost-messages) | Small changes | Unchanged |
+| [Default stubs](first-service.md) | Rewritten | pbrs |
+| [Native service inside Tonic](#mount-a-native-service-in-a-tonic-transport) | Rewritten | pbrs |
 
-```rust
-let pbrs_request: new_api::Request =
-    protobuf_tonic::prost_to_pbrs(&prost_request)?;
-let prost_request: old_api::Request =
-    protobuf_tonic::pbrs_to_prost(&pbrs_request)?;
-```
+The [example ports](../../examples/tonic-ports/README.md) show Tonic's public
+examples on the first two routes.
 
-Each conversion performs one source encode, one target decode, and one owned
-wire-buffer allocation. The buffer is moved—not copied—into the decoder; on
-the prost-to-pbrs path it becomes pbrs' shared lazy backing storage. See the
-[coexistence evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/tc32-coexistence.md) for coverage and current
-qualification limits.
+### Keep Tonic-shaped handlers
 
-This route changes integration cost, not codec performance. Current PK-27
-evidence shows that when handlers read every field, pbrs messages cost more CPU
-than prost: +10% to +60% instructions per RPC in the measured public profiles,
-with larger parse-then-touch gaps for deeply nested and `Any`-heavy messages.
-See the [adoption evidence and qualification status](../plan/adoption/README.md)
-before choosing a production workload.
-
-### Tonic-shaped API over the native transport
-
-If you want Tonic-shaped handlers but not Tonic's transport stack, generate the
-compat mode instead:
+Turn on `tonic_compat` in `build.rs`:
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pbrs::codegen::Config::new()
         .tonic_compat(true)
-        .compile_protos(&["proto/service.proto"], &["proto"])?;
+        .compile_protos(&["proto/greeter.proto"], &["proto"])?;
     Ok(())
 }
 ```
 
-The generated client/server names stay familiar, but they run on
-`pbrs-grpc::Channel`, `Server`, and `Router`. The mode uses
-`pbrs_grpc::compat::{Request, Response, Status, Streaming}` and accepts
-`impl IntoRequest<T>` / `impl IntoStreamingRequest<T>` on client methods.
+Handlers keep their signatures and use types from `pbrs_grpc::compat`:
 
-#### Mount a native service in a Tonic transport
+```rust
+use pbrs_grpc::compat::{Request, Response, Status};
 
-Enable the `tonic` feature in `Cargo.toml` (added in the older `0.1.0-alpha.3`
-preview and retained in `0.1.0`; not present in the older `0.1.0-alpha.2`
-release):
+struct MyGreeter;
+
+impl Greeter for MyGreeter {
+    async fn say_hello(
+        &self,
+        request: Request<HelloRequest>,
+    ) -> Result<Response<HelloReply>, Status> {
+        let mut reply = HelloReply::new();
+        reply.set_message(format!("Hello, {}!", request.get_ref().name()));
+        Ok(Response::new(reply))
+    }
+}
+```
+
+Then make these changes:
+
+| Tonic | With `tonic_compat` |
+| --- | --- |
+| `use tonic::{Request, Response, Status}` | `use pbrs_grpc::compat::{Request, Response, Status}` |
+| `#[tonic::async_trait]` | Remove it |
+| `tonic::Streaming<T>` | `pbrs_grpc::compat::Streaming<T>` |
+| `Server::builder().add_service(s).serve(addr)` | `GreeterServer::new(handler).serve(addr)` |
+| `GreeterClient::connect("http://host:port")` | `GreeterClient::connect("host:port")` |
+
+Client methods accept a plain message or a `Request`, and any `Stream` for
+uploads. A handler can return any `Stream` of `Result<T, Status>`. Generated
+types are not split into `greeter_server` and `greeter_client` modules.
+
+### Keep your Prost messages
+
+Enable the `prost` feature and generate the stubs from a descriptor set:
+
+```toml
+[dependencies]
+pbrs-grpc = { version = "0.2", features = ["prost"] }
+prost = "0.14"
+
+[build-dependencies]
+pbrs = "0.3"
+prost-build = "0.14"
+```
+
+```rust
+use std::path::PathBuf;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let out = PathBuf::from(std::env::var("OUT_DIR")?);
+    let descriptors = out.join("greeter.fds");
+    prost_build::Config::new()
+        .file_descriptor_set_path(&descriptors)
+        .compile_protos(&["proto/greeter.proto"], &["proto"])?;
+    pbrs::codegen::prost_stubs::compile_descriptor_set(&descriptors, &["greeter.proto"], &out)?;
+    Ok(())
+}
+```
+
+Include both files in one module. Prost names its file after the package,
+which is `hello` here. pbrs names the stubs after the `.proto` file.
+
+```rust
+include!(concat!(env!("OUT_DIR"), "/hello.rs"));
+include!(concat!(env!("OUT_DIR"), "/greeter.pbrs_grpc.rs"));
+```
+
+These stubs have no `connect` or `serve` of their own. Start them through
+`Channel` and `Server`:
+
+```rust
+let server = pbrs_grpc::Server::new(GreeterServer::new(MyGreeter)).serve(addr);
+let client = GreeterClient::new(pbrs_grpc::Channel::connect("127.0.0.1:50051").await?);
+```
+
+<a id="mount-a-native-service-in-a-tonic-transport"></a>
+
+### Mount a native service in a Tonic transport
+
+You can write a service for `pbrs-grpc` and still serve it with Tonic. This
+helps when a framework requires Tonic's service types or connection info.
+Enable the `tonic` feature, which needs Rust 1.88:
 
 ```toml
 pbrs-grpc = { version = "0.2", features = ["tonic"] }
 ```
-
-This feature requires Rust 1.88. Use it when an existing framework requires
-Tonic's `NamedService`, `Body`, or connection-info types. Convert a generated
-native server with `TonicServiceExt` and register it normally:
 
 ```rust
 use pbrs_grpc::tower_server::TonicServiceExt;
@@ -226,196 +342,118 @@ tonic::transport::Server::builder()
     .await?;
 ```
 
-The adapter wraps the existing bytes-backed response body without copying
-protobuf payloads. Because Tonic owns the listening transport in this mode,
-its unmodified `TcpConnectInfo` is present in request extensions. Applications
-that enable one of Tonic's TLS provider features also receive Tonic's
-`TlsConnectInfo` and peer-certificate API. The native pbrs-grpc transport keeps
-its own connection-info types; choose this adapter specifically when existing
-middleware keys extension values by Tonic's concrete types.
+Tonic owns the connection here, so its `TcpConnectInfo` is in the request
+extensions. `TlsConnectInfo` is there too when Tonic serves TLS. On the
+`pbrs-grpc` transport, connection info uses that crate's own types.
 
-Mechanical rewrite table:
+<a id="endpoint-style-dialing"></a>
 
-| Tonic code | Native compat rewrite |
-|---|---|
-| `use tonic::{Request, Response, Status};` | `use pbrs_grpc::compat::{Request, Response, Status};` |
-| `tonic::Streaming<T>` | `pbrs_grpc::compat::Streaming<T>` |
-| `tonic::transport::Server::builder().add_service(FooServer::new(svc)).serve(addr)` | `FooServer::new(svc).serve(addr)` or mount on `pbrs_grpc::Server` / `Router` |
-| `FooClient::connect("http://host:port").await?` | `FooClient::connect("host:port").await?` |
-| `client.unary(Request::new(msg)).await?` | unchanged, with compat `Request` |
-| `client.client_stream(tokio_stream::iter(items)).await?` | `client.client_stream(pbrs_grpc::compat::iter(items)).await?` or pass any `futures_core::Stream<Item = T> + Send + 'static` |
-| `Response::new(stream)` where `stream: Stream<Item = Result<T, Status>>` | unchanged; generated server stubs convert that stream to native `Streaming<T>` |
+### Dial like Tonic
 
-### Behavior differences from Tonic 0.14
+`Channel::connect` takes `host:port` and rejects a URL. Use
+`pbrs_grpc::Endpoint` when your code has URLs.
 
-The table below covers wire and call outcomes that migration code commonly
-branches on. “Tonic” means the 0.14.x transport and Prost codec defaults. Test
-names are repository integration tests; the `tonic_behavior` documentation
-contract fails if a row or its evidence is removed. No compatibility switch is
-needed for the current differences, so pbrs-grpc does not expose one.
+| Tonic | pbrs-grpc |
+| --- | --- |
+| `Endpoint::from_shared(url)?.connect().await?` | The same call. `https` uses the bundled public roots. |
+| `endpoint.connect_with_connector(c)` | The same name. The closure returns an open connection or a `Status`. |
+| `Channel::balance_list(endpoints)` | `Endpoint::balance_list(endpoints, ChannelConfig::new()).await?` |
+| `Channel::balance_channel(n)` | `Endpoint::balance_channel(rx, ChannelConfig::new()).await?` |
 
-| Behavior | pbrs-grpc | Tonic 0.14 | Test that pins pbrs-grpc |
-|---|---|---|---|
-| Inbound message exceeds the decoding limit | Returns `RESOURCE_EXHAUSTED`; the handler does not receive the oversized message. | Returns `RESOURCE_EXHAUSTED`. | `message_size::server_oversize_decode_is_resource_exhausted` |
-| Outbound message exceeds the encoding/response decoding limit | The endpoint enforcing its configured limit returns `RESOURCE_EXHAUSTED`. | Returns `RESOURCE_EXHAUSTED` for configured encode/decode limits. | `message_size::server_oversize_encode_is_resource_exhausted` and `message_size::channel_oversize_outbound_is_resource_exhausted` |
-| Client timeout | Expiry returns `DEADLINE_EXCEEDED`, including while request flow control is stalled. | Expiry returns `DEADLINE_EXCEEDED`. | `retry_safety::request_send_window_stall_obeys_deadline_for_both_single_request_shapes` |
-| Explicit client cancellation | `CallHandle::cancel` returns `CANCELLED`; it is not reported as a deadline. | Dropping/cancelling the request reports `CANCELLED` when a status is observable. | `retry_safety::request_send_window_stall_obeys_cancellation` |
-| Empty or missing unary request message | A framed zero-length message is the protobuf default. A body containing no message returns `INTERNAL`. | A framed zero-length message is the protobuf default; a body containing no message returns `INTERNAL`. | `hostile::a_missing_unary_message_is_rejected_but_a_framed_empty_message_is_valid` |
-| Trailers-only error | Reads `grpc-status` and percent-decodes `grpc-message` from the initial headers, even when the peer resets the request body early. | Reads trailers-only status from the initial headers. | `retry_safety::trailers_only_rejection_survives_early_request_body_reset` |
-| Metadata key normalization | Valid ASCII metadata keys are normalized to lowercase HTTP/2 names; invalid, reserved, or incorrectly suffixed binary keys return `INVALID_ARGUMENT`. | Metadata keys are lowercase on the wire; its typed metadata API likewise rejects invalid names. | `tonic_behavior::metadata_keys_follow_lowercase_http2_rules` and `regress_metadata::regression_bad_metadata_encodings_safely_rejected` |
-| `grpc-message` encoding | Emits percent-encoded bytes and decodes percent escapes; spaces therefore arrive as spaces rather than literal `%20`. | Uses the same gRPC percent-encoding rules. | `retry_safety::trailers_only_rejection_survives_early_request_body_reset` |
-| Keepalive and GOAWAY | Keepalive PING interval/timeout are explicit channel/server settings. Graceful GOAWAY stops new streams on that connection; a safe unary or server-streaming attempt can redial, while an ambiguous committed attempt is not replayed. | Keepalive is configured on `Endpoint`/`Server`; GOAWAY drains the connection and reconnects for later calls, without replaying a committed request. | `tls::h2c_keepalive_still_serves` and `retry_safety::scenario_c_unary_response_headers_committed_no_retry_on_stream_error` |
+Both balancing functions accept plaintext endpoints only. `rx` is a Tokio
+`watch` receiver of the complete endpoint list, not a stream of changes. For
+DNS or TLS, use `Channel::connect_uri` or `Channel::connect_tls_uri` with a
+[resolver](../resolver-contract.md).
 
-Both transports distinguish a missing message from a valid empty message.
-Unary and server-streaming requests require one message; client-streaming
-and bidirectional requests may contain none. Unary and client-streaming
-responses require one message when the peer reports success. A peer error
-keeps its status even when the response contains no message.
-Timeout and cancellation remain distinct: use
-`Code::DeadlineExceeded` for elapsed deadlines and `Code::Cancelled` for an
-explicit caller cancellation.
+<a id="tower-middleware-parity"></a>
 
-The repository keeps self-contained ports of Tonic 0.14's examples in
-`pbrs-grpc/tests/compat_fixtures.rs`, with copied protos under
-`pbrs-grpc/tests/fixtures/compat/`. The copied proto files retain the upstream
-gRPC Apache-2.0 headers, and the adapted Rust fixtures retain the Tonic MIT
-attribution.
+### Move your middleware
 
-| Upstream Tonic example sources | Compat fixture | Upstream lines | Fixture lines | Diff count |
-|---|---|---:|---:|---:|
-| `examples/src/helloworld/{server,client}.rs` | `helloworld_compat.rs` | 62 | 57 | +31 / -31 |
-| `examples/src/routeguide/{server,client}.rs` | `routeguide_compat.rs` | 315 | 246 | +135 / -173 |
-
-### Tonic public example ports
-
-`examples/tonic-ports/` is a publish=false workspace member that ports tonic's
-public examples to two adoption paths from TC-01:
-
-- **(a) tonic-shaped native mode**: pbrs messages generated with
-  `Config::tonic_compat(true)`, then served over `pbrs-grpc`.
-- **(c) prost messages over native transport**: prost-build messages plus
-  `pbrs::codegen::prost_stubs` native clients/servers over `pbrs-grpc`.
-
-Each binary starts a server and client in-process; the crate test runs every
-binary's underlying runner. TLS uses the repository test certificates in
-`pbrs-grpc/tests/tls_data`. Compression covers gzip by default and zstd when
-the example crate's `zstd` feature is enabled.
-
-Line statistics compare the listed upstream tonic 0.14.6 example source files
-against the corresponding port section in `examples/tonic-ports/src/lib.rs`
-plus its tiny bin wrapper. Shared harness code is intentionally centralized, so
-the counts are a migration-diff signal rather than a claim that every line maps
-one-to-one.
-
-| Tonic example | Upstream tonic sources | Adoption paths proved | Upstream lines | Port lines | Diff count | Blockers / gaps |
-|---|---|---|---:|---:|---:|---|
-| Helloworld | `src/helloworld/{server,client}.rs` | tonic_compat + prost-native | 62 | 96 | +83 / -49 | None. |
-| RouteGuide | `src/routeguide/{server,client}.rs` | tonic_compat + prost-native; all four RPC shapes | 315 | 363 | +340 / -292 | Uses deterministic in-memory features instead of the JSON route database and random long-running client loop. |
-| Streaming | `src/streaming/{server,client}.rs` | tonic_compat + prost-native; server-streaming and bidi, plus unary/client-streaming smoke | 235 | 230 | +217 / -222 | Infinite/throttled client loop is shortened to finite in-process streams for tests. |
-| Interceptor | `src/interceptor/{server,client}.rs` | native server and client interceptors with tonic_compat + prost-native handlers | 139 | 96 | +76 / -119 | Native interceptors operate on `Rpc`/`Outgoing`, not tonic's `Request<()>` interceptor wrapper type. |
-| Health | `src/health/server.rs` | native health service alongside tonic_compat + prost-native Greeter services | 67 | 41 | +36 / -62 | The tonic sample's status-flipping background loop is reduced to a deterministic `SERVING` check. |
-| Reflection | `src/reflection/server.rs` | native reflection service alongside tonic_compat + prost-native Greeter services | 46 | 51 | +46 / -41 | Uses `pbrs-grpc` reflection client to list services, not grpcurl. |
-| TLS | `src/tls/{server,client}.rs` | TLS serving/dialing with tonic_compat + prost-native Greeter services | 88 | 38 | +36 / -86 | Uses repo test TLS fixtures; no custom verifier or skip-verify equivalent by design. |
-| UDS | `src/uds/{server,client_standard}.rs` | Unix socket serving/dialing with tonic_compat + prost-native Greeter services | 100 | 35 | +31 / -96 | Unix-only; non-Unix runner is a no-op so the crate still builds everywhere. |
-| Compression | `src/compression/{server,client}.rs` | gzip with tonic_compat + prost-native; zstd with `--features zstd` | 73 | 62 | +58 / -69 | Zstd is pbrs-grpc-native parity, not a tonic upstream example because tonic has no public zstd example. |
-| Richer error details | `src/richer-error/{server,client}.rs` | `google.rpc` details with tonic_compat + prost-native Greeter services | 123 | 95 | +79 / -107 | No gap: `pbrs-grpc` supports typed `ErrorDetails` (`BadRequest`, `Help`, `LocalizedMessage`) through `Status::from_error_details`. |
-
-TC-22 extends the same crate with balancing, custom JSON codecs, tracing,
-authentication, cancellation, and Tower examples, listed below. HTTP/1.1
-gRPC-Web is covered by [axum co-host](../../examples/axum-cohost/README.md).
-The standalone cross-stack harness lives under `tests/interop/tonic`.
-
-| Tonic example | Upstream tonic sources | pbrs-grpc port surface | Upstream lines | Port lines | Diff count | Blockers / gaps |
-|---|---|---|---:|---:|---:|---|
-| Load balance | `src/load_balance/client.rs` | `Channel::connect_uri` with DNS provider + `loadBalancingConfig` `round_robin` | 29 | 97 | +85 / -17 | Uses pbrs resolver providers instead of tonic `Channel::balance_list`. |
-| Dynamic load balance | `src/dynamic_load_balance/client.rs` | Rebuilds resolver-managed channels from changed DNS provider state | 80 | 10 | +8 / -78 | This example does not use the newer `Endpoint::balance_channel` facade, which accepts a watched full list rather than tonic's keyed `Change` updates. |
-| JSON codec | `src/json-codec/{server,client,common}.rs` | Custom `CodecMessage` JSON request/response types over native transport | 156 | 97 | +73 / -132 | pbrs-grpc custom codec seam is per message type, not tonic's `Codec` trait/codegen helper shape. |
-| Tracing | `src/tracing/{server,client}.rs` | `LifecycleObserver` server call start/end counters | 89 | 47 | +37 / -79 | Demonstrates observer hooks; exact tonic `trace_fn` span factory is still not a native builder API. |
-| Authentication | `src/authentication/{server,client}.rs` | Server `Interceptor` checks `authorization`; client `Channel::intercept` inserts it | 68 | 45 | +39 / -62 | Native interceptors use `Rpc` / `Outgoing` instead of tonic `Request<()>`. |
-| Cancellation | `src/cancellation/{server,client}.rs` | Handler selects on `Request::cancelled`; client drops via timeout | 115 | 35 | +26 / -106 | Uses native cancellation token from request, not `tokio_util::CancellationToken`. |
-| h2c | `src/h2c/{server,client}.rs` | Native prior-knowledge h2c (`Channel::connect` / `Server::serve_listener`) | 218 | 7 | +5 / -216 | Tonic example's HTTP/1.1 Upgrade path remains outside pbrs-grpc, which speaks prior-knowledge HTTP/2. |
-| Tower middleware | `src/tower/{server,client}.rs` | `Channel::tower_unary` wrapped in Tower layers | 192 | 18 | +15 / -189 | Server Tower middleware around `Router::into_tower_service` remains documented separately; this runner proves client-side layers. |
-
-Cross-stack executable coverage in `tests/interop/tonic --test example_ports`
-now verifies pbrs servers against original tonic clients and pbrs clients
-against original tonic servers for:
-
-- helloworld unary;
-- routeguide unary, server-streaming, client-streaming, and bidi;
-- streaming echo unary, server-streaming, and bidi;
-- compression (tonic gzip client ↔ pbrs gzip server, and pbrs gzip-upload client ↔ tonic gzip server when the tonic service enables `accept_compressed(Gzip)`);
-- richer error details (tonic client receives packed `grpc-status-details-bin`
-  from the pbrs error-details server).
-
-The earlier pbrs-client to tonic-server compressed-upload failure was a tonic
-test-server configuration issue: tonic's default server rejects compressed
-requests unless the generated service enables
-`accept_compressed(CompressionEncoding::Gzip)`. The interop test now covers
-both outcomes. With tonic's default server, a pbrs client configured with
-`Channel::send_compressed()` still sends gzip and surfaces the server's
-`UNIMPLEMENTED`, matching grpc-go's behavior for a caller-forced compressed
-request when the peer omits gzip from `grpc-accept-encoding`.
-
-### Tower middleware parity
-
-The optional `tower` feature supports Tonic-style middleware composition on the
-native transport (added in the older `0.1.0-alpha.3` preview and retained in
-`0.1.0`; not present in the older `0.1.0-alpha.2` release):
+[Interceptors](interceptors.md) cover authentication, metadata and response
+hooks without Tower. The `tower` feature adds Tower services for both sides:
 
 ```toml
 pbrs-grpc = { version = "0.2", features = ["tower"] }
 ```
 
-| Tonic middleware | Native migration path | Delta |
-|---|---|---|
-| `Server::builder().layer(layer)` | Wrap `Router::into_tower_service()` with `tower::ServiceBuilder` and mount that service in axum/hyper. | The layer sees HTTP requests around the whole router, not a generated per-method service. Native `Interceptor` / `ResponseInterceptor` remain the lighter in-kernel hooks. |
-| `Server::builder().trace_fn(...)` | Use `Server::observer`, optional `otel` tracing, or a Tower tracing layer around `Router::into_tower_service()`. | There is no exact in-kernel span factory callback with tonic's `trace_fn` signature. |
-| `concurrency_limit_per_connection(n)` | Prefer `ServerConfig::max_concurrent_streams(n)` for per-connection HTTP/2 stream pressure, or a Tower `concurrency_limit` around `RouterService` for service-level pressure. | Native `max_concurrent_rpcs` rejects excess calls across one serving invocation, including all shards. Tower `concurrency_limit` queues unless combined with `load_shed`. |
-| `load_shed()` | `ServiceBuilder::new().load_shed().service(router.into_tower_service())`, or native RPC caps returning `RESOURCE_EXHAUSTED`. | Tower load-shed returns a service error before native gRPC trailers; native caps return gRPC status. |
-| `timeout(duration)` | `ServerConfig::timeout(duration)` for gRPC deadline semantics, or `tower::timeout` around `RouterService` for outer future timeout semantics. | Native timeout writes/enforces `grpc-timeout`; Tower timeout aborts the service future. |
-| `Endpoint::concurrency_limit(n)` | `ChannelConfig::max_concurrent_rpcs(n)` for native fail-fast slots, or wrap a `Channel::tower_*()` method adapter in `tower::limit::ConcurrencyLimitLayer`. | All four RPC shapes have adapters. For server-streaming and bidi, the service future ends at response headers; native RPC caps cover the full stream. |
-| `Endpoint::rate_limit(...)` | Wrap the method's Tower adapter with `tower::limit::RateLimitLayer`. | Native transport has no built-in token bucket. |
-| `Endpoint::buffer_size(n)` | Wrap the method's Tower adapter with `tower::buffer::BufferLayer`. | Buffering is explicit at the Tower adapter. Live request streams need a replay policy before retries are safe. |
+| Tonic | pbrs-grpc |
+| --- | --- |
+| `Server::builder().layer(l)` | Wrap `Router::into_tower_service()` in the layer |
+| `trace_fn` | `Server::observer`, or a Tower tracing layer |
+| `concurrency_limit_per_connection(n)` | `ServerConfig::max_concurrent_streams(n)` |
+| `load_shed(true)` | `ServerConfig::max_concurrent_rpcs(n)` |
+| `Server::timeout(d)` | `ServerConfig::timeout(d)` |
+| `Endpoint::concurrency_limit(n)` | `ChannelConfig::max_concurrent_rpcs(n)` |
+| `Endpoint::rate_limit`, `buffer_size` | A Tower layer on `Channel::tower_unary` and its siblings |
 
-### Endpoint-style dialing
+Three details matter:
 
-Use `pbrs_grpc::Endpoint` when porting code that already builds tonic
-`Endpoint` values:
+- A layer around the router sees whole HTTP requests, not one method.
+- `max_concurrent_rpcs` rejects extra calls with `RESOURCE_EXHAUSTED`. Tonic's
+  limits queue them.
+- On streaming calls, the Tower future ends when response headers arrive. A
+  Tower timeout or permit does not cover the rest of the stream. Set
+  `Request::set_timeout` for that.
 
-| Tonic client API | Native migration path | Notes |
-|---|---|---|
-| `Endpoint::from_shared("http://127.0.0.1:50051")?.connect()` | `pbrs_grpc::Endpoint::from_shared("http://127.0.0.1:50051")?.connect().await?` | `http` maps to plaintext `Channel`; `https` maps to WebPKI TLS using the URI host as server name. |
-| `Endpoint::connect_with_connector(connector)` | `endpoint.connect_with_connector(|uri| async move { /* return AsyncRead + AsyncWrite */ })` | The connector owns dialing/TLS. `https` stamps `:scheme https`; reconnect semantics still belong in a resolver. |
-| `Endpoint::balance_list(endpoints)` | `Endpoint::balance_list(endpoints, ChannelConfig::new()).await?` | Static plaintext TCP endpoint lists feed the existing `round_robin` resolver/LB path. |
-| `Endpoint::balance_channel(rx)` | `Endpoint::balance_channel(rx, ChannelConfig::new()).await?` | `rx` is a `watch::Receiver<Vec<Endpoint>>`; updates are observed by the resolver refresh loop. |
+The [settings table](comparison.md#porting-connection-and-call-settings) lists
+the closest API for other Tonic and gRPC-Go options.
 
----
+<a id="behavior-differences-from-tonic-014"></a>
 
-## 3. Migrating from Google upb (`protobuf` 4.x crate)
+## Behavior that differs from Tonic
 
-Google's `protobuf` 4.x crate uses the upb kernel. `pbrs` uses its own runtime.
+Check code that branches on status codes. This table compares `pbrs-grpc` with
+Tonic 0.14.6.
 
-- **Build tools**: `protobuf` 4.x requires a C/C++ compiler. Build `pbrs` with
-  Cargo; compiling application `.proto` files also needs `protoc`.
-- **Storage**: `upb` allocates messages in arenas (`upb_Arena`).
-  `pbrs` uses Rust heap allocation with small-string optimizations and
-  zero-allocation empty collections.
-- **Compatibility**: the [compatibility guide](../codegen-compatibility.md)
-  lists the supported Google-generated consumers and runtime differences.
-- **Reusing a Google-generated message.** Call `clear_and_parse` on an owned
-  message when processing a bounded batch of scalar payloads. A batch of 16
-  six-scalar parses needed four heap requests in total. Nested children and
-  string maps can retain storage until the message drops. The example shows
-  where to bound its lifetime. [Code and allocation measurements](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md)
+| Behavior | pbrs-grpc | Tonic |
+| --- | --- | --- |
+| Inbound message exceeds the decoding limit | `RESOURCE_EXHAUSTED` | **`OUT_OF_RANGE`** |
+| Outbound message exceeds the encoding/response decoding limit | `RESOURCE_EXHAUSTED` | **`OUT_OF_RANGE`** or `INTERNAL` |
+| Client timeout | `DEADLINE_EXCEEDED` | **`CANCELLED`**, "Timeout expired" |
+| Explicit client cancellation | `CallHandle::cancel` gives `CANCELLED` | Drop the future |
+| Empty or missing unary request message | Empty is valid, missing is `INTERNAL` | The same |
+| Trailers-only error | Read from the first headers | The same |
+| Metadata key normalization | Uppercase keys become lowercase | Lowercase on the wire |
+| `grpc-message` encoding | Percent-encoded | The same |
+| Keepalive and GOAWAY | Finishes open calls, reconnects for new ones | The same |
 
----
+No compatibility switch is needed for the rows that match, and there is none
+for the rows that differ. Update code that checks for `OUT_OF_RANGE` or
+`CANCELLED`. Tonic reports `INTERNAL` when its own client refuses to send a
+message that is too large.
 
-## 4. Summary of Code Generation Differences
+- **Retries.** After a GOAWAY or a lost connection, `pbrs-grpc` may resend a
+  unary or server-streaming request once, and only with proof that the server
+  did not process it. It never replays a call after the response started.
+- **Metadata.** Reserved names and wrongly suffixed `-bin` keys return
+  `INVALID_ARGUMENT`.
+- **Streams.** Unary and server-streaming requests need exactly one message.
+  Client-streaming and bidirectional requests may have none.
 
-Choose the generator mode that matches the service stack you want to keep.
+<details>
+<summary>Tests that check the pbrs-grpc column</summary>
 
-| Aspect | `prost-build` | `pbrs::codegen` |
-|---|---|---|
-| **Stub Selection** | `compile_protos` (tonic stubs optional) | Default: `pbrs-grpc` native kernel stubs; `.emit_tonic_stubs(true)` for Tonic |
-| **Descriptor Format** | Bundled or system `protoc` | System `protoc` or bundled descriptor sets |
-| **Well-Known Types** | Separate `prost-types` crate | Built-in WKTs in `pbrs::wkt` (`Timestamp`, `Duration`, `Any`, `Empty`, etc.) |
+- `message_size::server_oversize_decode_is_resource_exhausted`
+- `message_size::server_oversize_encode_is_resource_exhausted`
+- `message_size::channel_oversize_outbound_is_resource_exhausted`
+- `retry_safety::request_send_window_stall_obeys_deadline_for_both_single_request_shapes`
+- `retry_safety::request_send_window_stall_obeys_cancellation`
+- `hostile::a_missing_unary_message_is_rejected_but_a_framed_empty_message_is_valid`
+- `retry_safety::trailers_only_rejection_survives_early_request_body_reset`
+- `tonic_behavior::metadata_keys_follow_lowercase_http2_rules`
+- `hostile::regression_bad_metadata_encodings_safely_rejected`
+- `tls::h2c_keepalive_still_serves`
+- `retry_safety::scenario_c_unary_response_headers_committed_no_retry_on_stream_error`
+
+They are in [`pbrs-grpc/tests`](../../pbrs-grpc/tests).
+
+</details>
+
+<a id="tonic-public-example-ports"></a>
+
+## Next steps
+
+- [Compare features and settings](comparison.md)
+- [Generate and use messages](codegen.md)
+- [Prepare a service for production](production-service.md)
+- [See how each Tonic example was ported](../parity.md#tonic-example-ports)

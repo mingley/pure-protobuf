@@ -1,23 +1,42 @@
-# Transport controls
+# Tune connections
 
-Native Linux TCP sockets can use the HTTP/2 PING acknowledgement timeout
-to bound how long sent data can remain unacknowledged.
-Configure them before connecting or starting a server.
+Most services run well on the defaults. Use this page when connections drop,
+when one connection is not enough, or when you must control how a client dials
+its server.
 
-The endpoint-origin APIs below are available in `pbrs-grpc` `0.1.0` (first
-introduced in the older `0.1.0-alpha.3` preview).
+Set transport options before you connect or start serving. Changing them later
+does not affect connections that already exist.
 
-## Client configuration
+**On this page**
+
+- [Keep connections alive](#keep-connections-alive)
+- [Fix a "too many pings" error](#fix-a-too-many-pings-error)
+- [Detect a dead peer sooner on Linux](#detect-a-dead-peer-sooner-on-linux)
+- [Use more connections or cores](#use-more-connections-or-cores)
+- [Replace connections without breaking streams](#replace-connections-without-breaking-streams)
+- [Choose the source IP](#choose-the-source-ip)
+- [Try several addresses at once](#try-several-addresses-at-once)
+- [Send a different authority](#send-a-different-authority)
+- [Balance across a list of endpoints](#balance-across-a-list-of-endpoints)
+- [Run connections on another runtime](#run-connections-on-another-runtime)
+
+<a id="client-configuration"></a>
+<a id="keepalive"></a>
+
+## Keep connections alive
+
+Firewalls and NAT gateways can drop idle connections without telling either
+side. HTTP/2 PINGs keep a connection in use and detect a peer that is gone.
+They are off by default.
 
 ```rust
-use std::time::Duration;
 use pbrs_grpc::{Channel, ChannelConfig, Endpoint, Status};
+use std::time::Duration;
 
 async fn connect() -> Result<Channel, Status> {
     Endpoint::from_static("http://127.0.0.1:50051")?
         .with_config(
-            ChannelConfig::default()
-                .tcp_nodelay(true)
+            ChannelConfig::new()
                 .keep_alive_interval(Duration::from_secs(30))
                 .keep_alive_timeout(Duration::from_secs(10))
                 .keep_alive_while_idle(false),
@@ -28,83 +47,111 @@ async fn connect() -> Result<Channel, Status> {
 ```
 
 | Setting | Default | Effect |
-|---|---|---|
-| `tcp_nodelay` | `true` | Disables Nagle's algorithm on native TCP connections, including TLS. |
-| `local_ip_address` | OS-selected source | Selects a source IPv4 or IPv6 address for native TCP dials with an OS-assigned port. |
-| `happy_eyeballs_delay` | 250 ms | Sets the interval between successive connection attempts in the resolver's `pick_first` race. |
-| `tcp_user_timeout` | Environment, HTTP/2 keepalive timeout when enabled, or kernel default | Limits how long Linux TCP can wait for acknowledgement of sent data or for the peer's zero receive window to reopen. |
-| `keep_alive_interval` | Disabled | Sends HTTP/2 PINGs at the configured interval. |
-| `keep_alive_timeout` | 20 seconds | Closes a connection whose PING is not acknowledged in time. |
-| `keep_alive_while_idle` | `true` | Allows interval PINGs without an active RPC. |
+| --- | --- | --- |
+| `keep_alive_interval` | Off | Sends a PING at this interval |
+| `keep_alive_timeout` | 20 s | Closes the connection if a PING is not acknowledged in time |
+| `keep_alive_while_idle` | `true` | Sends PINGs even with no active call. Client only. |
 
-Idle PINGs default to `true` to preserve existing pbrs behavior; tonic defaults
-to `false`. Setting this flag does not enable keepalive by itself. With `false`,
-an outstanding response stream still counts as active until it completes or is
-dropped. A PING already sent keeps its original acknowledgement deadline even
-if the RPC ends.
+Tonic defaults `keep_alive_while_idle` to `false`. An open response stream
+counts as an active call until it ends or you drop it.
 
-The idle policy also applies when `adaptive_window(true)` is enabled. Separate
-BDP probes triggered by received DATA remain enabled. TCP operating-system
-keepalive uses the separate `tcp_keepalive*` settings.
+When a PING fails, the connection closes and a later call can dial again.
+Calls that were running follow the [retry rules](../retry-contract.md).
 
-Use `ChannelConfig::tcp_user_timeout(duration)` on native Linux TCP channels,
-including TLS and the TCP leg to an HTTP CONNECT proxy. The native connector
-applies it after TCP connect or proxy CONNECT, before TLS and HTTP/2 setup.
-An explicit setting takes precedence over `PBRS_TCP_USER_TIMEOUT_MS`.
-Pass `Duration::ZERO` to use the kernel default even when the variable is set.
-With neither override, enabling HTTP/2 keepalive on the channel or server
-also sets the Linux socket timeout to the PING acknowledgement timeout
-(20 seconds by default). In the client example above it is 10 seconds.
-Setting only `keep_alive_timeout` leaves keepalive disabled and the kernel
-default in effect. TCP keepalive probes are configured separately.
-This behavior is in the checkout following the `0.1.1` release.
-Other platforms, Unix sockets, `Channel::from_io` and caller connectors skip
-this socket option.
-[Upstream gRFC A18](https://github.com/grpc/proposal/blob/master/A18-tcp-user-timeout.md)
+A server has the same `keep_alive_interval` and `keep_alive_timeout` on
+`ServerConfig`.
 
-## When the server reports too many PINGs
+### Use TCP keepalive instead
 
-Check the server’s minimum keepalive interval. If it disallows idle PINGs, set
-`keep_alive_while_idle(false)`. Keepalive is off until you set an interval.
+TCP keepalive is separate and also off by default. Turn it on with
+`tcp_keepalive(idle_time)` on either configuration. Then adjust the probes with
+`tcp_keepalive_interval` and `tcp_keepalive_retries`. Those two do nothing on
+their own.
 
-On `main`, a native channel that receives HTTP/2 GOAWAY with
-`ENHANCE_YOUR_CALM` and the exact text `too_many_pings` doubles the interval
-for new connections. For example, if two pooled connections both ping every
-30 seconds and both receive that warning, the next connection waits 60 seconds.
-A warning on the 60-second connection raises the interval to 120 seconds.
+`tcp_nodelay` is on by default, which avoids delays on small messages.
 
-Clones share the adjustment. An independent channel starts with its own
-setting. Existing timers, `Channel::config()` and the acknowledgement timeout
-stay unchanged. The client emits a `tracing` warning when it raises the interval.
+<a id="when-the-server-reports-too-many-pings"></a>
 
-## Can an open stream finish when another call retries?
+## Fix a "too many pings" error
 
-Yes, if the peer keeps the original connection open. Suppose you’re watching
-updates on stream 1 when a unary call starts on stream 3. The peer sends
-GOAWAY with last stream ID 1, or refuses stream 3 with `REFUSED_STREAM`.
-The client can retry the unary call on a new connection while your watch
-continues on the old one. You don’t need to restart the watch.
+Some servers limit how often a client may ping. They close the connection with
+the message `too_many_pings`.
 
-This works on direct, resolver and balanced channels. The original RPC keeps
-its deadline. With `max_connection_age` enabled, `max_connection_age_grace`
-bounds the drain once the pool retires that connection. `Channel::from_io`
-has no address to redial. A dropped connection alone gives no proof that
-the peer skipped the request, so the [retry rules](../retry-contract.md)
-still apply.
+Raise `keep_alive_interval` to at least the server's minimum. If the server
+does not allow pings on idle connections, set `keep_alive_while_idle(false)`.
 
-If you log headers, `ClientHeader` records the initial authority once.
-[Find the responding peer](../service-config.md#which-server-answered-a-hedged-call)
-on `ServerHeader`, or on `ServerTrailer` for a trailers-only reply.
+The client also backs off by itself. After such a warning, new connections use
+twice the interval of the one that was closed, and the client logs a `tracing`
+warning. Clones of a channel share the new interval. Separate channels do not.
 
-## Select a client source IP
+<a id="tcp-user-timeout"></a>
 
-In the `pbrs-grpc 0.1.2` candidate, an eager or lazy native TCP endpoint can
-select the source IP just as a Tonic 0.14.6 endpoint can. For example, a client
-dialing an IPv4 loopback server can request the IPv4 loopback interface:
+## Detect a dead peer sooner on Linux
+
+The TCP user timeout limits how long sent data can wait for an
+acknowledgement. It applies to TCP connections on Linux, including TLS.
+
+The first of these that is set wins:
+
+1. `ChannelConfig::tcp_user_timeout`. A zero duration means the kernel default.
+2. The `PBRS_TCP_USER_TIMEOUT_MS` environment variable, when it is above zero.
+3. `keep_alive_timeout`, but only when keepalive is on.
+4. The kernel default.
+
+Servers follow steps 2 to 4. Other platforms, Unix sockets, `Channel::from_io`
+and custom connectors skip this option. The behavior follows
+[gRFC A18](https://github.com/grpc/proposal/blob/master/A18-tcp-user-timeout.md).
+
+## Use more connections or cores
+
+**On the client**, all calls share one HTTP/2 connection by default.
+`ChannelConfig::connections(n)` opens several to the same address and spreads
+calls across them. Try it when one connection keeps a core busy, or when the
+server's limit on streams holds calls back.
+
+**On the server**, `serve_per_core(addr, cores, shutdown)` runs one listener
+and one single-threaded runtime per core. `serve_tls_per_core` does the same
+with TLS. All cores share the connection and call limits. This works for TCP
+only.
+
+Both change how load is spread, so measure with your own traffic before you
+adopt them.
+
+Flow-control windows are 16 MiB for each connection and 8 MiB for each stream.
+Lower them to save memory. See
+[resource budgets](../resource-budgets.md#5-http2-flow-control-and-framing).
+
+<a id="can-an-open-stream-finish-when-another-call-retries"></a>
+
+## Replace connections without breaking streams
+
+A server can ask a client to move to a new connection, for example during a
+deployment. New calls then use a new connection. Streams that the server
+already accepted continue on the old one, if the server keeps it open.
+
+For example, you watch updates on one stream and start a unary call. The server
+sends GOAWAY and refuses only the new call. The client can retry that call on a
+new connection while your watch keeps running.
+
+- The original stream keeps its deadline.
+- With `max_connection_age` set on the channel, `max_connection_age_grace`
+  limits how long old streams can take to finish.
+- `Channel::from_io` has no address, so it cannot reconnect.
+- A connection that simply drops does not prove that the server skipped the
+  call. The [retry rules](../retry-contract.md) still apply.
+
+To find out which server answered in a binary log, read
+[how a retry looks in the log](../service-config.md#what-does-a-retry-look-like-in-the-log).
+
+<a id="select-a-client-source-ip"></a>
+
+## Choose the source IP
+
+On a host with several addresses, pick the one to dial from:
 
 ```rust
-use std::net::{IpAddr, Ipv4Addr};
 use pbrs_grpc::{Channel, Endpoint, Status};
+use std::net::{IpAddr, Ipv4Addr};
 
 async fn connect() -> Result<Channel, Status> {
     Endpoint::from_static("http://127.0.0.1:50051")?
@@ -114,125 +161,111 @@ async fn connect() -> Result<Channel, Status> {
 }
 ```
 
-The OS allocates the source port. Pass `None` to clear an inherited bind,
-including a fixed port. For static or watched balancing, set
-`ChannelConfig::local_ip_address` on the shared configuration. Use
-`ChannelConfig::local_address(SocketAddr)` to select a port explicitly.
-Choose a source IP in the dial target's address family. These options apply
-when the native transport opens the TCP socket.
-[Loopback tests](../../pbrs-grpc/tests/transport_policies.rs) ·
-[Tonic Endpoint API](https://docs.rs/tonic/0.14.6/tonic/transport/struct.Endpoint.html#method.local_address)
+The operating system picks the port. The source and the target must both be
+IPv4 or both be IPv6. Pass `None` to clear an earlier choice.
 
-## Race resolved addresses
+To fix the port too, use `ChannelConfig::local_address`. For a balanced
+channel, set `ChannelConfig::local_ip_address` on the shared configuration.
+These options apply only when the library opens the TCP socket itself.
 
-For a resolver-managed `pick_first` channel, use
-`ChannelConfig::new().happy_eyeballs_delay(Duration::from_millis(150))` to
-start the next address after 150 ms while a previous attempt is still
-handshaking. The first connection to finish its handshakes wins. If the
-latest attempt fails, the next address can start immediately. Failure of an
-older attempt leaves the latest attempt's timer running. The setting uses
-whole milliseconds and clamps to 100 ms through 2 seconds. The getter is
-`connection_attempt_delay()`. This option is in development after the
-`0.1.2` candidate at `f1677ea`.
-[gRFC A61](https://github.com/grpc/proposal/blob/master/A61-IPv4-IPv6-dualstack-backends.md) ·
-[Resolver tests](../../pbrs-grpc/tests/resolver.rs)
+<a id="race-resolved-addresses"></a>
 
-## Request origin and dial target
+## Try several addresses at once
 
-`Endpoint::origin(uri)` sets the request URI's scheme and authority without
-changing dialing, TLS or certificate server-name choices. It takes an
-`http::Uri`, supports any valid scheme, and ignores the origin's path and
-query so the RPC keeps its method path. An origin missing a scheme or
-authority is rejected when an RPC starts, before hooks, encoding or headers.
+When a name resolves to several addresses, a `pick_first` channel does not wait
+for the first one to time out. It starts the next attempt after 250 ms and
+keeps the first connection that completes its handshakes. If the latest attempt
+fails, the next one starts at once.
 
-`Channel::request_scheme()` reports that logical wire scheme.
-`Channel::scheme()` and client interceptor security context keep their
-transport scheme. A later `Channel::origin(authority)` replaces only the
-authority on that clone and preserves the logical scheme. Static and watched
-balance helpers validate origins as part of admitting an endpoint list.
-Per-endpoint origins for balanced channels are available on `main` after the
-`pbrs-grpc 0.1.1` release. That release supports origins on direct channels.
+Change the delay with `ChannelConfig::happy_eyeballs_delay`. It accepts 100 ms
+to 2 seconds and moves other values into that range. The behavior follows
+[gRFC A61](https://github.com/grpc/proposal/blob/master/A61-IPv4-IPv6-dualstack-backends.md).
 
-On `main` after the `f1677ea` candidate, `Endpoint::balance_list` and
-`Endpoint::balance_channel` also accept plaintext DNS targets such as
-`http://backend.example:8080`. New connections dial the hostname, including
-after a disconnect. The selected URI supplies the request authority and the
-shared channel configuration supplies socket settings. A full-URI route
-retains its identity across an origin-only update. For TLS with a named peer
-use a TLS channel with a resolver-managed target.
-[Balanced endpoint tests](../../pbrs-grpc/tests/balance_executors.rs)
+<a id="request-origin-and-dial-target"></a>
 
-The [endpoint-origin tests](../../pbrs-grpc/tests/endpoint_origin.rs) cover all
-four call shapes, eager/lazy/custom connections, TLS/SNI, clone overrides and
-Tonic comparisons.
+## Send a different authority
 
-## Server TCP behavior
+A proxy or virtual host may need a different name than the address you dial.
+`Endpoint::origin(uri)` sets the scheme and authority that calls carry. It does
+not change the dialed address, TLS or the certificate name.
 
-`ServerConfig::tcp_nodelay(bool)`, `Server::tcp_nodelay(bool)` and
-`Router::tcp_nodelay(bool)` control accepted TCP sockets. Generated native server
-wrappers forward the same setting. TLS uses the configured socket option too.
-Unix sockets and caller-supplied I/O do not receive native TCP tuning.
+The URI needs both a scheme and an authority. Without them, calls fail before
+anything is sent. Its path and query are ignored.
 
-Server HTTP/2 keepalive retains its existing interval and timeout controls;
-`keep_alive_while_idle` is a client setting.
+To change only the authority on an existing channel, use
+`Channel::origin(authority)`. It applies to that clone.
 
-## Connection executors
+`Channel::request_scheme()` reports the scheme that calls carry, and
+`Channel::scheme()` reports the transport's own. The
+[origin tests](../../pbrs-grpc/tests/endpoint_origin.rs) show each combination.
 
-Use `Endpoint::executor(handle)` to run connection drivers on a chosen Tokio
-runtime handle. The selection persists through eager and lazy connections,
-reconnections and custom connectors. Connected I/O can use
+## Balance across a list of endpoints
+
+`Endpoint::balance_list` spreads calls over a fixed list, in turn.
+`Endpoint::balance_channel` does the same for a list that changes while the
+channel is in use.
+
+```rust
+use pbrs_grpc::{Channel, ChannelConfig, Endpoint, Status};
+
+async fn connect() -> Result<Channel, Status> {
+    let endpoints = vec![
+        Endpoint::from_static("http://10.0.0.1:50051")?,
+        Endpoint::from_static("http://backend.example:50051")?,
+    ];
+    Endpoint::balance_list(endpoints, ChannelConfig::new()).await
+}
+```
+
+Endpoints are plaintext, with an IP address or a DNS name. For TLS, other
+policies or DNS refresh, use `Channel::connect_uri` or
+`Channel::connect_tls_uri` with a [resolver target](../resolver-contract.md).
+
+- **Settings.** All endpoints share the configuration you pass. Each keeps its
+  own origin and executor.
+- **Identity.** The full URI identifies an endpoint. Two URIs can point to the
+  same socket. For duplicates, the last one wins.
+- **Updates.** Each update replaces the whole list. Unchanged endpoints keep
+  their connections. Calls on a removed endpoint get
+  `max_connection_age_grace` to finish.
+- **Bad updates.** An empty list removes every endpoint. An invalid list is
+  ignored, the last valid one stays in use, and channelz records a warning.
+
+Each call carries the authority of the endpoint that was picked. Setting
+`Channel::origin` fixes it for that clone instead. `Channel::authority()` and
+client interceptors run before the pick, so they can report a different value.
+
+Tonic's version takes keyed changes, not whole lists. See the
+[comparison](comparison.md) if you are moving from it, and the
+[balancing tests](../../pbrs-grpc/tests/balance_executors.rs) for each case.
+
+<a id="connection-executors"></a>
+
+## Run connections on another runtime
+
+By default, connections run on the runtime that created them.
+`Endpoint::executor(handle)` moves them to another Tokio runtime, for example
+to keep network work away from slow application tasks. It also covers
+reconnects. For I/O that is already connected, use
 `Channel::from_io_with_executor`.
 
-Servers, routers and generated native server wrappers also expose
-`executor(...)`. Server handlers run inside their connection driver. A custom
-scheduler implements the public `Executor` trait and receives an
-`ExecutorFuture` to poll or drop. The executor and its Tokio runtime must remain
-usable for the whole connection lifetime, including responses that outlive the
-last channel handle. A custom executor also overrides connection placement
-when using per-core serving; accept loops keep their existing placement.
+`Server`, `Router` and generated servers have `executor` too. Handlers run
+inside their connection's task, so they move with it.
 
-This selects connection scheduling. Socket I/O, timers and retry, upload,
-resolver and keepalive helper tasks still require Tokio. `serve_connection`
-remains polled by its caller; an executor setter does not move that
-caller-owned future.
+- The runtime must stay alive as long as any connection, including while a
+  response outlives its channel.
+- Sockets, timers and helper tasks such as retries still need Tokio.
+- `serve_connection` runs wherever you poll it, whatever executor you set.
 
-`Endpoint::balance_list` and `balance_channel` retain each endpoint's executor.
-Their plaintext IP endpoint lists use the full URI as the connection key:
-different URIs can dial the same socket with different executors. The last
-entry for an identical URI wins. The helpers' `config` argument supplies the
-shared connection settings.
+For your own scheduler, implement `Executor`. It receives a future to poll or
+drop. The [executor tests](../../pbrs-grpc/tests/custom_executor.rs) have
+working examples.
 
-The watched helper processes full snapshots directly. Unchanged endpoint
-clones retain their connections. An origin-only update also retains the
-connection. A changed executor for the same URI replaces its connection lazily.
-Existing RPCs drain within `max_connection_age_grace`.
-An empty update removes every peer. An invalid update leaves the previous
-valid list active and emits a channelz warning. This differs from tonic's
-keyed `Change` API: tonic may use a previous ready entry once while its
-replacement becomes ready; native snapshots stop selecting that entry when
-the update is processed.
+<a id="server-tcp-behavior"></a>
 
-Balanced RPCs use the selected endpoint's logical origin when configured.
-The endpoint URI supplies the authority and the transport supplies the scheme
-when the origin is unset. Each retry or hedge uses the routing of the selected
-connection. `Channel::origin` pins authority for requests from that clone,
-including when the supplied value equals its existing configured authority.
-The selected endpoint's logical scheme still applies. Health Watches use the
-selected dial URI's authority and transport scheme.
+## Next steps
 
-`Channel::authority()`, generated client getters, `Outgoing::authority()` and
-client `CallLabels::authority()` expose the configured channel context before
-a peer is selected. They can differ from a balanced RPC's wire authority.
-Server `Request::authority()` and client binary-log headers expose the selected
-wire authority. `Channel::request_scheme()` reports the configured scheme
-before selection, which is the transport scheme on a balanced channel.
-
-Connection settings remain shared. These helpers still support only plaintext
-IP endpoints. Use resolver channels for the existing DNS, Unix and TLS
-routing APIs.
-
-See the [executor tests](../../pbrs-grpc/tests/custom_executor.rs),
-[balanced executor tests](../../pbrs-grpc/tests/balance_executors.rs), and
-[transport policy tests](../../pbrs-grpc/tests/transport_policies.rs) for working
-examples and lifecycle checks. The [comparison guide](comparison.md) lists the
-remaining tonic migration differences.
+- [Set method timeouts, retries and load balancing](../service-config.md)
+- [Budget memory for connections and streams](../resource-budgets.md)
+- [Prepare a service for production](production-service.md)
+- [Compare settings with Tonic and gRPC-Go](comparison.md)

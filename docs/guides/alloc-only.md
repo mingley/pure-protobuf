@@ -1,19 +1,28 @@
-# Alloc-only messages
+# Use messages on bare-metal targets
 
-`pbrs` `0.2.1` can generate native binary messages for `thumbv7em-none-eabi`.
-Generation runs on a host with `std`; the target runtime uses `core` and
-`alloc`.
+Generate binary protobuf messages for firmware without the standard library.
+Only `core`, `alloc` and a heap allocator are needed at runtime.
 
-The target needs a heap allocator, pointer compare-and-swap and 32-bit atomics.
-Your firmware supplies the allocator and startup code. This profile does not
-supply a gRPC transport, reflection, JSON/text, or the `rust_out` compatibility
-runtime.
+**Before you start**
 
-Configure Cargo resolver 2 so host codegen features do not unify into the
-bare-metal runtime dependency:
+- The tested target is `thumbv7em-none-eabi`. A test build compiles for it, but
+  nothing has run on a device. Other targets are untested.
+- The target needs a heap allocator, 32-bit atomics and pointer
+  compare-and-swap. Your firmware supplies the allocator and the startup code.
+- You get binary messages only. gRPC, reflection, JSON, text format and
+  Google-generated bindings need the standard library.
+
+## Set up Cargo
+
+The generator runs on your computer with `std`. The runtime runs on the target
+without it. Use Cargo resolver 2 or later to keep their features apart. In a
+workspace, set the resolver in the workspace root.
 
 ```toml
-[workspace]
+[package]
+name = "firmware-messages"
+version = "0.1.0"
+edition = "2021"
 resolver = "2"
 
 [dependencies]
@@ -23,11 +32,13 @@ pbrs = { version = "0.3", default-features = false, features = ["alloc-only"] }
 pbrs = { version = "0.3", default-features = false, features = ["codegen"] }
 ```
 
-Resolver 2 keeps the host generator's std features separate from the target
-runtime. If your application belongs to a workspace, set its resolver at the
-workspace root.
+You must name `alloc-only`. Turning off the default features still uses the
+standard library. If another dependency turns on `std` for the same build of
+`pbrs`, `std` wins.
 
-In `build.rs`, select alloc-only output:
+## Generate and include the messages
+
+Put your schema in `proto/message.proto` and select the same mode in `build.rs`.
 
 ```rust
 fn main() -> Result<(), pbrs::codegen::CodegenError> {
@@ -38,8 +49,7 @@ fn main() -> Result<(), pbrs::codegen::CodegenError> {
 }
 ```
 
-Put your schema in `proto/message.proto`. Include the generated modules from
-your library:
+Include the result in your library.
 
 ```rust
 #![no_std]
@@ -50,31 +60,33 @@ pub mod messages {
 }
 ```
 
-Install the target and build:
+`alloc_only(true)` turns off reflection, JSON, text, service stubs and shared
+descriptors. If you turn one of them on as well, generation fails with an error.
+
+## Build
 
 ```sh
 rustup target add thumbv7em-none-eabi
 cargo build --target thumbv7em-none-eabi
 ```
 
-`alloc_only(true)` disables reflection, JSON/text helpers, service stubs and
-shared descriptors by default. Explicit incompatible output options return a
-configuration error. Ordinary generated output stays unchanged when this
-option is absent or false.
+Build for the bare-metal target. `alloc-only` without `std` does not compile for
+an operating system target. To run your message code in a test on your computer,
+turn on `std` there.
 
-Disabling Cargo default features alone preserves the existing std runtime.
-Select `alloc-only` explicitly. If Cargo enables both `std` and `alloc-only` in
-the same runtime dependency context, `std` wins. Pure alloc-only builds on OS
-hosts are currently rejected. Existing std profiles retain their std APIs and
-SIMD runtime dispatch.
+## Know the costs
 
-The alloc backend publishes lazy cache values through pointer atomics. Racing
-initializers may construct multiple candidates; one is retained and the others
-are dropped. Each candidate needs a box allocation. Std profiles keep
-`std::sync::OnceLock`. Performance for the alloc backend remains unmeasured.
+Nested messages are built on first read, as usual. Without `std`, two threads
+or interrupts that read the same child at the same time can both build it. One
+result is kept and the other is dropped, so expect an extra allocation.
 
-The [generated consumer proof](../../tests/proof/alloc_runtime/README.md) builds
-concrete Cortex messages and matching Prost messages, and runs functional
-checks on a host with std explicitly enabled. It covers nested defaults,
-collections, groups, selected storage and cache fallbacks. Firmware execution
-and other embedded targets remain unverified.
+Performance of this mode has not been measured.
+
+The [test build](../../tests/proof/alloc_runtime/README.md) compiles pbrs and
+Prost messages for the target and runs the same checks on a computer with `std`.
+
+## Next steps
+
+- [Use generated messages](messages.md). The accessors are the same.
+- [Set up code generation](codegen.md) for other options.
+- [Check supported platforms](../support-policy.md).

@@ -1,91 +1,94 @@
-# Protobuf runtime design
+# Runtime design
 
-`pbrs` generates ordinary Rust message structs. Parsing validates wire data
-up front and delays some field allocation until an accessor needs it.
-Encoding reuses a cached size and can send large `bytes` fields as shared
-segments through the native gRPC transport.
+This page explains how a generated pbrs message stores its fields, and what
+parsing, reading and writing cost. Read it before you change the generator or
+the storage types, or when you want to know why a small field can keep a large
+buffer alive.
 
-There are two message implementations in this repository. This page first
-describes the `protoc-gen-pbrs` path used by native services and the Tonic
-adapter. The separate Google `--rust_out` compatibility runtime is described
-at the end.
+The short version:
+
+- A message is an ordinary Rust struct with one field per schema field.
+- Parsing checks the whole input first. Some fields are only built when you read them.
+- Writing computes sizes once and caches them. Native gRPC can send large
+  `bytes` fields without copying them.
+
+Everything here applies to messages from `protoc-gen-pbrs` or a build script.
+Google's `--rust_out` bindings use separate storage, described
+[at the end](#api-and-compatibility-boundaries).
+
+**On this page:** [Storage](#storage-and-defaults) ·
+[Parsing](#parsing-and-buffer-ownership) · [Writing](#encoding-and-maps) ·
+[Maps](#maps) · [Compatibility](#api-and-compatibility-boundaries)
 
 ## Storage and defaults
 
-Empty repeated fields and maps use nullable storage. The [generator](../src/codegen/storage.rs)
-chooses the message layout from field types and counts. Renaming a field
-leaves its storage unchanged.
+Empty repeated fields and maps take no heap memory. The [generator](../src/codegen/storage.rs)
+picks a layout from the types and number of fields. Renaming a field does not
+change the layout.
 
-* For messages with one to four simple scalars and at least three other
+- For messages with one to four simple scalars and at least three other
   fields, the other fields share an optional box. This keeps scalar-only
   messages small. MessageSet skips this rule.
-* Otherwise, six or more eligible fields share an optional box. These are
+- Otherwise, six or more eligible fields share an optional box. These are
   repeated scalars except packed fixed-width runs, and lazy well-known
   messages. Strings, bytes, maps and repeated messages stay on the parent.
-* Smaller layouts keep all fields on the parent.
+- Smaller layouts keep all fields on the parent.
 
-Generated defaults use a zero-valid layout. Explicit bool presence uses
-`OptBool`, whose zero value means unset; Rust's `Option<bool>` does not have
-that representation. The proof obligations for every field type are in
-[unsafe invariants](unsafe-invariants.md).
+A default message is all zero bytes. An optional bool uses `OptBool`, where zero
+means unset, because Rust's `Option<bool>` does not promise that. The
+[unsafe invariants](unsafe-invariants.md) list what each field type must
+guarantee.
 
-`src/testdata.rs` also contains handwritten benchmark types. For example,
-its `Person` keeps up to four tags or scores inline. Results for those types
-must stay separate from results for generator output.
+`src/testdata.rs` holds handwritten benchmark types, which are laid out
+differently. For example, its `Person` keeps up to four tags or scores inline.
+Keep their results apart from results for generated messages.
 
 ## Parsing and buffer ownership
 
-`Parse::parse(&[u8])` accepts borrowed input. Fields that outlive that call
-need owned storage, sometimes shared through a private `Arc<[u8]>`.
-`Parse::parse_bytes(Bytes)` lets current generated messages share the
-caller's reference-counted buffer instead. These APIs produce owned message
-objects; `FooView` borrows such an object and is not a view over raw wire bytes.
+`Parse::parse(&[u8])` borrows its input, so any field that needs those bytes
+later gets a copy. Fields of one message can share a single copy.
+`Parse::parse_bytes(Bytes)` lets fields share your reference-counted buffer
+instead. Both return an owned message. A `FooView` borrows from that message. It
+is not a view of the raw input.
 
 | Field shape | Storage and work |
 |---|---|
-| Scalars | Decode inline; scalar-only messages need no wire backing allocation. |
+| Scalars | Decode into the struct. A message with only scalars allocates nothing for them. |
 | Strings up to 23 bytes | The parser stores the bytes inline. |
 | Longer strings | Reuse a wire window or copy the payload to limit retention. A checked string near the end of a frame can still fit inline, up to 30 bytes on a 64-bit target or 26 on a 32-bit target. |
 | `bytes` | Fields of at least 4 KiB can share a `parse_bytes` buffer. Smaller fields copy into their own storage to avoid retaining a large frame. |
-| Packed varints | Validate the payload now; materialize the collection on access. Encoding produces canonical varints. |
-| Packed fixed-width scalars | Keep a payload-only wire buffer; materialize the collection on access. |
-| Nested messages | Validate the nested wire data; `LazyMsg` materializes the nested struct on access. |
+| Packed varints | Check the payload now and decode it on first read. Payloads of up to 46 bytes on a 64-bit target stay inside the field. Encoding writes the shortest form of each number. |
+| Packed fixed-width scalars | Usually keep the payload. On little-endian targets a read then borrows aligned bytes without decoding them. |
+| Nested messages | Check the nested bytes now and build the struct on first read. Reading a child can also build its own children of up to 512 bytes in the same pass. |
 
-Parse rejects malformed lengths, varints, invalid UTF-8 where required, and
-excess nesting before returning success. Repeated scalar runs can reserve and
-append values without dispatching through the full tag match for every value.
-See [zero-copy paths](zero-copy.md) and [retained-memory budgets](resource-budgets.md)
-for the transport and lifetime consequences.
+Parsing fails on bad lengths, bad varints, too much nesting, and invalid UTF-8
+where the schema requires it. It checks all of this before it returns, so a
+later read of a field cannot fail.
 
-Generated messages currently use inline `merge_inner` dispatch. The safe
-table engine in `src/table.rs` also exists and backs `DynamicMessage` parsing.
-Emitting tables for generated messages is the next PK-07 step, governed by
-the [table parser decision](decisions/table-driven-parse.md). The existence
-of the engine does not mean generated services already use it.
+See [zero-copy paths](zero-copy.md) for what this means over gRPC, and
+[memory limits](resource-budgets.md) for how long a buffer can stay alive.
+
+Each generated message has its own parser, called `merge_inner`. The table-driven
+parser in `src/table.rs` serves `DynamicMessage` only. A
+[decision record](decisions/table-driven-parse.md) proposes tables for wide
+generated messages, which is not implemented.
 
 ## Encoding and maps
 
-`CachedSize` stores the encoded size in an `AtomicU64` and does not participate
-in equality. Setters, mutable accessors, clear, and merge invalidate it.
-The next size or serialization operation recomputes it. An empty schema
-needs only its unknown fields and omits the cache.
+Each message caches its encoded size in a `CachedSize`. The cache does not
+affect equality. Setters, mutable accessors, clear and merge reset it, and the
+next size query or write computes it again. A message with no fields has no cache.
 
 Packed fixed-width fields have a separate [payload cache](../src/packed.rs).
 A single validated wire run can be forwarded without reading each word.
 A mutable view invalidates the saved bytes even when the caller writes back
 the same value. The next size query or write can allocate another buffer
 for the packed payload, even with a preallocated output vector. If you
-already inspect values, [skip redundant mutations](benchmarks.md#protobuf-and-code-generation).
+already inspect the values, [skip redundant mutations](benchmarks.md#protobuf-and-code-generation).
 
-Maps retain wire-order pairs with last-key-wins semantics. Small maps scan
-their entries. At 16 entries, indexed reads can build one sorted index of
-unique keys and last positions, then use binary search. Insert updates an
-existing index; other mutations invalidate it. This index is distinct from
-the compatibility runtime's raw map representation.
-
-Ordinary encoding writes to `WireOut`. Native, uncompressed gRPC can carry
-shared `bytes` fields of at least 32 KiB in separate segments. The
-[zero-copy guide](zero-copy.md) gives the conditions and copy accounting.
+Native gRPC without compression can send a shared `bytes` field of at least
+32 KiB as its own segment instead of copying it. The [zero-copy guide](zero-copy.md)
+gives the conditions.
 
 Generated messages write known fields in ascending field-number order.
 The [writer generator](../src/codegen/parse.rs) checks once for the
@@ -99,6 +102,15 @@ a canonical encoding](https://protobuf.dev/programming-guides/serialization-not-
 See [migrating byte-keyed data](guides/migration.md#serialized-byte-order)
 for a case where Prost writes the same values in a different order.
 
+## Maps
+
+A map stores its entries in a vector, in the order they arrived. When a key
+repeats, the last entry wins. Removing a key from a large map moves the last
+entry into the gap, so do not rely on the order. Maps under 16 entries are scanned. Larger maps build a hash index of
+unique keys on first use. `insert` and `remove` keep the index up to date, and
+any other change drops it. The hash is keyed, because map keys can come from an
+untrusted peer. The Google kernel has its own map storage.
+
 ## API and compatibility boundaries
 
 Generated accessors follow the Google Rust application model: nested getters
@@ -107,10 +119,14 @@ return a view of the value or a default instance, presence uses `has_` and
 construction and spread syntax. The exact tested surface and exclusions are
 in [codegen compatibility](codegen-compatibility.md).
 
-Google `protoc --rust_out kernel=upb` output uses `src/runtime/` instead of
-the field-wise structs above. That experimental path supplies a
-MiniTable/Arena stand-in behind the expected generated-code interface. It
-has separate compatibility tests for enum conversion, unknown fields,
-equality, debug output, and extensions. The
-[upb comparison](upb.md) and [kernel design](decisions/upb-kernel.md) describe
-the remaining work.
+Google's `protoc --rust_out` bindings with `kernel=upb` use `src/runtime/`
+instead of these structs. That experimental path provides the tables and arena
+that Google's code expects. It has its own compatibility tests for enums,
+unknown fields, equality, debug output and extensions.
+
+## Next steps
+
+- [Architecture](architecture.md): find the code for each step
+- [Zero-copy for large payloads](zero-copy.md): when a buffer is shared
+- [Google-generated Rust bindings](upb.md) and the [kernel design](decisions/upb-kernel.md)
+- [Codegen compatibility](codegen-compatibility.md): the tested API and its gaps

@@ -655,7 +655,7 @@ and client CPU rose 19.1%. The six shorter blocks gained 4.1% on that
 same upload shape. These comparisons do not isolate a reliable gain.
 
 At 445189af both pairs led on all nine paired medians. The
-[full tables](../../benchmarks/README.md#grpc-with-the-same-codec)
+[full tables](../../benchmarks/grpc.md#grpc-with-the-same-codec)
 show the six fixed-peer losses and the short and long runs that
 disagree. This is the latest complete matrix. Later changes to admission
 are outside its scope.

@@ -1,7 +1,8 @@
 # Previous benchmarks
 
-The [current table](benchmarks/README.md) covers a short reproducible set of
-operations. The results below apply to the revisions listed in each study.
+Results from earlier releases, kept so that old claims can still be checked.
+Each applies only to the revision it names. For today's numbers, see
+[results at a glance](benchmarks/README.md).
 
 | Study | Contents |
 | --- | --- |
@@ -11,11 +12,18 @@ operations. The results below apply to the revisions listed in each study.
 | [Workload index](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/benchmarks.md) | Per-operation results and rejected trials |
 | [Earlier campaigns](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/benchmarks-history.md) | Historical transport, codec and build comparisons |
 
-To run an old command, use a separate checkout so paths resolve against the
-matching drivers and inputs. This requires a clone containing the commit.
+## Replay an old result
+
+Use a separate checkout, so the paths match the scripts and inputs of that
+time. You need a clone that contains the commit.
 
 ```sh
 git worktree add --detach ../pbrs-history 770d5d517f6d66dfc16f949641f1fa327c694e0a
 cd ../pbrs-history
 python3 -B docs/benchmarks/targets.py --summary
 ```
+
+## Next steps
+
+- [Find a current result by question](benchmarks.md)
+- [Every study](evidence/README.md)

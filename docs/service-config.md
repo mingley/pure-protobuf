@@ -1,5 +1,6 @@
-# gRPC service configuration
+# Set timeouts, retries and load balancing by method
 
+<a id="grpc-service-configuration"></a>
 <a id="service-config-retry-semantics-approved-contract"></a>
 <a id="11-no-exactly-once-promise"></a>
 <a id="141-policy-retries-re-execute-no-exactly-once"></a>
@@ -8,6 +9,20 @@ Use `Channel::service_config` to set method defaults and opt into retry or
 hedging. **Enable repeated attempts only when the handler can safely run more
 than once.** A lost response can leave the result unknown. For writes, use
 a stable request ID and deduplicate it on the server.
+
+## On this page
+
+- [Configure a channel](#configure-a-channel) and [match a method](#match-a-method)
+- [Bound attempts and latency](#bound-attempts-and-latency)
+- [Decide whether a call can retry](#decide-whether-a-call-can-retry)
+- [Budget replay storage](#budget-replay-storage) for uploads
+- [Share a retry budget](#share-a-retry-budget) and [respect server pushback](#respect-server-pushback)
+- [Diagnose an unexpected result](#diagnose-an-unexpected-result)
+- [Resolver and health settings](#resolver-and-health-settings), including load balancing
+
+For the proof that each retry needs, see the [retry safety contract](retry-contract.md).
+To set defaults for every call instead, see
+[bound the time of every call](guides/production-service.md#bound-the-time-of-every-call).
 
 <a id="1-scope-and-opt-in-principle"></a>
 <a id="12-reviewed-public-api-shape"></a>
@@ -24,7 +39,7 @@ fn configure(channel: Channel) -> Result<Channel, Status> {
     channel.service_config(
         r#"{
             "methodConfig": [{
-                "name": [{"service": "helloworld.Greeter", "method": "SayHello"}],
+                "name": [{"service": "hello.Greeter", "method": "SayHello"}],
                 "timeout": "2s",
                 "retryPolicy": {
                     "maxAttempts": 3,
@@ -48,7 +63,7 @@ Use `ServiceConfig::parse(json)` or `ServiceConfig::parse_value(&value)`
 to validate without opening a connection. Invalid settings return
 `Code::InvalidArgument`. Inspect the active document with
 `channel.service_config_doc()` and look up the selected entry with
-`config.method_config("helloworld.Greeter", "SayHello")`.
+`config.method_config("hello.Greeter", "SayHello")`.
 
 <a id="3-method-selection-and-precedence"></a>
 <a id="5-durations-bytes-and-unknown-fields"></a>
@@ -61,8 +76,8 @@ doesn't matter. Each entry can list several selectors in `name`.
 
 | Scope | Selector |
 | --- | --- |
-| One method | `{"service":"helloworld.Greeter","method":"SayHello"}` |
-| Every method on a service | `{"service":"helloworld.Greeter"}` |
+| One method | `{"service":"hello.Greeter","method":"SayHello"}` |
+| Every method on a service | `{"service":"hello.Greeter"}` |
 | All remaining calls | `{}` or an empty or omitted `name` list |
 
 Duplicate selectors and a method without a service are invalid. The parser

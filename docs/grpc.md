@@ -1,80 +1,249 @@
-# Build a gRPC service
+# Build gRPC services with pbrs-grpc
 
-`pbrs-grpc` runs clients and servers on Tokio and HTTP/2. Start with a
-`.proto` service, implement the generated trait, then reuse a generated
-client across calls.
+`pbrs-grpc` is a gRPC server and client for Rust. It runs on Tokio and HTTP/2.
+Use this page to find the guide for your task and to learn the rules that
+apply to every service.
 
-## Quickstart
+## On this page
 
-From the repository root, with `protoc` on your `PATH`, run the
-[Greeter](../examples/greeter/README.md).
+- [What you get](#what-you-get)
+- [Start here](#start-here)
+- [Find a guide by task](#find-a-guide-by-task)
+- [Rules for every service](#rules-for-every-service)
+- [Tower and custom codecs](#tower-and-custom-codecs)
+- [gRPC-Web](#grpc-web)
+- [Protocol limits](#protocol-limits)
+
+## What you get
+
+- **All four call shapes**, with generated clients and server traits.
+- **Transport security**: TLS and mutual TLS, plus Unix sockets and in-memory
+  connections for local use.
+- **Limits you choose** for connections, calls, messages, headers and queues.
+- **Failure handling**: deadlines, cancellation, retries, hedging and graceful
+  shutdown.
+- **Operations**: health checks, reflection, metrics, traces and binary logs.
+- **Name resolution and load balancing**, with optional xDS routing.
+
+Several integrations are opt-in Cargo features, including `prost`, `tower`,
+`tonic`, `grpc-web`, `otel`, `zstd` and `xds`. See the
+[feature list](../pbrs-grpc/README.md#optional-features).
+
+For measured results against Tonic, including the losses, see the
+[benchmarks](benchmarks/README.md).
+
+<a id="quickstart"></a><a id="installation"></a><a id="protocol-definition-protohelloproto"></a>
+<a id="code-generation-buildrs"></a><a id="server-implementation"></a><a id="client-execution"></a>
+
+## Start here
+
+| Your situation | Follow |
+| --- | --- |
+| New to the project | [Build your first server and client](guides/first-service.md) |
+| On Tonic, and want to keep it | [Use pbrs messages with Tonic](guides/tonic.md) |
+| On Prost messages | [Run native gRPC with the `prost` feature](../examples/tonic-ports/README.md) |
+| Moving from Tonic or gRPC-Go | [Compare the settings](guides/comparison.md) |
+
+To see a complete service before writing one, run the
+[Greeter example](../examples/greeter/README.md) from the repository root with
+`protoc` on your `PATH`:
 
 ```sh
 cargo run --locked -p pbrs-grpc-example-greeter
-cargo test --locked -p pbrs-grpc-example-greeter
 ```
 
-The binary starts a loopback server, checks all four RPC shapes, drains the
-server and prints `hello world`. The tests also exercise health checks,
-reflection, interceptors and cancellation.
+It starts a loopback server, makes all four kinds of call, drains the server
+and prints `hello world`.
 
-<a id="installation"></a><a id="protocol-definition-protohelloproto"></a>
-<a id="code-generation-buildrs"></a><a id="server-implementation"></a><a id="client-execution"></a>
-
-| To get started | Follow |
-| --- | --- |
-| Build a new crate | [Install dependencies](../pbrs-grpc/README.md#installation) and [run a separate server and client](../pbrs-grpc/README.md#quickstart). The client prints `Hello, Ada!` |
-| Keep Prost messages | [Run native gRPC with the `prost` feature](../examples/tonic-ports/README.md) |
-| Keep Tonic transport and middleware | [Generate Tonic stubs with pbrs messages](../protobuf-tonic/README.md) |
-| Port Google Rust bindings | [Check experimental kernel coverage](upb.md) and [compare generated APIs](guides/migration.md#3-migrating-from-google-upb-protobuf-4x-crate) |
-| Prepare a deployment | [Run the TLS, overload and shutdown recipes](guides/production-service.md) and [review deployment limits](status.md) |
+## Find a guide by task
 
 <a id="reading-a-stream"></a><a id="writing-a-stream"></a><a id="client-streaming"></a>
+<a id="the-four-call-shapes"></a><a id="5-code-generation-and-migration"></a>
+<a id="writing-a-service-without-codegen"></a>
 
-## The four call shapes
+### Build
 
-| Method | Client sends | Client receives |
-| --- | --- | --- |
-| [Unary](guides/rpc-shapes.md#2-unary-rpc) | One request | One response |
-| [Server streaming](guides/rpc-shapes.md#reading-a-stream) | One request | A stream of replies |
-| [Client streaming](guides/rpc-shapes.md#writing-a-stream) | A stream of requests | One response |
-| [Bidirectional streaming](guides/rpc-shapes.md#5-bidirectional-streaming-rpc) | A stream of requests | A stream of replies, possibly before the upload ends |
+- [Implement unary and streaming methods](guides/rpc-shapes.md)
+- [Generate clients and servers](guides/codegen.md) from a schema or a saved descriptor set
+- [Write a service without generated code](guides/codegen.md#write-a-service-without-generated-stubs)
+- [Test a service in memory](guides/operations.md#testing)
 
-Poll the call while sending. A bounded queue can fill before the first
-message reaches the server. For bidirectional calls, read replies concurrently
-with the upload. Close the sender when done. Keep reading until
-`message().await?` returns `None`, or use `trailers().await?` to discard
-unread replies and check the final status.
+<a id="3-interceptors-and-metadata"></a><a id="metadata"></a><a id="interceptors-and-middleware"></a>
+<a id="unix-domain-sockets"></a><a id="in-process-connections"></a>
 
-## Message codecs and Tower integration
+### Secure
 
-Generated messages implement `CodecMessage`. Implement that trait for a
-custom wire type, or use [raw services](guides/codegen.md#writing-a-service-without-codegen)
-to handle bytes directly.
+- [Turn on TLS or mutual TLS](guides/production-service.md#tls)
+- [Send credentials and check them](guides/interceptors.md)
+- [Allow or deny calls by method](guides/interceptors.md#authorize-calls-with-a-policy)
+- [Replace a certificate](guides/operations.md#credential-refresh)
+- [Use Unix sockets](guides/production-service.md#unix-sockets) between local processes
 
-Enable [`tower`](../pbrs-grpc/README.md#optional-features) to use Tower middleware.
+<a id="deploy-a-service"></a><a id="production-capabilities--how-to-guides"></a>
+<a id="production-capabilities-how-to-guides"></a>
 
-- **Server.** Use `Router::into_tower_service()` to serve gRPC alongside
-  REST on the same port. See the [Axum example](../examples/axum-cohost/README.md).
-- **Client.** Use `Channel::tower_unary` or `tower_server_streaming` with
-  `Request<Req>`. The `tower_client_streaming` and `tower_bidi` adapters take
-  `Request<S>` where `S` streams `Result<Req, Status>`. A live upload cannot
-  be cloned for Tower retries.
+### Limit
 
-For server streaming and bidirectional calls, the Tower service future
-finishes at response headers. Its timeout and concurrency permit end there.
-Set `Request::set_timeout` to cover the entire RPC.
+- [Choose settings before going live](guides/production-service.md#choose-your-settings)
+- [Budget memory for slow readers and overload](resource-budgets.md)
+- [Compress messages](guides/production-service.md#compression)
+
+<a id="4-operations-diagnostics-and-errors"></a><a id="health-checks"></a><a id="reflection"></a>
+<a id="errors-and-status-codes"></a><a id="testing"></a>
+
+### Observe
+
+- [Report health](guides/operations.md#health-checks)
+- [Return structured errors](guides/operations.md#status-codes)
+- [Export metrics](guides/operations.md#lifecycle-metrics) and [traces](guides/operations.md#trace-calls)
+- [Let `grpcurl` discover your services](guides/operations.md#reflection)
+
+<a id="2-lifecycle-deadlines-and-routing"></a><a id="serving-several-services"></a>
+
+### Route
+
+- [Resolve names and refresh DNS](resolver-contract.md)
+- [Set method timeouts, retries and load balancing](service-config.md)
+- [Balance across a list of endpoints](guides/transport-controls.md#balance-across-a-list-of-endpoints)
+- [Take routes from an xDS control plane](guides/xds.md)
+
+<a id="keepalive"></a><a id="tuning"></a><a id="connection-age-and-idle"></a>
+
+### Tune
+
+- [Keep idle connections alive](guides/transport-controls.md#keep-connections-alive)
+- [Use more connections or cores](guides/transport-controls.md#use-more-connections-or-cores)
+- [Choose the source IP, authority or runtime](guides/transport-controls.md)
+
+## Rules for every service
+
+<a id="limits-and-the-threat-model"></a><a id="choose-resource-limits"></a>
+
+### Set limits yourself
+
+Incoming messages are limited to 4 MiB, both before and after decompression.
+Connections, active calls and outgoing message size have no limit until you
+set `max_concurrent_connections`, `max_concurrent_rpcs` and
+`max_encoding_message_size`.
+
+Keep the HTTP/2 protections in place. `ServerConfig::max_pending_accept_reset_streams`
+limits pending resets during rapid reset attacks. `max_header_list_size` caps
+decoded headers. The transport also bounds the CONTINUATION frames in one
+unfinished header block.
+
+<a id="deadlines-and-cancellation"></a><a id="connect-timeout"></a>
+<a id="wait-for-ready-and-lazy-connect"></a>
+
+### Give every call a deadline
+
+There is no default deadline. Set one with `Request::set_timeout`, or set a
+default on the channel and on the server. The connect timeout covers dialing
+only. A call that waits for a connection is still bounded only by its deadline.
+
+Dropping an unfinished call or response stream cancels it.
+
+### Read streams to the end
+
+Poll the call while you send. The upload queue is bounded, so it can fill
+before the first message reaches the server. In a bidirectional call, read
+replies while you upload.
+
+A stream can deliver messages and then fail. Read until `message().await?`
+returns `None`, or call `trailers().await?` to discard unread replies and
+check the final status.
+
+<a id="tls"></a><a id="1-transport-security-and-topologies"></a>
+
+### Verify the peer, then authorize the caller
+
+TLS requires ALPN `h2`. On x86-64 and AArch64, the built-in constructors use
+rustls, Graviola and WebPKI certificate verification.
+
+On other targets, or to control certificates yourself, supply
+[application-owned configs](decisions/caller-rustls-config.md) through
+`ClientTls::from_rustls` and `ServerTls::from_rustls`. Callers manage
+verification, rotation and session policy in custom configs. Disabling
+verification is unsupported.
+
+A verified client certificate says who the caller is. It does not say what the
+caller may do. Check `Request::peer_identity`, or attach an
+[authorization policy](guides/interceptors.md#authorize-calls-with-a-policy).
+
+<a id="retries-and-resilience"></a>
+
+### Assume a failed call may have run
+
+Transparent retry runs at most once per attempt. It needs evidence that the
+server did not process the request. Channels made with `from_io` have no
+transparent retry, because they have no address to dial again.
+
+Every other retry is your decision. `Code::is_retryable` cannot tell you
+whether a write is safe to repeat. For operations that are, use
+[`Channel::service_config`](service-config.md) to set bounded retries or
+hedging. The server may run the same operation more than once, so give writes
+a request ID and deduplicate on the server. See
+[when a call can no longer retry](retry-contract.md).
+
+<a id="graceful-shutdown"></a>
+
+### Drain before you exit
+
+Mark the service as not ready, wait for your load balancer to notice, then
+shut down with a grace period. Readiness alone does not stop new calls. See
+[shut down gracefully](guides/production-service.md#graceful-shutdown).
+
+### Know how HTTP errors appear
+
+A proxy can answer with an HTTP error instead of a gRPC status. The client
+uses `grpc-status` when the response has one. Otherwise it
+[maps the HTTP status](https://github.com/grpc/grpc/blob/master/doc/http-grpc-status-mapping.md)
+to a gRPC code. A malformed `grpc-status` becomes `UNKNOWN`. A non-200 response
+also ends retries for that call.
+
+<a id="binary-logging"></a>
+
+### Treat diagnostics as sensitive
+
+Reflection shows your schema, and channelz shows connections. Expose both only
+to operators.
+
+A `binlog::BinaryLogger` records payloads and metadata, which can hold private
+data. Binary metadata from users is masked by default, but a received
+`grpc-trace-bin` stays visible. See
+[how a retry looks in the log](service-config.md#what-does-a-retry-look-like-in-the-log).
+
+<a id="message-codecs-and-tower-integration"></a>
+
+## Tower and custom codecs
+
+Enable the `tower` feature to use Tower middleware.
+
+- **Server.** `Router::into_tower_service()` serves gRPC next to REST on one
+  port. See the [Axum example](../examples/axum-cohost/README.md).
+- **Client.** `Channel::tower_unary` and `tower_server_streaming` take a
+  `Request<Req>`. `tower_client_streaming` and `tower_bidi` take a
+  `Request<S>`, where `S` streams `Result<Req, Status>`. A live upload cannot
+  be cloned, so Tower cannot retry it.
+
+For calls that stream responses, the Tower future finishes when the response
+headers arrive. A Tower timeout or concurrency permit ends there too. Use
+`Request::set_timeout` to cover the whole call.
+
+Generated messages implement `CodecMessage`. Implement that trait to send your
+own wire type.
 
 ## gRPC-Web
 
-Enable `grpc-web` for binary or text requests on the native HTTP/2 listener.
-Unary and server-streaming responses carry trailers in the body. Client
-streaming and bidirectional calls return `UNIMPLEMENTED`. For HTTP/1.1,
-follow the [Axum and tonic-web recipe](../examples/axum-cohost/README.md)
-or use a [translating proxy](decisions/http1-grpc-web.md).
+Enable `grpc-web` to accept binary and text gRPC-Web requests on the native
+HTTP/2 listener. Unary and server-streaming calls work. Client-streaming and
+bidirectional calls return `UNIMPLEMENTED`.
 
-Native preflight denies all origins by default. For a cross-origin web app
-without credentials, allow its exact origin and enable response headers.
+Browsers that use HTTP/1.1 need a translator in front. Follow the
+[Axum and tonic-web recipe](../examples/axum-cohost/README.md) or use a
+[translating proxy](decisions/http1-grpc-web.md).
+
+Cross-origin preflight requests are denied by default. For a web app without
+credentials, allow its exact origin and enable response headers:
 
 ```rust
 let config = pbrs_grpc::ServerConfig::new()
@@ -82,134 +251,29 @@ let config = pbrs_grpc::ServerConfig::new()
     .grpc_web_cors_response_headers(true);
 ```
 
-Without the last setting the policy handles preflight only. With it, the
-server also adds CORS headers to recognized web responses, including errors.
-An application-supplied `access-control-allow-origin` takes precedence.
-Otherwise the server exposes all headers by default when it allows the
-origin. Limit exposed headers if responses contain private metadata.
-Use one CORS layer to avoid duplicate headers. For credentialed requests,
-handle both preflight and responses at the proxy or middleware layer.
+Without the last setting, the policy answers preflight requests only. With it,
+the server also adds CORS headers to web responses, including errors.
 
-<a id="production-capabilities--how-to-guides"></a><a id="production-capabilities-how-to-guides"></a>
-
-## Deploy a service
-
-<a id="tls"></a><a id="unix-domain-sockets"></a><a id="in-process-connections"></a>
-
-### 1. Transport security and topologies
-
-TLS requires ALPN `h2`. On x86-64 and AArch64 the built-in constructors
-use rustls, Graviola and WebPKI certificate verification. For
-[application-owned configs](decisions/caller-rustls-config.md), use
-`ClientTls::from_rustls` and `ServerTls::from_rustls`. Callers manage
-verification, rotation and session policy in custom configs. Disabling
-verification is unsupported. [Authorize mTLS callers](guides/production-service.md#tls)
-using the verified `Request::peer_identity`.
-
-For local processes, see [Unix sockets](guides/production-service.md#unix-sockets).
-For tests, [pair a server and channel in memory](guides/operations.md#testing).
-In-process `from_io` channels have no transparent retry.
-
-<a id="limits-and-the-threat-model"></a>
-
-#### Choose resource limits
-
-By default, inbound messages have a 4 MiB limit before and after
-decompression. Connections, total active RPCs and outbound message size
-are uncapped. Set `max_concurrent_connections`, `max_concurrent_rpcs`,
-`max_encoding_message_size` and a deadline. Budget for handler memory,
-queued messages and replay buffers [under slow readers and overload](resource-budgets.md).
-
-Keep the HTTP/2 protections in place. `ServerConfig::max_pending_accept_reset_streams`
-limits pending resets during rapid reset attacks. `max_header_list_size`
-caps decoded headers. The transport bounds CONTINUATION frames per unfinished header block.
-
-<a id="deadlines-and-cancellation"></a><a id="connect-timeout"></a>
-<a id="wait-for-ready-and-lazy-connect"></a><a id="graceful-shutdown"></a>
-<a id="connection-age-and-idle"></a><a id="serving-several-services"></a><a id="compression"></a>
-
-### 2. Lifecycle, deadlines, and routing
-
-- Set a [connect timeout and RPC deadline](guides/production-service.md#deadlines).
-  The default has no RPC deadline. Include time spent waiting for readiness.
-- `Channel::connect` takes a direct `host:port`. Use `Channel::connect_uri` for
-  [resolver targets and DNS refresh](resolver-contract.md). Resolver channels
-  default to `pick_first`. Select another policy through the resolver's
-  [`loadBalancingConfig`](service-config.md#resolver-and-health-settings).
-  Attaching method policies to a channel leaves its picker in place.
-- For uneven workloads, try `least_request`. Open response streams count
-  until final status or drop. The [two-server tests](../pbrs-grpc/tests/lb_priority.rs)
-  show how outlier detection treats peer errors and local cancellation.
-- Mount services on one `Router`. Choose [compression](guides/production-service.md#compression)
-  by payload. On shutdown,
-  [withdraw readiness and drain active RPCs](guides/production-service.md#graceful-shutdown)
-  within a grace period.
-
-<a id="metadata"></a><a id="interceptors-and-middleware"></a>
-
-### 3. Interceptors and metadata
-
-[Interceptors](guides/interceptors.md) can check authentication before
-dispatch or attach metadata. Use `-bin` keys for binary values and
-`Extensions` for local typed state. Apply authorization rules with
-`Server::authorization_policy` or `Router::authorization_policy`.
-
-<a id="health-checks"></a><a id="reflection"></a><a id="keepalive"></a>
-<a id="tuning"></a><a id="errors-and-status-codes"></a><a id="testing"></a>
-
-### 4. Operations, diagnostics, and errors
-
-- [Mount health and reflection](guides/operations.md#health-checks). Restrict
-  access to reflection and optional Channelz diagnostics.
-- [Tune keepalive](guides/transport-controls.md) with the upstream server's
-  PING policy in mind. Use [bounded labels](guides/operations.md#lifecycle-metrics)
-  for metrics. OpenTelemetry requires `otel` and an installed observer.
-- [Return structured errors](guides/operations.md#status-codes) using
-  `Status::from_error_details`. A stream can deliver messages before an error.
-
-For non-200 HTTP responses, the client checks the initial `grpc-status`.
-If missing, it [maps the HTTP status](https://github.com/grpc/grpc/blob/master/doc/http-grpc-status-mapping.md)
-immediately. A malformed status yields `UNKNOWN`. An initial OK allows normal
-decoding. Later error trailers, invalid framing or transport failure can still
-fail the call. A non-200 response commits the attempt for retries.
-
-<a id="binary-logging"></a>
-
-Attach `binlog::BinaryLogger` only when needed. Payloads and ASCII metadata
-can contain sensitive data. Binary user metadata is masked by default, but
-received `grpc-trace-bin` remains visible even with a zero header budget.
-A client logs the logical call and selected response. See
-[retry and hedging traces](service-config.md#what-does-a-retry-look-like-in-the-log)
-and [logging coverage](grfc.md#observability).
-
-<a id="writing-a-service-without-codegen"></a>
-
-### 5. Code generation and migration
-
-[Generate stubs](guides/codegen.md) from schemas or saved descriptors.
-[Compare frameworks](guides/comparison.md) for the closest equivalent of
-a Tonic or gRPC-Go setting. See the [migration guide](guides/migration.md)
-for field access and trait differences.
-
-## Retries and resilience
-
-Transparent retry runs at most once per attempt and requires evidence that
-the server did not process the request. Without a configured retry policy,
-the application decides whether to retry. `Code::is_retryable` alone cannot
-tell you whether a write is safe to repeat.
-
-Use [`Channel::service_config`](service-config.md) for bounded retries on
-repeatable operations. All attempts share the deadline. Uploads also need a
-[replay budget](service-config.md#budget-replay-storage). Unary hedging can
-run attempts concurrently up to `maxAttempts`. The server may execute the
-same operation more than once. Check [when responses commit](retry-contract.md)
-before enabling either policy.
+- An `access-control-allow-origin` header set by your application wins.
+- The server exposes all response headers to an allowed origin by default.
+  Limit them if responses carry private metadata.
+- Use one CORS layer. Two layers produce duplicate headers.
+- For credentialed requests, handle preflight and responses in a proxy or in
+  middleware.
 
 <a id="what-is-not-here"></a>
 
 ## Protocol limits
 
-The native listener requires HTTP/2. Plaintext uses prior knowledge.
-`xds:///` targets need the optional `xds` feature. See [xDS routing](guides/xds.md)
-for its limits.
-See [protocol coverage](grfc.md) for additional compatibility limits.
+The native listener speaks HTTP/2 only. Plaintext connections must start with
+HTTP/2 directly (prior knowledge). `xds:///` targets need the `xds` feature.
+See [gRPC protocol coverage](grfc.md) for what is and is not implemented, and
+[compatibility and deployment](status.md) before you rely on an edge case.
+
+<a id="compression"></a>
+
+## Next steps
+
+- [Build your first server and client](guides/first-service.md)
+- [Prepare a service for production](guides/production-service.md)
+- [Compare settings with Tonic and gRPC-Go](guides/comparison.md)

@@ -1,7 +1,10 @@
 # Runtime and gRPC handoff · December 19, 2026
 
-This handoff describes [`b9cba930c`](https://github.com/mingley/pure-protobuf/commit/b9cba930c76e5b804f35cc17a978ac4ef580233e). See the [current comparison](docs/benchmarks/README.md) for subsequent results.
-The [longer DATA trials](docs/benchmarks/README.md#http2-data-fragmentation)
+> This is a dated record. For open work today, read [TODO](../../../TODO.md)
+> and the [gap audit](../../gap-audit.md).
+
+This handoff describes [`b9cba930c`](https://github.com/mingley/pure-protobuf/commit/b9cba930c76e5b804f35cc17a978ac4ef580233e). See the [current comparison](../../benchmarks/README.md) for subsequent results.
+The [longer DATA trials](../recovered-comparison-20261219/README.md#reading-the-long-runs)
 confirmed the reduction in copied bytes but lost throughput with both
 fixed clients. The whole-write experiment remains disabled.
 
@@ -20,17 +23,17 @@ git merge-base --is-ancestor c9fd3ea92 HEAD
 
 | Area | Where to start |
 | --- | --- |
-| Google Rust kernel | `e987eb51b` validates fresh messages before deferring editable storage. Check [frame ownership](docs/upb.md), repeated byte views, map decoding and arena reuse together. |
+| Google Rust kernel | `e987eb51b` validates fresh messages before deferring editable storage. Check [frame ownership](../../upb.md), repeated byte views, map decoding and arena reuse together. |
 | Native Rust | `c9fd3ea92` covers packed values and short children. `ede107596` adds Edition 2024 STRICT visibility checks. |
-| Server and client | `1fe6219be` includes bounded HTTP/2 writes, fair routing and concurrent [Greeter](examples/greeter) streams. `f749fdd47` includes watch recovery, redial backoff and default [service configuration](docs/service-config.md). |
-| Interoperability | `5d62385af` compares [retry and replay](tests/interop/README.md#retry-replay-and-throttling) against grpc-go. Both clients completed seven calls in nine attempts. `b34dbc021` covers TLS with one pending upload slot. |
+| Server and client | `1fe6219be` includes bounded HTTP/2 writes, fair routing and concurrent [Greeter](../../../examples/greeter) streams. `f749fdd47` includes watch recovery, redial backoff and default [service configuration](../../service-config.md). |
+| Interoperability | `5d62385af` compares [retry and replay](../../../tests/interop/README.md#retry-replay-and-throttling) against grpc-go. Both clients completed seven calls in nine attempts. `b34dbc021` covers TLS with one pending upload slot. |
 | Benchmarks | `2e9b0d891` separates verified and materialized work with matching Google bindings. `c39a8b47b` matches connections and payloads in paired RPC runs. |
 
-The [published comparisons](docs/benchmarks/README.md) identify their own revisions.
+The [published comparisons](../../benchmarks/README.md) identify their own revisions.
 The integrated source still needs fresh comparisons against C upb and Tonic/Prost.
 Keep a fixed peer when changing one endpoint. Measure parse, full read, first
-edit and retained memory separately. See the [open checks](docs/gap-audit.md)
-and [benchmark procedure](docs/benchmarks/running.md).
+edit and retained memory separately. See the [open checks](../../gap-audit.md)
+and [benchmark procedure](../../benchmarks/running.md).
 
 ## Verify the checkout
 
@@ -45,14 +48,14 @@ bash scripts/conformance.sh --testee rust-out-formats
 bash scripts/grpc-interop.sh
 ```
 
-The [v35.1 conformance results](docs/status.md#protobuf-compatibility) cover
+The [v35.1 conformance results](../../status.md#protobuf-compatibility) cover
 schemas through Edition 2023. Native and Google Rust with the formats adapter
 passed all 6,540 cases. Both binary-only variants skip JSON and text. Without
 extension registration, the recommended run also fails UTF-8 extension 133.
 
 ## Next experiment · server streaming
 
-The [copy counts](docs/evidence/handoff-20261219/reassembly.csv) come from a
+The [copy counts](reassembly.csv) come from a
 single diagnostic per cell on shared Linux loopback. Each cell ran 36 native
 RPCs with Prost, one plaintext connection, two workers per endpoint and no
 compression. With 64 KiB replies, waiting for room for one message lowered
@@ -81,7 +84,7 @@ Measure CPU, first reply and p99 under matched load with plaintext, TLS and gzip
 
 ## Other experiments
 
-The [patches](docs/evidence/handoff-20261219) are independent trials against
+The [patches](.) are independent trials against
 `c39a8b47b`. Apply one at a time. None is enabled in the checkout.
 
 | Patch | What to verify |

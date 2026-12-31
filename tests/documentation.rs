@@ -1358,6 +1358,11 @@ pub const CLAIM_DOCS: &[&str] = &[
     "README.md",
     "docs/benchmarks.md",
     "docs/benchmarks/README.md",
+    "docs/benchmarks/protobuf.md",
+    "docs/benchmarks/google-kernel.md",
+    "docs/benchmarks/grpc.md",
+    "docs/benchmarks/experiments.md",
+    "docs/benchmarks/running.md",
     "docs/benchmarks-history.md",
     "docs/status.md",
     "docs/grpc.md",
@@ -2162,6 +2167,26 @@ fn test_benchmark_overview_is_reachable_from_each_landing_page() {
             "{page} should link to the benchmark overview"
         );
     }
+}
+
+#[test]
+fn test_benchmark_charts_match_raw_samples() {
+    let output = match Command::new("python3")
+        .args(["-B", "docs/benchmarks/charts.py", "--check"])
+        .current_dir(workspace_root())
+        .output()
+    {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("skipped: python3 is not installed");
+            return;
+        }
+        result => result.unwrap(),
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]

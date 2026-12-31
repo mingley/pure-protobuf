@@ -1,10 +1,24 @@
-# gRPC resource budgets
+# Budget memory for a gRPC service
+
+<a id="grpc-resource-budgets"></a>
 
 Set connection, RPC, message and queue limits before accepting traffic. Give
 each call a deadline. Then test with readers that pause and writers that never
-finish. **A byte budget alone cannot bound process memory.** See the
-[configuration example](#61-start-with-a-bounded-service) and
-[recovery checks](#73-fairness-overload-and-cleanup-checks).
+finish. **A byte budget alone cannot bound process memory.**
+
+New to these settings? Start with the
+[production checklist](guides/production-service.md). It says which ones to
+choose first.
+
+## On this page
+
+- [Default limits](#1-default-limits)
+- [What owns each buffer](#2-buffer-ownership)
+- [Estimate memory](#3-a-practical-memory-model) for connections, streams and retries
+- [What happens at a limit](#4-admission-and-overload)
+- [HTTP/2 windows and frames](#5-http2-flow-control-and-framing)
+- [Example configurations](#6-choose-and-validate-deployment-limits)
+- [Check recovery under load](#7-check-recovery-under-load)
 
 ## 1. Default limits
 

@@ -1,10 +1,14 @@
 # Foundation tasks
 
-Use the [current priorities](../../TODO.md) and [gap audit](../gap-audit.md)
-to choose work. The [foundation tasks](tasks.json) and
-[performance tasks](world-class/tasks.json) share one queue. The
-[worker protocol](world-class/README.md#worker-protocol) covers ownership,
-review and testing.
+This page is for contributors who work from the task queue. It explains how to
+find a task and what one must deliver. To choose something by its value, start
+with [open work](../../TODO.md) and the [gap audit](../gap-audit.md).
+
+The [foundation tasks](tasks.json) and [performance tasks](world-class/tasks.json)
+share one queue. The [worker protocol](world-class/README.md#worker-protocol)
+covers ownership, review and testing.
+
+List the ready tasks, or print one in full:
 
 ```sh
 python3 scripts/plan-status.py --ready

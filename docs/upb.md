@@ -1,11 +1,27 @@
 <a id="relative-to-upb"></a>
 
-# Google-generated Rust bindings and upb
+# Use bindings from Google's Rust generator
 
-Start with [native pbrs bindings](guides/codegen.md) for new applications.
-If you already use Google's generated Rust API, the experimental pbrs
-[kernel](decisions/upb-kernel.md) supports `Parse`, `Serialize`, `Clear`, `proto!`,
-`ProtoStr` and `RepeatedView`. Rebuild the bindings as described below.
+This page is for projects that must keep the output of `protoc --rust_out`.
+You can link that output to a pure Rust runtime in pbrs instead of Google's C
+library. This support is **experimental**.
+
+For a new project, use [native pbrs bindings](guides/codegen.md). They have
+[the same Rust API](guides/migration.md#from-googles-protobuf-crate) and need
+no extra step.
+
+The runtime supports `Parse`, `Serialize`, `Clear`, `proto!`, `ProtoStr` and
+`RepeatedView`. The [design decision](decisions/upb-kernel.md) explains how it
+is built.
+
+## On this page
+
+- [Which runtime are you measuring?](#which-runtime-are-you-measuring)
+- [Prepare the bindings](#prepare-google-generated-bindings)
+- [Conformance results](#protobuf-conformance-by-rust-backend)
+- [Strings, presence and other wire behavior](#wire-behavior-of-google-generated-messages)
+- [Edit repeated messages and maps](#collection-access)
+- [Limits](#native-bindings-and-compatibility-limits)
 
 <a id="same-job-different-object"></a>
 
@@ -202,8 +218,8 @@ each verified string extension.
 The first lookup freezes the registry, even if empty. Leave bytes and
 unchecked strings unregistered. Declared fields take precedence.
 [Valid extensions](../tests/rust_out_conformance/src/extensions.rs)
-still round-trip as unknown data. For typed accessors, see the native
-[Edition 2024 subset](guides/codegen.md#read-and-write-typed-extensions).
+still round-trip as unknown data. For typed access, use
+native bindings and their [extension constants](guides/reflection.md#typed-extensions).
 
 ### Reading a generated string as UTF-8
 
@@ -373,7 +389,7 @@ lookups separately.
 
 ### tonic and pbrs-grpc
 
-[Generate stubs](guides/codegen.md#stub-generation-summary) for
+[Generate stubs](guides/codegen.md#choose-the-service-stubs) for
 `pbrs-grpc` or choose `emit_tonic_stubs(true)` for Tonic 0.14 via
 `protobuf-tonic`. Both use `Parse` and `Serialize`. These types do not
 implement `prost::Message`. `compile_protos` requires protoc.
@@ -381,8 +397,8 @@ implement `prost::Message`. `compile_protos` requires protoc.
 
 ### Scope
 
-- [Edition 2024](edition-2024.md) supports a qualified native subset.
-  Typed extensions cover singular scalars only.
+- [Edition 2024](edition-2024.md) works in native bindings. Extensions of
+  messages from another crate [have limits](edition-2024.md#extensions).
 - JSON and text generation can fall back to binary conversion through
   `DynamicMessage`. Resolve nested types by `type_name` in the descriptor
   pool when the raw descriptor set lacks message links.
@@ -394,3 +410,9 @@ implement `prost::Message`. `compile_protos` requires protoc.
   for `__internal` and Bazel-qualified `proto!` paths.
 - The [recorded fuzz run](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/fuzz-2026-09-28.md) covers a finite corpus. See
   [fuzz targets](../fuzz) for further testing.
+
+## Next steps
+
+- [Upgrade generated code safely](codegen-compatibility.md)
+- [Move to native bindings](guides/migration.md#from-googles-protobuf-crate)
+- [See kernel benchmarks](benchmarks/README.md)

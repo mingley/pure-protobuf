@@ -1918,7 +1918,7 @@ impl Config {
     }
 
     /// Does nothing. Every extension now has an identifier, see the
-    /// [codegen guide](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/codegen.md#read-and-write-typed-extensions).
+    /// [extensions guide](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/reflection.md#typed-extensions).
     #[deprecated(since = "0.3.0", note = "every extension has an `ExtensionId`")]
     pub fn typed_extension(&mut self, name: impl Into<String>) -> &mut Self {
         self.typed_extensions.push(name.into());

@@ -1,10 +1,14 @@
 # Performance targets
 
+What we aim for, and how a change earns its place. These are goals, not
+results. No area has met the [qualification
+requirements](benchmark-contract.md#product-performance-targets) yet. The
+[current numbers](benchmarks/README.md) are local measurements.
+
 ## Product goals
 
-Compare each workload independently. No category has completed the
-[qualification requirements](benchmark-contract.md#product-performance-targets).
-The [current numbers](benchmarks/README.md) are local measurements.
+Each workload counts on its own. A win in one does not offset a loss in
+another.
 
 | Area | Target for each workload |
 | --- | --- |
@@ -28,4 +32,8 @@ For a comparative claim, report the peer, inputs, versions, host, error budget
 and intervals. The contract requires dedicated x86-64 and arm64 hosts,
 at least five paired runs in randomized order and 95% intervals.
 
-[Current gaps](gap-audit.md) · [Earlier qualification records](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/scoreboard.md)
+## Next steps
+
+- [Results at a glance](benchmarks/README.md)
+- [Current gaps](gap-audit.md)
+- [Earlier qualification records](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/scoreboard.md)

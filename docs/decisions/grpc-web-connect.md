@@ -6,7 +6,7 @@ not include the Connect protocol in the tonic-parity track; treat it as a
 separate product decision after tower/prost/tonic-shaped parity lands.
 
 Decided 2026-09-28 from the tonic parity audit in
-[the comparison guide](../guides/comparison.md#7-feature-parity-with-tonic-tc-08)
+[the Tonic feature audit](../parity.md#tonic-feature-matrix)
 and the TC-01 product shape in [better-tonic.md](better-tonic.md).
 
 Since this decision, the optional native `grpc-web` feature has landed.
