@@ -1,0 +1,8 @@
+syntax = "proto3";
+
+import "acme/common/v1/common.proto";
+
+// Without a package, the file is `_.rs`.
+message Plain {
+  acme.common.v1.Money money = 1;
+}

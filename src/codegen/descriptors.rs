@@ -130,6 +130,18 @@ pub fn generate_from_code_generator_request(
             .map(|t| clean_proto_target_name(t))
             .collect()
     };
+    if resolved.tonic_prost_layout {
+        // prost-build generates what the requested files import. The runtime
+        // has the well-known types.
+        targets.extend(
+            file_packages
+                .iter()
+                .filter(|(file, package)| {
+                    !file.starts_with("google/protobuf/") && !is_extern_type(package)
+                })
+                .map(|(file, _)| file.clone()),
+        );
+    }
     targets.sort();
     targets.dedup();
 
@@ -190,6 +202,12 @@ pub fn generate_from_code_generator_request(
                 available,
             });
         }
+    }
+
+    if resolved.tonic_prost_layout {
+        // A target can match its file by suffix. The file itself is here too,
+        // and only its full name leads to its package.
+        targets.retain(|target| file_packages.contains_key(target));
     }
 
     let mut type_files = std::collections::BTreeMap::new();
@@ -269,7 +287,8 @@ pub fn generate_from_code_generator_request(
     let requested_targets: std::collections::BTreeSet<_> = targets.iter().cloned().collect();
     let file_extensions = extensions_by_file(&pool);
     let requested_matcher = FileMatcher::for_slice(&targets);
-    let share_wkt = targets.len() > 1 && !resolved.no_wkt;
+    // A Tonic-shaped package file cannot rely on that registry.
+    let share_wkt = targets.len() > 1 && !resolved.no_wkt && !resolved.tonic_prost_layout;
     let facade = format!(
         "{}::wkt::",
         resolved
@@ -324,6 +343,12 @@ pub fn generate_from_code_generator_request(
     let share_descriptors =
         resolved.shared_descriptor_set && targets.len() > 1 && !resolved.no_reflect;
     if share_descriptors {
+        if resolved.tonic_prost_layout {
+            return Err(CodegenError::InvalidParameter {
+                key: "shared_descriptor_set".to_string(),
+                detail: "cannot combine shared_descriptor_set with tonic_prost_layout".to_string(),
+            });
+        }
         if resolved.shared_pool {
             return Err(CodegenError::InvalidParameter {
                 key: "shared_descriptor_set".to_string(),
@@ -414,6 +439,8 @@ pub fn generate_from_code_generator_request(
         let mut partial: Vec<(String, String)> = Vec::new();
         let norm_target = normalize_proto_path_str(target);
         CURRENT_TARGET.with(|c| *c.borrow_mut() = norm_target.clone());
+        CURRENT_PACKAGE
+            .with(|c| *c.borrow_mut() = file_packages.get(target).cloned().unwrap_or_default());
         TYPE_PATHS.with(|c| c.borrow_mut().clear());
         let gen_mod = gen_module_name(&norm_target);
         // `wanted` was a singleton set holding `target`; test it directly.
@@ -558,7 +585,9 @@ use {runtime}::prelude::*;\n\
                 }
             }
         }
-        if !resolved.emit_deps {
+        // As in prost, `import public` re-exports nothing: a package file works
+        // without the packages it doesn't use.
+        if !resolved.emit_deps && !resolved.tonic_prost_layout {
             emit_public_uses(&mut src, &pool, &direct_pub_files, &all_matcher);
         }
         for name in &emit_enums {
@@ -661,6 +690,10 @@ use {runtime}::prelude::*;\n\
         src.push_str(&format!(
             "}}\n#[allow(unused_imports, reason = \"generated re-exports may not all be used\")]\npub use {gen_mod}::*;\n"
         ));
+        if resolved.tonic_prost_layout {
+            partial.push((norm_target, src));
+            return Ok(partial);
+        }
         let rel_rs = if let Some(stripped) = norm_target.strip_suffix(".proto") {
             format!("{stripped}.rs")
         } else {
@@ -747,6 +780,10 @@ use {runtime}::prelude::*;\n\
             out_files.extend(result?);
         }
     }
+    if resolved.tonic_prost_layout {
+        out_files.sort_by(|a, b| a.0.cmp(&b.0));
+        out_files = package_files(out_files, &file_packages);
+    }
     let mut mod_rs = emit_root_mod_rs(&targets, &file_packages, &pool);
     if share_descriptors {
         let registry_name = normalize_proto_path_str(&resolved.include_file);
@@ -791,29 +828,31 @@ use {runtime}::prelude::*;\n\
     Ok(out_files)
 }
 
+/// Types that `pbrs::wkt` provides, plus its older name for `Value`.
+pub(crate) const BUNDLED_WKT_TYPES: &[&str] = &[
+    "Any",
+    "Duration",
+    "Timestamp",
+    "Empty",
+    "FieldMask",
+    "Struct",
+    "Value",
+    "PbValue",
+    "ListValue",
+    "NullValue",
+    "BoolValue",
+    "BytesValue",
+    "DoubleValue",
+    "FloatValue",
+    "Int32Value",
+    "Int64Value",
+    "StringValue",
+    "UInt32Value",
+    "UInt64Value",
+];
+
 fn bundled_wkt_type(name: &str) -> bool {
-    matches!(
-        name,
-        "Any"
-            | "Duration"
-            | "Timestamp"
-            | "Empty"
-            | "FieldMask"
-            | "Struct"
-            | "Value"
-            | "PbValue"
-            | "ListValue"
-            | "NullValue"
-            | "BoolValue"
-            | "BytesValue"
-            | "DoubleValue"
-            | "FloatValue"
-            | "Int32Value"
-            | "Int64Value"
-            | "StringValue"
-            | "UInt32Value"
-            | "UInt64Value"
-    )
+    BUNDLED_WKT_TYPES.contains(&name)
 }
 
 /// Publish a resolved plugin/request configuration to this thread's
@@ -837,6 +876,8 @@ pub(crate) fn apply_resolved_config(resolved: &ResolvedConfig) {
     BUILD_SERVER.with(|c| c.set(resolved.build_server));
     GENERATE_DEFAULT_STUBS.with(|c| c.set(resolved.generate_default_stubs));
     USE_ARC_SELF.with(|c| c.set(resolved.use_arc_self));
+    TONIC_PROST_LAYOUT.with(|c| c.set(resolved.tonic_prost_layout));
+    BUILD_TRANSPORT.with(|c| c.set(resolved.build_transport));
     DISABLE_COMMENTS.with(|c| c.set(resolved.disable_comments));
     COMMENT_SELECTORS.with(|c| *c.borrow_mut() = resolved.comment_selectors.clone());
     SKIP_DEBUG.with(|c| c.set(resolved.skip_debug));
@@ -854,6 +895,9 @@ pub(crate) fn apply_resolved_config(resolved: &ResolvedConfig) {
     FIELD_ATTRIBUTES.with(|c| *c.borrow_mut() = resolved.field_attributes.clone());
     CLIENT_ATTRIBUTES.with(|c| *c.borrow_mut() = resolved.client_attributes.clone());
     SERVER_ATTRIBUTES.with(|c| *c.borrow_mut() = resolved.server_attributes.clone());
+    CLIENT_MOD_ATTRIBUTES.with(|c| *c.borrow_mut() = resolved.client_mod_attributes.clone());
+    SERVER_MOD_ATTRIBUTES.with(|c| *c.borrow_mut() = resolved.server_mod_attributes.clone());
+    TRAIT_ATTRIBUTES.with(|c| *c.borrow_mut() = resolved.trait_attributes.clone());
 }
 
 /// Per-message/per-enum emission inputs that do not vary by target.
@@ -1304,6 +1348,37 @@ pub(crate) fn resolve_proto_rel_path(proto: &Path, includes: &[impl AsRef<Path>]
     norm_proto
 }
 
+/// Join the source of each `.proto` into one file per package, with the file
+/// name that `tonic::include_proto!` expects.
+fn package_files(
+    sources: Vec<(String, String)>,
+    file_packages: &std::collections::BTreeMap<String, String>,
+) -> Vec<(String, String)> {
+    let mut packages = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for (target, src) in sources {
+        let package = file_packages.get(&target).map_or("", String::as_str);
+        packages
+            .entry(package_file_name(package))
+            .or_default()
+            .push(src);
+    }
+    packages
+        .into_iter()
+        .map(|(name, sources)| {
+            // Each source also exports its own `FILE_DESCRIPTOR_SET`.
+            let ambiguous = sources.len() > 1;
+            let mut out = sources.concat();
+            if ambiguous {
+                out = out.replace(
+                    "\npub use __gen_",
+                    "\n#[allow(ambiguous_glob_reexports, reason = \"each source file exports its descriptor set\")]\npub use __gen_",
+                );
+            }
+            (name, out)
+        })
+        .collect()
+}
+
 pub(crate) fn emit_root_mod_rs(
     targets: &[String],
     file_packages: &std::collections::BTreeMap<String, String>,
@@ -1320,7 +1395,7 @@ pub(crate) fn emit_root_mod_rs(
     sorted_targets.dedup();
     for target in &sorted_targets {
         let norm_target = normalize_proto_path_str(target);
-        let rel_rs = if let Some(stripped) = norm_target.strip_suffix(".proto") {
+        let mut rel_rs = if let Some(stripped) = norm_target.strip_suffix(".proto") {
             format!("{stripped}.rs")
         } else {
             format!("{norm_target}.rs")
@@ -1330,6 +1405,10 @@ pub(crate) fn emit_root_mod_rs(
                 .map(|f| f.package.clone())
                 .unwrap_or_default()
         });
+        let relative = tonic_prost_layout();
+        if relative {
+            rel_rs = package_file_name(&pkg);
+        }
         if pkg.is_empty() {
             if !root.includes.contains(&rel_rs) {
                 root.includes.push(rel_rs);
@@ -1338,7 +1417,12 @@ pub(crate) fn emit_root_mod_rs(
             let parts: Vec<&str> = pkg.split('.').collect();
             let mut cur = &mut root;
             for part in parts {
-                cur = cur.submodules.entry(mod_ident(part)).or_default();
+                let name = if relative {
+                    prost_snake(part)
+                } else {
+                    mod_ident(part)
+                };
+                cur = cur.submodules.entry(name).or_default();
             }
             if !cur.includes.contains(&rel_rs) {
                 cur.includes.push(rel_rs);
