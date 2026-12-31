@@ -325,10 +325,6 @@ fn cont_mask16(chunk: &[u8; 16]) -> u16 {
     }
 }
 
-/// `cont_mask16` pattern of eight consecutive 2-byte varints: bytes
-/// 0,2,...,14 carry a continuation bit and bytes 1,3,...,15 terminate.
-const VARINT_PAIRS_MASK16: u16 = 0x5555;
-
 /// Packed-varint well-formedness without materializing values.
 ///
 /// An overflow needs ten bytes. Check full windows first, then
@@ -413,9 +409,13 @@ fn validate_mixed_runs(mut buf: &[u8]) -> Result<&[u8], ParseError> {
 /// shell (and its inlining) unchanged for short buffers.
 #[inline(never)]
 fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
-    if buf.len() <= 32 {
-        let mask = cont_mask32(buf);
-        validate_tenths(buf, u64::from(mask))?;
+    if buf.len() <= WINDOW {
+        let mask = if buf.len() <= 32 {
+            u64::from(cont_mask32(buf))
+        } else {
+            cont_mask_short(buf)
+        };
+        validate_tenths(buf, mask)?;
         if buf[buf.len() - 1] >= 128 {
             return Err(ParseError::new("truncated varint"));
         }
@@ -483,24 +483,57 @@ fn cont_mask32(buf: &[u8]) -> u32 {
     u32::from(low) | (u32::from(high) << (buf.len() - 16))
 }
 
-/// A validated varint ends at every clear continuation bit. Count
-/// complete values once before allocating. Keep room for appends without
-/// rounding a large run just above a power of two to nearly twice its size.
-pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
-    if buf.len() < 16 {
-        return 0;
-    }
-    let count = if buf.len() <= 32 {
-        buf.len() - cont_mask32(buf).count_ones() as usize
-    } else {
-        count_varints(buf)
-    };
-    // Match Vec's minimum for four- and eight-byte scalars. Bound the
-    // extra capacity by one eighth of the run, including a partial group.
-    let count = count.max(4);
-    count.next_power_of_two().min(count + count.div_ceil(8))
+/// What a bulk decode knows about its input, and the room it should leave.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Spare {
+    /// Input from a caller. Size a vector only for values that have been
+    /// checked, and grow it as pushing them one by one would.
+    Unchecked,
+    /// Validated, and about to be edited. Leave the same room as pushing.
+    Growth,
+    /// Validated, and read in place. Leave at most an eighth of the run.
+    /// Fields keep their first decode, so a run just above a power of two
+    /// must not hold nearly twice its size.
+    Bounded,
 }
 
+impl Spare {
+    #[inline]
+    fn capacity(self, count: usize) -> usize {
+        // Match Vec's minimum for four- and eight-byte scalars.
+        let count = count.max(4);
+        let rounded = count.next_power_of_two();
+        match self {
+            Self::Unchecked | Self::Growth => rounded,
+            Self::Bounded => rounded.min(count + count.div_ceil(8)),
+        }
+    }
+}
+
+/// Make room for `count` checked values. Double like repeated pushes, so
+/// that a batch leaves the same room for later edits.
+#[inline(always)]
+fn grow_for<T>(out: &mut Vec<T>, count: usize, spare: Spare) {
+    if out.capacity() - out.len() < count {
+        grow_slow(out, count, spare);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn grow_slow<T>(out: &mut Vec<T>, count: usize, spare: Spare) {
+    let need = out.len() + count;
+    let mut capacity = out.capacity();
+    if capacity == 0 {
+        capacity = spare.capacity(need);
+    }
+    while capacity < need {
+        capacity *= 2;
+    }
+    out.reserve_exact(capacity - out.len());
+}
+
+/// A complete varint ends at every clear continuation bit.
 fn count_varints(buf: &[u8]) -> usize {
     // Eight independent byte counters can safely sum 255 words at once.
     let mut count = 0usize;
@@ -546,185 +579,528 @@ fn packed_value<const N: usize>(chunk: &[u8]) -> u64 {
     value
 }
 
-// Nine consecutive ten-byte values would each be pushed separately,
-// growing a fresh vector to 16 slots even if the next value is invalid.
-// Check both ends first so runs of short values at either end of
-// the prefix rule out the reservation without scanning the middle.
-#[inline(never)]
-fn starts_with_nine_wide_varints(prefix: &[u8; 90]) -> bool {
-    if prefix[0] & prefix[80] < 0x80 {
-        return false;
+/// Bytes covered by one continuation mask in the bulk decoder.
+const WINDOW: usize = 64;
+/// Bytes past a value's first byte that a wide load can touch.
+const LOOKAHEAD: usize = 10;
+const CONTINUES: u64 = 0x8080_8080_8080_8080;
+
+/// Continuation masks of adjacent equal-width values. Bit `i` is clear
+/// where a value ends. Only whole values are described, so the bits past
+/// the last multiple of the width stay clear.
+const UNIFORM: [u64; 11] = {
+    let mut masks = [0; 11];
+    let mut width = 1;
+    while width <= 10 {
+        let mut byte = 0;
+        while byte < WINDOW / width * width {
+            if byte % width != width - 1 {
+                masks[width] |= 1 << byte;
+            }
+            byte += 1;
+        }
+        width += 1;
     }
-    prefix
-        .rchunks_exact(10)
-        .all(|value| value[9] <= 1 && value[..9].iter().fold(0xff, |bits, &b| bits & b) >= 0x80)
+    masks
+};
+
+/// Bit `w` is set if [`extend_uniform`] has a loop for `w`-byte values.
+/// The others are rare enough to leave to the mixed decoder.
+const UNIFORM_WIDTHS: u16 = 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 8 | 1 << 10;
+
+/// Split into arrays. `slice::as_chunks` needs Rust 1.88.
+#[inline(always)]
+fn groups<const N: usize>(bytes: &[u8]) -> impl Iterator<Item = [u8; N]> {
+    let whole = bytes.chunks_exact(N);
+    whole.map(|group| group.try_into().unwrap())
 }
 
-/// Extend adjacent groups of complete, equal-width values. The extra
-/// byte after a 15-byte group belongs to the next window, so ignore
-/// its continuation bit when comparing the next group.
 #[inline(always)]
-fn extend_run<const WIDTH: usize, T>(
-    bytes: &[u8],
-    mask: u16,
+fn cont_mask64(chunk: &[u8; WINDOW]) -> u64 {
+    let mut mask = 0;
+    for (i, part) in groups::<16>(chunk).enumerate() {
+        mask |= u64::from(cont_mask16(&part)) << (16 * i);
+    }
+    mask
+}
+
+/// Continuation mask of a whole buffer of 8 to 64 bytes. Every load stays
+/// in the slice, and overlapping loads agree on the bytes they share.
+#[inline(always)]
+fn cont_mask_short(buf: &[u8]) -> u64 {
+    let len = buf.len();
+    if len > 32 {
+        let low = cont_mask32(&buf[..32]);
+        let high = cont_mask32(&buf[len - 32..]);
+        return u64::from(low) | (u64::from(high) << (len - 32));
+    }
+    if len >= 16 {
+        return u64::from(cont_mask32(buf));
+    }
+    let gather = |word: &[u8; 8]| {
+        // Move the high bit of every byte into the top byte, in order.
+        let flags = (u64::from_le_bytes(*word) & CONTINUES) >> 7;
+        flags.wrapping_mul(0x0102_0408_1020_4080) >> 56
+    };
+    let low = gather(buf.first_chunk().unwrap());
+    let high = gather(buf.last_chunk().unwrap());
+    low | (high << (len - 8))
+}
+
+/// Joins the seven-bit groups of a varint held in one word.
+trait Compact: Copy {
+    /// Every continuation bit of `lane` is ignored. `NARROW` leaves the
+    /// bits above the low 32 unspecified.
+    fn compact<const NARROW: bool>(self, lane: u64) -> u64;
+}
+
+#[derive(Clone, Copy)]
+struct Portable;
+
+impl Compact for Portable {
+    #[inline(always)]
+    fn compact<const NARROW: bool>(self, lane: u64) -> u64 {
+        let pairs = (lane & 0x007f_007f_007f_007f) | ((lane >> 1) & 0x3f80_3f80_3f80_3f80);
+        if NARROW {
+            // Five groups cover 32 bits.
+            let low = (pairs & 0x3fff) | ((pairs >> 2) & 0x0fff_c000);
+            return low | ((pairs >> 4) & 0xf000_0000);
+        }
+        let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs >> 2) & 0x0fff_c000_0fff_c000);
+        (quads & 0x0fff_ffff) | ((quads >> 4) & 0x00ff_ffff_f000_0000)
+    }
+}
+
+/// Proof that this CPU has a fast `pext`. Only [`Pext::detect`] makes one.
+#[cfg(all(pbrs_std, target_arch = "x86_64"))]
+#[derive(Clone, Copy)]
+struct Pext(());
+
+#[cfg(all(pbrs_std, target_arch = "x86_64"))]
+impl Pext {
+    /// AMD parts before Zen 3 have BMI2 but run `pext` as a slow microcode
+    /// loop. None of those has VAES or AVX-512, and the parts that do have
+    /// either run it in hardware. The rest keep the portable path.
+    #[inline]
+    fn detect() -> Option<Self> {
+        (std::is_x86_feature_detected!("bmi1")
+            && std::is_x86_feature_detected!("bmi2")
+            && std::is_x86_feature_detected!("lzcnt")
+            && std::is_x86_feature_detected!("popcnt")
+            && (std::is_x86_feature_detected!("vaes") || std::is_x86_feature_detected!("avx512f")))
+        .then_some(Self(()))
+    }
+}
+
+#[cfg(all(pbrs_std, target_arch = "x86_64"))]
+impl Compact for Pext {
+    #[inline(always)]
+    fn compact<const NARROW: bool>(self, lane: u64) -> u64 {
+        // SAFETY: `detect` checked for BMI2. The instruction works on
+        // registers only.
+        unsafe { _pext_u64(lane, !CONTINUES) }
+    }
+}
+
+/// Decode a value from the eight bytes at its start and the two after
+/// them. Later values in either load are masked off, not branched on, so
+/// the cost does not depend on the order of the widths.
+///
+/// `NARROW` codecs read only the low 32 bits, which the first word always
+/// holds, even for sign-extended and overlong encodings.
+#[inline(always)]
+fn lane_value<const NARROW: bool>(word: u64, high: u16, compact: impl Compact) -> u64 {
+    let stop = !word & CONTINUES;
+    // Every bit through the terminator, or all of them if none is here.
+    let lane = word & (stop ^ stop.wrapping_sub(1));
+    let value = compact.compact::<NARROW>(lane);
+    if NARROW {
+        return value;
+    }
+    // Eight continuations leave a ninth group and possibly a tenth bit.
+    let wide = u64::from(stop == 0).wrapping_neg();
+    let high = u64::from(high);
+    let ninth = (high & 0x7f) << 56;
+    let tenth = ((high >> 7) & (high >> 8) & 1) << 63;
+    value | ((ninth | tenth) & wide)
+}
+
+/// Append every complete value of one window. `starts` has a bit for the
+/// first byte of each. `load` returns the bytes at an offset in the window.
+#[inline(always)]
+fn extend_mixed<const NARROW: bool, T>(
+    mut starts: u64,
     out: &mut Vec<T>,
+    load: impl Fn(usize) -> (u64, u16),
+    conv: &impl Fn(u64) -> T,
+    compact: impl Compact,
+) {
+    // The range has an exact length, so this reserves at most once and
+    // then writes without checking the capacity for each value.
+    out.extend((0..starts.count_ones()).map(|_| {
+        let start = starts.trailing_zeros() as usize;
+        starts &= starts.wrapping_sub(1);
+        let (word, high) = load(start);
+        conv(lane_value::<NARROW>(word, high, compact))
+    }));
+}
+
+/// Append a window in which most values take one or two bytes. Compute
+/// the short value at every byte offset at once, pick the ones that begin
+/// a value, then replace the few that continue past the second byte.
+#[inline(always)]
+fn extend_mostly_short<const NARROW: bool, T>(
+    window: &[u8; WINDOW],
+    starts: u64,
+    wide: u64,
+    out: &mut Vec<T>,
+    load: impl Fn(usize) -> (u64, u16),
+    conv: &impl Fn(u64) -> T,
+    compact: impl Compact,
+) {
+    let mut short = [0u16; WINDOW];
+    for (value, pair) in short.iter_mut().zip(window.windows(2)) {
+        let low = u16::from(pair[0]);
+        let continues = (low >> 7).wrapping_neg();
+        *value = (low & 0x7f) | ((u16::from(pair[1]) << 7) & continues);
+    }
+    // A complete value at the last byte must be a single byte.
+    short[WINDOW - 1] = u16::from(window[WINDOW - 1]);
+    let base = out.len();
+    let mut rest = starts;
+    out.extend((0..starts.count_ones()).map(|_| {
+        let start = rest.trailing_zeros() as usize & (WINDOW - 1);
+        rest &= rest.wrapping_sub(1);
+        conv(u64::from(short[start]))
+    }));
+    let mut wide = wide;
+    while wide != 0 {
+        let start = wide.trailing_zeros() as usize;
+        wide &= wide - 1;
+        let before = starts & ((1 << start) - 1);
+        let (word, high) = load(start);
+        out[base + before.count_ones() as usize] = conv(lane_value::<NARROW>(word, high, compact));
+    }
+}
+
+/// Load the bytes of the value at `start` near the end of a buffer of at
+/// least eight bytes. Move the load back and shift out what precedes it.
+#[inline(always)]
+fn load_clamped<const NARROW: bool>(buf: &[u8], start: usize) -> (u64, u16) {
+    let n = buf.len();
+    let at = start.min(n - 8);
+    let word = u64::from_le_bytes(*buf[at..].first_chunk().unwrap()) >> (8 * (start - at));
+    if NARROW {
+        return (word, 0);
+    }
+    // Only a value with eight continuations uses these bytes, and then at
+    // least the first of them is in the buffer.
+    let next = (start + 8).min(n - 1);
+    let last = (start + 9).min(n - 1);
+    (word, u16::from_le_bytes([buf[next], buf[last]]))
+}
+
+/// Append a run of equal-width values that starts with a matching window.
+/// Find its end first, so one loop of a known length decodes all of it.
+/// Returns the bytes consumed. `width` is at most ten.
+// Out of line so the portable and BMI2 decoders share these loops.
+#[inline(never)]
+fn extend_uniform<T>(
+    buf: &[u8],
+    width: usize,
+    out: &mut Vec<T>,
+    spare: Spare,
     conv: &impl Fn(u64) -> T,
 ) -> usize {
-    let stride = 16 / WIDTH * WIDTH;
-    let used = u16::MAX >> (16 - stride);
-    let mut len = stride;
-    while let Some(next) = bytes[len..].first_chunk::<16>() {
-        if (cont_mask16(next) ^ mask) & used != 0 {
+    if width == 1 {
+        // Widening is cheap enough to do while looking for the end.
+        let mut len = 0;
+        while let Some(block) = buf[len..].first_chunk::<16>() {
+            if cont_mask16(block) != 0 {
+                break;
+            }
+            grow_for(out, 16, spare);
+            out.extend(block.iter().map(|&b| conv(u64::from(b))));
+            len += 16;
+        }
+        return len;
+    }
+    let whole = WINDOW / width * width;
+    let mut len = whole;
+    while let Some(window) = buf[len..].first_chunk::<WINDOW>() {
+        let mask = cont_mask64(window);
+        if (mask ^ UNIFORM[width]) << (WINDOW - whole) != 0
+            || (width == 10 && validate_tenths(window, mask).is_err())
+        {
             break;
         }
-        len += stride;
+        len += whole;
     }
-    out.extend(
-        bytes[..len]
-            .chunks_exact(WIDTH)
-            .map(|part| conv(packed_value::<WIDTH>(part))),
-    );
+    let bytes = &buf[..len];
+    grow_for(out, len / width, spare);
+    match width {
+        2 => out.extend(groups(bytes).map(|pair| {
+            let word = u16::from_le_bytes(pair);
+            conv(u64::from((word & 0x7f) | ((word >> 1) & 0x3f80)))
+        })),
+        3 => extend_width::<3, _>(bytes, out, conv),
+        4 => out.extend(groups(bytes).map(|quad| {
+            let word = u32::from_le_bytes(quad);
+            let pairs = (word & 0x007f_007f) | ((word >> 1) & 0x3f80_3f80);
+            conv(u64::from((pairs & 0x3fff) | ((pairs >> 2) & 0x0fff_c000)))
+        })),
+        5 => extend_width::<5, _>(bytes, out, conv),
+        8 => extend_width::<8, _>(bytes, out, conv),
+        // `UNIFORM_WIDTHS` has no other entry.
+        _ => extend_width::<10, _>(bytes, out, conv),
+    }
     len
 }
 
-/// Decode complete packed varints until fewer than 16 bytes remain.
-/// Only consume a known width if the mask proves the value ends there.
-/// Reject overflow before pushing the value, preserving the partial
-/// output prefix for every packed integer and boolean codec.
-/// Out-of-line by design: one call per field keeps the `decode` shells
-/// (and their inlining) unchanged for short buffers.
-#[inline(never)]
-pub(crate) fn bulk_decode_varints<T, F>(
-    buf: &[u8],
-    mut i: usize,
+#[inline(always)]
+fn extend_width<const WIDTH: usize, T>(bytes: &[u8], out: &mut Vec<T>, conv: &impl Fn(u64) -> T) {
+    out.extend(groups::<WIDTH>(bytes).map(|group| conv(packed_value::<WIDTH>(&group))));
+}
+
+/// Append a window with only a few values longer than one byte. Copy the
+/// single bytes between them in bulk.
+#[inline(always)]
+fn extend_mostly_single<const NARROW: bool, T>(
+    window: &[u8],
+    mut mask: u64,
+    used: usize,
     out: &mut Vec<T>,
+    load: impl Fn(usize) -> (u64, u16),
+    conv: &impl Fn(u64) -> T,
+    compact: impl Compact,
+) {
+    let mut at = 0;
+    while mask != 0 {
+        let start = mask.trailing_zeros() as usize;
+        if start >= used {
+            break;
+        }
+        out.extend(window[at..start].iter().map(|&b| conv(u64::from(b))));
+        let (word, high) = load(start);
+        out.push(conv(lane_value::<NARROW>(word, high, compact)));
+        let width = (mask >> start).trailing_ones() as usize + 1;
+        at = start + width;
+        // The run of continuations ends before this value does.
+        mask &= u64::MAX << (at - 1);
+    }
+    out.extend(window[at..used].iter().map(|&b| conv(u64::from(b))));
+}
+
+/// First bytes of the complete values in a window that begins with one,
+/// and the subset of them whose values take three bytes or more.
+#[inline(always)]
+fn value_starts(mask: u64, len: usize) -> (u64, u64, usize) {
+    let ends = !mask & (u64::MAX >> (WINDOW - len));
+    let used = WINDOW - ends.leading_zeros() as usize;
+    let starts = if used == 0 {
+        0
+    } else {
+        ((ends << 1) | 1) & (u64::MAX >> (WINDOW - used))
+    };
+    (starts, starts & mask & (mask >> 1), used)
+}
+
+/// Decode packed varints through the last complete value.
+///
+/// Each step reads the continuation bits of up to 64 bytes. Windows of
+/// equal widths take a fixed-width loop. Every other window locates its
+/// values from the mask and decodes them without branching on a width.
+///
+/// Stops early, at a value boundary, before a window that contains an
+/// overflow. The caller's scalar loop then appends the values before the
+/// bad one and reports the error. `NARROW` requires that `conv` ignores
+/// everything above the low 32 bits.
+///
+/// Needs at least eight bytes. A vector without storage gets it from one
+/// count of the values, rounded up by `spare`. Out-of-line by design: one call per field
+/// keeps the `decode` shells (and their inlining) small.
+#[inline(never)]
+pub(crate) fn bulk_decode_varints<const NARROW: bool, T, F>(
+    buf: &[u8],
+    out: &mut Vec<T>,
+    spare: Spare,
     conv: F,
-) -> Result<usize, ParseError>
+) -> usize
 where
     F: Fn(u64) -> T,
 {
+    #[cfg(all(pbrs_std, target_arch = "x86_64"))]
+    if let Some(pext) = Pext::detect() {
+        // SAFETY: `detect` checked for every feature the function enables.
+        return unsafe { bulk_decode_pext::<NARROW, _, _>(buf, out, spare, conv, pext) };
+    }
+    bulk_decode::<NARROW, _>(buf, out, spare, &conv, Portable)
+}
+
+/// # Safety
+/// The CPU must have the enabled features, which [`Pext`] proves. Safe
+/// functions with target features need Rust 1.86.
+#[cfg(all(pbrs_std, target_arch = "x86_64"))]
+#[target_feature(enable = "bmi1,bmi2,lzcnt,popcnt")]
+unsafe fn bulk_decode_pext<const NARROW: bool, T, F>(
+    buf: &[u8],
+    out: &mut Vec<T>,
+    spare: Spare,
+    conv: F,
+    pext: Pext,
+) -> usize
+where
+    F: Fn(u64) -> T,
+{
+    bulk_decode::<NARROW, _>(buf, out, spare, &conv, pext)
+}
+
+#[inline(always)]
+fn bulk_decode<const NARROW: bool, T>(
+    buf: &[u8],
+    out: &mut Vec<T>,
+    spare: Spare,
+    conv: &impl Fn(u64) -> T,
+    compact: impl Compact,
+) -> usize {
     let n = buf.len();
-    // Every valid varint occupies at most ten bytes. Once even the
-    // minimum count exceeds one full chunk of single-byte values, skip
-    // early Vec growth steps. Cap the initial request at 1 KiB for u64,
-    // even on malformed input. Respect storage supplied by the caller.
-    if n - i >= 9 * 10 && out.capacity() == 0 {
-        if n - i > 16 * 10 {
-            let minimum = (n - i).div_ceil(10);
-            out.reserve(minimum.min(128).next_power_of_two());
-        } else if starts_with_nine_wide_varints(buf[i..].first_chunk::<90>().unwrap()) {
-            out.reserve(16);
-        }
+    let Some(last) = buf.last_chunk::<WINDOW>() else {
+        let mask = cont_mask_short(buf);
+        return decode_short_run::<NARROW, _>(buf, mask, out, spare, conv, compact);
+    };
+    let mut i = 0;
+    // Size a new vector once. The window loop finds overflows one window at
+    // a time, so check the rest of unchecked input before trusting its count.
+    if out.capacity() == 0 && (spare != Spare::Unchecked || validate_varints(buf).is_ok()) {
+        grow_for(out, count_varints(buf), spare);
     }
-    while n - i >= 16 {
-        let chunk = buf[i..].first_chunk::<16>().unwrap();
-        let mask = cont_mask16(chunk);
-        if mask == 0 {
-            out.extend(chunk.iter().map(|b| conv(u64::from(*b))));
-            i += 16;
+    while i < n {
+        // The last window ends at the end of the buffer. It can begin
+        // before the next value, so shift out the part already decoded.
+        let base = i.min(n - WINDOW);
+        let skip = i - base;
+        let window = match buf[base..].first_chunk::<WINDOW>() {
+            Some(window) => window,
+            None => last,
+        };
+        let mask = cont_mask64(window) >> skip;
+        if validate_tenths(&window[skip..], mask).is_err() {
+            return i;
+        }
+        // The check above bounds every run of continuations, so the first
+        // width is at most ten.
+        let width = mask.trailing_ones() as usize + 1;
+        let whole = WINDOW / width * width;
+        if skip == 0
+            && UNIFORM_WIDTHS >> width & 1 != 0
+            && (mask ^ UNIFORM[width]) << (WINDOW - whole) == 0
+        {
+            i += extend_uniform(&buf[i..], width, out, spare, conv);
             continue;
         }
-        if mask == VARINT_PAIRS_MASK16 {
-            out.extend(
-                chunk
-                    .chunks_exact(2)
-                    .map(|p| conv(u64::from(p[0] & 0x7f) | (u64::from(p[1]) << 7))),
+        let (starts, wide, used) = value_starts(mask, WINDOW - skip);
+        if used == 0 {
+            break;
+        }
+        grow_for(out, starts.count_ones() as usize, spare);
+        let long = mask & !(mask << 1);
+        if long.count_ones() <= 3 {
+            extend_mostly_single::<NARROW, _>(
+                &window[skip..],
+                mask,
+                used,
+                out,
+                |start| load_clamped::<NARROW>(buf, i + start),
+                conv,
+                compact,
             );
-            i += 16;
-            continue;
+        } else if 4 * wide.count_ones() < starts.count_ones() {
+            extend_mostly_short::<NARROW, _>(
+                window,
+                starts << skip,
+                wide << skip,
+                out,
+                |start| load_clamped::<NARROW>(buf, base + start),
+                conv,
+                compact,
+            );
+        } else if let Some(chunk) = buf[base..].first_chunk::<{ WINDOW + LOOKAHEAD }>() {
+            extend_mixed::<NARROW, _>(
+                starts << skip,
+                out,
+                |start| {
+                    let bytes = &chunk[start & (WINDOW - 1)..];
+                    (
+                        u64::from_le_bytes(*bytes.first_chunk().unwrap()),
+                        u16::from_le_bytes([bytes[8], bytes[9]]),
+                    )
+                },
+                conv,
+                compact,
+            );
+        } else {
+            extend_mixed::<NARROW, _>(
+                starts << skip,
+                out,
+                |start| load_clamped::<NARROW>(buf, base + start),
+                conv,
+                compact,
+            );
         }
-        // A nine- or ten-byte value fills more than half the window.
-        // Consume it alone so the next full run stays aligned.
-        if mask & 0xff == 0xff {
-            if chunk[8] < 128 {
-                out.push(conv(packed_value::<9>(chunk)));
-                i += 9;
-            } else {
-                if chunk[9] > 1 {
-                    return Err(ParseError::new("varint overflow"));
-                }
-                out.push(conv(packed_value::<10>(chunk)));
-                i += 10;
-            }
-            continue;
-        }
-        // A terminator in the first eight bytes is now guaranteed.
-        // Preserve bulk copies for runs of single-byte values.
-        if mask & 0x0f == 0 || mask == !VARINT_PAIRS_MASK16 {
-            let singles = mask.trailing_zeros() as usize;
-            out.extend(chunk[..singles].iter().map(|b| conv(u64::from(*b))));
-            i += singles;
-            continue;
-        }
-        // Skip group dispatch unless every common bit continues.
-        // Three- and five-byte groups leave the last byte unused.
-        const THREE: u16 = 0x36db;
-        const FOUR: u16 = 0x7777;
-        const FIVE: u16 = 0x3def;
-        const EIGHT: u16 = 0x7f7f;
-        const SHARED: u16 = THREE & FOUR & FIVE & EIGHT;
-        if mask & SHARED == SHARED {
-            let bytes = &buf[i..];
-            let run = match mask {
-                FOUR => extend_run::<4, _>(bytes, mask, out, &conv),
-                EIGHT => extend_run::<8, _>(bytes, mask, out, &conv),
-                _ if mask & 0x7fff == THREE => extend_run::<3, _>(bytes, mask, out, &conv),
-                _ if mask & 0x7fff == FIVE => extend_run::<5, _>(bytes, mask, out, &conv),
-                _ => 0,
-            };
-            if run != 0 {
-                i += run;
-                continue;
-            }
-        }
-        let mut ends = !mask;
-        // A terminator followed by four single-byte values marks
-        // the last mixed value before the next bulk append.
-        let pairs = ends & (ends >> 1);
-        let runs = pairs & (pairs >> 2) & (ends >> 4);
-        if runs != 0 {
-            ends &= (2u16 << runs.trailing_zeros()) - 1;
-        }
-        // With no adjacent continuations every complete value has one
-        // or two bytes. Use the distance between its first and last
-        // bytes (zero or one) to select the second group of seven bits.
-        // An unfinished value at byte 15 stays in the next window.
-        if mask & (mask >> 1) == 0 {
-            let mut start = 0usize;
-            while ends != 0 {
-                let end = ends.trailing_zeros() as usize;
-                let high = u64::from(chunk[end]) * (end - start) as u64;
-                out.push(conv(u64::from(chunk[start] & 0x7f) | (high << 7)));
-                start = end + 1;
-                ends &= ends - 1;
-            }
-            i += start;
-            continue;
-        }
-        let mut start = 0usize;
-        while ends != 0 {
-            let end = ends.trailing_zeros() as usize + 1;
-            let bytes = &chunk[start..end];
-            let value = match bytes.len() {
-                1 => u64::from(bytes[0]),
-                2 => packed_value::<2>(bytes),
-                3 => packed_value::<3>(bytes),
-                4 => packed_value::<4>(bytes),
-                5 => packed_value::<5>(bytes),
-                6 => packed_value::<6>(bytes),
-                7 => packed_value::<7>(bytes),
-                8 => packed_value::<8>(bytes),
-                9 => packed_value::<9>(bytes),
-                10 if bytes[9] <= 1 => packed_value::<10>(bytes),
-                _ => return Err(ParseError::new("varint overflow")),
-            };
-            out.push(conv(value));
-            start = end;
-            ends &= ends - 1;
-        }
-        i += start;
+        i += used;
     }
-    Ok(i)
+    i
+}
+
+/// [`bulk_decode_varints`] for 8 to 64 bytes, given their mask.
+#[inline(always)]
+fn decode_short_run<const NARROW: bool, T>(
+    buf: &[u8],
+    mask: u64,
+    out: &mut Vec<T>,
+    spare: Spare,
+    conv: &impl Fn(u64) -> T,
+    compact: impl Compact,
+) -> usize {
+    if mask == 0 {
+        grow_for(out, buf.len(), spare);
+        out.extend(buf.iter().map(|&b| conv(u64::from(b))));
+        return buf.len();
+    }
+    if validate_tenths(buf, mask).is_err() {
+        return 0;
+    }
+    let (starts, _, used) = value_starts(mask, buf.len());
+    grow_for(out, starts.count_ones() as usize, spare);
+    extend_mixed::<NARROW, _>(
+        starts,
+        out,
+        |start| load_clamped::<NARROW>(buf, start),
+        conv,
+        compact,
+    );
+    used
+}
+
+/// Decode a validated run into a new vector. `spare` is not `Unchecked`.
+#[inline(always)]
+pub(crate) fn decode_fresh_varints<const NARROW: bool, T>(
+    buf: &[u8],
+    spare: Spare,
+    conv: impl Fn(u64) -> T + Copy,
+) -> Vec<T> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    if buf.len() >= 8 {
+        i = bulk_decode_varints::<NARROW, _, _>(buf, &mut out, spare, conv);
+    }
+    while i < buf.len() {
+        let Ok(value) = decode_varint(buf, &mut i) else {
+            break;
+        };
+        out.push(conv(value));
+    }
+    out
 }
 
 // Generated messages often live in another crate, so expose only the small
@@ -1665,7 +2041,7 @@ mod tests {
             pairs[2 * i] = 0x80 | i as u8;
             pairs[2 * i + 1] = i as u8;
         }
-        assert_eq!(cont_mask16(&pairs), VARINT_PAIRS_MASK16);
+        assert_eq!(cont_mask16(&pairs), 0x5555);
         // Deterministic sweep against the scalar loop (short under Miri:
         // each intrinsic step is interpreted).
         let mut rng = CampaignRng(0x9e37_79b9_7f4a_7c15);
@@ -1904,6 +2280,87 @@ mod tests {
         check_codec::<ZigZag32, _>(data, &values, ok, ref_zigzag32);
         check_codec::<ZigZag64, _>(data, &values, ok, ref_zigzag64);
         check_codec::<Bools, _>(data, &values, ok, |v| v != 0);
+
+        // `decode` picks one implementation for this CPU. Check the portable
+        // one everywhere, and the first read of a field on valid input.
+        fn portable<const NARROW: bool, T>(data: &[u8], conv: impl Fn(u64) -> T) -> Vec<T> {
+            let mut out = Vec::new();
+            let mut i = 0;
+            if data.len() >= 8 {
+                i = bulk_decode::<NARROW, _>(data, &mut out, Spare::Unchecked, &conv, Portable);
+            }
+            while let Ok(value) = decode_varint(data, &mut i) {
+                out.push(conv(value));
+            }
+            out
+        }
+        let narrow: Vec<u32> = values.iter().map(|&v| v as u32).collect();
+        assert_eq!(portable::<false, _>(data, |v| v), values, "{data:?}");
+        assert_eq!(portable::<true, _>(data, |v| v as u32), narrow, "{data:?}");
+        if ok {
+            assert_eq!(VarintU64::decode_validated(data, false), values, "{data:?}");
+            let fresh = VarintU32::decode_validated(data, false);
+            assert_eq!(fresh, narrow, "{data:?}");
+            // A first read keeps its vector, so bound what it retains.
+            assert!(fresh.capacity() <= (narrow.len() + narrow.len().div_ceil(8)).max(8));
+        }
+    }
+
+    #[test]
+    fn packed_windows_keep_every_payload_bit_and_reject_bad_tenths() {
+        // Put a value of every width at every offset across two windows,
+        // behind prefixes that take each window path: mostly single bytes,
+        // mostly short values, mixed widths and a uniform run. The suffix
+        // has set payload bits that must not leak into the value.
+        let step = if cfg!(miri) { 23 } else { 1 };
+        let prefixes: [&[u8]; 5] = [
+            &[1],
+            &[0x81, 2],
+            &[0x81, 2, 3],
+            &[0x81, 0x92, 0x23, 4],
+            &[0x81, 0x92, 0xa3, 0xb4, 5],
+        ];
+        for prefix in prefixes {
+            for start in (0..140).step_by(step) {
+                for width in 1..=10 {
+                    let mut bytes: Vec<u8> = prefix.iter().copied().cycle().take(start).collect();
+                    if let Some(last) = bytes.last_mut() {
+                        *last &= 0x7f;
+                    }
+                    bytes.extend(core::iter::repeat_n(0xff, width - 1));
+                    bytes.push(if width == 10 { 1 } else { 0x7f });
+                    let end = bytes.len();
+                    for suffix in [0, 1, 7, 9, 40, 80] {
+                        bytes.truncate(end);
+                        bytes.extend([0xff, 0x7f, 0x81, 0x92, 0x7f].iter().cycle().take(suffix));
+                        check_one_varint_input(&bytes);
+                        if width == 10 {
+                            for bad in [2, 0x80] {
+                                bytes[end - 1] = bad;
+                                check_one_varint_input(&bytes);
+                            }
+                            bytes[end - 1] = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn packed_uniform_runs_end_at_the_first_different_width() {
+        for width in 1..=10usize {
+            let mut group = vec![0x80 | width as u8; width];
+            group[width - 1] = 1;
+            for count in [1, 6, 7, 8, 31, 32, 33, 64, 65, 129] {
+                for next in [&[][..], &[7], &[0x80, 1], &[0xff; 9], &[0xff; 10]] {
+                    let mut bytes = group.repeat(count);
+                    bytes.extend_from_slice(next);
+                    bytes.extend_from_slice(&group.repeat(3));
+                    check_one_varint_input(&bytes);
+                }
+            }
+        }
     }
 
     #[test]
@@ -2257,7 +2714,7 @@ mod tests {
         // Leave all 16 singletons for the bulk append instead of growing
         // the output one item at a time and leaving a scalar tail.
         assert_eq!(
-            bulk_decode_varints(&bytes, 0, &mut values, |v| v).unwrap(),
+            bulk_decode_varints::<false, _, _>(&bytes, &mut values, Spare::Unchecked, |v| v),
             bytes.len()
         );
         assert_eq!(&values[..2], &[42, 128]);

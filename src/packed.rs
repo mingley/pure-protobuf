@@ -10,7 +10,7 @@ use crate::lazy::Wire;
 use crate::repeated::{Repeated, RepeatedMut, RepeatedView};
 use crate::rt::MemoCell as OnceLock;
 use crate::wire::{
-    bulk_decode_varints, decode_varint, decode_zigzag32, decode_zigzag64, encode_varint,
+    Spare, bulk_decode_varints, decode_varint, decode_zigzag32, decode_zigzag64, encode_varint,
     encode_zigzag32, encode_zigzag64,
 };
 #[cfg(not(pbrs_std))]
@@ -75,6 +75,15 @@ pub trait PackedCodec: Sized {
     /// # Ok::<(), pbrs::ParseError>(())
     /// ```
     fn decode(buf: &[u8], out: &mut Vec<Self::Elem>) -> Result<(), ParseError>;
+    /// Decode a payload that passed [`Self::validate`] into a new vector.
+    /// Set `edit` to leave room for more values, as repeated pushes would.
+    #[doc(hidden)]
+    fn decode_validated(buf: &[u8], edit: bool) -> Vec<Self::Elem> {
+        let _ = edit;
+        let mut out = Vec::new();
+        let _ = Self::decode(buf, &mut out);
+        out
+    }
     fn encode(elems: &[Self::Elem], out: &mut Vec<u8>);
 }
 
@@ -272,6 +281,10 @@ macro_rules! varint_codec {
     ) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
+        impl $name {
+            /// Decoding reads only the low 32 bits of each varint.
+            const NARROW: bool = Self::REUSE_CANONICAL_INT32 || Self::REUSE_CANONICAL_UINT32;
+        }
         impl PackedCodec for $name {
             type Elem = $elem;
             const $reuse: bool = true;
@@ -298,8 +311,8 @@ macro_rules! varint_codec {
             fn decode(buf: &[u8], out: &mut Vec<$elem>) -> Result<(), ParseError> {
                 // Keep short runs inlinable by handling large fields separately.
                 let mut i = 0;
-                if buf.len() >= 16 {
-                    i = bulk_decode_varints(buf, 0, out, |$raw| $from)?;
+                if buf.len() >= 16 || (buf.len() >= 8 && out.capacity() != 0) {
+                    i = bulk_decode_varints::<{ Self::NARROW }, _, _>(buf, out, Spare::Unchecked, |$raw| $from);
                 }
                 $(else if buf.len() >= 8 {
                     i = $short(buf, out);
@@ -312,6 +325,10 @@ macro_rules! varint_codec {
                     out.push($from);
                 }
                 Ok(())
+            }
+            fn decode_validated(buf: &[u8], edit: bool) -> Vec<$elem> {
+                let spare = if edit { Spare::Growth } else { Spare::Bounded };
+                crate::wire::decode_fresh_varints::<{ Self::NARROW }, _>(buf, spare, |$raw| $from)
             }
             fn encode(elems: &[$elem], out: &mut Vec<u8>) {
                 $(let elems = $prefix(elems, out);)?
@@ -558,10 +575,8 @@ impl PackedCodec for Bools {
             out.extend(buf.iter().map(|&byte| byte != 0));
             return Ok(());
         }
+        // Only overlong or nonstandard encodings get here.
         let mut i = 0;
-        if buf.len() >= 16 {
-            i = bulk_decode_varints(buf, 0, out, |v| v != 0)?;
-        }
         while i < buf.len() {
             out.push(decode_varint(buf, &mut i)? != 0);
         }
@@ -1077,16 +1092,8 @@ impl<C: PackedCodec> PackedInner<C> {
         if let Some(view) = wire.and_then(C::borrowed_values) {
             return view;
         }
-        self.decoded.get_or_init(|| {
-            let mut out = Vec::new();
-            if let Some(buf) = wire {
-                if can_reuse_varints::<C>() && !C::REUSE_CANONICAL_BOOL {
-                    out = Vec::with_capacity(crate::wire::decoded_capacity(buf));
-                }
-                let _ = C::decode(buf, &mut out);
-            }
-            out
-        })
+        self.decoded
+            .get_or_init(|| wire.map_or_else(Vec::new, |buf| C::decode_validated(buf, false)))
     }
 
     // The complete vector is still private. Initialize its cache directly,
@@ -1140,10 +1147,8 @@ impl<C: PackedCodec> PackedInner<C> {
     fn materialize_for_write(&mut self) {
         if self.decoded.get_mut().is_none() {
             // A failed append can leave neither a wire value nor a vector.
-            let mut v = Vec::new();
-            if let Some(w) = self.wire.take() {
-                let _ = C::decode(w.as_slice(), &mut v);
-            }
+            let wire = self.wire.take();
+            let v = wire.map_or_else(Vec::new, |w| C::decode_validated(w.as_slice(), true));
             self.decoded = OnceLock::from(v);
         } else {
             self.wire = None;

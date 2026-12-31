@@ -525,9 +525,16 @@ code. Bit `i` always records byte `i`'s continuation flag.
   Revisit the unfinished suffix at a known value boundary. Fewer than
   ten bytes cannot overflow a `u64`. A nonempty tail must still end with
   a terminator.
-- Decode only widths established by terminators. For a repeated width,
-  each complete group must match the continuation pattern. Leave any
-  unmatched suffix at a value boundary. Check the tenth byte before
-  appending a wide value. On overflow preserve all earlier output.
-  Compare with scalar decoding across continuation masks, alignments,
+- Decode only values whose terminator is in the 64-byte window. Check every
+  possible tenth byte in the window before appending any of its values. On
+  overflow stop at the start of the window. The scalar loop then appends
+  the values before the bad one and reports it. A repeated width must match
+  the continuation pattern of every complete group.
+- Loads near the end of the input move back into the slice and shift. They
+  use checked indexing, as do all writes to the output vector.
+- `Pext` proves at run time that the CPU has BMI1, BMI2, LZCNT and POPCNT.
+  Only `Pext::detect` creates one. `bulk_decode_pext` takes it as an argument
+  and `_pext_u64` works on registers only. Every other CPU, and every build
+  without `std`, takes the portable path. Tests run both on the same input.
+- Compare with scalar decoding across continuation masks, alignments,
   widths, truncations and overflow boundaries.
