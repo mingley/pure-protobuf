@@ -463,6 +463,7 @@ pub(crate) struct ChannelLocal {
     pub(crate) config: Arc<ChannelConfig>,
     pub(crate) interceptors: Arc<[ClientHook]>,
     pub(crate) response_interceptors: Arc<[ResponseHook]>,
+    pub(crate) credentials: Arc<[crate::call_credentials::CredentialsHook]>,
     /// Shared across clones of this lineage. `None` when the cap is unset.
     pub(crate) rpc_slots: Option<Arc<Semaphore>>,
     pub(crate) byte_budget: ByteBudgetTracker,
@@ -1311,6 +1312,27 @@ impl super::Channel {
         hooks.push(Arc::new(interceptor));
         let interceptors = Arc::<[ClientHook]>::from(hooks);
         self.with_local(|local| local.interceptors = interceptors)
+    }
+
+    /// Add per-call credentials, such as a token that has to be renewed.
+    ///
+    /// They run once per RPC, after the interceptors and within the call's
+    /// deadline, and apply to every call shape. Repeated registrations run in
+    /// order. A failure ends the call before anything is sent. Unless the
+    /// credentials allow it, so does a connection without TLS.
+    ///
+    /// ```
+    /// use pbrs_grpc::{BearerCredentials, Channel};
+    ///
+    /// fn authorize(channel: Channel) -> Channel {
+    ///     channel.call_credentials(BearerCredentials::jwt_file("/var/run/secrets/token"))
+    /// }
+    /// ```
+    #[must_use]
+    pub fn call_credentials(self, credentials: impl crate::CallCredentials) -> Self {
+        let mut hooks = self.local.credentials.to_vec();
+        hooks.push(Arc::new(credentials));
+        self.with_local(|local| local.credentials = Arc::from(hooks))
     }
 
     /// Inspect a successful response before the call returns it.

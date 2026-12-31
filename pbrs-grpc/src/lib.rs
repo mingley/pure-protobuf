@@ -294,6 +294,7 @@ pub mod tower_client;
 #[cfg(feature = "tower")]
 pub mod tower_server;
 
+mod call_credentials;
 pub mod channelz;
 pub mod health;
 pub mod hello;
@@ -385,6 +386,9 @@ pub mod codegen_support {
     pub use tokio::net::UnixListener;
 }
 
+pub use call_credentials::{
+    AccessToken, BearerCredentials, CallContext, CallCredentials, CredentialsFuture,
+};
 pub use client::{Channel, Endpoint, RetryStats, Target};
 pub use codec::CodecMessage;
 pub use compression::{Codec, CompressionAlgorithm};

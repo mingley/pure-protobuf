@@ -103,7 +103,7 @@ connects these feature rows to SDK parity and production tests.
 | A82 | xDS system root certs | shipped | `system_root_certs`, which must come with a certificate name rule. |
 | A83 | xDS GCP authn filter | boundary | GCP-only; not in the portable kernel. |
 | A87 | mTLS SPIFFE support | partial | Exact-match SPIFFE ID constraint on the leaf URI SAN, checked after WebPKI verification (`mtls_spiffe`, `ca_spiffe`, `ca_mtls_spiffe`); can only reject more, never a skip-verify path (GF-06, in-`tls.rs` tests). Selecting a trust bundle by SPIFFE trust domain and receiving the xDS configuration remain open. [Native TLS APIs](../pbrs-grpc/src/tls.rs) · [A87 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A87-mtls-spiffe-support.md) |
-| A97 | xDS JWT call creds | planned | JWT call credentials (also usable without xDS). |
+| A97 | xDS JWT call creds | shipped | `BearerCredentials::jwt_file` for any channel, and `jwt_token_file` call credentials for the control plane. The token is renewed before its `exp` claim and is only sent with TLS. [Credentials](../pbrs-grpc/src/call_credentials.rs) · [Tests](../pbrs-grpc/tests/call_credentials.rs) |
 | A107 | TLS private-key offloading | boundary | Requires HSM/key-provider integration; not portable. |
 | A120 | Post-quantum cryptography | boundary | Pinned `rustls-graviola` 0.2.1 negotiates classical KX only (X25519/P-256/P-384); tracked in code by `post_quantum_key_exchange_available` with a provider-change tripwire test. Re-evaluate at `rustls-graviola` 0.4 (`X25519MLKEM768`, needs rustc 1.89 > MSRV 1.85). |
 | ALTS | (no single gRFC; L126/L18x touch it) | boundary | Google-internal transport; JWT/mTLS cover portable auth. |

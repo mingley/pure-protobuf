@@ -1004,9 +1004,8 @@ fn build_server(
 /// address independent of the dial address. For example, dial `127.0.0.1`
 /// and verify `localhost`. By default rustls also sends DNS names in SNI.
 ///
-/// This config secures the connection. Add application authentication metadata
-/// with [`crate::ClientInterceptor`]; asynchronous per-RPC credential providers
-/// are not implemented yet.
+/// This config secures the connection. Add tokens and other per-call
+/// credentials with [`crate::Channel::call_credentials`].
 ///
 /// ```no_run
 /// use pbrs_grpc::{Channel, ClientTls};

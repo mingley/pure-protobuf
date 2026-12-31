@@ -2513,7 +2513,7 @@ fn grpc_settings_have_one_native_migration_entry() {
         ("WithDefaultCallOptions", "Channel::timeout"),
         ("WithCompressor", "ChannelConfig::compression_codec"),
         ("WithUnaryInterceptor", "Channel::intercept"),
-        ("WithPerRPCCredentials", "Channel::intercept"),
+        ("WithPerRPCCredentials", "Channel::call_credentials"),
         ("tls_config_with_verifier", "ClientTls::from_rustls"),
         ("assume_http2", "ClientTls::ca"),
         ("client_auth_optional", "ServerTls::optional_mtls"),

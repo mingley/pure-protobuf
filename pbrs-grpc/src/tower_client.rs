@@ -355,6 +355,7 @@ mod tonic_transport {
         let defaults = default_channel_config();
         if !channel.local.interceptors.is_empty()
             || !channel.local.response_interceptors.is_empty()
+            || !channel.local.credentials.is_empty()
             || channel.local.binlog.is_some()
             || channel.local.byte_budget.limit().is_some()
             || channel.local.config.limits() != defaults.limits()
@@ -365,7 +366,7 @@ mod tonic_transport {
             || channel.method_config_for(path).is_some()
         {
             return Err(Status::failed_precondition(
-                "native typed-call policies cannot apply to tonic HTTP bodies; configure interceptors, compression, message limits, logging and retries on the tonic client or Tower layers",
+                "native typed-call policies cannot apply to tonic HTTP bodies; configure interceptors, credentials, compression, message limits, logging and retries on the tonic client or Tower layers",
             ));
         }
         Ok(())

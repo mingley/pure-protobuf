@@ -882,6 +882,51 @@ impl super::Channel {
         Ok(())
     }
 
+    /// Fetch this RPC's credentials. Racing the deadline and the cancel signal
+    /// keeps a slow token server from outliving the call.
+    pub(crate) async fn add_credentials(
+        &self,
+        path: &'static str,
+        metadata: &mut crate::metadata::Metadata,
+        deadline: Option<tokio::time::Instant>,
+        cancel: &crate::rpc_cancel::RpcCancel,
+        guard: &mut crate::telemetry::CallGuard,
+    ) -> Result<(), Status> {
+        use crate::telemetry::{CancellationReason, RejectionReason};
+        let expired = async {
+            match deadline {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        let status = tokio::select! {
+            biased;
+            _ = cancel.wait() => {
+                guard.cancel(CancellationReason::CallerCancelled);
+                Status::cancelled()
+            }
+            () = expired => {
+                guard.cancel(CancellationReason::DeadlineExceeded);
+                Status::deadline_exceeded()
+            }
+            added = crate::call_credentials::apply(
+                &self.local.credentials,
+                self.authority(),
+                path,
+                self.local.https,
+                metadata,
+            ) => match added {
+                Ok(()) => return Ok(()),
+                Err(status) => {
+                    guard.reject(RejectionReason::Other, &status);
+                    return Err(status);
+                }
+            },
+        };
+        guard.finish(&status);
+        Err(status)
+    }
+
     pub(crate) fn take_rpc_slot(&self) -> Result<Option<RpcPermit>, Status> {
         let slot = match &self.local.rpc_slots {
             None => None,

@@ -6,7 +6,7 @@ use crate::config::ChannelConfig;
 use crate::service_config::parse_duration_str;
 use crate::status::Status;
 use crate::tls::{ClientTls, Identity};
-use crate::{Channel, resolver::ResolverConfig};
+use crate::{BearerCredentials, Channel, resolver::ResolverConfig};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,7 +25,7 @@ use std::time::Duration;
 /// Supported fields are `xds_servers`, `node`, `authorities`,
 /// `certificate_providers` (`file_watcher`) and
 /// `client_default_listener_resource_name_template`. Channel credentials may
-/// be `insecure` or `tls`. Unknown fields and credential types are skipped.
+/// be `insecure` or `tls`, and call credentials `jwt_token_file`. Unknown fields and credential types are skipped.
 #[derive(Clone)]
 pub struct XdsBootstrap {
     inner: Arc<Parsed>,
@@ -49,6 +49,8 @@ struct Authority {
 pub(super) struct Server {
     pub(super) uri: String,
     creds: Creds,
+    /// A97 tokens to present to the server.
+    tokens: Vec<BearerCredentials>,
     /// A53: keep a cached resource that the server stops listing.
     pub(super) ignore_deletion: bool,
 }
@@ -287,7 +289,17 @@ fn parse_server(raw: &Value) -> Result<Server, Status> {
         };
         break;
     }
+    let mut tokens = Vec::new();
+    for entry in list(raw, "call_creds")? {
+        if string(entry, "type")?.as_deref() == Some("jwt_token_file") {
+            let config = entry.get("config").unwrap_or(&Value::Null);
+            let path = string(config, "jwt_token_file")?
+                .ok_or_else(|| invalid("jwt_token_file call_creds name no file"))?;
+            tokens.push(BearerCredentials::jwt_file(path));
+        }
+    }
     Ok(Server {
+        tokens,
         ignore_deletion: list(raw, "server_features")?
             .iter()
             .any(|feature| feature == "ignore_resource_deletion"),
@@ -388,7 +400,7 @@ impl Server {
         let static_target = ["unix:", "unix-abstract:", "passthrough:", "ipv4:", "ipv6:"]
             .iter()
             .any(|scheme| address.starts_with(scheme));
-        match (&self.creds, static_target) {
+        let channel = match (&self.creds, static_target) {
             (Creds::Insecure, false) => Channel::connect_with(address, config).await,
             (Creds::Insecure, true) => {
                 Channel::connect_uri_with(address, config, ResolverConfig::static_only()).await
@@ -400,7 +412,13 @@ impl Server {
                 "tls channel_creds need a host:port or dns: server_uri, found {:?}",
                 self.uri
             ))),
-        }
+        }?;
+        // Tokens are only sent with TLS (A97), so they fail an insecure server.
+        Ok(self
+            .tokens
+            .iter()
+            .cloned()
+            .fold(channel, Channel::call_credentials))
     }
 }
 

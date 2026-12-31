@@ -817,6 +817,7 @@ pub(crate) fn finish_channel_with_executor(
             config: Arc::new(config),
             interceptors: Arc::from([]),
             response_interceptors: Arc::from([]),
+            credentials: Arc::from([]),
             rpc_slots: rpc_slots_from(config),
             byte_budget: ByteBudgetTracker::default(),
             user_agent: crate::wire::PBRS_GRPC_UA,

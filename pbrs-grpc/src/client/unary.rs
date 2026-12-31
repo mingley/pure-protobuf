@@ -639,7 +639,7 @@ impl super::Channel {
         let req_timeout = req.timeout();
         // Field moves, not `into_parts`: passing the envelope by value copies it.
         let msg = req.message;
-        let md = req.head.metadata;
+        let mut md = req.head.metadata;
         let compress = req.head.compress.unwrap_or(false);
         let ua = req.head.user_agent;
         Call::new(
@@ -671,6 +671,16 @@ impl super::Channel {
                     return Err(status);
                 }
                 let deadline = deadline_from(req_timeout);
+                if !channel.local.credentials.is_empty() {
+                    Box::pin(channel.add_credentials(
+                        path,
+                        &mut md,
+                        deadline,
+                        &cancel_rx,
+                        &mut call_guard,
+                    ))
+                    .await?;
+                }
                 let frame = CallSignals {
                     cancel: &cancel_rx,
                     deadline,

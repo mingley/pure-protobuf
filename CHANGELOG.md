@@ -65,6 +65,9 @@
   detection and fault injection apply to all four native call types. Clusters
   can require TLS and mutual TLS. See the
   [guide](docs/guides/xds.md) for limits.
+- `Channel::call_credentials` adds per-call credentials to every call shape.
+  `BearerCredentials` caches a token, shares one fetch between calls and renews
+  it early. It can read JWT files. Tokens are never sent without TLS.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

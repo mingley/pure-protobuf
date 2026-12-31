@@ -49,7 +49,8 @@ configuration in place.
 The bootstrap `channel_creds` protect the connection to the control plane.
 `insecure` and `tls` are supported. `tls` reads `ca_certificate_file`,
 `certificate_file` and `private_key_file`, and uses the bundled public roots
-when no CA file is set. Files are read again for every new connection.
+when no CA file is set. Files are read again for every new connection. A server
+with `tls` can also list `call_creds` of type `jwt_token_file`.
 
 A cluster with a TLS `transport_socket` gets TLS connections with the
 settings the control plane sent, whichever function you connect with. Other

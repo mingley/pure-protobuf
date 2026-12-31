@@ -1,12 +1,28 @@
 # Call-credential integration contract (EX-03)
 
-Async OAuth2, JWT, and cloud credential providers are planned work. This
-contract describes how they must acquire and refresh tokens without blocking
-the RPC runtime or sending credentials to the wrong authority. Existing
-interceptors can attach tokens already obtained by the application.
+`Channel::call_credentials` attaches per-call credentials to a channel.
+`BearerCredentials` caches a token, renews it before it expires and reads JWT
+files. An application supplies the exchange for OAuth 2 and cloud tokens as an
+async closure. This record explains the rules and what is still open.
 
-**Status:** Proposed decision contract. No implementation. Base SHA
-`fd4500c61421b052ab16e2c5d4abd666ba041634`.
+**Status:** The pipeline (D1 to D7, D11, D13 and D15) is implemented in
+[`call_credentials.rs`](../pbrs-grpc/src/call_credentials.rs), with these
+differences:
+
+- A provider returns metadata for a call rather than a token (D3). The cache
+  belongs to the credentials value, which its clones share, instead of a key
+  of provider, audience and scopes (D6). Attach one value for each audience.
+- The unusable margin is 30 seconds and renewal starts a minute before that,
+  as A97 specifies, in place of the 60 seconds in D7.
+- The pipeline does not compare audiences (D8). `CallContext::service_url`
+  gives a provider the audience to mint for.
+- A received `UNAUTHENTICATED` does not force a renewal (D14). grpc-go does
+  not either.
+- `CallCredentials::requires_transport_security` is the only way to send
+  credentials without TLS (D12), and `BearerCredentials` never does.
+
+Providers for GCE metadata, application default credentials and signed service
+account JWTs are not built.
 
 **Scope:** How async call credentials (OAuth2 tokens, JWT, GCE/ADC) are
 acquired, refreshed, cached, bound to an audience/authority, and restricted
