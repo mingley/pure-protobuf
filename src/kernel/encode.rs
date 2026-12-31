@@ -313,32 +313,56 @@ pub unsafe fn by_table(
     unsafe {
         let mut p = w.need(p, ROOM);
         for f in Present::new(m, t) {
-            let v = at::<u8>(m, f.offset);
-            if f.is(Field::REPEATED) {
-                p = repeated(p, f, *v.cast(), w, depth);
-                continue;
-            }
-            match f.kind {
-                Kind::Msg => {
-                    let (c, t) = (*v.cast::<*const Node>(), f.table());
-                    p = message(c, t, t.encode, f.tag, p, w, ROOM, depth);
-                }
-                Kind::Group => {
-                    let (c, t) = (*v.cast::<*const Node>(), f.table());
-                    p = group(c, t, t.encode, f.tag, p, w, ROOM, depth);
-                }
-                kind if f.is(Field::IMPLICIT) && is_zero(kind, v) => {}
-                Kind::Str | Kind::Bytes => p = w.string(p, f.tag, *v.cast(), ROOM, depth),
-                _ => p = w.need(put_scalar(put_tag(p, f.tag), f, v), ROOM),
-            }
+            p = field(p, m, f, w, depth);
             if w.failed() {
                 return p;
             }
         }
+        last(p, m, w, depth)
+    }
+}
+/// Writes the unknown fields, which end every message.
+#[inline(always)]
+pub unsafe fn last(p: *mut u8, m: *const Node, w: &mut Out, depth: usize) -> *mut u8 {
+    // SAFETY: by the contract.
+    unsafe {
         if (*m).has & UNKNOWN != 0 {
-            p = w.unknown(p, m, ROOM, depth);
+            return w.unknown(p, m, ROOM, depth);
         }
         p
+    }
+}
+/// Writes a field that is present. Starts and ends with `ROOM` bytes of space.
+///
+/// An encoder that has a call for each field of its type, with `f` as a
+/// constant, turns each into code for that field alone.
+#[inline(always)]
+pub unsafe fn field(
+    p: *mut u8,
+    m: *const Node,
+    f: &'static Field,
+    w: &mut Out,
+    depth: usize,
+) -> *mut u8 {
+    // SAFETY: a present field is initialized.
+    unsafe {
+        let v = at::<u8>(m, f.offset);
+        if f.is(Field::REPEATED) {
+            return repeated(p, f, *v.cast(), w, depth);
+        }
+        match f.kind {
+            Kind::Msg => {
+                let (c, t) = (*v.cast::<*const Node>(), f.table());
+                message(c, t, t.encode, f.tag, p, w, ROOM, depth)
+            }
+            Kind::Group => {
+                let (c, t) = (*v.cast::<*const Node>(), f.table());
+                group(c, t, t.encode, f.tag, p, w, ROOM, depth)
+            }
+            kind if f.is(Field::IMPLICIT) && is_zero(kind, v) => p,
+            Kind::Str | Kind::Bytes => w.string(p, f.tag, *v.cast(), ROOM, depth),
+            _ => w.need(put_scalar(put_tag(p, f.tag), f, v), ROOM),
+        }
     }
 }
 

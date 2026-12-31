@@ -7,10 +7,12 @@
 //!
 //! [`AssociatedMiniTable::IS`]: super::AssociatedMiniTable::IS
 
-use crate::kernel::encode::by_table;
-use crate::kernel::node::{List, Node};
+pub use crate::kernel::encode::{field, last};
+use crate::kernel::node::List;
+pub use crate::kernel::node::{Node, has};
+pub use crate::kernel::output::{Out, ROOM};
 pub use crate::kernel::table::{
-    Entry, EnumValues, Field, Kind, Table, presence_words, second_level,
+    EncodeFn, Entry, EnumValues, Field, Kind, Table, presence_words, second_level,
 };
 
 /// The type has more fields than fit in the first presence word.
@@ -148,6 +150,7 @@ pub const fn table(
     required_wide: &'static [u64],
     mul: u32,
     shift: u32,
+    encode: EncodeFn,
 ) -> Table {
     Table::new(crate::kernel::table::Layout {
         size: size(fields),
@@ -161,7 +164,7 @@ pub const fn table(
         required_wide,
         // Items of a MessageSet stay unknown fields, which reads and writes them.
         message_set: false,
-        encode: by_table,
+        encode,
     })
 }
 
@@ -203,7 +206,34 @@ macro_rules! __message_layout {
             static REQUIRED: [u64; $crate::runtime::layout::presence_words(FIELDS.len())] =
                 $crate::runtime::layout::required_words(FIELDS);
             static TABLE: $crate::runtime::layout::Table =
-                $crate::runtime::layout::table(FIELDS, &SECOND, &REQUIRED, $mul, $shift);
+                $crate::runtime::layout::table(FIELDS, &SECOND, &REQUIRED, $mul, $shift, encode);
+            unsafe fn encode(
+                m: *const $crate::runtime::layout::Node,
+                _: &'static $crate::runtime::layout::Table,
+                p: *mut u8,
+                w: &mut $crate::runtime::layout::Out,
+                depth: usize,
+            ) -> *mut u8 {
+                // SAFETY: by the contract of an encoder.
+                unsafe {
+                    let p = w.need(p, $crate::runtime::layout::ROOM);
+                    let next = 0;
+                    $(
+                        let (index, next, p) = (next, next + 1, p);
+                        let _: u32 = $number;
+                        let p = if $crate::runtime::layout::has(m, index) {
+                            $crate::runtime::layout::field(p, m, &FIELDS[index], w, depth)
+                        } else {
+                            p
+                        };
+                    )*
+                    let _: usize = next;
+                    if w.failed() {
+                        return p;
+                    }
+                    $crate::runtime::layout::last(p, m, w, depth)
+                }
+            }
             &raw const TABLE
         };
     };
