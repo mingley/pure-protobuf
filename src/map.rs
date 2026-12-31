@@ -1066,7 +1066,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
     /// `raw` must be a live arena-owned map with keys `K` and values `V`.
     /// Its arena must outlive `'msg`; the map must be exclusively borrowed by
     /// this mutator, just as for [`Self::from_inner`].
-    #[cfg(pbrs_std)]
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
     pub unsafe fn from_raw_inner(raw: crate::runtime::RawMap) -> Self
     where
         V: crate::internal::EntityType,
@@ -1113,6 +1113,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
         }
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
+            #[cfg(not(feature = "fixed-kernel"))]
             return crate::runtime::kernel_map_insert(
                 raw,
                 key,
@@ -1120,6 +1121,13 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
                 self.arena,
                 self.kernel_codec,
             );
+            #[cfg(feature = "fixed-kernel")]
+            if let Some(arena) = self.arena {
+                // SAFETY: this has the only access to the map and its arena.
+                return unsafe {
+                    crate::runtime::kernel_map_insert(raw, key, value, arena, self.kernel_codec)
+                };
+            }
         }
         false
     }
@@ -1150,6 +1158,12 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
         }
         #[cfg(pbrs_std)]
         if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
+            #[cfg(feature = "fixed-kernel")]
+            // SAFETY: this map is exclusively borrowed for the returned proxy.
+            return key.with_key_bytes(|kb| unsafe {
+                crate::runtime::kernel_map_get_mut::<V>(raw, kb, arena, self.kernel_codec)
+            });
+            #[cfg(not(feature = "fixed-kernel"))]
             unsafe {
                 let fk = key.with_key_bytes(|kb| (*raw).entries.lookup(kb));
                 if let Some(crate::runtime::FieldKind::Msg(p)) = fk {
@@ -1166,11 +1180,18 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
     /// Values that a later parsed duplicate replaced are discarded with it.
     /// The order of the remaining entries is unspecified.
     pub fn remove(&mut self, key: impl MapQuery<K>) -> bool {
+        #[cfg(feature = "fixed-kernel")]
+        if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
+            // SAFETY: this has the only access to the map and its arena.
+            return key.with_key_bytes(|key| unsafe {
+                crate::runtime::kernel_map_remove(raw, key, arena)
+            });
+        }
         let key = key.to_owned_key();
         if let Some(entries) = self.inner.as_mut() {
             return remove_entry(entries, self.index.as_deref_mut(), &key).is_some();
         }
-        #[cfg(pbrs_std)]
+        #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
         if let Some(raw) = self.raw {
             let kb = crate::runtime::kernel_key_bytes(key);
             let mut removed = Vec::new();
@@ -1246,9 +1267,16 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             v.clear();
             Self::drop_index(&mut self.index);
         } else if let Some(raw) = self.raw {
+            #[cfg(not(feature = "fixed-kernel"))]
+            // SAFETY: this has the only access to the map.
             unsafe {
                 (*raw).entries.clear();
                 (*raw).strs.borrow_mut().clear();
+            }
+            #[cfg(feature = "fixed-kernel")]
+            if let Some(arena) = self.arena {
+                // SAFETY: as above, and to its arena.
+                unsafe { crate::runtime::kernel_map_clear(raw, arena) };
             }
         }
     }
@@ -1451,25 +1479,33 @@ impl<
     #[inline(never)]
     #[cfg(pbrs_std)]
     fn from_raw_view(view: MapView<'msg, K, V>, raw: crate::runtime::RawMap) -> Self {
-        let mut items = Vec::new();
-        unsafe {
-            let entries = (*raw).entries.read();
-            items.reserve(entries.len());
-            entries.visit(|(kb, fk)| {
-                // SAFETY: raw map views borrow their arena-owned keys for 'msg;
-                // safe callers cannot remove a key while a yielded view is live.
-                let key_bytes: &'msg [u8] = core::slice::from_raw_parts(kb.as_ptr(), kb.len());
-                let Some(k) = crate::runtime::kernel_bytes_to_view::<K>(key_bytes) else {
-                    return;
-                };
-                let Some(v) =
-                    crate::runtime::kernel_collection_value_to_view::<V>(*fk, view.kernel_codec)
-                else {
-                    return;
-                };
-                items.push((k, v));
-            });
-        }
+        #[cfg(feature = "fixed-kernel")]
+        // SAFETY: a raw map view borrows its map for 'msg.
+        let items = unsafe { crate::runtime::kernel_map_views::<K, V>(raw, view.kernel_codec) };
+        #[cfg(not(feature = "fixed-kernel"))]
+        let items = {
+            let mut items = Vec::new();
+            unsafe {
+                let entries = (*raw).entries.read();
+                items.reserve(entries.len());
+                entries.visit(|(kb, fk)| {
+                    // SAFETY: raw map views borrow their arena-owned keys for 'msg;
+                    // safe callers cannot remove a key while a yielded view is live.
+                    let key_bytes: &'msg [u8] = core::slice::from_raw_parts(kb.as_ptr(), kb.len());
+                    let Some(k) = crate::runtime::kernel_bytes_to_view::<K>(key_bytes) else {
+                        return;
+                    };
+                    let Some(v) = crate::runtime::kernel_collection_value_to_view::<V>(
+                        *fk,
+                        view.kernel_codec,
+                    ) else {
+                        return;
+                    };
+                    items.push((k, v));
+                });
+            }
+            items
+        };
         Self {
             storage: MapViewIterStorage::Raw(items.into_iter()),
         }

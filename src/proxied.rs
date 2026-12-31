@@ -38,6 +38,13 @@ pub trait IntoMut<'msg>: SealedInternal + AsMut {
 /// A value-to-`Proxied` conversion that consumes the input.
 pub trait IntoProxied<T> {
     fn into_proxied(self, _private: crate::internal::Private) -> T;
+    /// The bytes of a string or of bytes that are there without a conversion.
+    /// A setter can then copy them without making an owned value first.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        None
+    }
 }
 
 impl<T> IntoProxied<T> for T {

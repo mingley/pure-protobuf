@@ -391,6 +391,11 @@ impl<'msg, T> MessageMutInner<'msg, T> {
         let (ptr, arena) = msg.unique();
         Self { ptr, arena }
     }
+    /// For the fixed-offset kernel. Here it is the same as `mut_of_owned`.
+    #[doc(hidden)]
+    pub fn mut_afresh(msg: &'msg mut OwnedMessageInner<T>) -> Self {
+        Self::mut_of_owned(msg)
+    }
     pub fn from_parent<ParentT>(
         parent_msg: MessageMutInner<'msg, ParentT>,
         child: ChildMutPtr<T>,
