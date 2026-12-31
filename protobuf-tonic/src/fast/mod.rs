@@ -139,6 +139,8 @@ pub mod __private {
         if read(&mut message, &input, &mut cx) {
             Ok(message)
         } else {
+            // Prost builds the same partial message again. Do not keep two.
+            drop(message);
             explain(input)
         }
     }
@@ -181,18 +183,21 @@ pub mod __private {
             Backing::Taken => Some(Backing::Taken),
             Backing::Lazy { .. } | Backing::Input(_) | Backing::Copy => None,
         };
-        match (accepted, backing) {
-            (true, None) => {
+        if accepted {
+            if backing.is_none() {
                 buf.advance(len);
-                Ok(message)
             }
-            (true, Some(_)) => Ok(message),
-            (false, None) => explain(buf),
-            (false, Some(Backing::Moved(bytes))) => decode(bytes),
-            (false, Some(Backing::Shared(bytes))) => explain(bytes),
+            return Ok(message);
+        }
+        // As in `decode`.
+        drop(message);
+        match backing {
+            None => explain(buf),
+            Some(Backing::Moved(bytes)) => decode(bytes),
+            Some(Backing::Shared(bytes)) => explain(bytes),
             // Nothing can fail after the last byte was read. A zero key is
             // an error in any message.
-            (false, Some(_)) => explain(&[0_u8][..]),
+            Some(_) => explain(&[0_u8][..]),
         }
     }
 
