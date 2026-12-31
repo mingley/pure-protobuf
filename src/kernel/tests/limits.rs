@@ -83,7 +83,8 @@ fn fastest(mut work: impl FnMut()) -> Duration {
 }
 
 /// Eight times the input takes about eight times as long. Anything quadratic
-/// would take 64 times as long.
+/// would take 64 times as long. The smaller input is already too large for most
+/// caches: a message that fits is several times faster per byte.
 #[test]
 #[cfg_attr(miri, ignore = "measures time")]
 fn time_is_linear_in_the_input() {
@@ -93,7 +94,7 @@ fn time_is_linear_in_the_input() {
     // Every byte in a part of its own, with empty parts between them. Parts
     // near the length where the parser starts to join. And whole input.
     for length in [1, 40, 1100, usize::MAX] {
-        let n = if length == 1 { 4 << 10 } else { 64 << 10 };
+        let n = if length == 1 { 16 << 10 } else { 128 << 10 };
         for ((name, small), (_, large)) in shapes(n).into_iter().zip(shapes(n * 8)) {
             let time = |wire: &[u8]| {
                 let mut parts = Vec::new();
