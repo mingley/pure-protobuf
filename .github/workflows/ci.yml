@@ -225,7 +225,7 @@ jobs:
       - name: Native gRPC-Web integration tests
         run: cargo test --locked -p pbrs-grpc --features grpc-web --lib --test grpc_web --test server_deadline_extended --test web_terminal_accounting --test web_text_ingress
       - name: xDS client end-to-end tests
-        run: cargo test --locked -p pbrs-grpc --features xds --lib xds::
+        run: cargo test --locked -p pbrs-grpc --features xds --lib xds
 
   # Cross-language gRPC interop. The kernel talks to grpc-go's reference
   # client and server in both directions, so a protocol regression fails here
