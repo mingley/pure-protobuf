@@ -160,6 +160,13 @@ fn a_oneof_message_merges_only_with_itself() {
     // Another member in between drops the first half.
     let m = Enums::parse(&[&one[..], &field(6, "b"), &two].concat()).unwrap();
     assert_eq!((m.child().has_text(), m.child().open().len()), (false, 1));
+
+    // The same when the first half is in the message already.
+    let mut m = Enums::parse(&one).unwrap();
+    m.merge_from_bytes(&two).unwrap();
+    assert_eq!((m.child().has_text(), m.child().open().len()), (true, 1));
+    m.merge_from_bytes(&[field(6, "b"), two].concat()).unwrap();
+    assert_eq!((m.child().has_text(), m.child().open().len()), (false, 1));
 }
 
 #[gtest]

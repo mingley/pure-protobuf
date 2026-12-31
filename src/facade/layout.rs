@@ -7,6 +7,7 @@
 //!
 //! [`AssociatedMiniTable::IS`]: super::AssociatedMiniTable::IS
 
+use crate::kernel::encode::by_table;
 pub use crate::kernel::encode::{field, last};
 use crate::kernel::node::List;
 pub use crate::kernel::node::{Node, has};
@@ -164,11 +165,19 @@ pub const fn table(
         required_wide,
         // Items of a MessageSet stay unknown fields, which reads and writes them.
         message_set: false,
-        encode,
+        // To look for the few fields that are set is faster in a large type.
+        encode: if fields.len() <= 128 {
+            encode
+        } else {
+            by_table
+        },
     })
 }
 
 /// The items of `AssociatedMiniTable` for one message, inside its `impl`.
+///
+/// The encoder has a call for each field, which becomes the code for its kind,
+/// since the field is a constant.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __message_layout {
