@@ -106,9 +106,9 @@ def kernel():
 def grpc():
     """Both endpoints native against both endpoints Tonic, Prost on each."""
     runs = Runs("native", "tonic", higher_is_better=True)
-    for row in rows("scheduling-20261219/readers/prost.csv"):
-        if row["client"] == row["server"]:
-            runs.add((row["shape"], int(row["stream_messages"])), row["repeat"], row["client"],
+    for row in rows("endpoints-20261231/samples.csv"):
+        if row["pair"] in ("native", "tonic"):
+            runs.add((row["shape"], int(row["stream_messages"])), row["repeat"], row["pair"],
                      float(row["rpc_s"]))
     return runs
 
@@ -285,7 +285,7 @@ def headline():
     chart = Chart("Typical speed against Prost and Tonic",
                   ["Median over all measured workloads of each kind. Longer is better."],
                   f"Bar chart of typical pbrs speed relative to its peers, where 1× is equal. {spoken}.")
-    axis = Axis(196, 500, 0, 2, log=False)
+    axis = Axis(196, 500, 0, 2.2, log=False)
     chart.y += 8
     for title, count, group in (("Messages: pbrs vs Prost", "Cases ahead", codec_rows),
                                 ("gRPC: pbrs-grpc vs Tonic", "Workloads ahead", rpc_rows)):
@@ -310,7 +310,7 @@ def headline():
         chart.y += 26
     chart.notes(["Messages: CPU time, 130 cases, December 31, 2026, Intel Xeon.",
                  "gRPC: calls per second, 9 workloads, both using Prost messages,",
-                 "December 2026, AMD EPYC. Shared virtual machines."])
+                 "December 31, 2026, Intel Xeon. Shared virtual machines."])
     return chart
 
 
@@ -448,7 +448,7 @@ def grpc_vs_tonic():
     chart.parts += marks
     chart.y += 22
     chart.notes(["Log scale. One connection, 8 calls in flight, 1 KiB per message, two CPUs",
-                 "per endpoint. December 2026, shared AMD EPYC."])
+                 "per endpoint. December 31, 2026, shared Intel Xeon."])
     return chart
 
 

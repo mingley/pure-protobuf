@@ -167,7 +167,7 @@ gives the closest `pbrs-grpc` API and the behavior to check.
 |---|---|---|
 | `WithAuthority` | `Channel::origin` | Overrides HTTP/2 `:authority`. Configure the TLS verification name separately with `ClientTls`. |
 | `WithConnectParams` | `ChannelConfig::connect_timeout` | Bound each dial. A failed static connection redials on demand. `Channel::wait_for_ready` can retry the handshake within the RPC deadline. |
-| `WithContextDialer` | `Endpoint::connect_with_redial` | The connector runs again for every reconnect. `connect_with_connector` and `Channel::from_io` use one connection. |
+| `WithContextDialer` | `Endpoint::connect_with_connector` | Uses one connection. `connect_with_redial` runs the connector again for every reconnect. `Channel::from_io` takes an open stream. |
 | `WithNoProxy` | `Channel::connect` | TCP dials consult `HTTPS_PROXY` and `NO_PROXY`. Use an explicit connector when the application owns proxy selection. |
 | `WithInsecure` | `Channel::connect` | The direct TCP constructor uses cleartext HTTP/2. Use `Channel::connect_tls` for authenticated TLS. |
 | `WithIdleTimeout` | `ChannelConfig::max_connection_idle` | Idle time starts after the last outstanding RPC. Long-lived streams count as active. |

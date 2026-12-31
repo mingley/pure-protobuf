@@ -213,7 +213,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   outlier detection for the whole process, including first connections and why
   each one ended. `otel::Metrics` can label attempts with the xDS cluster and
   locality, and calls with a `TelemetryLabel` from the request.
-  [Guide](docs/guides/operations.md#record-metrics-with-opentelemetry)
+  [Guide](docs/guides/operations.md#use-opentelemetry)
 - `otel::Metrics` on a server reports `other` for calls that reached no
   method.
 - Servers can take TLS settings, routes and RBAC access rules from an xDS

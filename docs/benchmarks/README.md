@@ -121,27 +121,27 @@ Both stacks send Prost messages here, so the difference is the gRPC client
 and server.
 
 **pbrs-grpc completed more calls per second in all nine workloads.** Unary
-calls gained the most. Most of that gain needs both ends: changing only the
-server gave 1.02×, and only the client 1.17×. Ping-pongs and 8 uploads are
-within the noise between identical builds.
+calls and 8 uploads ran about twice as fast. pbrs-grpc won every block of every
+workload. Most of the unary gain comes from the client: at one call in flight,
+changing only the client gave 1.64× and only the server 1.01×.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/grpc-vs-tonic-dark.svg">
-  <img src="charts/grpc-vs-tonic.svg" width="760" alt="Dot plot of pbrs-grpc throughput relative to Tonic for nine workloads. Every median favors pbrs-grpc. Five workloads include a block that Tonic won.">
+  <img src="charts/grpc-vs-tonic.svg" width="760" alt="Dot plot of pbrs-grpc throughput relative to Tonic for nine workloads. Every block of every workload favors pbrs-grpc.">
 </picture>
 
 <!-- charts.py grpc -->
 | Calls per second | pbrs-grpc | Tonic | pbrs-grpc speed |
 | --- | ---: | ---: | ---: |
-| Unary | 64,410 | 40,871 | 1.62× |
-| 2 replies | 39,107 | 30,571 | 1.30× |
-| 4 replies | 37,902 | 29,888 | 1.21× |
-| 8 replies | 36,432 | 25,041 | 1.42× |
-| 128 replies | 6,093 | 4,501 | 1.34× |
-| 8 uploads | 34,302 | 31,254 | 1.06× |
-| 128 uploads | 7,021 | 5,404 | 1.33× |
-| 8 ping-pongs | 7,678 | 7,428 | 1.05× |
-| 128 pipelined | 4,275 | 3,212 | 1.31× |
+| Unary | 59,865 | 27,746 | 2.11× |
+| 2 replies | 38,297 | 26,116 | 1.49× |
+| 4 replies | 37,907 | 25,178 | 1.49× |
+| 8 replies | 34,410 | 23,452 | 1.47× |
+| 128 replies | 7,024 | 4,929 | 1.43× |
+| 8 uploads | 49,961 | 24,552 | 1.98× |
+| 128 uploads | 10,126 | 7,262 | 1.39× |
+| 8 ping-pongs | 7,765 | 6,731 | 1.16× |
+| 128 pipelined | 5,179 | 3,707 | 1.40× |
 <!-- end -->
 
 At the server's stream limit, a pbrs-grpc client also waited less for its
@@ -152,10 +152,12 @@ slowest first replies than a Tonic client did.
   <img src="charts/grpc-first-reply.svg" width="760" alt="Bar chart of first-reply p99 for a pbrs-grpc client and a Tonic client against the same Tonic server. The pbrs-grpc client is lower in all four loads.">
 </picture>
 
-**Where we lose:** with a Tonic client, our server trailed Tonic's on
-ping-pongs (0.96×) and was level on four replies (0.99×). It also trailed on
-128 KiB replies (0.94× to 0.99×). An older run with four connections lost on
-128 replies and 128 uploads. [Full tables](grpc.md)
+**Where we lose:** streams of 1 MiB messages ran at 0.87× to 0.93× Tonic. With
+a Tonic client, our server trailed on 64 KiB replies (0.89×) and on long
+ping-pong calls (0.98×). With a Tonic server, our client trailed on 64 KiB
+uploads (0.95×).
+[Every size, load and TLS](../evidence/endpoints-20261231/README.md) ·
+[Full tables](grpc.md)
 
 ## How we measure
 
