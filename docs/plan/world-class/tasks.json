@@ -17750,6 +17750,52 @@
    ]
   },
   {
+   "id": "UK-07ba",
+   "title": "Check and build messages that will need their slots in one pass",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "bench/kernel/",
+    "docs/evidence/kernel-onepass-20261231/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check and build messages that will need their slots in one pass.",
+   "accept": [
+    "Accept what verification accepts and match the ordinary reader. Keep parse, read and forward costs."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07az"
+   ],
+   "status": "done",
+   "implementer": "Claude / kernel edits",
+   "evidence": [
+    "4ccf23da · python3 bench/tables.py kernel docs/evidence/kernel-onepass-20261231/kernel.csv.gz --cases. pbrs led FASTTABLE in 275 of 310 cases. Nine of ten single-field edits and two of ten full edits won.",
+    "80,000 valid and damaged inputs match verification and the ordinary reader. Strict Miri passed the runtime unit and integration tests. 333,488 fuzz inputs agreed.",
+    "docs/evidence/kernel-onepass-20261231/README.md"
+   ]
+  },
+  {
    "id": "UK-08",
    "title": "Implement extensions for the official path",
    "lane": "UK",

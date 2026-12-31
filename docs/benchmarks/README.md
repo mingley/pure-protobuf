@@ -58,42 +58,43 @@ Six earlier trials stayed disabled: [wide masks](../evidence/upload-20261219/pac
 
 ### Edits of parsed messages
 
-[Before](https://github.com/mingley/pure-protobuf/commit/7926ba6b9effcc8fdec04e616ca1c98bc535d20a) · [pbrs](https://github.com/mingley/pure-protobuf/commit/89549979699d58d3385682f98e5116f1d64f3db4) · [Peer versions](../evidence/kernel-children-20261231/kernel-versions.txt) · [15,500 samples](../evidence/kernel-children-20261231/kernel.csv.gz) · [Allocation requests](../evidence/kernel-children-20261231/kernel-alloc.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/e147dd7529970b21fc77faa24e96d74093f2712a) · [pbrs](https://github.com/mingley/pure-protobuf/commit/4ccf23da2df99e01017386e1fa8460e15fd460c5) · [Peer versions](../evidence/kernel-onepass-20261231/kernel-versions.txt) · [15,500 samples](../evidence/kernel-onepass-20261231/kernel.csv.gz) · [Allocation requests](../evidence/kernel-onepass-20261231/kernel-alloc.csv)
 
 CPU ns per operation on December 31, 2026, including drop. **Edit** parses,
 changes one field and serializes. **Child** changes a field of a child, or
 appends to a repeated group. **All** changes every child and list and up to
 nine fields. **Tree** reads one nested field after requesting mutable
-access. The [study](../evidence/kernel-children-20261231/) has the
+access. The [study](../evidence/kernel-onepass-20261231/) has the
 small messages, where C upb leads more cases.
 
 | Work | Before | pbrs | Fast | C | Google | vs Fast |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| GoogleMessage1 proto2 · edit | 481.7 | 400.2 | 1,183 | 1,516 | 1,777 | 2.97× |
-| GoogleMessage1 proto2 · child | 689.8 | 544.0 | 1,170 | 1,493 | 1,759 | 2.15× |
-| GoogleMessage1 proto2 · all | 1,808 | 1,403 | 1,233 | 1,530 | 1,773 | 0.88× |
-| GoogleMessage1 proto2 · tree | 1,041 | 504.7 | 505.2 | 755.5 | 972.4 | 1.00× |
-| GoogleMessage1 proto3 · edit | 478.9 | 403.1 | 1,183 | 1,519 | 1,767 | 2.96× |
-| GoogleMessage1 proto3 · child | 654.8 | 534.0 | 1,183 | 1,508 | 1,769 | 2.21× |
-| GoogleMessage1 proto3 · all | 1,779 | 1,377 | 1,239 | 1,555 | 1,787 | 0.90× |
-| GoogleMessage1 proto3 · tree | 1,037 | 509.6 | 508.6 | 766.2 | 1,002 | 1.00× |
-| GoogleMessage2 · edit | 555.6 | 484.6 | 1,471 | 2,082 | 2,521 | 3.04× |
-| GoogleMessage2 · child | 1,420 | 982.3 | 1,504 | 2,130 | 2,643 | 1.53× |
-| GoogleMessage2 · all | 3,003 | 2,771 | 1,615 | 2,190 | 2,793 | 0.58× |
-| GoogleMessage2 · tree | 1,447 | 721.4 | 585.6 | 1,109 | 1,396 | 0.81× |
-| gRPC request · edit | 251.4 | 212.1 | 568.9 | 620.8 | 951.9 | 2.68× |
-| gRPC request · child | 390.3 | 340.8 | 571.7 | 629.3 | 1,013 | 1.67× |
-| gRPC request · all | 1,538 | 1,095 | 641.3 | 701.3 | 1,131 | 0.59× |
-| gRPC request · tree | 786.3 | 191.3 | 298.3 | 372.3 | 607.2 | 1.55× |
-| gRPC response · edit | 172.2 | 137.3 | 166.1 | 194.9 | 299.0 | 1.21× |
-| gRPC response · child | 267.3 | 233.3 | 163.3 | 195.5 | 304.4 | 0.70× |
-| gRPC response · all | 493.7 | 469.2 | 195.0 | 224.2 | 532.1 | 0.42× |
-| gRPC response · tree | 245.2 | 100.9 | 85.6 | 109.1 | 179.8 | 0.85× |
+| GoogleMessage1 proto2 · edit | 464.5 | 385.0 | 1,173 | 1,495 | 1,762 | 3.04× |
+| GoogleMessage1 proto2 · child | 617.4 | 542.6 | 1,171 | 1,481 | 1,766 | 2.15× |
+| GoogleMessage1 proto2 · all | 1,459 | 1,062 | 1,231 | 1,514 | 1,772 | 1.16× |
+| GoogleMessage1 proto2 · tree | 549.7 | 488.3 | 505.8 | 754.8 | 975.7 | 1.04× |
+| GoogleMessage1 proto3 · edit | 447.1 | 389.6 | 1,198 | 1,523 | 1,769 | 3.06× |
+| GoogleMessage1 proto3 · child | 596.3 | 532.5 | 1,186 | 1,519 | 1,771 | 2.23× |
+| GoogleMessage1 proto3 · all | 1,454 | 1,050 | 1,234 | 1,562 | 1,805 | 1.18× |
+| GoogleMessage1 proto3 · tree | 562.9 | 505.2 | 517.6 | 768.6 | 1,004 | 1.03× |
+| GoogleMessage2 · edit | 486.1 | 487.2 | 1,471 | 2,094 | 2,543 | 3.03× |
+| GoogleMessage2 · child | 1,030 | 973.5 | 1,504 | 2,140 | 2,654 | 1.54× |
+| GoogleMessage2 · all | 2,863 | 2,273 | 1,623 | 2,197 | 2,808 | 0.72× |
+| GoogleMessage2 · tree | 773.5 | 712.0 | 591.5 | 1,107 | 1,406 | 0.83× |
+| gRPC request · edit | 228.7 | 214.3 | 574.7 | 625.5 | 957.9 | 2.67× |
+| gRPC request · child | 355.8 | 334.6 | 573.6 | 629.5 | 1,013 | 1.71× |
+| gRPC request · all | 1,101 | 705.9 | 640.2 | 702.0 | 1,126 | 0.91× |
+| gRPC request · tree | 195.0 | 189.7 | 301.2 | 373.0 | 612.8 | 1.59× |
+| gRPC response · edit | 140.2 | 131.8 | 167.0 | 195.0 | 299.2 | 1.27× |
+| gRPC response · child | 235.2 | 226.4 | 163.1 | 195.7 | 303.7 | 0.72× |
+| gRPC response · all | 473.9 | 320.1 | 195.4 | 224.6 | 533.7 | 0.61× |
+| gRPC response · tree | 102.5 | 101.9 | 85.5 | 108.8 | 179.6 | 0.84× |
 
-pbrs decodes only the parts that a program reads or changes. When it
-changes all of them, FASTTABLE won all ten cases. pbrs led FASTTABLE in
-271 of 310 cases and Before in 210. Changing every part of a small message
-slowed by 11 to 19%.
+pbrs decodes only the parts that a program reads or changes. Types that a
+program keeps changing fully are decoded at once, which was 1.13 to 1.63
+times as fast as Before. FASTTABLE still won eight of ten such cases. Each
+process repeats one operation, which suits that guess. pbrs led FASTTABLE
+in 275 of 310 cases and Before in 173.
 
 ### Previous comparison
 

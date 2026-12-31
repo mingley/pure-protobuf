@@ -190,6 +190,10 @@ Children opened for edits are parts of the same frame. Follow these rules:
 - Encode from the frame only with at least as many levels left as its
   verification allowed. Deeper children go through the tree.
 - Oneofs always use the tree, because setting one clears its siblings.
+- The [slot builder](../src/runtime/decode/verified.rs) has a version for
+  input that nothing has checked. It must do what verification does before
+  it uses a slot's index, because an absent field accepts wire type seven.
+  A child that stays deferred still needs its own verification.
 
 Readers can use an untouched run directly. `OnceLock` materializes edit
 slots on demand. A `ByteIndex` stores an address solely as an identity token.
