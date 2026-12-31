@@ -76,8 +76,8 @@ where
 
 /// Messages below this size are parsed in place. A larger message shares
 /// Tonic's buffer, because pbrs keeps a string or bytes field of this size as
-/// a window instead of copying it. Sharing costs an allocation, so it only
-/// pays when there can be such a field.
+/// a window instead of copying it. A smaller message has nothing worth
+/// holding the whole buffer for.
 const SHARE_THRESHOLD: usize = 4096;
 
 #[inline]
