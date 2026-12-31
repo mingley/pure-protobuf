@@ -1078,6 +1078,46 @@ async fn falls_back_to_the_next_server() {
 }
 
 #[tokio::test]
+async fn tries_every_address_of_an_endpoint() {
+    let one = backend("one").await;
+    let dead = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        listener.local_addr().expect("address")
+    };
+    let v6: SocketAddr = "[2001:db8::1]:80".parse().expect("address");
+    let with = |alternates: &[SocketAddr]| {
+        let mut assignment = assignment("c", &[(0, "a", 1, &[dead])]);
+        let mut group = assignment.endpoints().get(0).expect("group").to_owned();
+        let mut entry = group.lb_endpoints().get(0).expect("endpoint").to_owned();
+        let mut endpoint = entry.endpoint().to_owned();
+        for address in alternates {
+            let mut other = endpoint_pb::endpoint::AdditionalAddress::new();
+            other.set_address(socket_address(*address));
+            endpoint.additional_addresses_mut().push(other);
+        }
+        entry.set_endpoint(endpoint);
+        group.lb_endpoints_mut().clear();
+        group.lb_endpoints_mut().push(entry);
+        assignment.endpoints_mut().clear();
+        assignment.endpoints_mut().push(group);
+        item(Kind::Endpoints, "c", &assignment)
+    };
+    let plane = ControlPlane::start().await;
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", to_cluster("c"))]),
+        cluster("c"),
+        with(&[v6, one.address]),
+    ]);
+    let channel = connect(&plane).await;
+    assert_eq!(say(&channel).await.expect("call"), "one");
+    plane.set([with(&[one.address, dead])]);
+    let error = plane.rejection(Kind::Endpoints).await;
+    assert!(error.contains("duplicate endpoint address"), "{error}");
+    assert_eq!(say(&channel).await.expect("call"), "one");
+}
+
+#[tokio::test]
 async fn runs_interceptors_once_before_routing() {
     let (one, two) = (backend("one").await, backend("two").await);
     let plane = ControlPlane::start().await;

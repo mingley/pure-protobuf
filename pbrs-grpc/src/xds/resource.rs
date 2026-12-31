@@ -332,8 +332,15 @@ pub(super) struct Locality {
     pub(super) name: Arc<str>,
     pub(super) id: LocalityId,
     pub(super) weight: u32,
-    /// Address and weight of each endpoint that can take traffic.
-    pub(super) endpoints: Vec<(SocketAddr, u32)>,
+    /// The endpoints that can take traffic.
+    pub(super) endpoints: Vec<Endpoint>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Endpoint {
+    pub(super) address: SocketAddr,
+    pub(super) alternates: Vec<SocketAddr>,
+    pub(super) weight: u32,
 }
 
 /// Unwrap and validate one resource from a response. The name is returned
@@ -1396,22 +1403,35 @@ fn parse_endpoints(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<En
             total = total
                 .checked_add(weight)
                 .ok_or("total weight of endpoints exceeds the uint32 range")?;
-            if !endpoint.endpoint().address().has_socket_address() {
-                return Err("endpoint has no socket_address".to_owned());
-            }
-            let address = host_port(&endpoint.endpoint().address().socket_address())?;
-            let address: SocketAddr = address
-                .parse()
-                .map_err(|_| format!("endpoint address {address} is not an IP address"))?;
-            if !addresses.insert(address) {
-                return Err(format!("duplicate endpoint address {address}"));
+            let mut parse = |address: &core_pb::Address| {
+                if !address.has_socket_address() {
+                    return Err("endpoint has no socket_address".to_owned());
+                }
+                let address = host_port(&address.socket_address())?;
+                let address: SocketAddr = address
+                    .parse()
+                    .map_err(|_| format!("endpoint address {address} is not an IP address"))?;
+                if !addresses.insert(address) {
+                    return Err(format!("duplicate endpoint address {address}"));
+                }
+                Ok(address)
+            };
+            let host = endpoint.endpoint();
+            let address = parse(&host.address())?;
+            let mut alternates = Vec::new();
+            for other in host.additional_addresses() {
+                alternates.push(parse(&other.address())?);
             }
             // Other states must not take traffic (A27).
             if matches!(
                 endpoint.health_status(),
                 core_pb::HealthStatus::Unknown | core_pb::HealthStatus::Healthy
             ) {
-                endpoints.push((address, weight));
+                endpoints.push(Endpoint {
+                    address,
+                    alternates,
+                    weight,
+                });
             }
         }
         let priority = group.priority();

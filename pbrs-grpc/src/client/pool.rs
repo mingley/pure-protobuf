@@ -90,6 +90,8 @@ pub(crate) struct ConnSlot {
     /// Pinned resolver address. URI-keyed balanced entries keep their dial
     /// target on the route so hostnames are resolved on each connection.
     pub(crate) address: Option<ResolvedAddress>,
+    /// The alternate address that the connection uses instead.
+    alternate: Option<ResolvedAddress>,
     /// Channelz socket for the live connection; dropping unregisters.
     /// Taken (unregistering) wherever `send` is cleared.
     pub(crate) channelz_socket: Option<crate::channelz::SocketHandle>,
@@ -1200,6 +1202,8 @@ impl ChannelInner {
                 continue;
             }
             let tried = plan.len();
+            let primaries = plan.clone();
+            let plan = picker.with_alternates(plan).await;
             let Some(dials) = Dials::current(&mut *sticky.lock().await, r#gen) else {
                 continue;
             };
@@ -1222,7 +1226,10 @@ impl ChannelInner {
             }
             match result {
                 Ok((winner, dialed)) => {
-                    let addr = winner;
+                    let Some(addr) = picker.primary_of(&primaries, &winner).await else {
+                        dialed.stop.send(true).ok();
+                        continue;
+                    };
                     slot.clear_health(&picker.policy).await;
                     policy.note_success(&addr).await;
                     let dial_local = dialed.local_addr.clone();
@@ -1232,6 +1239,7 @@ impl ChannelInner {
                     } else {
                         (store_dialed(&mut slot, dialed), None)
                     };
+                    slot.alternate = (winner != addr).then(|| winner.clone());
                     // LB slots always track busyness: handoff drains
                     // wait on it even without idle/age configured.
                     slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
@@ -1241,7 +1249,7 @@ impl ChannelInner {
                     let channelz_socket = Some(self.note_dial_ok(
                         &mut slot,
                         None,
-                        Some(crate::channelz::EndpointAddr::from(&addr)),
+                        Some(crate::channelz::EndpointAddr::from(&winner)),
                         dial_local,
                     ));
                     timers::arm(&mut slot, self.dial.base, || {
@@ -1389,9 +1397,10 @@ impl ChannelInner {
             let Some(dials) = Dials::current(&mut *entry.lock().await, r#gen) else {
                 continue;
             };
+            let plan = picker.with_alternates(vec![addr.clone()]).await;
             let dial = async {
                 self.note_dial_start(&entry, &addr).await;
-                dial_racing(display, vec![addr.clone()], &self.dial, self.tls.as_ref()).await
+                dial_racing(display, plan, &self.dial, self.tls.as_ref()).await
             };
             let Some((result, _place)) = dials.run(self.dial.base.handshake_timeout(), dial).await
             else {
@@ -1409,11 +1418,17 @@ impl ChannelInner {
             }
             match result {
                 Ok((won_addr, dialed)) => {
+                    let primary = std::slice::from_ref(&addr);
+                    if picker.primary_of(primary, &won_addr).await.is_none() {
+                        dialed.stop.send(true).ok();
+                        continue;
+                    }
                     let dial_local = dialed.local_addr.clone();
                     slot.clear_health(&picker.policy).await;
                     policy.note_success(&addr).await;
                     drop(conns);
                     let send = store_dialed(&mut slot, dialed);
+                    slot.alternate = (won_addr != addr).then(|| won_addr.clone());
                     slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
                     let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                     let driver = slot.stop.clone();
@@ -1669,25 +1684,30 @@ fn report_reconnect(
 
 /// Selection and slot ownership change together. Entries stay lazy and
 /// removed connections drain without holding the table lock.
-async fn reconcile_rr(
-    table: &RrTable,
-    policy: &LbPolicy,
-    snapshot: &Resolution,
-    grace: Duration,
-) -> bool {
+async fn reconcile_rr(picker: &ResolverPicker, snapshot: &Resolution, grace: Duration) -> bool {
     let addrs = snapshot.addresses();
-    let removed = {
-        let mut conns = table.conns.lock().await;
-        policy.apply(snapshot).await;
+    let (removed, moved) = {
+        let mut conns = picker.table.conns.lock().await;
+        let moved = picker.apply(snapshot).await;
         let mut retained = HashMap::with_capacity(conns.len().min(addrs.len()));
         for address in addrs {
             if let Some((key, entry)) = conns.remove_entry(address) {
+                if moved {
+                    let mut slot = entry.lock().await;
+                    if !picker.reachable(&slot).await {
+                        // The endpoint stays, but not where it is connected.
+                        slot.clear_health(&picker.policy).await;
+                        drop(slot);
+                        conns.insert(key, entry);
+                        continue;
+                    }
+                }
                 retained.insert(key, entry);
             }
         }
-        std::mem::replace(&mut *conns, retained)
+        (std::mem::replace(&mut *conns, retained), moved)
     };
-    let repick = !removed.is_empty();
+    let repick = moved || !removed.is_empty();
     drain_entries(removed.into_values().collect(), grace).await;
     repick
 }

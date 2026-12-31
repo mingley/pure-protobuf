@@ -1,6 +1,7 @@
 mod orca;
 
-use super::{Channel, ConnSlot, RrTable, reconcile_rr};
+use super::resolved::ResolverPicker;
+use super::{Channel, ConnSlot, reconcile_rr};
 use crate::resolver::Resolution;
 use crate::resolver::ResolvedAddress;
 use crate::status::Code;
@@ -327,6 +328,34 @@ async fn stop_after<F: Future + Unpin>(call: &mut F, polls: usize) -> bool {
     .await
 }
 
+/// One endpoint: an address that refuses connections, then one that works.
+struct Alternates(std::net::SocketAddr, std::net::SocketAddr, &'static str);
+
+impl crate::resolver::ResolverFactory for Alternates {
+    fn scheme(&self) -> &str {
+        "alternates"
+    }
+
+    fn build(
+        &self,
+        _: &crate::resolver::ParsedTarget,
+        _: &crate::resolver::ResolverConfig,
+    ) -> Pin<
+        Box<dyn Future<Output = Result<crate::resolver::BuiltResolver, crate::Status>> + Send + '_>,
+    > {
+        let endpoint = crate::resolver::ResolvedEndpoint::new(ResolvedAddress::Tcp(self.0))
+            .with_alternate(ResolvedAddress::Tcp(self.1));
+        let resolution = Resolution::from_endpoints(vec![endpoint], 0)
+            .with_service_config(Some(self.2.to_owned()));
+        Box::pin(async move {
+            Ok(crate::resolver::BuiltResolver::spawn(
+                resolution,
+                |_updates| std::future::pending(),
+            ))
+        })
+    }
+}
+
 /// A call that its caller stops polling must not keep a lock that later
 /// calls need, wherever it stops.
 #[tokio::test]
@@ -338,6 +367,8 @@ async fn a_call_parked_at_any_point_does_not_block_the_next_call() {
         "round_robin",
         "least_request",
         "outlier",
+        "alternates",
+        "sticky_alternates",
     ] {
         for warm in [false, true] {
             let mut stops = 0;
@@ -366,6 +397,20 @@ async fn a_call_parked_at_any_point_does_not_block_the_next_call() {
                         crate::Endpoint::balance_list([endpoint], config)
                             .await
                             .expect("balanced")
+                    }
+                    "alternates" | "sticky_alternates" => {
+                        let policy = match mode {
+                            "alternates" => r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#,
+                            _ => "{}",
+                        };
+                        let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+                        let dead = closed.local_addr().expect("address");
+                        drop(closed);
+                        let resolver = Arc::new(Alternates(dead, addr, policy));
+                        let config = crate::resolver::ResolverConfig::static_only();
+                        Channel::connect_uri("alternates:x", config.with_resolver(resolver))
+                            .await
+                            .expect("alternates")
                     }
                     _ => test_channel(addr, config, policy, true, mode).await,
                 };
@@ -1066,7 +1111,9 @@ async fn watch_admission_rejects_old_slot_owner_before_and_after_new_watch() {
 
 #[tokio::test]
 async fn reconcile_drops_removed_and_stops_live_conns() {
-    let table = RrTable::new();
+    let picker = ResolverPicker::new(&crate::service_config::LbPolicyConfig::RoundRobin)
+        .expect("round robin");
+    let table = &picker.table;
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     {
         let mut conns = table.conns.lock().await;
@@ -1087,10 +1134,8 @@ async fn reconcile_drops_removed_and_stops_live_conns() {
             })),
         );
     }
-    let policy = crate::lb::LbPolicy::RoundRobin(crate::lb::RoundRobin::new());
     reconcile_rr(
-        &table,
-        &policy,
+        &picker,
         &Resolution::new(vec![tcp(2)], 0),
         Duration::from_millis(1),
     )
@@ -1110,7 +1155,9 @@ async fn reconcile_drops_removed_and_stops_live_conns() {
 
 #[tokio::test]
 async fn reconcile_ignores_never_connected_entries() {
-    let table = RrTable::new();
+    let picker = ResolverPicker::new(&crate::service_config::LbPolicyConfig::RoundRobin)
+        .expect("round robin");
+    let table = &picker.table;
     {
         let mut conns = table.conns.lock().await;
         conns.insert(
@@ -1121,13 +1168,6 @@ async fn reconcile_ignores_never_connected_entries() {
             })),
         );
     }
-    let policy = crate::lb::LbPolicy::RoundRobin(crate::lb::RoundRobin::new());
-    reconcile_rr(
-        &table,
-        &policy,
-        &Resolution::empty(0),
-        Duration::from_millis(1),
-    )
-    .await;
+    reconcile_rr(&picker, &Resolution::empty(0), Duration::from_millis(1)).await;
     assert!(table.conns.lock().await.is_empty());
 }

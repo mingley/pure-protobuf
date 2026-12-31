@@ -33,8 +33,12 @@ pub struct EndpointGroup {
 /// `outlier_detection` splits traffic between groups by weight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedEndpoint {
-    /// The address to dial.
+    /// The address to dial first. Load balancers know the endpoint by it.
     pub address: ResolvedAddress,
+    /// Other ways to reach the same backend, such as an IPv4 address next to
+    /// an IPv6 one. A new connection tries them in order, each a little
+    /// after the one before (A61), and the endpoint has one connection.
+    pub alternates: Vec<ResolvedAddress>,
     /// Relative weight for `ring_hash` and shuffled `pick_first`.
     pub weight: u32,
     /// Groups from the outermost policy inward.
@@ -47,9 +51,17 @@ impl ResolvedEndpoint {
     pub fn new(address: ResolvedAddress) -> Self {
         Self {
             address,
+            alternates: Vec::new(),
             weight: 1,
             path: Vec::new(),
         }
+    }
+
+    /// Add another address of the same backend.
+    #[must_use]
+    pub fn with_alternate(mut self, address: ResolvedAddress) -> Self {
+        self.alternates.push(address);
+        self
     }
 
     /// Set the endpoint's own weight.

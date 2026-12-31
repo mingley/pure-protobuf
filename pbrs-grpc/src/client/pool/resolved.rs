@@ -5,13 +5,14 @@ use super::{
     AttemptLoad, ChannelInner, ConnSlot, HealthDirective, LbPolicy, LbPolicyConfig,
     LifecycleObserver, LiveConn, Metadata, ResolverHandle, ResolverTask, RrTable, Selection,
     ServiceConfig, SharedServiceConfig, Status, empty_slot, ensure_default_policies_registered,
-    first_registered_policy, instantiate, reconcile_rr, retire_slot, spawn_handoff_drain,
+    first_registered_policy, instantiate, retire_slot, spawn_handoff_drain,
 };
 use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
 use crate::resolver::{
     BuiltResolver, ConfigUpdate, Resolution, ResolvedAddress, ServiceConfigFallback,
 };
 use crate::short_lock::Mutex;
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -25,10 +26,15 @@ pub(crate) struct ResolverPicker {
     pub(super) policy: LbPolicy,
     pub(super) table: RrTable,
     sticky: Option<Arc<Mutex<ConnSlot>>>,
+    /// The other addresses of endpoints that have any, by the first. Locked
+    /// after a slot, and only to dial or to apply a snapshot.
+    alternates: Mutex<Option<Arc<Alternates>>>,
 }
 
+type Alternates = HashMap<ResolvedAddress, Vec<ResolvedAddress>>;
+
 impl ResolverPicker {
-    fn new(config: &LbPolicyConfig) -> Result<Self, Status> {
+    pub(super) fn new(config: &LbPolicyConfig) -> Result<Self, Status> {
         let policy = instantiate(config).map_err(|_| {
             Status::invalid_argument(format!(
                 "loadBalancingConfig selected {:?}, which has no runtime in this build",
@@ -39,6 +45,7 @@ impl ResolverPicker {
             sticky: matches!(policy, LbPolicy::PickFirst(_)).then(|| Arc::new(empty_slot())),
             policy,
             table: RrTable::new(),
+            alternates: Mutex::new(None),
         })
     }
 
@@ -49,20 +56,86 @@ impl ResolverPicker {
         }
     }
 
+    /// Give the policy its endpoints. Returns whether other addresses of an
+    /// endpoint changed.
+    pub(super) async fn apply(&self, snapshot: &Resolution) -> bool {
+        self.policy.apply(snapshot).await;
+        let next: Alternates = snapshot
+            .endpoints()
+            .into_iter()
+            .flatten()
+            .filter(|endpoint| !endpoint.alternates.is_empty())
+            .map(|endpoint| (endpoint.address.clone(), endpoint.alternates.clone()))
+            .collect();
+        let mut current = self.alternates.lock().await;
+        let changed = match &*current {
+            Some(current) => **current != next,
+            None => !next.is_empty(),
+        };
+        *current = (!next.is_empty()).then(|| Arc::new(next));
+        changed
+    }
+
+    /// Put the other addresses of each endpoint after its first.
+    pub(super) async fn with_alternates(&self, plan: Vec<ResolvedAddress>) -> Vec<ResolvedAddress> {
+        let Some(alternates) = self.alternates.lock().await.clone() else {
+            return plan;
+        };
+        let mut all = Vec::with_capacity(plan.len());
+        for address in plan {
+            let others = alternates.get(&address);
+            all.push(address);
+            all.extend(others.into_iter().flatten().cloned());
+        }
+        all
+    }
+
+    /// The endpoint in `primaries` that has the address `winner`. `None` if a
+    /// newer snapshot took it away.
+    pub(super) async fn primary_of(
+        &self,
+        primaries: &[ResolvedAddress],
+        winner: &ResolvedAddress,
+    ) -> Option<ResolvedAddress> {
+        if primaries.contains(winner) {
+            return Some(winner.clone());
+        }
+        let alternates = self.alternates.lock().await.clone()?;
+        let has = |primary: &&ResolvedAddress| {
+            alternates
+                .get(*primary)
+                .is_some_and(|others| others.contains(winner))
+        };
+        primaries.iter().find(has).cloned()
+    }
+
+    /// Whether the connection in `slot` still goes to its endpoint.
+    pub(super) async fn reachable(&self, slot: &ConnSlot) -> bool {
+        let (Some(primary), Some(alternate)) = (&slot.address, &slot.alternate) else {
+            return true;
+        };
+        let primary = std::slice::from_ref(primary);
+        self.primary_of(primary, alternate).await.is_some()
+    }
+
     /// Return whether a pending connection attempt may need a new pick.
     pub(super) async fn refresh(&self, snapshot: &Resolution, grace: Duration) -> bool {
         let addrs = snapshot.addresses();
         let Some(sticky) = &self.sticky else {
-            return reconcile_rr(&self.table, &self.policy, snapshot, grace).await;
+            return super::reconcile_rr(self, snapshot, grace).await;
         };
         let mut slot = sticky.lock().await;
-        self.policy.apply(snapshot).await;
-        if slot
+        self.apply(snapshot).await;
+        let gone = slot
             .address
             .as_ref()
-            .is_some_and(|addr| !addrs.contains(addr))
-        {
+            .is_some_and(|addr| !addrs.contains(addr));
+        if gone || !self.reachable(&slot).await {
+            if !gone {
+                slot.clear_health(&self.policy).await;
+            }
             slot.address = None;
+            slot.alternate = None;
             slot.health_watch = None;
             let old = retire_slot(&mut slot);
             drop(slot);
@@ -142,7 +215,7 @@ pub(super) async fn start(
     let initial = Initial::resolve(&previous, recovery.as_ref())?;
     let mut chosen = initial.as_ref().map(|initial| initial.choice.clone());
     let (mut active, mut adopted) = if let Some(initial) = initial {
-        initial.picker.policy.apply(&previous).await;
+        initial.picker.apply(&previous).await;
         if let Some(config) = initial.config {
             shared.set(config);
         }
@@ -213,7 +286,7 @@ pub(super) async fn start(
             // A caller that observes the new method config must also see
             // the new address list, even when the policy is unchanged.
             let repick = if let Some((_, _, Some(fresh))) = &next {
-                fresh.policy.apply(&snapshot).await;
+                fresh.apply(&snapshot).await;
                 false
             } else if let Some(active) = active
                 .as_ref()
