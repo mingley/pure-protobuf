@@ -21,14 +21,10 @@ connects these feature rows to SDK parity and production tests.
 
 ### Known xDS gaps
 
-Three parts of xDS that grpc-go has are missing here:
+One part of xDS that grpc-go has is missing here:
 
-- **Stateful session affinity** (A55, A60): keeping one client on one backend
-  with a cookie or header.
 - **SPIFFE bundle maps** (A87): choosing the trusted certificates by the
   peer's SPIFFE trust domain.
-- **Ring hash endpoint keys** (A76): placing an endpoint on the ring by a key
-  from the control plane instead of its address.
 
 ## Core RPC behavior
 
@@ -59,7 +55,7 @@ Three parts of xDS that grpc-go has are missing here:
 | round_robin | (core policy, no gRFC number) | shipped | Strict rotation over ready endpoints, per-address backoff, graceful drain on removal, and optional client-side health gating (`lb/round_robin.rs`, CH-05). |
 | A58 | Client-side weighted round robin | partial | Static stride scheduling uses ORCA weights with blackout, expiration, error penalties and health checks. Fewer than two usable weights fall back to round robin. All native RPC shapes report per attempt, including peer errors and trailers-only responses. A busy picker can skip streaming samples. Out-of-band reporting replaces per-call metrics. Removing an endpoint stops its pump and discards older reports, even if the address returns. [Policy](../pbrs-grpc/src/lb/wrr.rs) · [Streaming tests](../pbrs-grpc/src/client/pool/tests/orca.rs) · [A58 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A58-client-side-weighted-round-robin-lb-policy.md) |
 | A114 | WRR metric names for computing utilization | shipped | `metricNamesForComputingUtilization` parsed + max-over-hits selection with A58 app-then-cpu fallback (`orca::utilization`, CH-06). |
-| A42/A76 | Ring hash LB policy | partial | `lb/ring_hash.rs` (CH-07): vendored seeded XXH64 (Go-verified vectors), grpc-go-identical ring build (`key_idx` entries, normalized scale, sorted), hash walk with failover locality, `requestHashHeader` (validated, `-bin` rejected) with random-hash fallback, fail-fast without a hash source, health gating + backoff. `ring_hash_experimental` alias normalized at parse. Ring entries follow the weights a resolver sets in `ResolvedEndpoint`. xDS hash policies select the hash, including header regex rewrites. A76's explicit endpoint hash key remains open. [Ring construction](../pbrs-grpc/src/lb/ring_hash.rs) · [A42 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A42-xds-ring-hash-lb-policy.md) · [A76 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A76-ring-hash-improvements.md) |
+| A42/A76 | Ring hash LB policy | shipped | `lb/ring_hash.rs` (CH-07): vendored seeded XXH64 (Go-verified vectors), grpc-go-identical ring build (`key_idx` entries, normalized scale, sorted), hash walk with failover locality, `requestHashHeader` (validated, `-bin` rejected) with random-hash fallback, fail-fast without a hash source, health gating + backoff. `ring_hash_experimental` alias normalized at parse. Ring entries follow the weights a resolver sets in `ResolvedEndpoint`. xDS hash policies select the hash, including header regex rewrites. An endpoint's `hash_key`, from EDS metadata or `ResolvedEndpoint`, takes the place of its address. A call without the configured header prefers a connected endpoint and opens at most one connection at a time. [Ring construction](../pbrs-grpc/src/lb/ring_hash.rs) · [A42 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A42-xds-ring-hash-lb-policy.md) · [A76 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A76-ring-hash-improvements.md) |
 | A56 | Priority LB policy | partial | `lb/priority.rs` (CH-08): lazy named children with named-slot decoupling, P0-first/pending-hold/CONNECTING/last-child selection, 10s failover + 15m deactivation timers evaluated lazily (no background tasks), atomic config updates, flat resolver updates feed P0 (grouped endpoints name their priority), sync hash-header derivation for ring children, full signal delegation. E2E: `tests/lb_priority.rs` (serving, dead-skip, ring affinity); exact timelines in fake-clock unit tests. Resolvers assign endpoints to priorities with `ResolvedEndpoint::path`, and a changed priority list keeps unchanged children and their connections. [Priority policy](../pbrs-grpc/src/lb/priority.rs) · [A56 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A56-priority-lb-policy.md) |
 | A115 | Remove priority-LB child-policy cache | boundary | The proposal explicitly targets Java and Go. The Rust priority policy already destroys a child removed from its configuration. [Native policy](../pbrs-grpc/src/lb/priority.rs) · [A115 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A115-remove-priority-lb-child-policy-cache.md) |
 | A68 | Random subsetting | shipped | `lb/subset.rs` (CH-07): seeded-XXH64 rendezvous top-N (grpc-go construction), first-registered child via shared `instantiate()`, full delegation (pick/hash/health/ORCA/OOB/load-track); nesting parse-rejected. |
@@ -131,15 +127,15 @@ Three parts of xDS that grpc-go has are missing here:
 | A52 | xDS custom LB policies | partial | `load_balancing_policy` with round robin, locality, least request, ring hash, pick first, weighted round robin and `TypedStruct` for registered policies. |
 | A53 | xDS ignore resource deletion | shipped | `ignore_resource_deletion` in bootstrap `server_features`. |
 | A54 | Restrict control-plane status codes | shipped | Every failure caused by the control plane reaches the application as `UNAVAILABLE`. Injected faults keep their configured code. |
-| A55/A60 | xDS stateful session affinity | planned | A listener that marks the session filter as optional works without affinity. One that requires the filter is rejected. See [known xDS gaps](#known-xds-gaps). |
+| A55/A60 | xDS stateful session affinity | shipped | The `stateful_session` filter with a session cookie, for every call type, retries and tonic clients. Weighted clusters, filter overrides and `override_host_status` work, including `DRAINING`. A connection only that sessions use has no idle timeout of its own. [Guide](guides/xds.md#keep-a-session-on-one-backend) · [Tests](../pbrs-grpc/src/xds/tests/session.rs) |
 | A57 | xDS client failure-mode behavior | shipped | Cached resources outlive a lost stream. A stream that ends after a response is not an error. |
 | A63 | xDS string matcher in header matching | shipped | Exact, prefix, suffix and contains with `ignore_case`, and `safe_regex` with a 1 MiB limit on each compiled pattern. |
 | A64/A85 | LRS custom metrics | shipped | `lrs_report_endpoint_metrics` selects the ORCA metrics that go into load reports: CPU, memory and application utilization, and named metrics. Up to 1,000 names per locality and report. [Code](../pbrs-grpc/src/xds/lrs.rs) |
 | A71 | xDS fallback | shipped | Later `xds_servers` entries take over while earlier ones are unreachable and a resource is missing. |
 | A74 | xDS config tears | shipped | One task resolves the whole graph and publishes a route table once every cluster in it has an answer. [Driver](../pbrs-grpc/src/xds/driver.rs) |
 | A75 | xDS aggregate-cluster behavior fixes | shipped | Each leaf of an aggregate cluster keeps its own load balancing policy. |
-| A81 | xDS authority rewriting | planned | With the xDS client. |
-| A88 | xDS data error handling | partial | A bad update keeps the cached resource. The `fail_on_data_errors` server feature is not read. |
+| A81 | xDS authority rewriting | shipped | `auto_host_rewrite` with the `hostname` of EDS and LOGICAL_DNS endpoints, from a server with the `trusted_xds_server` feature. An application's own TLS settings limit it to the name they verify. |
+| A88 | xDS data error handling | partial | A bad update keeps the cached resource, unless the server has the `fail_on_data_errors` feature. A deletion drops it by default, as in A53. Errors in responses (xRFC TP3) and `resource_timer_is_transient_error` remain open. |
 | A89 | Backend service metric label | planned | With ORCA/LRS. |
 | A91 | Outlier-detection metrics | partial | `OutlierMetrics` hooks (CH-08): per-method enforced + unenforced (enforcement-roll / cap-overflow) counters, cumulative and never pruned; OTel export (names, units, target labels) lands with the OTel metrics lane. The named OpenTelemetry instruments with target, method and unenforced-reason labels remain open. [OTel exports](../pbrs-grpc/src/otel/mod.rs) · [A91 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A91-outlier-detection-metrics.md) |
 | A95 | xDS endpoint fallback | planned | The server feature that sets when to fall back, and LEDS. |
@@ -149,11 +145,11 @@ Three parts of xDS that grpc-go has are missing here:
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
 | A27 | xDS global load balancing | partial | With the `xds` feature: bootstrap (environment or `XdsBootstrap`), one ADS stream per authority, LDS/RDS/CDS/EDS with priorities, locality weights, health and drops, and load reports (LRS) with calls by locality and drops by category. `google_default` credentials are missing. [Guide](guides/xds.md) · [Client](../pbrs-grpc/src/xds/) |
-| A28 | xDS traffic splitting and routing | partial | Path, header, fraction and weighted-cluster routing for all four native call types, including `safe_regex` matchers. Clients that tonic generates work too, without retries. [Router](../pbrs-grpc/src/xds/router.rs) |
+| A28 | xDS traffic splitting and routing | partial | Path, header, fraction and weighted-cluster routing for all four native call types, including `safe_regex` matchers. Clients that tonic generates work too. [Router](../pbrs-grpc/src/xds/router.rs) |
 | A30 | xDS v3 | shipped | State-of-the-world v3 ADS, including `Resource` wrappers. [Stream](../pbrs-grpc/src/xds/ads.rs) |
 | A36 | xDS for servers | shipped | `Router::serve_xds`: filter chain matching, serving modes, live routes, and draining when a listener changes. TCP only, without per-core listeners. [Server](../pbrs-grpc/src/xds/server.rs) · [Guide](guides/xds.md#servers) |
 | A37 | xDS aggregate and logical-DNS clusters | partial | Aggregate clusters, with one level per leaf priority. LOGICAL_DNS clusters need [`ResolverConfig::with_dns`](resolver-contract.md) bounds and use `pick_first`. Drops do not apply to aggregates. |
-| A39 | xDS HTTP filters | partial | Router, fault (clients) and RBAC (servers) filters, `FilterConfig` overrides and optional filters. An unknown required filter rejects the resource. |
+| A39 | xDS HTTP filters | partial | Router, fault and session (clients) and RBAC (servers) filters, `FilterConfig` overrides and optional filters. An unknown required filter rejects the resource. |
 | A46 | xDS NACK semantics improvement | shipped | Valid resources in a rejected response are used, and the NACK names each invalid one. |
 | A47 | xDS federation | shipped | Bootstrap `authorities`, `xdstp:` names and listener templates. |
 | A93 | xDS external processing (`ext_proc`) filter | planned | With xDS HTTP filters (A39/A103; `A93-xds-ext-proc.md`). |

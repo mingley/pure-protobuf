@@ -27,7 +27,9 @@ use std::time::Duration;
 /// `certificate_providers` (`file_watcher`),
 /// `client_default_listener_resource_name_template` and
 /// `server_listener_resource_name_template`. Channel credentials may be
-/// `insecure` or `tls`, and call credentials `jwt_token_file`. Unknown fields
+/// `insecure` or `tls`, and call credentials `jwt_token_file`. The
+/// `server_features` that have an effect are `ignore_resource_deletion`,
+/// `fail_on_data_errors` and `trusted_xds_server`. Unknown fields, features
 /// and credential types are skipped.
 #[derive(Clone)]
 pub struct XdsBootstrap {
@@ -57,6 +59,10 @@ pub(super) struct Server {
     tokens: Vec<BearerCredentials>,
     /// A53: keep a cached resource that the server stops listing.
     pub(super) ignore_deletion: bool,
+    /// A88: drop a cached resource when it is deleted or its update is bad.
+    pub(super) fail_on_data_errors: bool,
+    /// A81: let the server choose the authority of a request.
+    pub(super) trusted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -323,11 +329,13 @@ fn parse_server(raw: &Value) -> Result<Server, Status> {
             tokens.push(BearerCredentials::jwt_file(path));
         }
     }
+    let features = list(raw, "server_features")?;
+    let has = |name: &str| features.iter().any(|feature| feature == name);
     Ok(Server {
         tokens,
-        ignore_deletion: list(raw, "server_features")?
-            .iter()
-            .any(|feature| feature == "ignore_resource_deletion"),
+        ignore_deletion: has("ignore_resource_deletion"),
+        fail_on_data_errors: has("fail_on_data_errors"),
+        trusted: has("trusted_xds_server"),
         creds: creds.ok_or_else(|| {
             invalid(format_args!(
                 "server {uri:?} lists no supported channel_creds; use insecure or tls"

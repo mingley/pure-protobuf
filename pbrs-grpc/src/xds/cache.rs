@@ -307,11 +307,7 @@ impl Cache {
                 if let Some(stream) = authority.streams.last_mut() {
                     stream.works = true;
                 }
-                let ignore_deletion = authority
-                    .servers
-                    .get(source.server)
-                    .is_some_and(|server| server.ignore_deletion);
-                let error = self.accept(kind, &version, &resources, source, ignore_deletion);
+                let error = self.accept(kind, &version, &resources, source);
                 if let Some(stream) = self
                     .authorities
                     .get(&source.authority)
@@ -336,8 +332,10 @@ impl Cache {
         version: &str,
         resources: &[pbrs::wkt::Any],
         source: &Source,
-        ignore_deletion: bool,
     ) -> Option<String> {
+        let server = self.server(source);
+        let strict = server.as_ref().is_some_and(|s| s.fail_on_data_errors);
+        let ignore_deletion = !strict && server.as_ref().is_some_and(|s| s.ignore_deletion);
         let version: Arc<str> = version.into();
         let at = SystemTime::now();
         let mut errors = Vec::new();
@@ -383,6 +381,10 @@ impl Cache {
                     let label = name.as_deref().unwrap_or("unnamed resource");
                     let error = format!("{label}: {error}");
                     if let Some(entry) = entry {
+                        if strict {
+                            // Do not run on the version before this one (A88).
+                            *entry = Entry::default();
+                        }
                         entry.deadline = None;
                         entry.error = Some(Status::unavailable(format!(
                             "invalid xDS {}: {error}",
@@ -399,7 +401,7 @@ impl Cache {
             }
             seen.extend(name);
         }
-        if let Some(server) = self.server(source) {
+        if let Some(server) = server {
             let refused = errors.len() as u64;
             self.metrics.received(&server.uri, kind, valid, refused);
         }

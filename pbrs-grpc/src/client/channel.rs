@@ -497,7 +497,7 @@ impl ChannelLocal {
     #[inline]
     pub(crate) fn for_attempt<'a>(
         &'a self,
-        selected: Option<&'a pool::BalancedRoute>,
+        selected: &'a pool::ConnectionRoute,
     ) -> AttemptRouting<'a> {
         AttemptRouting {
             local: self,
@@ -547,19 +547,19 @@ impl RequestRouting for ChannelLocal {
 /// No endpoint metadata is allocated or retained for ordinary direct/RR pools.
 pub(crate) struct AttemptRouting<'a> {
     local: &'a ChannelLocal,
-    selected: Option<&'a pool::BalancedRoute>,
+    selected: &'a pool::ConnectionRoute,
 }
 
 impl RequestRouting for AttemptRouting<'_> {
     fn authority(&self) -> &Authority {
-        match self.selected {
-            Some(route) if !self.local.authority_override => route.request_authority(),
+        match self.selected.authority() {
+            Some(authority) if !self.local.authority_override => authority,
             _ => &self.local.authority,
         }
     }
 
     fn request_scheme(&self) -> Result<&http::uri::Scheme, Status> {
-        match self.selected.and_then(pool::BalancedRoute::origin_scheme) {
+        match self.selected.origin_scheme() {
             Some(scheme) => Ok(scheme),
             None => self.local.request_scheme(),
         }

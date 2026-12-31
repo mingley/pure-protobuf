@@ -23,6 +23,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 mod backoff;
 mod custom;
 mod health;
+#[cfg(feature = "xds")]
+mod hosts;
 mod least_request;
 mod locality;
 mod outlier;
@@ -68,6 +70,10 @@ pub(crate) struct Selection<'a> {
     /// The call, for policies outside this crate.
     request: Option<crate::client::pool::RequestMetadata<'a>>,
     least: Option<Arc<std::sync::atomic::AtomicU64>>,
+    /// If this endpoint cannot be reached, pick another for the same attempt.
+    pub(crate) redial: bool,
+    /// The hash of an endpoint to connect to for later calls (A76).
+    pub(crate) warm: Option<std::num::NonZeroU64>,
     pub(crate) reports: CallReports,
 }
 
@@ -77,6 +83,12 @@ impl<'a> Selection<'a> {
             request,
             ..Self::default()
         }
+    }
+
+    /// The session the call belongs to.
+    #[cfg(feature = "xds")]
+    fn session(&self) -> Option<&'a crate::xds::Affinity> {
+        self.request?.session()
     }
 
     pub(crate) fn start(self) -> (LrTrack, CallReports) {
@@ -484,12 +496,50 @@ impl LbPolicy {
             Self::RandomSubsetting(_) | Self::Priority(_) | Self::OutlierDetection(_) => {
                 Box::pin(self.pick_tracked(hash, selection)).await
             }
-            Self::RingHash(policy) => policy.pick_hash(hash).await,
+            Self::RingHash(policy) => policy.pick_tracked(hash, selection).await,
             Self::PickFirst(policy) => policy.pick().await,
             Self::RoundRobin(policy) => policy.pick().await,
             Self::WeightedRoundRobin(policy) => policy.pick_tracked(selection).await,
             Self::LeastRequest(policy) => policy.pick_tracked(selection).await,
             Self::Custom(policy) => policy.pick_tracked(selection).await,
+        }
+    }
+
+    /// Prepare `selection` for a call to an address that this policy did not
+    /// pick. False if the call must not go there.
+    #[cfg(feature = "xds")]
+    async fn claim(
+        &self,
+        addr: &crate::resolver::ResolvedAddress,
+        selection: &mut Selection<'_>,
+    ) -> bool {
+        match self {
+            Self::OutlierDetection(policy) => return policy.claim(addr, selection).await,
+            Self::RandomSubsetting(policy) => return policy.claim(addr, selection).await,
+            Self::WeightedRoundRobin(policy) => policy.claim(addr, selection).await,
+            Self::LeastRequest(policy) => policy.claim(addr, selection).await,
+            Self::PickFirst(_)
+            | Self::RoundRobin(_)
+            | Self::RingHash(_)
+            | Self::Priority(_)
+            | Self::Custom(_) => {}
+        }
+        true
+    }
+
+    /// Record that a call found no connection where the policy last knew one.
+    /// Returns whether the policy may now pick another address.
+    pub(crate) async fn note_closed(&self, addr: &crate::resolver::ResolvedAddress) -> bool {
+        match self {
+            Self::RingHash(policy) => policy.note_closed(addr).await,
+            Self::RandomSubsetting(policy) => policy.note_closed(addr).await,
+            Self::Priority(policy) => policy.note_closed(addr).await,
+            Self::OutlierDetection(policy) => policy.note_closed(addr).await,
+            Self::PickFirst(_)
+            | Self::RoundRobin(_)
+            | Self::WeightedRoundRobin(_)
+            | Self::LeastRequest(_)
+            | Self::Custom(_) => false,
         }
     }
 

@@ -216,6 +216,41 @@ async fn missing_header_scatters_without_failing() {
     );
 }
 
+/// Calls without a hash share connections (A76). One dead backend costs none
+/// of them an error.
+#[tokio::test]
+async fn a_burst_without_the_header_opens_one_connection() {
+    let mut addrs = Vec::new();
+    let mut guards = Vec::new();
+    for tag in ["A", "B", "C", "D", "E", "F"] {
+        let (addr, _unaries, guard) = serve(tag, 0).await;
+        addrs.push(addr);
+        guards.push(guard);
+    }
+    let burst = async |addrs: Vec<SocketAddr>| {
+        let channel = lb_channel(addrs, RING_DOC, "burst.invalid").await;
+        let calls: Vec<_> = (0..40)
+            .map(|_| {
+                let client = GreeterClient::new(channel.clone());
+                tokio::spawn(async move { unary_tag(&client, Request::new(req("ada"))).await })
+            })
+            .collect();
+        let mut used = std::collections::BTreeSet::new();
+        for call in calls {
+            used.insert(call.await.expect("answered"));
+        }
+        used
+    };
+    assert_eq!(burst(addrs.clone()).await.len(), 1);
+    for _ in 0..4 {
+        let dead = {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            listener.local_addr().expect("local_addr")
+        };
+        burst(vec![dead, addrs[0]]).await;
+    }
+}
+
 #[tokio::test]
 async fn ring_without_hash_source_fails_fast() {
     let (a, _ua, _ga) = serve("A", 0).await;

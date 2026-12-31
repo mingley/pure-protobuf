@@ -40,6 +40,7 @@ mod resource;
 mod router;
 mod security;
 mod server;
+mod session;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -51,4 +52,5 @@ pub(crate) use router::{Decision, InFlight, Routed, Router};
 pub(crate) use security::TlsSource;
 pub(crate) use server::serve;
 pub use server::{ServingMode, XdsServerConfig};
+pub(crate) use session::Affinity;
 pub use status::XdsStatusService;

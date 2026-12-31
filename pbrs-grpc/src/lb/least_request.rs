@@ -190,6 +190,12 @@ impl LeastRequest {
         pick
     }
 
+    /// Count a call to an address that a session asked for.
+    #[cfg(feature = "xds")]
+    pub(super) async fn claim(&self, addr: &ResolvedAddress, selection: &mut super::Selection<'_>) {
+        selection.least = self.state.lock().await.in_flight.get(addr).cloned();
+    }
+
     // Draw with replacement from the same ready set counted under the lock.
     fn choose_ready(
         &self,

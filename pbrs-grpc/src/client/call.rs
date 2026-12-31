@@ -1134,7 +1134,7 @@ impl super::Channel {
             } = self
                 .grab_in::<R>(&cancel_rx, deadline, wait, path, Some(md))
                 .await?;
-            let routing = self.local.for_attempt(route.balanced());
+            let routing = self.local.for_attempt(&route);
             match open_in::<R>(
                 sender,
                 &routing,

@@ -436,7 +436,13 @@ mod tonic_transport {
             }
             let deadline = crate::timeout::deadline_from(plan.timeout);
             let channel = plan.channel.map_err(status)?;
-            call_until(deadline, channel, request, Some(metadata)).await
+            let session = channel.session().cloned();
+            let mut response = call_until(deadline, channel, request, Some(metadata)).await?;
+            if let Some(cookie) = session.and_then(|session| session.cookie()) {
+                let headers = response.headers_mut();
+                headers.append(http::header::SET_COOKIE, cookie);
+            }
+            Ok(response)
         })
     }
 
@@ -501,7 +507,7 @@ mod tonic_transport {
             )
             .await
             .map_err(status)?;
-        let routing = channel.local.for_attempt(live.route.balanced());
+        let routing = channel.local.for_attempt(&live.route);
         let mut uri_parts = http::uri::Parts::default();
         uri_parts.scheme = Some(routing.request_scheme().map_err(status)?.clone());
         uri_parts.authority = Some(routing.authority().clone());

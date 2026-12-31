@@ -1824,7 +1824,7 @@ impl super::Channel {
                         .and_then(|budget| deadline_from(Some(budget)))
                         .map(|capped| deadline.map_or(capped, |overall| overall.min(capped)))
                         .or(deadline);
-                    let routing = channel.local.for_attempt(route.balanced());
+                    let routing = channel.local.for_attempt(&route);
                     let mut response_committed = false;
                     let result = run_server_stream_frame(
                         send,

@@ -1036,6 +1036,12 @@ impl fmt::Debug for ClientTls {
 }
 
 impl ClientTls {
+    /// The name that a server's certificate must have.
+    #[cfg(feature = "xds")]
+    pub(crate) fn name(&self) -> String {
+        self.server_name.to_str().into_owned()
+    }
+
     /// Use a trusted application-owned rustls client configuration.
     ///
     /// The config must advertise `h2`. The handshake must negotiate it.

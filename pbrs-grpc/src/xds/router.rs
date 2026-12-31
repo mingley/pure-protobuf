@@ -7,8 +7,10 @@ use super::resource::{
     Action, Fault, Filter, HashSource, HeaderMatcher, HeaderValueMatcher, Listener, PathMatcher,
     Route, RouteConfig, VirtualHost, WeightedCluster, code_from_http,
 };
+use super::session::{Affinity, Tag};
 use crate::client::channel::ChannelLocal;
 use crate::config::ChannelConfig;
+use crate::interceptor::ResponseHook;
 use crate::lb::SharedRng;
 use crate::lb::xxh64;
 use crate::metadata::Metadata;
@@ -18,8 +20,10 @@ use crate::service_config::SharedServiceConfig;
 use crate::status::{Code, Status};
 use crate::tls::ClientTls;
 use crate::{Channel, Outgoing};
+use http::uri::Authority;
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -46,6 +50,8 @@ pub(super) struct Routes {
     pub(super) config: Arc<RouteConfig>,
     /// Index of the virtual host for this channel.
     pub(super) host: usize,
+    /// Whether the server may choose the authority of a request (A81).
+    pub(super) trusted: bool,
     pub(super) clusters: HashMap<String, Arc<ClusterView>>,
     /// Retry settings, by route index.
     pub(super) service_configs: Vec<SharedServiceConfig>,
@@ -63,6 +69,7 @@ pub(super) struct ClusterView {
     /// Counts what each endpoint receives.
     pub(super) loads: Option<Arc<Loads>>,
     pub(super) hashes: bool,
+    pub(super) hostnames: Option<Arc<Names>>,
     /// Why the cluster has no endpoints.
     pub(super) error: Option<Status>,
 }
@@ -73,6 +80,16 @@ pub(crate) struct Routed {
     limit: Option<Limit>,
     pub(crate) hash: Option<u64>,
     loads: Option<Arc<Loads>>,
+    pub(crate) session: Option<Arc<Affinity>>,
+    /// Set if each endpoint gets its own name as the authority.
+    hostnames: Option<Arc<Names>>,
+}
+
+/// The hostnames of a cluster's endpoints (A81).
+pub(super) struct Names {
+    pub(super) by_address: HashMap<SocketAddr, Authority>,
+    /// The one name that TLS checks, if the application chose it.
+    pub(super) verified: Option<String>,
 }
 
 #[derive(Clone)]
@@ -116,6 +133,27 @@ impl Routed {
             .ok_or_else(|| Status::unavailable("xDS cluster has too many concurrent requests"))
     }
 
+    /// The authority for a request to `address`, if it is not the channel's.
+    pub(crate) fn authority(&self, address: &ResolvedAddress) -> Result<Option<Authority>, Status> {
+        let (Some(names), ResolvedAddress::Tcp(address)) = (&self.hostnames, address) else {
+            return Ok(None);
+        };
+        let Some(name) = names.by_address.get(address) else {
+            return Ok(None);
+        };
+        // The certificate proves the application's name and no other.
+        if names
+            .verified
+            .as_ref()
+            .is_some_and(|own| !own.eq_ignore_ascii_case(name.host().trim_matches(['[', ']'])))
+        {
+            return Err(Status::unavailable(format!(
+                "xDS asks for authority {name}, which the channel's TLS settings do not verify"
+            )));
+        }
+        Ok(Some(name.clone()))
+    }
+
     /// Count an attempt that goes to `address`, for load reports.
     pub(crate) fn count(&self, address: &ResolvedAddress) -> Option<CallLoad> {
         match (&self.loads, address) {
@@ -129,11 +167,21 @@ impl Routed {
 pub(crate) struct Decision {
     pub(crate) channel: Channel,
     pause: Option<(Duration, Option<InFlight>)>,
+    session: Option<Arc<Affinity>>,
 }
 
 impl Decision {
-    /// Apply an injected delay to the call that `channel` started.
+    /// Apply an injected delay to the call that `channel` started, and tell
+    /// a caller whose call fails which backend its session has.
     pub(crate) fn finish<T: 'static>(self, call: Call<T>) -> Call<T> {
+        let call = match self.session {
+            Some(session) => call.on_error(move |status| {
+                if status.is_peer_error() {
+                    session.tag(status.metadata_mut());
+                }
+            }),
+            None => call,
+        };
         match self.pause {
             Some((delay, active)) => call.delayed(delay, active),
             None => call,
@@ -152,6 +200,13 @@ pub(crate) struct Plan {
     pub(crate) pause: Option<(Duration, Option<InFlight>)>,
 }
 
+impl Channel {
+    /// The session of the RPC this channel was made for.
+    pub(crate) fn session(&self) -> Option<&Arc<Affinity>> {
+        self.local.xds.as_ref()?.session.as_ref()
+    }
+}
+
 impl Plan {
     fn failed(status: Status) -> Self {
         Self {
@@ -168,6 +223,8 @@ struct Pick<'a> {
     timeout: Option<Duration>,
     hash: Option<u64>,
     fault: FaultPlan,
+    session: Option<Arc<Affinity>>,
+    hostnames: Option<Arc<Names>>,
 }
 
 #[derive(Default)]
@@ -242,9 +299,25 @@ impl Router {
         if let Some(timeout) = plan.timeout {
             request.set_timeout(timeout);
         }
+        let mut session = None;
+        let channel = match plan.channel {
+            Ok(mut channel) => {
+                session = channel.session().cloned();
+                if let Some(session) = &session {
+                    let tag = Arc::new(Tag(Arc::clone(session))) as ResponseHook;
+                    let local = Arc::make_mut(&mut channel.local);
+                    local.response_interceptors = std::iter::once(tag)
+                        .chain(local.response_interceptors.iter().cloned())
+                        .collect();
+                }
+                channel
+            }
+            Err(status) => failing(root, status),
+        };
         Decision {
-            channel: plan.channel.unwrap_or_else(|status| failing(root, status)),
+            channel,
             pause: plan.pause,
+            session,
         }
     }
 
@@ -298,6 +371,8 @@ impl Router {
                     }),
                     hash: pick.hash,
                     loads: pick.view.loads.clone(),
+                    session: pick.session,
+                    hostnames: pick.hostnames,
                 });
                 Ok(Channel {
                     inner: Arc::clone(&pick.view.channel.inner),
@@ -347,11 +422,21 @@ impl Router {
                 hit
             })
             .ok_or_else(|| Status::internal("xDS route has no cluster"))?;
+        let fault = self.faults(&routes.listener, host, route, cluster, metadata);
+        let session = session(&routes.listener, host, route, cluster, path, metadata);
+        // A session stays in its cluster while the route still leads there
+        // (A60).
+        let name = session
+            .as_ref()
+            .and_then(|session| {
+                let mut names = forward.clusters.iter().map(|cluster| &cluster.name);
+                names.find(|name| *name == session.wanted_cluster())
+            })
+            .unwrap_or(&cluster.name);
         let view = routes
             .clusters
-            .get(&cluster.name)
+            .get(name)
             .ok_or_else(|| Status::internal("xDS cluster is not loaded"))?;
-        let fault = self.faults(&routes.listener, host, route, cluster, metadata);
         if fault.abort.is_none() {
             if let Some(status) = view.error.as_ref().filter(|_| !wait_for_ready) {
                 return Err(status.clone());
@@ -385,6 +470,12 @@ impl Router {
                 .filter(|limit| !limit.is_zero()),
             hash,
             fault,
+            session: session.map(|session| session.settle(name)),
+            hostnames: view
+                .hostnames
+                .as_ref()
+                .filter(|_| forward.auto_host_rewrite && routes.trusted)
+                .cloned(),
         })
     }
 
@@ -396,8 +487,7 @@ impl Router {
         route_matches(route, path, |name| header_value(metadata, name), &self.rng)
     }
 
-    /// Evaluate the fault filters. The most specific override wins: cluster,
-    /// then route, then virtual host, then listener (A39).
+    /// Evaluate the fault filters.
     fn faults(
         &self,
         listener: &Listener,
@@ -408,15 +498,12 @@ impl Router {
     ) -> FaultPlan {
         let mut plan = FaultPlan::default();
         for (name, base) in &listener.faults {
-            let fault = [&cluster.overrides, &route.overrides, &host.overrides]
-                .into_iter()
-                .find_map(|overrides| overrides.get(name))
-                .map_or(Some(base), |filter| match filter {
-                    Some(Filter::Fault(fault)) => Some(fault),
-                    // An override of another type does not apply.
-                    Some(Filter::Rbac(_)) => Some(base),
-                    None => None,
-                });
+            let fault = match filter_override(name, host, route, cluster) {
+                Some(None) => None,
+                Some(Some(Filter::Fault(fault))) => Some(fault),
+                // An override of another type does not apply.
+                Some(Some(Filter::Rbac(_) | Filter::Session(_))) | None => Some(base),
+            };
             if let Some(fault) = fault {
                 self.inject(fault, metadata, &mut plan);
             }
@@ -474,6 +561,43 @@ impl Router {
     }
 }
 
+/// The override for a filter. The most specific one wins: cluster, then
+/// route, then virtual host (A39). `Some(None)` disables the filter.
+fn filter_override<'a>(
+    name: &str,
+    host: &'a VirtualHost,
+    route: &'a Route,
+    cluster: &'a WeightedCluster,
+) -> Option<Option<&'a Filter>> {
+    [&cluster.overrides, &route.overrides, &host.overrides]
+        .into_iter()
+        .find_map(|overrides| overrides.get(name))
+        .map(Option::as_ref)
+}
+
+/// The session of a request, if a filter keeps sessions for its path. The
+/// last such filter decides.
+fn session(
+    listener: &Listener,
+    host: &VirtualHost,
+    route: &Route,
+    cluster: &WeightedCluster,
+    path: &str,
+    metadata: &Metadata,
+) -> Option<Affinity> {
+    listener.sessions.iter().rev().find_map(|(name, base)| {
+        let session = match filter_override(name, host, route, cluster) {
+            Some(None) => None,
+            Some(Some(Filter::Session(session))) => session.as_ref(),
+            Some(Some(Filter::Fault(_) | Filter::Rbac(_))) | None => base.as_ref(),
+        }?;
+        let session = Arc::clone(session);
+        session
+            .covers(path)
+            .then(|| Affinity::new(session, metadata))
+    })
+}
+
 fn active_faults() -> &'static Arc<AtomicU32> {
     static ACTIVE: std::sync::OnceLock<Arc<AtomicU32>> = std::sync::OnceLock::new();
     ACTIVE.get_or_init(Arc::default)
@@ -490,6 +614,8 @@ fn failing(root: &Channel, status: Status) -> Channel {
         limit: None,
         hash: None,
         loads: None,
+        session: None,
+        hostnames: None,
     });
     Channel {
         inner: Arc::clone(&root.inner),
@@ -596,4 +722,35 @@ fn hash_request(
         }
     }
     hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A certificate for one name says nothing about another (A81).
+    #[test]
+    fn the_applications_tls_settings_limit_the_authority() {
+        let address: SocketAddr = "10.0.0.1:443".parse().expect("address");
+        let routed = |verified: Option<&str>| Routed {
+            limit: None,
+            hash: None,
+            loads: None,
+            session: None,
+            hostnames: Some(Arc::new(Names {
+                by_address: [(address, Authority::from_static("shop.example:443"))].into(),
+                verified: verified.map(str::to_owned),
+            })),
+        };
+        let to = ResolvedAddress::Tcp(address);
+        for verified in [None, Some("shop.example"), Some("SHOP.example")] {
+            let authority = routed(verified).authority(&to).expect("allowed");
+            assert_eq!(authority.expect("name"), "shop.example:443");
+        }
+        let status = routed(Some("other.example")).authority(&to);
+        assert_eq!(status.expect_err("refused").code(), Code::Unavailable);
+        let elsewhere = ResolvedAddress::Tcp("10.0.0.2:443".parse().expect("address"));
+        let authority = routed(None).authority(&elsewhere).expect("allowed");
+        assert_eq!(authority, None);
+    }
 }
