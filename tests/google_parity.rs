@@ -9,7 +9,7 @@
 )]
 
 use pbrs::gencode::{TestAllTypesProto2, TestAllTypesProto3, conformance_pool};
-use pbrs::{AsView, DynamicMessage, MergeFrom, Parse, ParseError, Serialize};
+use pbrs::{DynamicMessage, MergeFrom, Parse, ParseError, Serialize};
 
 const PROTO2: &str = "protobuf_test_messages.proto2.TestAllTypesProto2";
 const PROTO3: &str = "protobuf_test_messages.proto3.TestAllTypesProto3";

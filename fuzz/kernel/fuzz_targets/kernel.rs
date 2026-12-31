@@ -6,7 +6,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use protobuf::prelude::*;
-use protobuf::{AsView, DescriptorPool, DynamicMessage, MessageDescriptor};
+use protobuf::{AsView, DescriptorPool, DynamicMessage, FieldType, MessageDescriptor};
 use std::sync::{Arc, OnceLock};
 
 include!(concat!(env!("OUT_DIR"), "/modules.rs"));
@@ -59,7 +59,7 @@ macro_rules! edits {
                 let at = n as usize;
                 match op % 34 {
                     0 | 1 => {
-                        let wire = input.bytes();
+                        let wire = wire(&mut input);
                         check(wire);
                         if let Ok(parsed) = <$message>::parse(wire) {
                             slots[to] = parsed;
@@ -67,7 +67,7 @@ macro_rules! edits {
                     }
                     2 => {
                         // A failed merge may keep a prefix, so start over.
-                        if slots[to].merge_from_bytes(input.bytes()).is_err() {
+                        if slots[to].merge_from_bytes(wire(&mut input)).is_err() {
                             slots[to] = <$message>::new();
                         }
                     }
@@ -155,10 +155,7 @@ macro_rules! edits {
                     }
                     24 => {
                         let key = input.text();
-                        let child = slots[from]
-                            .repeated_nested_message()
-                            .get(at)
-                            .map(owned);
+                        let child = slots[from].repeated_nested_message().get(at).map(owned);
                         if let Some(child) = child {
                             slots[to]
                                 .map_string_nested_message_mut()
@@ -233,16 +230,76 @@ mod native {
     edits!(TestAllTypesProto3, NestedMessage);
 }
 
-/// Order fields and map entries the same way for both kernels.
-fn canonical(framed: &[u8]) -> Vec<Vec<u8>> {
-    static DESC: OnceLock<(Arc<DescriptorPool>, Arc<MessageDescriptor>)> = OnceLock::new();
-    let (pool, desc) = DESC.get_or_init(|| {
+fn schema() -> &'static (Arc<DescriptorPool>, Arc<MessageDescriptor>) {
+    static SCHEMA: OnceLock<(Arc<DescriptorPool>, Arc<MessageDescriptor>)> = OnceLock::new();
+    SCHEMA.get_or_init(|| {
         let pool = protobuf::gencode::conformance_pool();
         let desc = pool
             .get_message("protobuf_test_messages.proto3.TestAllTypesProto3")
             .expect("conformance message");
         (pool, desc)
-    });
+    })
+}
+
+/// Read wire data, or nothing if a map entry in it has other fields than its
+/// key and value. Google's kernel keeps such an entry as an unknown field,
+/// outside the map, while native messages store it without those fields.
+fn wire<'a>(input: &mut Input<'a>) -> &'a [u8] {
+    let bytes = input.bytes();
+    if plain_entries(&schema().1, bytes) {
+        bytes
+    } else {
+        &[]
+    }
+}
+
+fn wire_type_of(ty: FieldType) -> u32 {
+    use protobuf::rt::{WIRE_I32, WIRE_I64, WIRE_LEN, WIRE_VARINT};
+    match ty {
+        FieldType::Double | FieldType::Fixed64 | FieldType::Sfixed64 => WIRE_I64,
+        FieldType::Float | FieldType::Fixed32 | FieldType::Sfixed32 => WIRE_I32,
+        FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group => WIRE_LEN,
+        _ => WIRE_VARINT,
+    }
+}
+
+fn plain_entries(desc: &MessageDescriptor, bytes: &[u8]) -> bool {
+    let mut pos = 0;
+    while pos < bytes.len() {
+        let Ok((number, wire_type)) = protobuf::rt::decode_tag(bytes, &mut pos) else {
+            return true;
+        };
+        let start = pos;
+        if protobuf::rt::skip_field_with_number_and_depth(bytes, &mut pos, number, wire_type, 0)
+            .is_err()
+        {
+            // The parsers reject this input too, or stop here.
+            return !desc.is_map_entry;
+        }
+        let field = desc.field(number);
+        if desc.is_map_entry && field.is_none_or(|f| wire_type_of(f.field_type) != wire_type) {
+            return false;
+        }
+        let Some(child) = field.and_then(|f| f.type_name.as_deref()) else {
+            continue;
+        };
+        let Some(child) = schema().0.get_message(child.trim_start_matches('.')) else {
+            continue;
+        };
+        let mut body = start;
+        if wire_type == protobuf::rt::WIRE_LEN
+            && protobuf::rt::decode_varint(bytes, &mut body).is_ok()
+            && !plain_entries(&child, &bytes[body..pos])
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Order fields and map entries the same way for both kernels.
+fn canonical(framed: &[u8]) -> Vec<Vec<u8>> {
+    let (pool, desc) = schema();
     let mut messages = Vec::new();
     let mut pos = 0;
     while pos < framed.len() {
