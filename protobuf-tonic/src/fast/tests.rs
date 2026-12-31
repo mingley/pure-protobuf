@@ -923,7 +923,7 @@ fn a_group_cut_off_after_bytes_keeps_its_input() {
 #[test]
 fn repeated_map_keys_do_not_reserve_room() {
     let entries = if cfg!(miri) { 300 } else { 100_000 };
-    let mut input = vec![0xf2, 0x01, 0x00].repeat(entries);
+    let mut input = [0xf2, 0x01, 0x00].repeat(entries);
     assert!(agree::<Everything>(&input, true));
     let message = decode_only::<Everything>(&input).unwrap();
     assert_eq!(message.map.len(), 1);
