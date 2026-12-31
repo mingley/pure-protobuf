@@ -228,7 +228,7 @@ fn scalar_varint_merge_retains_completed_fields_on_truncated_and_overflowing_val
         assert_eq!(dst.serialized_len(), 0);
     }
 
-    for last in [2, 0x7f, 0x80, 0xff] {
+    for last in [0x80, 0xff] {
         let mut bytes = first.to_vec();
         bytes.push(8);
         bytes.extend([0xff; 9]);
@@ -963,7 +963,7 @@ fn packed_varints_check_each_tenth_byte_before_the_first_read() {
     assert_eq!(Serialize::serialize(&parsed).unwrap(), input);
 
     for offset in [23, 33, 64, 119] {
-        input[3 + offset] = 2;
+        input[3 + offset] = 0x80;
         assert!(TestAllTypesProto3::parse(&input).is_err());
         assert!(TestAllTypesProto3::parse_bytes(input.clone().into()).is_err());
         input[3 + offset] = 1;
@@ -1184,7 +1184,8 @@ fn short_packed_varints_end_at_their_own_payload_boundary() {
         assert!(TestAllTypesProto3::parse_bytes(bytes.into()).is_err());
     }
 
-    // A final 2 at byte ten is only valid as part of another integer.
+    // A final 2 at byte ten is another integer here. After nine
+    // continuations it holds only bits above 64, which are dropped.
     let mut ten = vec![0xe2, 4, 10];
     ten.extend([0x80; 8]);
     ten.extend([1, 2]);
@@ -1195,6 +1196,14 @@ fn short_packed_varints_end_at_their_own_payload_boundary() {
         assert!(message.packed_int64().iter().eq([1_i64 << 56, 2]));
     }
     ten[11] = 0x80;
+    for message in [
+        TestAllTypesProto3::parse(&ten).unwrap(),
+        TestAllTypesProto3::parse_bytes(ten.clone().into()).unwrap(),
+    ] {
+        assert!(message.packed_int64().iter().eq([0]));
+        assert_eq!(Serialize::serialize(&message).unwrap(), [0xe2, 4, 1, 0]);
+    }
+    ten[12] = 0x80;
     assert!(TestAllTypesProto3::parse(&ten).is_err());
     assert!(TestAllTypesProto3::parse_bytes(ten.into()).is_err());
 }
@@ -1213,9 +1222,9 @@ fn packed_tenth_byte_is_checked_before_generated_getters_run() {
     assert_eq!(Serialize::serialize(&message).unwrap(), canonical);
     assert_eq!(message.packed_int64().iter().collect::<Vec<_>>(), [0, -1]);
     for tenth in [12, 22] {
-        for overflow in [2, 0x80] {
+        for overlong in [0x80, 0xff] {
             let mut invalid = bytes.clone();
-            invalid[tenth] = overflow;
+            invalid[tenth] = overlong;
             assert!(TestAllTypesProto3::parse(&invalid).is_err());
         }
     }
@@ -1300,7 +1309,7 @@ fn packed_uint64_tenth_byte_changes_only_the_top_bit() {
         assert!(TestAllTypesProto3::parse_bytes(bytes.into()).is_err());
     };
     for tenth in [12, 22] {
-        for invalid in [2, 0x80] {
+        for invalid in [0x80, 0xff] {
             let mut bytes = input.clone();
             bytes[tenth] = invalid;
             reject(bytes);
@@ -1330,8 +1339,8 @@ fn packed_mixed_widths_check_tenth_bytes_after_a_full_block() {
         let parsed = TestAllTypesProto3::parse(&bytes).unwrap();
         assert_eq!(parsed.packed_int64().iter().collect::<Vec<_>>(), values);
 
-        for overflow in [2, 0x7f, 0x80, 0xff] {
-            bytes[tenth] = overflow;
+        for overlong in [0x80, 0xff] {
+            bytes[tenth] = overlong;
             assert!(TestAllTypesProto3::parse(&bytes).is_err());
         }
         // The field length is valid, but the last value has no terminator.

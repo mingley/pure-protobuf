@@ -29,10 +29,6 @@
 //! unknown-enum retention for closed enums, packed/unpacked compatibility,
 //! groups (including truncation/mismatch errors), recursion limits, and
 //! unknown-field preservation through the shared `capture_unknown` helper.
-//!
-//! One intentional typed/dynamic difference: generated code keeps unknown
-//! values of *repeated* closed enums in the field, while dynamic parsing
-//! moves them to unknown fields. Each table path mirrors its own counterpart.
 
 use crate::error::ParseError;
 use crate::lazy::{LazyBytes, LazyStr, Wire};

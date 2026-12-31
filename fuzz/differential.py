@@ -282,7 +282,7 @@ class Gen:
         if f.type in (f.TYPE_FLOAT, f.TYPE_FIXED32, f.TYPE_SFIXED32):
             return r.choice([struct.pack("<f", r.choice([0.0, -0.0, 1.5, math.nan, -math.inf])), r.randbytes(4)])
         if r.random() < .05:
-            return r.choice([b"\x80\x00", b"\xff" * 9 + b"\x01", b"\xff" * 10 + b"\x01", b"\x81\x80\x80\x80\x80\x80\x80\x80\x80\x00"])
+            return r.choice([b"\x80\x00", b"\xff" * 9 + b"\x01", b"\xff" * 9 + b"\x7f", b"\x80" * 9 + b"\x02", b"\xff" * 10 + b"\x01", b"\x81\x80\x80\x80\x80\x80\x80\x80\x80\x00"])
         return varint(r.choice(INTS + [2, 3]))
 
     def raw(self, w, n, depth):
@@ -293,7 +293,10 @@ class Gen:
             return r.randbytes(8 if w == 1 else 4)
         if w == 2:
             b = r.randbytes(r.randrange(5))
-            return varint(len(b)) + b
+            size = varint(len(b))
+            if r.random() < .05:
+                size = bytes([size[0] | 128]) + b"\x80" * r.randrange(6) + b"\x00"
+            return size + b
         if w == 3:
             return varint(5 << 3) + varint(7) + varint(n << 3 | 4)
         return b""

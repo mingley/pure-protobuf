@@ -7,6 +7,9 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 ### pbrs
 
+- **Overlong numbers follow Google's decoders.** A ten-byte varint with bits
+  above 64 now parses, and those bits are dropped. It was an error before. A
+  length padded to more than five bytes is now an error.
 - **Merging native messages no longer loses deeply nested data.** `merge_from`
   copies field by field instead of through the wire format, so a source nested
   over 100 levels merges completely. Regenerate bindings to get this; older

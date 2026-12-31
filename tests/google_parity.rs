@@ -445,3 +445,79 @@ fn merging_matches_concatenated_wire_for_every_kind_of_field() {
         }
     }
 }
+
+/// Google's decoders drop the bits of a ten-byte varint above 64. They refuse
+/// an eleventh byte, and lengths and tags of more than five bytes.
+#[test]
+fn ten_byte_varints_drop_the_bits_above_64() {
+    let parse = |bytes: &[u8]| {
+        let generated = TestAllTypesProto3::parse(bytes).ok();
+        let reflective = dynamic(PROTO3, |desc, pool| {
+            DynamicMessage::parse_with_pool(desc, pool, bytes)
+        });
+        assert_eq!(generated.is_some(), reflective.is_ok(), "{bytes:x?}");
+        generated
+    };
+    for (body, value) in [(0xff_u8, u64::MAX >> 1), (0x80, 0)] {
+        for tenth in 0..=0xff_u8 {
+            let varint = [&[body; 9][..], &[tenth]].concat();
+            let expected = (tenth < 0x80).then_some(value | (u64::from(tenth) << 63));
+            let field = |tag: &[u8]| parse(&[tag, &varint].concat());
+
+            // Fields 1 to 6 and 13 are the singular varint types.
+            assert_eq!(
+                field(&[0x08]).map(|m| m.optional_int32()),
+                expected.map(|v| v as i32)
+            );
+            assert_eq!(
+                field(&[0x10]).map(|m| m.optional_int64()),
+                expected.map(|v| v as i64)
+            );
+            assert_eq!(
+                field(&[0x18]).map(|m| m.optional_uint32()),
+                expected.map(|v| v as u32)
+            );
+            assert_eq!(field(&[0x20]).map(|m| m.optional_uint64()), expected);
+            assert_eq!(
+                field(&[0x68]).map(|m| m.optional_bool()),
+                expected.map(|v| v != 0)
+            );
+
+            // Packed uint64 is field 78 and packed bool is field 87.
+            for before in [0, 1, 7, 54, 64, 100] {
+                let run = [&vec![1; before][..], &varint, &[1; 3]].concat();
+                let packed = parse(&[&[0xf2, 4, run.len() as u8][..], &run].concat());
+                if let Some(message) = &packed {
+                    let mut built = TestAllTypesProto3::new();
+                    built.set_packed_uint64(message.packed_uint64().iter());
+                    assert_eq!(message.serialize().unwrap(), built.serialize().unwrap());
+                }
+                let values = packed.map(|m| m.packed_uint64().iter().collect::<Vec<_>>());
+                assert_eq!(
+                    values,
+                    expected.map(|v| [vec![1; before], vec![v, 1, 1, 1]].concat())
+                );
+                let packed = parse(&[&[0xba, 5, run.len() as u8][..], &run].concat());
+                let values = packed.map(|m| m.packed_bool().iter().collect::<Vec<_>>());
+                assert_eq!(
+                    values,
+                    expected.map(|v| [vec![true; before], vec![v != 0, true, true, true]].concat())
+                );
+            }
+        }
+    }
+
+    for (length, valid) in [
+        (&[0x82, 0x80, 0x80, 0x80, 0][..], true),
+        (&[0x82, 0x80, 0x80, 0x80, 0x80, 0], false),
+        (
+            &[0x82, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0],
+            false,
+        ),
+    ] {
+        for tag in [&[0x72][..], &[0xf2, 4], &[0xf2, 0x7f]] {
+            let bytes = [tag, length, &[1, 2]].concat();
+            assert_eq!(parse(&bytes).is_some(), valid, "{bytes:x?}");
+        }
+    }
+}

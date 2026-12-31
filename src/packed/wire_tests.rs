@@ -271,7 +271,7 @@ fn check_invalid<C: PackedCodec>() {
         vec![0x80],
         vec![0x80; 10],
         vec![0xff; 10],
-        [vec![0xff; 9], vec![2]].concat(),
+        [vec![0xff; 10], vec![2]].concat(),
         vec![1, 2, 0x80],
     ] {
         assert!(C::validate(&invalid).is_err());
