@@ -1,6 +1,7 @@
 //! Prost types that also derive `FastMessage`, and the tools the tests use to
 //! compare the two on the same bytes.
 
+pub mod cases;
 pub mod check;
 pub mod wire;
 

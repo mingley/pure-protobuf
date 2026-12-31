@@ -138,7 +138,11 @@ impl Schema {
                 continue;
             }
             let count = if field.repeated {
-                if rng.percent(5) { 20 + rng.below(40) } else { 1 + rng.below(5) }
+                if rng.percent(5) {
+                    20 + rng.below(40)
+                } else {
+                    1 + rng.below(5)
+                }
             } else if rng.percent(style.again) {
                 2 + rng.below(2)
             } else {
@@ -182,9 +186,18 @@ impl Schema {
         let mut left = count;
         while left > 0 {
             let mut chunk = Vec::new();
-            let packed = packable && if style.repack { rng.percent(50) } else { field.packed };
+            let packed = packable
+                && if style.repack {
+                    rng.percent(50)
+                } else {
+                    field.packed
+                };
             if packed {
-                let run = if style.repack { 1 + rng.below(left) } else { left };
+                let run = if style.repack {
+                    1 + rng.below(left)
+                } else {
+                    left
+                };
                 let mut body = Vec::new();
                 for _ in 0..run {
                     scalar(field.kind, style, rng, &mut body);
@@ -310,7 +323,11 @@ pub fn padded_varint(value: u64, len: usize, out: &mut Vec<u8>) {
 }
 
 fn styled_varint(value: u64, style: &Style, rng: &mut Rng, out: &mut Vec<u8>) {
-    let len = if rng.percent(style.overlong) { 1 + rng.below(10) } else { 1 };
+    let len = if rng.percent(style.overlong) {
+        1 + rng.below(10)
+    } else {
+        1
+    };
     padded_varint(value, len, out);
 }
 
@@ -345,7 +362,9 @@ fn wire_type(kind: Type) -> u32 {
 fn scalar(kind: Type, style: &Style, rng: &mut Rng, out: &mut Vec<u8>) {
     // Values next to each varint length and to each type's limits.
     let shift = rng.below(64) as u32;
-    let edge = (1_u64 << shift).wrapping_add(rng.next() % 3).wrapping_sub(1);
+    let edge = (1_u64 << shift)
+        .wrapping_add(rng.next() % 3)
+        .wrapping_sub(1);
     let value = match rng.below(5) {
         0 => 0,
         1 => rng.next() % 128,
@@ -356,7 +375,15 @@ fn scalar(kind: Type, style: &Style, rng: &mut Rng, out: &mut Vec<u8>) {
     let wide = rng.percent(style.wide);
     match kind {
         Type::Double | Type::Fixed64 | Type::Sfixed64 => {
-            let special = [0.0, -0.0, 1.5, f64::INFINITY, f64::NAN, -f64::NAN, f64::MIN_POSITIVE];
+            let special = [
+                0.0,
+                -0.0,
+                1.5,
+                f64::INFINITY,
+                f64::NAN,
+                -f64::NAN,
+                f64::MIN_POSITIVE,
+            ];
             let bits = if kind == Type::Double && rng.percent(50) {
                 rng.pick(&special).to_bits()
             } else {
@@ -365,7 +392,15 @@ fn scalar(kind: Type, style: &Style, rng: &mut Rng, out: &mut Vec<u8>) {
             out.extend_from_slice(&bits.to_le_bytes());
         }
         Type::Float | Type::Fixed32 | Type::Sfixed32 => {
-            let special = [0.0, -0.0, 1.5, f32::NEG_INFINITY, f32::NAN, -f32::NAN, f32::MAX];
+            let special = [
+                0.0,
+                -0.0,
+                1.5,
+                f32::NEG_INFINITY,
+                f32::NAN,
+                -f32::NAN,
+                f32::MAX,
+            ];
             let bits = if kind == Type::Float && rng.percent(50) {
                 rng.pick(&special).to_bits()
             } else {
@@ -378,7 +413,11 @@ fn scalar(kind: Type, style: &Style, rng: &mut Rng, out: &mut Vec<u8>) {
         Type::Int32 => styled_varint(value as i32 as i64 as u64, style, rng, out),
         Type::Enum => {
             let known = rng.pick(&[0, 1, 2, i64::from(i32::MAX), -1]);
-            let value = if rng.percent(80) { known } else { value as i32 as i64 };
+            let value = if rng.percent(80) {
+                known
+            } else {
+                value as i32 as i64
+            };
             styled_varint(value as u64, style, rng, out);
         }
         Type::Uint32 | Type::Sint32 => styled_varint(value & 0xffff_ffff, style, rng, out),
@@ -400,7 +439,11 @@ fn text(utf8: bool, style: &Style, rng: &mut Rng) -> Vec<u8> {
     let mut out = Vec::new();
     let ascii = rng.percent(70);
     while out.len() < len {
-        let c = if ascii { 'a' } else { rng.pick(&['z', 'é', '€', '😀', '\0', '\u{7ff}', '\u{ffff}']) };
+        let c = if ascii {
+            'a'
+        } else {
+            rng.pick(&['z', 'é', '€', '😀', '\0', '\u{7ff}', '\u{ffff}'])
+        };
         out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
     }
     if rng.percent(style.bad_utf8) {
@@ -450,7 +493,11 @@ fn payload(
                     unknown(style, rng, depth + 1, out);
                 }
             }
-            let end = if rng.percent(style.damage) { number + 1 } else { number };
+            let end = if rng.percent(style.damage) {
+                number + 1
+            } else {
+                number
+            };
             key(end, 4, style, rng, out);
         }
         5 => out.extend_from_slice(&(rng.next() as u32).to_le_bytes()),

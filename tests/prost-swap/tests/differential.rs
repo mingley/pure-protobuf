@@ -4,127 +4,28 @@
 //! `PROST_SWAP_ROUNDS` sets how many inputs each type gets per test, and
 //! `PROST_SWAP_SEED` changes them.
 
-use prost_swap::check::{Case, compare, same_encoding};
+use prost_swap::cases::{CASES, default_values, rounds, seed};
+use prost_swap::check::{Case, compare, frames, same_encoding};
 use prost_swap::wire::{Rng, Schema, Style, mutate, padded_varint, varint};
 use prost_swap::{SCHEMA, hashed, ordered};
 use protobuf_tonic::FastMessage;
-
-macro_rules! cases {
-    ($($package:literal $module:ident { $($name:literal $($path:ident)::+,)+ })+) => {
-        const CASES: &[Case] = &[$($(
-            Case {
-                name: concat!($package, ".", $name),
-                variant: "HashMap",
-                check: compare::<
-                    hashed::$module::$($path)::+,
-                    ordered::$module::$($path)::+,
-                >,
-            },
-            Case {
-                name: concat!($package, ".", $name),
-                variant: "BTreeMap",
-                check: compare::<
-                    ordered::$module::$($path)::+,
-                    ordered::$module::$($path)::+,
-                >,
-            },
-        )+)+];
-
-        #[test]
-        fn default_values_encode_alike() {
-            $($(
-                same_encoding(&hashed::$module::$($path)::+::default()).unwrap();
-                same_encoding(&ordered::$module::$($path)::+::default()).unwrap();
-            )+)+
-        }
-    };
-}
-
-cases! {
-    "swap.v1" swap {
-        "Empty" Empty,
-        "Small" Small,
-        "Singular" Singular,
-        "Explicit" Explicit,
-        "Packed" Packed,
-        "Unpacked" Unpacked,
-        "Maps" Maps,
-        "Choice" Choice,
-        "Tree" Tree,
-        "Boxed" Boxed,
-        "Numbers" Numbers,
-        "Names" Names,
-        "Option" Option,
-        "Vec" Vec,
-        "String" String,
-        "Box" Box,
-        "Default" Default,
-        "Result" Result,
-        "Bytes" Bytes,
-        "WellKnown" WellKnown,
-        "Foreign" Foreign,
-        "Everything" Everything,
-        "Everything.Inner" everything::Inner,
-        "Many" Many,
-    }
-    "legacy.v1" legacy {
-        "Required" Required,
-        "Required.Inner" required::Inner,
-        "Defaults" Defaults,
-        "Lists" Lists,
-        "Groups" Groups,
-        "Groups.One" groups::One,
-        "Groups.One.Deep" groups::one::Deep,
-        "Groups.Many" groups::Many,
-        "Groups.Must" groups::Must,
-        "Groups.Picked" groups::Picked,
-        "Groups.Far" groups::Far,
-    }
-    "records" records {
-        "Page" Page,
-        "Record" Record,
-        "Stamp" Stamp,
-        "Price" Price,
-    }
-    "cases" cases {
-        "Empty" Empty,
-        "Id" Id,
-        "Scalars" Scalars,
-        "Name" Name,
-        "Blob" Blob,
-        "Meta" Meta,
-        "Envelope" Envelope,
-        "Node" Node,
-        "Ids" Ids,
-        "Tags" Tags,
-        "Headers" Headers,
-        "Result" Result,
-        "Rpc" Rpc,
-    }
-}
-
-fn setting(name: &str, default: u64) -> u64 {
-    std::env::var(name).map_or(default, |value| {
-        value.parse().unwrap_or_else(|_| panic!("{name} must be a number"))
-    })
-}
-
-fn rounds() -> u64 {
-    setting("PROST_SWAP_ROUNDS", 60)
-}
 
 /// Runs every type on random input. Returns how much Prost accepted, in
 /// percent, so that each test can show that it exercises what it claims to.
 fn random(test: &str, style: &Style, change: impl Fn(&mut Vec<u8>, &mut Rng)) -> u64 {
     let schema = Schema::new(SCHEMA);
-    let mut rng = Rng::named(setting("PROST_SWAP_SEED", 0), test);
+    let mut rng = Rng::named(seed(), test);
     let (mut accepted, mut total) = (0, 0);
     for case in CASES {
         for round in 0..rounds() {
             let style = Style {
                 // Some sparse messages, some full, and some large.
                 density: [style.density, 10, 95][round as usize % 3],
-                budget: if round % 16 == 15 { style.budget * 6 } else { style.budget },
+                budget: if round % 16 == 15 {
+                    style.budget * 6
+                } else {
+                    style.budget
+                },
                 ..style.clone()
             };
             let mut wire = schema.message(case.name, &style, &mut rng);
@@ -139,11 +40,50 @@ fn random(test: &str, style: &Style, change: impl Fn(&mut Vec<u8>, &mut Rng)) ->
 }
 
 #[test]
+fn default_values_encode_alike() {
+    default_values().unwrap();
+}
+
+/// Tonic hands a decoder views of one receive buffer, and an encoder a buffer
+/// that other messages share.
+#[test]
+fn messages_in_tonic_streams() {
+    let schema = Schema::new(SCHEMA);
+    let mut rng = Rng::named(seed(), "frames");
+    for case in CASES {
+        for round in 0..rounds().div_ceil(4) {
+            let mut messages: Vec<Vec<u8>> = (0..1 + rng.below(6))
+                .map(|_| {
+                    let style = if rng.percent(50) {
+                        &Style::VALID
+                    } else {
+                        &MERGED
+                    };
+                    schema.message(case.name, style, &mut rng)
+                })
+                .collect();
+            if round % 3 == 0 {
+                let last = messages.len() - 1;
+                mutate(&mut messages[last], &mut rng);
+            }
+            // Pieces of the body arrive one byte, a few bytes or all at once.
+            let piece = [1, 7, 100, 5000, usize::MAX][rng.below(5)];
+            if let Err(why) = (case.frames)(&messages, piece) {
+                panic!("{} ({}), pieces of {piece}: {why}", case.name, case.variant);
+            }
+        }
+    }
+}
+
+#[test]
 fn every_message_in_the_schemas_is_tested() {
     let schema = Schema::new(SCHEMA);
     for package in ["swap.v1.", "legacy.v1.", "records.", "cases."] {
         for name in schema.names(package) {
-            assert!(CASES.iter().any(|case| case.name == name), "{name} has no case");
+            assert!(
+                CASES.iter().any(|case| case.name == name),
+                "{name} has no case"
+            );
         }
     }
 }
@@ -168,34 +108,53 @@ fn reordered_repeated_split_and_unknown_fields() {
 
 #[test]
 fn overlong_and_wide_varints() {
-    let style = Style { overlong: 30, wide: 30, ..MERGED };
+    let style = Style {
+        overlong: 30,
+        wide: 30,
+        ..MERGED
+    };
     assert_eq!(random("overlong", &style, |_, _| {}), 100);
 }
 
 #[test]
 fn invalid_utf8() {
-    let style = Style { bad_utf8: 15, ..MERGED };
+    let style = Style {
+        bad_utf8: 15,
+        ..MERGED
+    };
     let accepted = random("utf8", &style, |_, _| {});
     assert!((20..95).contains(&accepted), "{accepted}");
 }
 
 #[test]
 fn wrong_wire_types() {
-    let style = Style { wrong_type: 3, budget: 60, ..MERGED };
+    let style = Style {
+        wrong_type: 3,
+        budget: 60,
+        ..MERGED
+    };
     let accepted = random("wire types", &style, |_, _| {});
     assert!((5..95).contains(&accepted), "{accepted}");
 }
 
 #[test]
 fn wrong_lengths_and_group_ends() {
-    let style = Style { damage: 4, budget: 60, ..MERGED };
+    let style = Style {
+        damage: 4,
+        budget: 60,
+        ..MERGED
+    };
     let accepted = random("damage", &style, |_, _| {});
     assert!((5..95).contains(&accepted), "{accepted}");
 }
 
 #[test]
 fn changed_bytes() {
-    let style = Style { overlong: 5, budget: 60, ..MERGED };
+    let style = Style {
+        overlong: 5,
+        budget: 60,
+        ..MERGED
+    };
     let accepted = random("changed", &style, mutate);
     assert!((2..95).contains(&accepted), "{accepted}");
 }
@@ -203,8 +162,12 @@ fn changed_bytes() {
 #[test]
 fn truncated_at_every_offset() {
     let schema = Schema::new(SCHEMA);
-    let mut rng = Rng::named(setting("PROST_SWAP_SEED", 0), "truncated");
-    let style = Style { overlong: 10, budget: 24, ..MERGED };
+    let mut rng = Rng::named(seed(), "truncated");
+    let style = Style {
+        overlong: 10,
+        budget: 24,
+        ..MERGED
+    };
     for case in CASES {
         for _ in 0..rounds().div_ceil(20) {
             let wire = schema.message(case.name, &style, &mut rng);
@@ -236,17 +199,17 @@ fn field(number: u32, body: &[u8]) -> Vec<u8> {
 fn invalid_keys_in_every_position() {
     let mut keys: Vec<Vec<u8>> = vec![
         vec![],
-        vec![0],             // tag zero, each wire type
+        vec![0], // tag zero, each wire type
         vec![0x01],
         vec![0x02, 0],
         vec![0x03],
         vec![0x04],
         vec![0x05],
-        vec![0x80, 0],       // tag zero, overlong
-        vec![0x0c],          // an end without a start
-        vec![0x0e],          // wire types that do not exist
+        vec![0x80, 0], // tag zero, overlong
+        vec![0x0c],    // an end without a start
+        vec![0x0e],    // wire types that do not exist
         vec![0x0f],
-        vec![0x80],          // cut varints
+        vec![0x80], // cut varints
         vec![0xff; 9],
         vec![0xff; 10],
         vec![0xff; 11],
@@ -254,7 +217,14 @@ fn invalid_keys_in_every_position() {
     ];
     // Field numbers past the limit, and keys past 32 bits that would wrap to
     // field 1.
-    for value in [u64::from(u32::MAX), 1 << 32, (1 << 32) | 8, (1 << 35) | 10, 1 << 63, u64::MAX] {
+    for value in [
+        u64::from(u32::MAX),
+        1 << 32,
+        (1 << 32) | 8,
+        (1 << 35) | 10,
+        1 << 63,
+        u64::MAX,
+    ] {
         let mut out = Vec::new();
         varint(value, &mut out);
         out.extend_from_slice(&[0, 0, 0, 0]);
@@ -272,7 +242,14 @@ fn invalid_keys_in_every_position() {
     let schema = Schema::new(SCHEMA);
     let mut rng = Rng::new(7);
     for case in CASES {
-        let valid = schema.message(case.name, &Style { budget: 10, ..Style::VALID }, &mut rng);
+        let valid = schema.message(
+            case.name,
+            &Style {
+                budget: 10,
+                ..Style::VALID
+            },
+            &mut rng,
+        );
         for bad in &keys {
             case.run(bad);
             case.run(&raw(&[bad, &valid]));
@@ -287,11 +264,24 @@ fn invalid_keys_in_every_position() {
 
 #[test]
 fn every_varint_length_for_every_scalar() {
-    let values = [0, 1, 0x7f, 0x80, 0x3fff, 0x4000, u64::from(u32::MAX), 1 << 32, 1 << 63, u64::MAX];
+    let values = [
+        0,
+        1,
+        0x7f,
+        0x80,
+        0x3fff,
+        0x4000,
+        u64::from(u32::MAX),
+        1 << 32,
+        1 << 63,
+        u64::MAX,
+    ];
     for case in CASES {
-        if !["Singular", "Explicit", "Packed", "Unpacked", "Maps", "Choice", "Lists", "Defaults"]
-            .iter()
-            .any(|name| case.name.ends_with(name))
+        if ![
+            "Singular", "Explicit", "Packed", "Unpacked", "Maps", "Choice", "Lists", "Defaults",
+        ]
+        .iter()
+        .any(|name| case.name.ends_with(name))
         {
             continue;
         }
@@ -331,37 +321,117 @@ fn recursion_limit() {
     let paths: &[(&str, &str, Wrap, Wrap)] = &[
         ("swap.v1.Tree", "message", |b| field(2, &b), |b| b),
         ("swap.v1.Tree", "repeated", |b| field(3, &b), |b| b),
-        ("swap.v1.Tree", "map value", |b| field(4, &field(2, &b)), |b| b),
+        (
+            "swap.v1.Tree",
+            "map value",
+            |b| field(4, &field(2, &b)),
+            |b| b,
+        ),
         ("swap.v1.Tree", "oneof", |b| field(5, &b), |b| b),
-        ("swap.v1.Tree", "alternating", |b| field(5, &field(4, &field(2, &b))), |b| b),
+        (
+            "swap.v1.Tree",
+            "alternating",
+            |b| field(5, &field(4, &field(2, &b))),
+            |b| b,
+        ),
         ("swap.v1.Tree", "unknown group", |b| group(90, &b), |b| b),
-        ("swap.v1.Tree", "unknown group in a child", |b| group(90, &b), |b| field(2, &b)),
-        ("swap.v1.Tree", "unknown group in an item", |b| group(90, &b), |b| field(3, &b)),
-        ("swap.v1.Tree", "unknown group in a oneof", |b| group(90, &b), |b| field(5, &b)),
-        ("swap.v1.Tree", "unknown group in a map entry", |b| group(90, &b), |b| field(4, &b)),
+        (
+            "swap.v1.Tree",
+            "unknown group in a child",
+            |b| group(90, &b),
+            |b| field(2, &b),
+        ),
+        (
+            "swap.v1.Tree",
+            "unknown group in an item",
+            |b| group(90, &b),
+            |b| field(3, &b),
+        ),
+        (
+            "swap.v1.Tree",
+            "unknown group in a oneof",
+            |b| group(90, &b),
+            |b| field(5, &b),
+        ),
+        (
+            "swap.v1.Tree",
+            "unknown group in a map entry",
+            |b| group(90, &b),
+            |b| field(4, &b),
+        ),
         (
             "swap.v1.Tree",
             "unknown group in a map value",
             |b| group(90, &b),
             |b| field(4, &field(2, &b)),
         ),
-        ("swap.v1.Maps", "map value", |b| field(31, &field(2, &b)), |b| b),
+        (
+            "swap.v1.Maps",
+            "map value",
+            |b| field(31, &field(2, &b)),
+            |b| b,
+        ),
         ("swap.v1.Choice", "boxed oneof", |b| field(20, &b), |b| b),
         ("swap.v1.Everything", "message", |b| field(12, &b), |b| b),
-        ("swap.v1.Foreign", "foreign child", |b| field(3, &b), |b| field(6, &b)),
-        ("swap.v1.Foreign", "foreign item", |b| field(3, &b), |b| field(7, &b)),
-        ("swap.v1.Foreign", "foreign oneof", |b| field(3, &b), |b| field(5, &b)),
-        ("swap.v1.WellKnown", "json list", |b| field(6, &field(1, &b)), |b| field(5, &b)),
-        ("legacy.v1.Groups", "group", |b| group(2, &field(2, &b)), |b| b),
+        (
+            "swap.v1.Foreign",
+            "foreign child",
+            |b| field(3, &b),
+            |b| field(6, &b),
+        ),
+        (
+            "swap.v1.Foreign",
+            "foreign item",
+            |b| field(3, &b),
+            |b| field(7, &b),
+        ),
+        (
+            "swap.v1.Foreign",
+            "foreign oneof",
+            |b| field(3, &b),
+            |b| field(5, &b),
+        ),
+        (
+            "swap.v1.WellKnown",
+            "json list",
+            |b| field(6, &field(1, &b)),
+            |b| field(5, &b),
+        ),
+        (
+            "legacy.v1.Groups",
+            "group",
+            |b| group(2, &field(2, &b)),
+            |b| b,
+        ),
         ("legacy.v1.Groups", "message", |b| field(6, &b), |b| b),
-        ("legacy.v1.Groups", "map value", |b| field(7, &field(2, &b)), |b| b),
-        ("legacy.v1.Groups", "unknown group in a group", |b| group(90, &b), |b| group(1, &b)),
+        (
+            "legacy.v1.Groups",
+            "map value",
+            |b| field(7, &field(2, &b)),
+            |b| b,
+        ),
+        (
+            "legacy.v1.Groups",
+            "unknown group in a group",
+            |b| group(90, &b),
+            |b| group(1, &b),
+        ),
         ("cases.Node", "message", |b| field(2, &b), |b| b),
         ("cases.Empty", "unknown group", |b| group(1, &b), |b| b),
-        ("cases.Rpc", "unknown group in a child", |b| group(77, &b), |b| field(5, &b)),
+        (
+            "cases.Rpc",
+            "unknown group in a child",
+            |b| group(77, &b),
+            |b| field(5, &b),
+        ),
     ];
     // A leaf that is read, skipped as a scalar, or skipped as an empty group.
-    let leaves: [Vec<u8>; 4] = [vec![], vec![0x08, 1], raw(&[&key(70, 0), &[1]]), group(70, &[])];
+    let leaves: [Vec<u8>; 4] = [
+        vec![],
+        vec![0x08, 1],
+        raw(&[&key(70, 0), &[1]]),
+        group(70, &[]),
+    ];
     for (name, path, wrap, finish) in paths {
         for case in CASES.iter().filter(|case| case.name == *name) {
             for leaf in &leaves {
@@ -372,7 +442,10 @@ fn recursion_limit() {
                 }
                 // The sweep must cross the limit, or it shows nothing.
                 assert!(!case.run(&nest(110)), "{name} {path}");
-                assert!(leaf.first() == Some(&8) || case.run(&nest(3)), "{name} {path}");
+                assert!(
+                    leaf.first() == Some(&8) || case.run(&nest(3)),
+                    "{name} {path}"
+                );
                 case.run(&nest(1000));
             }
         }
@@ -383,7 +456,10 @@ fn recursion_limit() {
 fn types_without_generated_code() {
     macro_rules! foreign {
         ($($name:literal $type:ty,)+) => {
-            [$(Case { name: $name, variant: "prost", check: compare::<$type, $type> }),+]
+            [$(Case { name: $name, variant: "prost",
+                check: compare::<$type, $type>,
+                frames: frames::<$type>,
+            }),+]
         };
     }
     let cases = foreign! {
@@ -423,9 +499,21 @@ fn types_without_generated_code() {
 fn values_built_in_code() {
     use hashed::{legacy, swap};
     let check = |result: Result<(), String>| result.unwrap();
-    check(same_encoding(&swap::Singular { f_double: -0.0, f_float: -0.0, ..Default::default() }));
-    check(same_encoding(&swap::Explicit { f_double: Some(-0.0), f_color: Some(-5), ..Default::default() }));
-    check(same_encoding(&legacy::Defaults { f_int32: Some(0), required_default: 42, ..Default::default() }));
+    check(same_encoding(&swap::Singular {
+        f_double: -0.0,
+        f_float: -0.0,
+        ..Default::default()
+    }));
+    check(same_encoding(&swap::Explicit {
+        f_double: Some(-0.0),
+        f_color: Some(-5),
+        ..Default::default()
+    }));
+    check(same_encoding(&legacy::Defaults {
+        f_int32: Some(0),
+        required_default: 42,
+        ..Default::default()
+    }));
     // Empty children still take a key and a length.
     check(same_encoding(&swap::Everything {
         singular: Some(swap::Singular::default()),
@@ -436,14 +524,27 @@ fn values_built_in_code() {
     }));
     // A length prefix can change size when a child crosses 127 or 16383 bytes.
     for len in (120..135).chain(16_375..16_390) {
-        let small = swap::Small { id: 1, name: "x".repeat(len) };
-        let singular = swap::Singular { small: Some(small), ..Default::default() };
-        check(same_encoding(&swap::Everything { singular: Some(singular), ..Default::default() }));
+        let small = swap::Small {
+            id: 1,
+            name: "x".repeat(len),
+        };
+        let singular = swap::Singular {
+            small: Some(small),
+            ..Default::default()
+        };
+        check(same_encoding(&swap::Everything {
+            singular: Some(singular),
+            ..Default::default()
+        }));
     }
     // Encoding has no recursion limit.
     let mut tree = swap::Tree::default();
     for n in 0..300 {
-        tree = swap::Tree { n, left: Some(Box::new(tree)), ..Default::default() };
+        tree = swap::Tree {
+            n,
+            left: Some(Box::new(tree)),
+            ..Default::default()
+        };
     }
     check(same_encoding(&tree));
 }
@@ -452,7 +553,10 @@ fn values_built_in_code() {
 #[test]
 fn long_packed_fields() {
     let mut rng = Rng::new(3);
-    for case in CASES.iter().filter(|c| c.name.ends_with("acked") || c.name.ends_with("Lists")) {
+    for case in CASES
+        .iter()
+        .filter(|c| c.name.ends_with("acked") || c.name.ends_with("Lists"))
+    {
         for number in 1..=16 {
             for len in [1000, 1001, 4096, 20_003] {
                 let mut body: Vec<u8> = (0..len).map(|_| rng.next() as u8 & 0x7f).collect();

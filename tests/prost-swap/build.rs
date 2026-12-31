@@ -3,7 +3,12 @@
 
 use std::path::PathBuf;
 
-const PROTOS: &[&str] = &["swap.proto", "legacy.proto", "records.proto", "codec_cases.proto"];
+const PROTOS: &[&str] = &[
+    "swap.proto",
+    "legacy.proto",
+    "records.proto",
+    "codec_cases.proto",
+];
 const INCLUDES: &[&str] = &["proto", "../../proto"];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

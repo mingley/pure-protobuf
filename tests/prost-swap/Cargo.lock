@@ -636,13 +636,17 @@ dependencies = [
  "app-fast",
  "app-prost",
  "bytes",
+ "http-body",
+ "http-body-util",
  "libc",
  "prost",
  "prost-types",
  "protobuf-tonic",
  "protobuf-tonic-build",
  "tokio",
+ "tokio-stream",
  "tonic",
+ "tonic-prost",
  "tonic-prost-build",
 ]
 

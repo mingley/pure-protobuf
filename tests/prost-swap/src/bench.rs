@@ -25,7 +25,11 @@ fn text(value: &str) -> u64 {
 }
 
 fn build_meta() -> cases::Meta {
-    cases::Meta { id: 81_237, ts: 1_700_000_000_123, trace: "4bf92f3577b34da6a3ce929d0e0e4736".into() }
+    cases::Meta {
+        id: 81_237,
+        ts: 1_700_000_000_123,
+        trace: "4bf92f3577b34da6a3ce929d0e0e4736".into(),
+    }
 }
 
 fn read_meta(meta: &cases::Meta) -> u64 {
@@ -33,15 +37,21 @@ fn read_meta(meta: &cases::Meta) -> u64 {
 }
 
 fn headers(size: usize) -> HashMap<String, String> {
-    (0..size).map(|n| (format!("x-header-{n}"), format!("value number {n}"))).collect()
+    (0..size)
+        .map(|n| (format!("x-header-{n}"), format!("value number {n}")))
+        .collect()
 }
 
 fn read_headers(map: &HashMap<String, String>) -> u64 {
-    map.iter().map(|(key, value)| text(key) ^ text(value)).fold(0, u64::wrapping_add)
+    map.iter()
+        .map(|(key, value)| text(key) ^ text(value))
+        .fold(0, u64::wrapping_add)
 }
 
 fn tags(size: usize) -> Vec<String> {
-    (0..size).map(|n| ["alpha", "beta-tag", "a somewhat longer tag"][n % 3].to_owned()).collect()
+    (0..size)
+        .map(|n| ["alpha", "beta-tag", "a somewhat longer tag"][n % 3].to_owned())
+        .collect()
 }
 
 fn read_tags(tags: &[String]) -> u64 {
@@ -96,7 +106,9 @@ impl Shape for cases::Scalars {
 
 impl Shape for cases::Name {
     fn build(_: usize) -> Self {
-        Self { name: "Ada Lovelace".into() }
+        Self {
+            name: "Ada Lovelace".into(),
+        }
     }
     fn read(&self) -> u64 {
         text(&self.name)
@@ -105,7 +117,9 @@ impl Shape for cases::Name {
 
 impl Shape for cases::Blob {
     fn build(size: usize) -> Self {
-        Self { payload: vec![7; size] }
+        Self {
+            payload: vec![7; size],
+        }
     }
     fn read(&self) -> u64 {
         self.payload.len() as u64 + u64::from(self.payload[0])
@@ -115,7 +129,9 @@ impl Shape for cases::Blob {
 /// `Blob` generated with `.bytes(".")`.
 impl Shape for ordered::cases::Blob {
     fn build(size: usize) -> Self {
-        Self { payload: vec![7; size].into() }
+        Self {
+            payload: vec![7; size].into(),
+        }
     }
     fn read(&self) -> u64 {
         self.payload.len() as u64 + u64::from(self.payload[0])
@@ -124,7 +140,10 @@ impl Shape for ordered::cases::Blob {
 
 impl Shape for cases::Envelope {
     fn build(_: usize) -> Self {
-        Self { meta: Some(build_meta()), body: "a short message body".into() }
+        Self {
+            meta: Some(build_meta()),
+            body: "a short message body".into(),
+        }
     }
     fn read(&self) -> u64 {
         self.meta.as_ref().map_or(0, read_meta) ^ text(&self.body)
@@ -133,7 +152,10 @@ impl Shape for cases::Envelope {
 
 impl Shape for cases::Node {
     fn build(size: usize) -> Self {
-        (0..size as i32).fold(Self::default(), |child, n| Self { n, child: Some(child.into()) })
+        (0..size as i32).fold(Self::default(), |child, n| Self {
+            n,
+            child: Some(child.into()),
+        })
     }
     fn read(&self) -> u64 {
         let mut sum = self.n as u64;
@@ -175,7 +197,9 @@ impl Shape for cases::Headers {
 
 impl Shape for cases::Result {
     fn build(_: usize) -> Self {
-        Self { kind: Some(cases::result::Kind::Ok("it worked".into())) }
+        Self {
+            kind: Some(cases::result::Kind::Ok("it worked".into())),
+        }
     }
     fn read(&self) -> u64 {
         match &self.kind {
@@ -221,10 +245,20 @@ impl Shape for records::Page {
                 name: format!("Customer {n}"),
                 email: format!("customer.{n}@example.com"),
                 state: records::State::Open.into(),
-                created: Some(records::Stamp { seconds: 1_700_000_000 + id, nanos: 120_000_000 }),
-                updated: Some(records::Stamp { seconds: 1_710_000_000 + id, nanos: 7 }),
+                created: Some(records::Stamp {
+                    seconds: 1_700_000_000 + id,
+                    nanos: 120_000_000,
+                }),
+                updated: Some(records::Stamp {
+                    seconds: 1_710_000_000 + id,
+                    nanos: 7,
+                }),
                 labels: vec!["priority".into(), "emea".into()],
-                price: Some(records::Price { currency: "EUR".into(), units: 1999 + id, rate: 1.25 }),
+                price: Some(records::Price {
+                    currency: "EUR".into(),
+                    units: 1999 + id,
+                    rate: 1.25,
+                }),
                 active: n % 2 == 0,
                 scores: vec![1, 20, 300, 4000],
             }
@@ -237,7 +271,9 @@ impl Shape for records::Page {
     }
     fn read(&self) -> u64 {
         let stamp = |stamp: &Option<records::Stamp>| {
-            stamp.as_ref().map_or(0, |stamp| stamp.seconds as u64 ^ stamp.nanos as u64)
+            stamp
+                .as_ref()
+                .map_or(0, |stamp| stamp.seconds as u64 ^ stamp.nanos as u64)
         };
         let mut sum = text(&self.next_page_token) ^ self.total as u64;
         for record in &self.records {
@@ -274,14 +310,23 @@ const ARMS: [(&str, Arm); 4] = [
 ];
 
 /// `encode` appends to a reused `BytesMut`, as Tonic's encoder does.
-const OPS: [&str; 5] = ["decode", "decode_read_drop", "encode", "encode_to_vec", "build_encode"];
+const OPS: [&str; 5] = [
+    "decode",
+    "decode_read_drop",
+    "encode",
+    "encode_to_vec",
+    "build_encode",
+];
 
 fn applies(op: &str, arm: Arm) -> bool {
     arm != Arm::Slice || op.starts_with("decode")
 }
 
 fn cpu_ns() -> u64 {
-    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     // SAFETY: `now` is valid for writes and the clock exists on Linux.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
     now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64
@@ -381,7 +426,12 @@ struct Entry {
 }
 
 const fn entry<T: Shape>(name: &'static str, size: usize) -> Entry {
-    Entry { name, size, bytes: |size| T::build(size).encoded_len(), sample: sample::<T> }
+    Entry {
+        name,
+        size,
+        bytes: |size| T::build(size).encoded_len(),
+        sample: sample::<T>,
+    }
 }
 
 const SHAPES: &[Entry] = &[
@@ -418,7 +468,11 @@ fn time(blocks: usize, filter: &str) {
             for block in 0..blocks {
                 // Each arm runs first, second, third and last equally often.
                 for turn in 0..ARMS.len() {
-                    let at = if block % 8 < 4 { turn } else { ARMS.len() - 1 - turn };
+                    let at = if block % 8 < 4 {
+                        turn
+                    } else {
+                        ARMS.len() - 1 - turn
+                    };
                     let (name, arm) = ARMS[(at + block) % ARMS.len()];
                     if applies(op, arm) {
                         let ns = (shape.sample)(shape.size, op, arm, n) as f64 / n as f64;

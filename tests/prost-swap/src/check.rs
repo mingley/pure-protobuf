@@ -1,10 +1,18 @@
 //! Compares `FastMessage` with `prost::Message` for one input.
 
 use bytes::{BufMut, Bytes, BytesMut};
+use http_body::Frame;
+use http_body_util::{BodyExt, StreamBody};
 use prost::Message;
-use protobuf_tonic::FastMessage;
+use protobuf_tonic::fast::__private::{Wire, decode_only};
+use protobuf_tonic::{FastMessage, FastProstCodec};
 use std::fmt::Debug;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+use tonic::codec::{Codec, EncodeBody};
+use tonic::{Status, Streaming};
+use tonic_prost::ProstCodec;
 
 /// One generated type, with its Protobuf name.
 pub struct Case {
@@ -13,6 +21,8 @@ pub struct Case {
     pub variant: &'static str,
     /// Returns whether Prost accepted the input, or describes a difference.
     pub check: fn(&[u8]) -> Result<bool, String>,
+    /// Sends messages through Tonic's framing, in body pieces of this size.
+    pub frames: fn(&[Vec<u8>], usize) -> Result<(), String>,
 }
 
 impl Case {
@@ -75,7 +85,7 @@ fn guarded<T>(what: &str, run: impl FnOnce() -> T) -> Result<T, String> {
 /// NaN payloads and signed zeros, which `PartialEq` does not.
 pub fn compare<T, Ordered>(wire: &[u8]) -> Result<bool, String>
 where
-    T: FastMessage + PartialEq + Debug,
+    T: FastMessage + Wire + PartialEq + Debug,
     Ordered: Message + Default,
 {
     let exact = Bytes::from(wire.to_vec().into_boxed_slice());
@@ -102,6 +112,11 @@ where
             }
         }
     }
+    // `fast_decode` asks Prost about any input that it rejects itself. That
+    // would hide valid input that only the slow path understands.
+    if guarded("decode_only", || decode_only::<T>(wire))?.is_some() != accepted {
+        return Err(format!("without the fallback, accepted is {}", !accepted));
+    }
     if let Ok(value) = &expected {
         same_encoding(value)?;
     }
@@ -127,7 +142,9 @@ where
     if same && ordered::<T, Ordered>(expected) == ordered::<T, Ordered>(actual) {
         return Ok(());
     }
-    Err(format!("different values\n prost: {expected:?}\n  fast: {actual:?}"))
+    Err(format!(
+        "different values\n prost: {expected:?}\n  fast: {actual:?}"
+    ))
 }
 
 /// Compares every way to encode `value`.
@@ -162,7 +179,9 @@ pub fn same_encoding<T: FastMessage + Debug>(value: &T) -> Result<(), String> {
     let mut second = [0_u8; 6];
     let mut rest = Vec::new();
     guarded("fast_encode to pieces", || {
-        let mut pieces = (&mut first[..]).chain_mut(&mut second[..]).chain_mut(&mut rest);
+        let mut pieces = (&mut first[..])
+            .chain_mut(&mut second[..])
+            .chain_mut(&mut rest);
         value.fast_encode(&mut pieces);
     })?;
     let mut joined = [&first[..], &second[..], &rest[..]].concat();
@@ -170,4 +189,110 @@ pub fn same_encoding<T: FastMessage + Debug>(value: &T) -> Result<(), String> {
         joined.truncate(expected.len());
     }
     differs("fast_encode to pieces", &joined)
+}
+
+fn framed(message: &[u8], out: &mut Vec<u8>) {
+    out.push(0);
+    out.extend_from_slice(&(message.len() as u32).to_be_bytes());
+    out.extend_from_slice(message);
+}
+
+/// Decodes one body with both codecs and encodes the messages again.
+pub fn frames<T>(messages: &[Vec<u8>], piece: usize) -> Result<(), String>
+where
+    T: FastMessage + Send + Debug + 'static,
+{
+    let mut body = Vec::new();
+    for message in messages {
+        framed(message, &mut body);
+    }
+    let expected: Vec<Option<T>> = receive(ProstCodec::<T, T>::default(), &body, piece);
+    // Every message stays alive while later ones reuse the receive buffer.
+    let actual: Vec<Option<T>> = receive(FastProstCodec::<T, T>::default(), &body, piece);
+    if expected.len() != actual.len() {
+        return Err(format!(
+            "prost read {}, fast {}",
+            expected.len(),
+            actual.len()
+        ));
+    }
+    let mut values = Vec::new();
+    for (at, (expected, actual)) in expected.into_iter().zip(actual).enumerate() {
+        match (expected, actual) {
+            (None, None) => {}
+            (Some(_), Some(actual)) => {
+                // `compare` checks values in full. Here the risk is that a
+                // view points at reused memory.
+                let alone = T::decode(&*messages[at]).map_err(|why| why.to_string())?;
+                let (alone, actual_wire) = (sorted(&alone), sorted(&actual));
+                if alone != actual_wire {
+                    return Err(format!("message {at} of {} differs", messages.len()));
+                }
+                values.push(actual);
+            }
+            (expected, actual) => {
+                return Err(format!(
+                    "message {at}\n prost: {expected:?}\n  fast: {actual:?}"
+                ));
+            }
+        }
+    }
+
+    let mut expected = Vec::new();
+    for value in &values {
+        framed(&value.encode_to_vec(), &mut expected);
+    }
+    let source = tokio_stream::iter(values.into_iter().map(Ok::<_, Status>));
+    let encoder = FastProstCodec::<T, T>::default().encoder();
+    let body = EncodeBody::new_client(encoder, source, None, None);
+    let sent = now(body.collect())
+        .map_err(|why| why.to_string())?
+        .to_bytes();
+    if sent != expected {
+        return Err(format!("sent {}\nexpected {}", hex(&sent), hex(&expected)));
+    }
+    Ok(())
+}
+
+/// The encoded bytes without their order, which `HashMap` fields change.
+fn sorted<T: Message>(value: &T) -> Vec<u8> {
+    let mut wire = value.encode_to_vec();
+    wire.sort_unstable();
+    wire
+}
+
+/// Returns each message, with `None` for the error that ends the stream.
+fn receive<C>(mut codec: C, body: &[u8], piece: usize) -> Vec<Option<C::Decode>>
+where
+    C: Codec,
+    C::Decoder: Send + 'static,
+{
+    let pieces: Vec<_> = body
+        .chunks(piece.min(body.len()).max(1))
+        .map(|piece| Ok::<_, Status>(Frame::data(Bytes::copy_from_slice(piece))))
+        .collect();
+    let body = StreamBody::new(tokio_stream::iter(pieces));
+    let mut stream = Streaming::new_request(codec.decoder(), body, None, None);
+    let mut out = Vec::new();
+    loop {
+        match now(stream.message()) {
+            Ok(Some(message)) => out.push(Some(message)),
+            Ok(None) => return out,
+            Err(_) => {
+                out.push(None);
+                return out;
+            }
+        }
+    }
+}
+
+/// Finishes a future that never has to wait.
+fn now<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+    }
 }

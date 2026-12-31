@@ -9,7 +9,10 @@ use tonic::{Code, Request, Status};
 fn only_the_crate_name_changes() {
     let theirs = include_str!("../app-prost/build.rs");
     let ours = include_str!("../app-fast/build.rs");
-    assert_eq!(theirs.replace("tonic_prost_build", "protobuf_tonic_build"), ours);
+    assert_eq!(
+        theirs.replace("tonic_prost_build", "protobuf_tonic_build"),
+        ours
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -67,7 +70,10 @@ impl Decoder for Raw {
 #[tokio::test(flavor = "multi_thread")]
 async fn malformed_requests_get_the_same_status() {
     let mut outcomes = Vec::new();
-    for address in [app_prost::serve().await.unwrap(), app_fast::serve().await.unwrap()] {
+    for address in [
+        app_prost::serve().await.unwrap(),
+        app_fast::serve().await.unwrap(),
+    ] {
         let channel = tonic::transport::Channel::from_shared(format!("http://{address}"))
             .unwrap()
             .connect()
@@ -85,13 +91,25 @@ async fn malformed_requests_get_the_same_status() {
         ] {
             grpc.ready().await.unwrap();
             let mut request = Request::new(body.to_vec());
-            request.metadata_mut().insert("authorization", "Bearer let-me-in".parse().unwrap());
+            request
+                .metadata_mut()
+                .insert("authorization", "Bearer let-me-in".parse().unwrap());
             let path = "/app.v1.Orders/Place".parse().unwrap();
             let reply = grpc.unary(request, path, Raw).await;
-            seen.push(reply.map(|reply| reply.into_inner()).map_err(|status| status.code()));
+            seen.push(
+                reply
+                    .map(|reply| reply.into_inner())
+                    .map_err(|status| status.code()),
+            );
         }
         outcomes.push(seen);
     }
     assert_eq!(outcomes[0], outcomes[1]);
-    assert_eq!(outcomes[0].iter().filter(|r| **r == Err(Code::Internal)).count(), 4);
+    assert_eq!(
+        outcomes[0]
+            .iter()
+            .filter(|r| **r == Err(Code::Internal))
+            .count(),
+        4
+    );
 }
