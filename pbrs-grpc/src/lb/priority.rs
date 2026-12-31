@@ -263,7 +263,10 @@ impl Priority {
         // Owned first: borrows through the guard cannot cross a
         // mutation of another field.
         if let Some(endpoints) = endpoints {
-            #[cfg_attr(not(feature = "xds"), expect(unused_mut))]
+            #[cfg_attr(
+                not(feature = "xds"),
+                expect(unused_mut, reason = "sessions are xDS only")
+            )]
             let mut membership = group_endpoints(endpoints);
             #[cfg(feature = "xds")]
             state.hosts.take(&mut membership);
@@ -481,9 +484,11 @@ impl Priority {
     pub(super) async fn pick_tracked(
         &self,
         hash: Option<u64>,
-        #[cfg_attr(not(feature = "xds"), expect(unused_mut))] mut selection: Option<
-            &mut super::Selection<'_>,
-        >,
+        #[cfg_attr(
+            not(feature = "xds"),
+            expect(unused_mut, reason = "sessions are xDS only")
+        )]
+        mut selection: Option<&mut super::Selection<'_>>,
     ) -> Pick {
         #[cfg(feature = "xds")]
         let session = selection.as_deref().and_then(super::Selection::session);
