@@ -101,6 +101,11 @@ class PreparedInputCompat(unittest.TestCase):
                 reporting = result["input_reporting"]
                 self.assertTrue(reporting["applied"])
                 self.assertEqual(reporting["base_commit"], commit)
+                # The bases predate the Tonic TCP_NODELAY fix, so their Tonic
+                # cells must never be presented as a like-for-like comparison.
+                main = (base / "bench/devloop/src/main.rs").read_text()
+                self.assertNotIn("tonic_incoming(listener)", main)
+                self.assertIn("rpc.tonic.unary", reporting["incomparable"]["cells"])
                 self.assertEqual({row["path"]: row["before_sha256"] for row in reporting["files"]}, expected["before"])
                 self.assertEqual({row["path"]: row["after_sha256"] for row in reporting["files"]}, expected["after"])
                 self.assertEqual(compat.source_hashes(base, compat.HEAD_RUNTIME_PREFIXES), expected["after"])

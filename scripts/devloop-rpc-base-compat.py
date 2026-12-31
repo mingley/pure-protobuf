@@ -55,12 +55,20 @@ KNOWN_INPUT_BASES = {
     "4a3e2d9f82edb8f0a94ae0f9f6a9bc500537607d": CURRENT_INPUT_SOURCES,
     "a35701582fb9e6964c855386b0d9c991c50345ba": CURRENT_INPUT_SOURCES,
 }
-# Reviewed d514ac68e. The new map-default diagnostic is outside the timed loop.
-HEAD_RUNTIME_PREFIXES = {'bench/devloop/adoption/src/rpc.rs': '725de40d6875fcf4bc1529a5f0e22704300bdc33523d2b1add721ad1e6c55216',
+# Reviewed at cd51c0938. Adoption warmup and timed loops are unchanged; only
+# their argument passing and post-window reporting moved. Since 24337d0c4 the
+# basic Tonic servers set TCP_NODELAY, which no pinned base does. The overlay
+# does not repair that, so every record names the affected cells.
+HEAD_RUNTIME_PREFIXES = {'bench/devloop/adoption/src/rpc.rs': '7b7f69213ac5ca32bd12e2ab9d9bf5697886f1e8b9e112802501eb49c19b2497',
  'bench/devloop/adoption/src/workloads.rs': 'ef8ca0fbbaec80044cf96ea4ca8a9285cf781cf3413702f70099d84b4fc53730',
- 'bench/devloop/src/adoption_rpc.rs': 'b7e085e8b86ba56cb6e189412149ff2ec07ac438d04be493ee9ed295825e0ad6',
- 'bench/devloop/src/main.rs': '8f5eae429a1430b5b5e3e0cedd8e7e9ec26b610b108855a16945a51992827ae2',
+ 'bench/devloop/src/adoption_rpc.rs': '91dfaa3007a93d6909bb0322db274d5e61a88d9a6ddf3a8ca19c691b13dcae9b',
+ 'bench/devloop/src/main.rs': 'e7ed80c2dd896797a5df8ef3b7e5c4f5174c1c9260304d425953c1941386bbb2',
  'bench/devloop/src/tonic_transport_rpc.rs': 'fba35f3a4bd81b3e0c28ba1a2369b36482fdcdc9838b263e368414852188915c'}
+INCOMPARABLE_CELLS = {
+    "cells": ["rpc.tonic.unary", "rpc.tonic.server_stream",
+              "rpc.tonic_prost.unary", "rpc.tonic_prost.server_stream"],
+    "reason": "head sets TCP_NODELAY on accepted Tonic sockets; pinned bases do not",
+}
 INPUT_PATCH = Path(__file__).with_name("devloop-rpc-input-overlay.patch")
 
 
@@ -148,6 +156,7 @@ def main():
         after = source_hashes(args.base, plan["before"])
         if after != plan["expected_after"]:
             raise ValueError("input reporting overlay produced unexpected source bytes")
+        reporting["incomparable"] = INCOMPARABLE_CELLS
         reporting["files"] = [
             {"path": path, "before_sha256": value, "after_sha256": after[path],
              "head_sha256": plan["head"][path]}

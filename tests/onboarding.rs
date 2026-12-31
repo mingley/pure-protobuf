@@ -396,7 +396,8 @@ fn cargo_run(dir: &Path, path: Option<&OsStr>, quiet: bool) -> Output {
         .env("CARGO_TERM_COLOR", "never");
     apply_cargo_home(&mut cmd);
     if let Some(p) = path {
-        cmd.env("PATH", p);
+        // PROTOC would still find the compiler that the filtered PATH hides.
+        cmd.env("PATH", p).env_remove("PROTOC");
     }
     cargo_output(&mut cmd, "cargo run")
 }
@@ -429,7 +430,8 @@ fn cargo_check_pkg(pkg: &str, target_dir: &Path, path: Option<&OsStr>) -> Output
         .env("CARGO_TERM_COLOR", "never");
     apply_cargo_home(&mut cmd);
     if let Some(p) = path {
-        cmd.env("PATH", p);
+        // PROTOC would still find the compiler that the filtered PATH hides.
+        cmd.env("PATH", p).env_remove("PROTOC");
     }
     cargo_output(&mut cmd, "cargo check")
 }

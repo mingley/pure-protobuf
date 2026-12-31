@@ -1,8 +1,8 @@
 name: ci
 
 on:
-  # Full qualification is an explicit operation. Release calls this same
-  # policy for its selected source; quick.yml covers routine development.
+  # The one full test policy. main.yml calls it for pushes to main and
+  # release.yml calls it for the source it is about to package.
   workflow_call:
   workflow_dispatch:
 
@@ -15,7 +15,10 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_BUILD_JOBS: "2"
+  # Tests need no debug info; leaving it out makes builds faster and smaller.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 permissions:
   contents: read
@@ -106,20 +109,6 @@ jobs:
             tests/interop/tonic/Cargo.toml; do
             cargo fetch --locked --manifest-path "$manifest"
           done
-      - name: Compile and smoke the shipping HTTP/2 frame fuzz target
-        run: |
-          # Select nightly only for the fuzz target.
-          rustup toolchain install nightly --profile minimal
-          cargo install cargo-fuzz --version 0.13.2 --locked
-          ./scripts/fuzz-h2-frame-smoke.sh
-      - name: Retain HTTP/2 frame fuzz smoke evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: h2-frame-fuzz-smoke
-          path: target/h2-frame-fuzz-smoke/
-          if-no-files-found: warn
-          retention-days: 14
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - name: Lint native gRPC, tonic adapter, and example targets
         run: cargo clippy --all-targets --all-features -p pbrs-grpc -p protobuf-tonic -p pbrs-grpc-example-greeter -- -D warnings
@@ -131,7 +120,7 @@ jobs:
             tests.interop.test_http2_probe_status tests.interop.test_upstream_http2_probe_report \
             tests.interop.test_qps_proof tests.interop.test_stack_matrix \
             tests.interop.test_conformance_summary tests.test_publish_script tests.test_release_context \
-            tests.test_shared_consumer_report
+            tests.test_shared_consumer_report tests.test_ci_test_shard
       - name: gRPC campaign provenance and failure handling
         run: |
           python3 -B -m unittest -q \
@@ -148,7 +137,6 @@ jobs:
         run: cargo test --test documentation -- --nocapture
       - name: Build workspace binaries and examples (DX-07 documentation contract)
         run: cargo build --workspace --bins --examples
-      - run: cargo test --workspace
       - name: Mutate and serialize messages from Google's checked-in Rust generator
         run: cargo test --locked --manifest-path rust_out_person/Cargo.toml --target-dir target --test roundtrip
       - name: Compressed buffer lifecycle and OpenTelemetry controls
@@ -181,6 +169,51 @@ jobs:
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  # `cargo test --workspace`, split so that no part takes most of the run.
+  workspace:
+    name: Workspace tests (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [consumers-onboarding, consumers-build, rest-core, rest-grpc]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: rustfmt, clippy
+      - name: Install protoc
+        run: bash scripts/ci-install-apt.sh protobuf-compiler
+      # Consumer builds run offline and need every workspace dependency.
+      - run: cargo fetch --locked
+      - name: Test
+        run: python3 scripts/ci-test-shard.py ${{ matrix.shard }}
+
+  fuzz-smoke:
+    name: HTTP/2 frame fuzz smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - name: Compile and smoke the shipping HTTP/2 frame fuzz target
+        run: |
+          # Select nightly only for the fuzz target.
+          rustup toolchain install nightly --profile minimal
+          cargo install cargo-fuzz --version 0.13.2 --locked
+          ./scripts/fuzz-h2-frame-smoke.sh
+      - name: Retain HTTP/2 frame fuzz smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h2-frame-fuzz-smoke
+          path: target/h2-frame-fuzz-smoke/
+          if-no-files-found: warn
+          retention-days: 14
 
   grpc-web:
     name: gRPC-Web protocol

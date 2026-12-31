@@ -300,18 +300,27 @@ class ReleaseWorkflowWiringTest(unittest.TestCase):
         self.assertTrue(re.search(r"^  [a-z][a-z0-9-]*:", jobs, re.MULTILINE))
         self.assertIsNone(re.search(r"^    (if|continue-on-error):", jobs, re.MULTILINE), "upstream-conclusion reuse requires unconditional required jobs")
 
-    def test_full_qualification_requires_an_explicit_event(self):
+    def test_workflow_triggers(self):
         workflows = ROOT / ".github/workflows"
         for filename, expected in (
             ("ci.yml", {"workflow_dispatch", "workflow_call"}),
             ("compatibility.yml", {"workflow_dispatch"}),
             ("quick.yml", {"pull_request", "push"}),
+            ("main.yml", {"push"}),
         ):
             with self.subTest(workflow=filename):
                 source = (workflows / filename).read_text()
                 triggers = re.search(r"^on:\n((?:[ \t][^\n]*\n|\n)*)", source, re.MULTILINE)
                 self.assertIsNotNone(triggers)
                 self.assertEqual(set(re.findall(r"^  (\w+):", triggers[1], re.MULTILINE)), expected)
+
+    def test_main_pushes_run_the_full_policy_to_completion(self):
+        source = (ROOT / ".github/workflows/main.yml").read_text()
+        self.assertIn("  push:\n    branches: [main]\n", source)
+        self.assertIn("    uses: ./.github/workflows/ci.yml\n", source)
+        self.assertIn("  cancel-in-progress: false\n", source)
+        # release.yml starts a rehearsal after a push run of the `ci` workflow.
+        self.assertNotRegex(source, r"(?m)^name: ci$")
 
     def test_publisher_still_requires_ci_and_automatic_dry_mode(self):
         source = (ROOT / ".github/workflows/release.yml").read_text()

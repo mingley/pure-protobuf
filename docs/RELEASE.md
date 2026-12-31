@@ -117,6 +117,12 @@ task lists on every run. Other JSON, workflow edits and changes to runtime
 or benchmark code outside the archive retain the Rust suites. Quick checks
 the whole push and keeps both suites if it cannot recover the base commit.
 
+Every push to main also starts [Full tests](../.github/workflows/main.yml),
+which calls the same [CI matrix](../.github/workflows/ci.yml) as a release.
+A run in progress always finishes. When several pushes arrive meanwhile, only
+the newest waits, and its run covers the others. It does not start a release
+rehearsal.
+
 Across the 100 first-parent commits ending at `c0daf5a`, 33 individual
 diffs matched the previous docs rule. Including both task lists matched
 25 more. A push can include multiple commits, so this count shows how
@@ -148,6 +154,7 @@ Choose a workflow according to the decision you need to make:
 | Decision | What to run |
 |---|---|
 | Is this change ready for development on main? | Push the commit or open a PR. Quick checks run automatically. |
+| Is main healthy? | Read the latest Full tests run on main. |
 | Do we need a full qualification result for a particular source? | Manually dispatch `ci` for the selected ref. |
 | Is a specific crate candidate ready to sign? | Dispatch `Release` with `dry_run=true`. It runs the full matrix, packages all three crates and attests the archives for that commit. |
 | Should the approved candidate be published? | A maintainer pushes a verified signed version tag to the qualified SHA. |
@@ -165,7 +172,9 @@ tag or an explicit rehearsal. All required jobs must pass.
 | Job | What it runs |
 |---|---|
 | `semver` | Pinned `cargo-semver-checks` compares each crate with its [latest published archive](release-readiness.md#published-versions) under `--release-type minor`. A failed check blocks publication. |
-| `test` | fmt, strict Clippy for core and gRPC/tonic/example targets, fail-closed Python interop/benchmark/publisher and checked Edition 2024/v4 benchmark binding integrity contracts, `cargo test --workspace`, serial standalone rpc-bench/tonic-bench correctness tests (not performance gates), docs `-D warnings` |
+| `test` | fmt, strict Clippy for core and gRPC/tonic/example targets, fail-closed Python interop/benchmark/publisher and checked Edition 2024/v4 benchmark binding integrity contracts, serial standalone rpc-bench/tonic-bench correctness tests (not performance gates), docs `-D warnings` |
+| `workspace` | `cargo test --workspace`, split into parallel shards by [ci-test-shard.py](../scripts/ci-test-shard.py) |
+| `fuzz-smoke` | Builds and briefly runs the HTTP/2 frame fuzz target |
 | `grpc-web` | Native gRPC-Web protocol integration tests with the `grpc-web` feature enabled. |
 | `grpc-interop` | pinned grpc-go and Go toolchain (version from `go.mod`), native directions, eight HTTP/2 negative-case adapters, and server framing/TLS probes; required matrix rows must pass |
 | `grpc-interop-cpp` | pinned C++ peer in both directions: 14 standard and 4 compression cases per direction, with binary digests and retained logs |

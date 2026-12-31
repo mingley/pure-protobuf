@@ -1,0 +1,22 @@
+name: Full tests
+
+on:
+  push:
+    branches: [main]
+
+# Let a running check finish, so that a busy main still gets results. A newer
+# push replaces the one that is waiting, and its run covers both.
+concurrency:
+  group: full-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # A separate workflow, because a completed `ci` push run on main also starts
+  # a release rehearsal in release.yml.
+  full:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
