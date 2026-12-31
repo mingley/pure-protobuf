@@ -96,3 +96,53 @@ fn parse_trait_is_v4_shaped() {
     let msg: Person = takes_parse(&bytes);
     assert_eq!(msg.id(), 9);
 }
+
+/// Google's API keeps at most one member of a oneof set, whichever accessor
+/// selects it. Every member writes through a setter or, for messages, `_mut`.
+#[test]
+fn every_oneof_accessor_clears_the_other_members() {
+    use pbrs::gencode::{ListValue, NestedMessage, PbValue, Struct, TestAllTypesProto3};
+
+    type Select = fn(&mut TestAllTypesProto3);
+    let select: [(&str, Select); 8] = [
+        ("uint32", |m| m.set_oneof_uint32(1)),
+        ("message", |m| {
+            m.set_oneof_nested_message(NestedMessage::new());
+        }),
+        ("message_mut", |m| m.oneof_nested_message_mut().set_a(3)),
+        ("string", |m| m.set_oneof_string("s")),
+        ("bytes", |m| m.set_oneof_bytes(b"b")),
+        ("bool", |m| m.set_oneof_bool(true)),
+        ("double", |m| m.set_oneof_double(1.0)),
+        ("enum", |m| m.set_oneof_enum(1)),
+    ];
+    for (first, a) in select {
+        for (second, b) in select {
+            let mut reused = TestAllTypesProto3::new();
+            a(&mut reused);
+            b(&mut reused);
+            let mut fresh = TestAllTypesProto3::new();
+            b(&mut fresh);
+            assert_eq!(
+                reused.serialize().unwrap(),
+                fresh.serialize().unwrap(),
+                "{second} after {first}"
+            );
+        }
+    }
+
+    // Selecting the message member that is already set keeps its contents.
+    let mut msg = TestAllTypesProto3::new();
+    msg.oneof_nested_message_mut().set_a(3);
+    let _ = msg.oneof_nested_message_mut();
+    assert_eq!(msg.oneof_nested_message().a(), 3);
+
+    let mut value = PbValue::new();
+    value.set_string_value("s");
+    let _ = value.struct_value_mut();
+    assert!(!value.has_string_value() && value.has_struct_value());
+    value.set_list_value(ListValue::new());
+    assert!(!value.has_struct_value() && value.has_list_value());
+    value.set_struct_value(Struct::new());
+    assert!(!value.has_list_value() && value.has_struct_value());
+}

@@ -10321,6 +10321,14 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
         pub fn oneof_nested_message_mut(&mut self) -> &mut TestAllTypesProto2NestedMessage {
             self.cached_size.dirty();
+            self.oneof_uint32 = ::core::option::Option::None;
+            self.oneof_string = ::core::option::Option::None;
+            self.oneof_bytes = ::core::option::Option::None;
+            self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+            self.oneof_uint64 = ::core::option::Option::None;
+            self.oneof_float = ::core::option::Option::None;
+            self.oneof_double = ::core::option::Option::None;
+            self.oneof_enum = ::core::option::Option::None;
             self.oneof_nested_message.get_or_insert()
         }
         /// Clears field `oneof_nested_message`, marking it unset.
@@ -10389,6 +10397,14 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Part of a oneof: clears any other set field in the oneof.
         pub fn set_oneof_bytes(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoBytes>) {
             self.cached_size.dirty();
+            self.oneof_uint32 = ::core::option::Option::None;
+            self.oneof_nested_message = ::core::default::Default::default();
+            self.oneof_string = ::core::option::Option::None;
+            self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+            self.oneof_uint64 = ::core::option::Option::None;
+            self.oneof_float = ::core::option::Option::None;
+            self.oneof_double = ::core::option::Option::None;
+            self.oneof_enum = ::core::option::Option::None;
             self.oneof_bytes = ::core::option::Option::Some(::std::boxed::Box::new(
                 ::pbrs::rt::LazyBytes::owned(v.into_proxied(::pbrs::__internal::Private)),
             ));
@@ -23796,6 +23812,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Returns a mutable reference to `a1`, initializing it with default values if unset.
         pub fn a1_mut(&mut self) -> &mut A1 {
             self.cached_size.dirty();
+            self.a2 = ::core::default::Default::default();
+            self.a3 = ::core::default::Default::default();
+            self.a4 = ::core::default::Default::default();
+            self.a5 = ::core::default::Default::default();
             self.a1.get_or_insert()
         }
         /// Clears field `a1`, marking it unset.
@@ -23838,6 +23858,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Returns a mutable reference to `a2`, initializing it with default values if unset.
         pub fn a2_mut(&mut self) -> &mut A2 {
             self.cached_size.dirty();
+            self.a1 = ::core::default::Default::default();
+            self.a3 = ::core::default::Default::default();
+            self.a4 = ::core::default::Default::default();
+            self.a5 = ::core::default::Default::default();
             self.a2.get_or_insert()
         }
         /// Clears field `a2`, marking it unset.
@@ -23880,6 +23904,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Returns a mutable reference to `a3`, initializing it with default values if unset.
         pub fn a3_mut(&mut self) -> &mut A3 {
             self.cached_size.dirty();
+            self.a1 = ::core::default::Default::default();
+            self.a2 = ::core::default::Default::default();
+            self.a4 = ::core::default::Default::default();
+            self.a5 = ::core::default::Default::default();
             self.a3.get_or_insert()
         }
         /// Clears field `a3`, marking it unset.
@@ -23922,6 +23950,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Returns a mutable reference to `a4`, initializing it with default values if unset.
         pub fn a4_mut(&mut self) -> &mut A4 {
             self.cached_size.dirty();
+            self.a1 = ::core::default::Default::default();
+            self.a2 = ::core::default::Default::default();
+            self.a3 = ::core::default::Default::default();
+            self.a5 = ::core::default::Default::default();
             self.a4.get_or_insert()
         }
         /// Clears field `a4`, marking it unset.
@@ -23964,6 +23996,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Returns a mutable reference to `a5`, initializing it with default values if unset.
         pub fn a5_mut(&mut self) -> &mut A5 {
             self.cached_size.dirty();
+            self.a1 = ::core::default::Default::default();
+            self.a2 = ::core::default::Default::default();
+            self.a3 = ::core::default::Default::default();
+            self.a4 = ::core::default::Default::default();
             self.a5.get_or_insert()
         }
         /// Clears field `a5`, marking it unset.

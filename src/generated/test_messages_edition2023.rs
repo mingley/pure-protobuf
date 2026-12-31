@@ -3766,6 +3766,14 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
         pub fn oneof_nested_message_mut(&mut self) -> &mut NestedMessage {
             self.cached_size.dirty();
+            self.oneof_uint32 = ::core::option::Option::None;
+            self.oneof_string = ::core::option::Option::None;
+            self.oneof_bytes = ::core::option::Option::None;
+            self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+            self.oneof_uint64 = ::core::option::Option::None;
+            self.oneof_float = ::core::option::Option::None;
+            self.oneof_double = ::core::option::Option::None;
+            self.oneof_enum = ::core::option::Option::None;
             self.oneof_nested_message.get_or_insert()
         }
         /// Clears field `oneof_nested_message`, marking it unset.
@@ -3834,6 +3842,14 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Part of a oneof: clears any other set field in the oneof.
         pub fn set_oneof_bytes(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoBytes>) {
             self.cached_size.dirty();
+            self.oneof_uint32 = ::core::option::Option::None;
+            self.oneof_nested_message = ::core::default::Default::default();
+            self.oneof_string = ::core::option::Option::None;
+            self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+            self.oneof_uint64 = ::core::option::Option::None;
+            self.oneof_float = ::core::option::Option::None;
+            self.oneof_double = ::core::option::Option::None;
+            self.oneof_enum = ::core::option::Option::None;
             self.oneof_bytes = ::core::option::Option::Some(::std::boxed::Box::new(
                 ::pbrs::rt::LazyBytes::owned(v.into_proxied(::pbrs::__internal::Private)),
             ));

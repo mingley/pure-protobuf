@@ -4,6 +4,9 @@
 
 ### pbrs
 
+- Setting a bytes member of a oneof, or editing a message member through
+  its `_mut` accessor, now clears the other members in native bindings.
+  Regenerate bindings to get the fix.
 - With `reflect` and `rust-out-extensions`, Google Rust bindings can
   [register verified string extensions](docs/upb.md#validate-strings-and-extensions)
   from embedded descriptors, including extensions of types in another crate.

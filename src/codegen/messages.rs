@@ -973,11 +973,12 @@ pub(crate) fn emit_accessors(
         }
         let _ = writeln!(src, "    }}");
         emit_mut_doc(src, f, true);
+        let _ = writeln!(src, "    pub fn {id}_mut(&mut self) -> &mut {t} {{");
+        let _ = writeln!(src, "        self.cached_size.dirty();");
+        emit_oneof_clear(src, desc, f, cold);
         if is_lazy_msg(f) {
-            let _ = writeln!(
-                src,
-                "    pub fn {id}_mut(&mut self) -> &mut {t} {{ self.cached_size.dirty(); {st}.get_or_insert() }}"
-            );
+            let _ = writeln!(src, "        {st}.get_or_insert()");
+            let _ = writeln!(src, "    }}");
             emit_clear_doc(src, f);
             let _ = writeln!(
                 src,
@@ -986,8 +987,9 @@ pub(crate) fn emit_accessors(
         } else {
             let _ = writeln!(
                 src,
-                "    pub fn {id}_mut(&mut self) -> &mut {t} {{ self.cached_size.dirty(); {st}.get_or_insert_with(|| {boxed}::new({t}::default())).as_mut() }}"
+                "        {st}.get_or_insert_with(|| {boxed}::new({t}::default())).as_mut()"
             );
+            let _ = writeln!(src, "    }}");
             emit_clear_doc(src, f);
             let _ = writeln!(
                 src,
@@ -1092,8 +1094,15 @@ pub(crate) fn emit_accessors(
             emit_set_doc(src, desc, f);
             let _ = writeln!(
                 src,
-                "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::ProtoBytes>) {{ self.cached_size.dirty(); {st} = ::core::option::Option::Some({boxed}::new({runtime}::rt::LazyBytes::owned(v.into_proxied({runtime}::__internal::Private)))); }}"
+                "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::ProtoBytes>) {{"
             );
+            let _ = writeln!(src, "        self.cached_size.dirty();");
+            emit_oneof_clear(src, desc, f, cold);
+            let _ = writeln!(
+                src,
+                "        {st} = ::core::option::Option::Some({boxed}::new({runtime}::rt::LazyBytes::owned(v.into_proxied({runtime}::__internal::Private))));"
+            );
+            let _ = writeln!(src, "    }}");
             emit_clear_doc(src, f);
             let _ = writeln!(
                 src,

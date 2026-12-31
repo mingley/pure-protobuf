@@ -1297,6 +1297,11 @@ mod __gen_google_protobuf_struct_proto {
         /// Returns a mutable reference to `struct_value`, initializing it with default values if unset.
         pub fn struct_value_mut(&mut self) -> &mut Struct {
             self.cached_size.dirty();
+            self.null_value = ::core::option::Option::None;
+            self.number_value = ::core::option::Option::None;
+            self.cold_mut().string_value = ::core::option::Option::None;
+            self.bool_value = ::pbrs::rt::OptBool::NONE;
+            self.cold_mut().list_value = ::core::default::Default::default();
             self.cold_mut().struct_value.get_or_insert()
         }
         /// Clears field `struct_value`, marking it unset.
@@ -1343,6 +1348,11 @@ mod __gen_google_protobuf_struct_proto {
         /// Returns a mutable reference to `list_value`, initializing it with default values if unset.
         pub fn list_value_mut(&mut self) -> &mut ListValue {
             self.cached_size.dirty();
+            self.null_value = ::core::option::Option::None;
+            self.number_value = ::core::option::Option::None;
+            self.cold_mut().string_value = ::core::option::Option::None;
+            self.bool_value = ::pbrs::rt::OptBool::NONE;
+            self.cold_mut().struct_value = ::core::default::Default::default();
             self.cold_mut().list_value.get_or_insert()
         }
         /// Clears field `list_value`, marking it unset.

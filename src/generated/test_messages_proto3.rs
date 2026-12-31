@@ -6912,6 +6912,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Returns a mutable reference to `struct_value`, initializing it with default values if unset.
         pub fn struct_value_mut(&mut self) -> &mut Struct {
             self.cached_size.dirty();
+            self.null_value = ::core::option::Option::None;
+            self.number_value = ::core::option::Option::None;
+            self.cold_mut().string_value = ::core::option::Option::None;
+            self.bool_value = ::pbrs::rt::OptBool::NONE;
+            self.cold_mut().list_value = ::core::default::Default::default();
             self.cold_mut().struct_value.get_or_insert()
         }
         /// Clears field `struct_value`, marking it unset.
@@ -6958,6 +6963,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Returns a mutable reference to `list_value`, initializing it with default values if unset.
         pub fn list_value_mut(&mut self) -> &mut ListValue {
             self.cached_size.dirty();
+            self.null_value = ::core::option::Option::None;
+            self.number_value = ::core::option::Option::None;
+            self.cold_mut().string_value = ::core::option::Option::None;
+            self.bool_value = ::pbrs::rt::OptBool::NONE;
+            self.cold_mut().struct_value = ::core::default::Default::default();
             self.cold_mut().list_value.get_or_insert()
         }
         /// Clears field `list_value`, marking it unset.
@@ -10736,6 +10746,15 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
         pub fn oneof_nested_message_mut(&mut self) -> &mut NestedMessage {
             self.cached_size.dirty();
+            self.oneof_uint32 = ::core::option::Option::None;
+            self.oneof_string = ::core::option::Option::None;
+            self.oneof_bytes = ::core::option::Option::None;
+            self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+            self.oneof_uint64 = ::core::option::Option::None;
+            self.oneof_float = ::core::option::Option::None;
+            self.oneof_double = ::core::option::Option::None;
+            self.oneof_enum = ::core::option::Option::None;
+            self.oneof_null_value = ::core::option::Option::None;
             self.oneof_nested_message.get_or_insert()
         }
         /// Clears field `oneof_nested_message`, marking it unset.
@@ -10805,6 +10824,15 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Part of a oneof: clears any other set field in the oneof.
         pub fn set_oneof_bytes(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoBytes>) {
             self.cached_size.dirty();
+            self.oneof_uint32 = ::core::option::Option::None;
+            self.oneof_nested_message = ::core::default::Default::default();
+            self.oneof_string = ::core::option::Option::None;
+            self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+            self.oneof_uint64 = ::core::option::Option::None;
+            self.oneof_float = ::core::option::Option::None;
+            self.oneof_double = ::core::option::Option::None;
+            self.oneof_enum = ::core::option::Option::None;
+            self.oneof_null_value = ::core::option::Option::None;
             self.oneof_bytes = ::core::option::Option::Some(::std::boxed::Box::new(
                 ::pbrs::rt::LazyBytes::owned(v.into_proxied(::pbrs::__internal::Private)),
             ));
