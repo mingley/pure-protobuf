@@ -144,6 +144,23 @@ fn router_transport_configuration_preserves_shared_tracker_identity() {
     drop(permit);
 }
 
+/// Time this process's live threads have spent runnable without a CPU.
+///
+/// The slow-reader exchange crosses tasks hundreds of times. A busy host
+/// spreads that delay over many small gaps, which looks like a slow engine.
+/// Zero when the kernel does not report scheduler statistics.
+fn run_queue_wait() -> Duration {
+    let Ok(threads) = std::fs::read_dir("/proc/self/task") else {
+        return Duration::ZERO;
+    };
+    let nanos = threads
+        .flatten()
+        .filter_map(|thread| std::fs::read_to_string(thread.path().join("schedstat")).ok())
+        .filter_map(|line| line.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .sum();
+    Duration::from_nanos(nanos)
+}
+
 #[tokio::test]
 async fn small_send_buffers_admit_larger_messages_without_an_implicit_budget() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -671,6 +688,7 @@ async fn run_resource_cycles(campaign: bool) {
         // Exclude the intentional pause from gaps between reads. Capture
         // progress before a failed stream is dropped and its producer exits.
         let resumed = Instant::now();
+        let queued = run_queue_wait();
         let mut last_progress = resumed;
         let mut longest_gap = Duration::ZERO;
         let mut received = 0;
@@ -688,13 +706,14 @@ async fn run_resource_cycles(campaign: bool) {
                 Ok(None) if received == 128 => break,
                 failure => panic!(
                     "slow reader cycle {cycle}, received={received}, produced={}, producer_done={}, \
-                     elapsed_us={}, pause_us={}, longest_gap_us={}, last_gap_us={}: {failure:?}",
+                     elapsed_us={}, pause_us={}, longest_gap_us={}, last_gap_us={}, run_queue_wait_us={}: {failure:?}",
                     calls.producer_sent.load(Ordering::SeqCst),
                     calls.producer_done.load(Ordering::SeqCst),
                     now.duration_since(slow_started).as_micros(),
                     resumed.duration_since(stall_started).as_micros(),
                     longest_gap.as_micros(),
                     last_gap.as_micros(),
+                    run_queue_wait().saturating_sub(queued).as_micros(),
                 ),
             }
         }

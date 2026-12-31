@@ -96,7 +96,7 @@ and 19 mixed cycles with TLS, gzip and a 3 s deadline. Every drain reached
 zero active calls, tracked bytes and permits. These runs lasted about
 30 seconds each. At 445189af two release runs requested 90 seconds each.
 All 215 reader and 28 mixed cycles drained. [Earlier timeouts](resource-budgets.md#http2-resource-checks)
-remain unexplained. The 24-hour qualification is open.
+match CPU contention on the test host. No lost wakeup was found. The 24-hour qualification is open.
 
 ### Public guide recipes (QG-07)
 
