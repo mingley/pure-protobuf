@@ -172,6 +172,9 @@ mod __gen_rust_test_bad_names_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for PubSelf_ {}
+    impl ::pbrs::__internal::EntityType for PubSelf_ {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for PubSelf_ {
         type View<'msg> = PubSelf_;
     }
@@ -253,6 +256,9 @@ mod __gen_rust_test_bad_names_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for SomeMsgView_ {}
+    impl ::pbrs::__internal::EntityType for SomeMsgView_ {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for SomeMsgView_ {
         type View<'msg> = SomeMsgView_;
     }

@@ -76,7 +76,9 @@ pub use crate::dynamic::{
 #[cfg(not(feature = "reflect"))]
 pub const RECURSION_LIMIT: u32 = 100;
 pub use crate::error::{ParseError, SerializeError};
+#[doc(hidden)]
 pub use crate::extension::{Extension, ExtensionHost, ExtensionValue};
+pub use crate::extension_id::ExtensionId;
 pub use crate::map::{Map, MapIter, MapKey, MapMut, MapQuery, MapValue, MapView};
 pub use crate::message::{
     Clear, ClearAndParse, CopyFrom, Enum, MergeFrom, Message, MessageMut, MessageName, MessageType,
@@ -114,6 +116,7 @@ mod dynamic;
 mod enums;
 mod error;
 mod extension;
+mod extension_id;
 pub mod gen_support;
 #[cfg(feature = "conformance")]
 pub mod gencode;
@@ -127,6 +130,11 @@ mod generated;
 pub mod wkt {
     pub use crate::generated::{
         any::*, duration::*, empty::*, field_mask::*, pb_struct::*, timestamp::*, wrappers::*,
+    };
+    // The names of `Value` before 0.3.
+    #[doc(hidden)]
+    pub use crate::generated::pb_struct::{
+        Value as PbValue, ValueMut as PbValueMut, ValueView as PbValueView, value as pb_value,
     };
 }
 mod internal;
@@ -152,190 +160,151 @@ pub mod text;
 mod tree_map;
 mod wire;
 
-/// proto! enables Rust struct-init syntax for protobuf messages.
+/// Builds a message with the syntax of a struct literal.
 ///
 /// ```ignore
-/// let msg = proto!(Person {
+/// let person = proto!(Person {
 ///     id: 1,
 ///     name: "ada",
 ///     address: Address { city: "nyc" },
+///     tags: ["a", "b"],
+///     phones: [__ { number: "555" }, __ { number: "556" }],
+///     scores: [("math", 9), ("art", 7)],
+///     ..defaults.as_view()
 /// });
 /// ```
+///
+/// Each field goes through its setter. Write `__` for a nested message to
+/// leave out its type. The message after `..` is merged first. A list then
+/// replaces the merged one, and a nested message edits it in place.
 #[macro_export]
 macro_rules! proto {
-    ($ty:ident { $($body:tt)* }) => {{
-        let mut this = <$ty as ::core::default::Default>::default();
-        $crate::proto!(@spread_owned this, [] $($body)*);
+    // Statements for the fields of `$this`, collected so that `..base` can
+    // come before them.
+    (@fields $this:ident { $($done:tt)* }) => { $($done)* };
+    (@fields $this:ident { $($done:tt)* } .. $base:expr_2021 $(,)?) => {
+        $crate::MergeFrom::merge_from(&mut $this, $base);
+        $($done)*
+    };
+    // These keywords would otherwise look like a message type.
+    (@fields $this:ident { $($done:tt)* } $field:ident : unsafe { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@set $this $field (unsafe { $($body)* }));
+        } $($($rest)*)?);
+    };
+    (@fields $this:ident { $($done:tt)* } $field:ident : const { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@set $this $field ({ const { $($body)* } }));
+        } $($($rest)*)?);
+    };
+    (@fields $this:ident { $($done:tt)* } $field:ident : loop { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@set $this $field (loop { $($body)* }));
+        } $($($rest)*)?);
+    };
+    (@fields $this:ident { $($done:tt)* } $field:ident : __ { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@nested $this $field (_) $($body)*);
+        } $($($rest)*)?);
+    };
+    (@fields $this:ident { $($done:tt)* } $field:ident : $($ty:ident)::+ { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@nested $this $field ($crate::Mut<'_, $($ty)::+>) $($body)*);
+        } $($($rest)*)?);
+    };
+    (@fields $this:ident { $($done:tt)* } $field:ident : $(:: $ty:ident)+ { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@nested $this $field ($crate::Mut<'_, $(:: $ty)+>) $($body)*);
+        } $($($rest)*)?);
+    };
+    (@fields $this:ident { $($done:tt)* } $field:ident : [ $($items:tt)* ] $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@list $this $field $($items)*);
+        } $($($rest)*)?);
+    };
+    (@fields $this:ident { $($done:tt)* } $field:ident : $value:expr_2021 $(, $($rest:tt)*)?) => {
+        $crate::proto!(@fields $this {
+            $($done)* $crate::proto!(@set $this $field ($value));
+        } $($($rest)*)?);
+    };
+
+    (@set $this:ident $field:ident ($value:expr_2021)) => {
+        $crate::__paste::paste! { $this.[<set_ $field>]($value) }
+    };
+    (@nested $this:ident $field:ident ($ty:ty) $($body:tt)*) => {
+        $crate::__paste::paste! {{
+            let mut nested: $ty = $this.[<$field _mut>]();
+            $crate::proto!(@fields nested {} $($body)*);
+        }}
+    };
+
+    (@list $this:ident $field:ident) => {
+        $crate::__paste::paste! { $this.[<$field _mut>]().clear() }
+    };
+    // Literals don't need a step for each item, so a long list stays within
+    // the recursion limit.
+    (@list $this:ident $field:ident $($item:literal),+ $(,)?) => {
+        $crate::__paste::paste! { $this.[<set_ $field>]([$($item),+].into_iter()) }
+    };
+    // `match` keeps temporaries in the items alive for the setter.
+    (@list $this:ident $field:ident $($items:tt)+) => {
+        $crate::__paste::paste! {
+            match $crate::proto!(@items $this $field [] $($items)+) {
+                items => $this.[<set_ $field>](items),
+            }
+        }
+    };
+
+    (@items $this:ident $field:ident [$($done:tt)*]) => { [$($done)*].into_iter() };
+    (@items $this:ident $field:ident [$($done:tt)*] __ { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@items $this $field [$($done)*
+            $crate::proto!(@new ($crate::__internal::get_repeated_default_value(
+                $crate::__internal::Private, $this.$field())) $($body)*),
+        ] $($($rest)*)?)
+    };
+    (@items $this:ident $field:ident [$($done:tt)*] $($ty:ident)::+ { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@items $this $field [$($done)*
+            $crate::proto!($($ty)::+ { $($body)* }),
+        ] $($($rest)*)?)
+    };
+    (@items $this:ident $field:ident [$($done:tt)*] $(:: $ty:ident)+ { $($body:tt)* } $(, $($rest:tt)*)?) => {
+        $crate::proto!(@items $this $field [$($done)*
+            $crate::proto!($(:: $ty)+ { $($body)* }),
+        ] $($($rest)*)?)
+    };
+    (@items $this:ident $field:ident [$($done:tt)*] ($key:expr_2021, __ { $($body:tt)* } $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::proto!(@items $this $field [$($done)*
+            ($key, $crate::proto!(@new ($crate::__internal::get_map_default_value(
+                $crate::__internal::Private, $this.$field())) $($body)*)),
+        ] $($($rest)*)?)
+    };
+    (@items $this:ident $field:ident [$($done:tt)*] ($key:expr_2021, $($ty:ident)::+ { $($body:tt)* } $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::proto!(@items $this $field [$($done)*
+            ($key, $crate::proto!($($ty)::+ { $($body)* })),
+        ] $($($rest)*)?)
+    };
+    (@items $this:ident $field:ident [$($done:tt)*] ($key:expr_2021, $(:: $ty:ident)+ { $($body:tt)* } $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::proto!(@items $this $field [$($done)*
+            ($key, $crate::proto!($(:: $ty)+ { $($body)* })),
+        ] $($($rest)*)?)
+    };
+    (@items $this:ident $field:ident [$($done:tt)*] $item:expr_2021 $(, $($rest:tt)*)?) => {
+        $crate::proto!(@items $this $field [$($done)* $item,] $($($rest)*)?)
+    };
+
+    (@new ($start:expr_2021) $($body:tt)*) => {{
+        let mut this = $start;
+        $crate::proto!(@fields this {} $($body)*);
         this
     }};
-    (@spread_owned $this:ident, [$($fs:tt)*] .. $rest:expr_2021 $(,)?) => {
-        $crate::MergeFrom::merge_from(&mut $this, $rest);
-        $crate::proto!(@owned $this, $($fs)*);
+
+    (__ { $($body:tt)* }) => {
+        ::core::compile_error!("message type must be specified explicitly")
     };
-    (@spread_owned $this:ident, [$($fs:tt)*] $t:tt $($rest:tt)*) => {
-        $crate::proto!(@spread_owned $this, [$($fs)* $t] $($rest)*);
+    ($($ty:ident)::+ { $($body:tt)* }) => {
+        $crate::proto!(@new (<$($ty)::+ as ::core::default::Default>::default()) $($body)*)
     };
-    (@spread_owned $this:ident, [$($fs:tt)*]) => {
-        $crate::proto!(@owned $this, $($fs)*);
-    };
-    (@spread_mut $this:ident, [$($fs:tt)*] .. $rest:expr_2021 $(,)?) => {
-        $crate::MergeFrom::merge_from($this, $rest);
-        $crate::proto!(@mut $this, $($fs)*);
-    };
-    (@spread_mut $this:ident, [$($fs:tt)*] $t:tt $($rest:tt)*) => {
-        $crate::proto!(@spread_mut $this, [$($fs)* $t] $($rest)*);
-    };
-    (@spread_mut $this:ident, [$($fs:tt)*]) => {
-        $crate::proto!(@mut $this, $($fs)*);
-    };
-    (@owned $this:ident, ) => {};
-    (@owned $this:ident, .. $rest:expr_2021 $(,)?) => {
-        $crate::MergeFrom::merge_from(&mut $this, $rest);
-    };
-    (@owned $this:ident, $field:ident : __ { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            {
-                let mut __n = $this.[<$field _mut>]();
-                $crate::proto!(@spread_mut __n, [] $($sub)*);
-            }
-        }
-        $crate::proto!(@owned $this, $($($rest)*)?);
-    };
-    (@owned $this:ident, $field:ident : $subty:ident { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<set_ $field>]($crate::proto!($subty { $($sub)* }));
-        }
-        $crate::proto!(@owned $this, $($($rest)*)?);
-    };
-    (@owned $this:ident, $field:ident : [ $($arr:tt)* ] $(, $($rest:tt)*)?) => {
-        $crate::proto!(@arr $this, $field, $($arr)*);
-        $crate::proto!(@owned $this, $($($rest)*)?);
-    };
-    (@owned $this:ident, $field:ident : $val:expr_2021 $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<set_ $field>]($val);
-        }
-        $crate::proto!(@owned $this, $($($rest)*)?);
-    };
-    (@mut $this:ident, ) => {};
-    (@mut $this:ident, .. $rest:expr_2021 $(,)?) => {
-        $crate::MergeFrom::merge_from($this, $rest);
-    };
-    (@mut $this:ident, $field:ident : __ { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            {
-                let mut __n = $this.[<$field _mut>]();
-                $crate::proto!(@spread_mut __n, [] $($sub)*);
-            }
-        }
-        $crate::proto!(@mut $this, $($($rest)*)?);
-    };
-    (@mut $this:ident, $field:ident : $subty:ident { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<set_ $field>]($crate::proto!($subty { $($sub)* }));
-        }
-        $crate::proto!(@mut $this, $($($rest)*)?);
-    };
-    (@mut $this:ident, $field:ident : [ $($arr:tt)* ] $(, $($rest:tt)*)?) => {
-        $crate::proto!(@arr_mut $this, $field, $($arr)*);
-        $crate::proto!(@mut $this, $($($rest)*)?);
-    };
-    (@mut $this:ident, $field:ident : $val:expr_2021 $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<set_ $field>]($val);
-        }
-        $crate::proto!(@mut $this, $($($rest)*)?);
-    };
-    (@arr $this:ident, $field:ident, ) => {};
-    (@arr $this:ident, $field:ident, __ { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            {
-                let mut __r = $this.[<$field _mut>]();
-                let mut __e = __r.push_default();
-                $crate::proto!(@spread_mut __e, [] $($sub)*);
-            }
-        }
-        $crate::proto!(@arr $this, $field, $($($rest)*)?);
-    };
-    (@arr $this:ident, $field:ident, $ty:ident { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().push($crate::proto!($ty { $($sub)* }));
-        }
-        $crate::proto!(@arr $this, $field, $($($rest)*)?);
-    };
-    (@arr $this:ident, $field:ident, ($k:expr_2021, __ { $($sub:tt)* }) $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            {
-                let mut __r = $this.[<$field _mut>]();
-                let mut __v = __r.default_value();
-                $crate::proto!(@owned __v, $($sub)*);
-                __r.insert($k, __v);
-            }
-        }
-        $crate::proto!(@arr $this, $field, $($($rest)*)?);
-    };
-    (@arr $this:ident, $field:ident, ($k:expr_2021, $ty:ident { $($sub:tt)* }) $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().insert($k, $crate::proto!($ty { $($sub)* }));
-        }
-        $crate::proto!(@arr $this, $field, $($($rest)*)?);
-    };
-    (@arr $this:ident, $field:ident, ($k:expr_2021, $v:expr_2021) $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().insert($k, $v);
-        }
-        $crate::proto!(@arr $this, $field, $($($rest)*)?);
-    };
-    (@arr $this:ident, $field:ident, $val:expr_2021 $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().proto_put($val);
-        }
-        $crate::proto!(@arr $this, $field, $($($rest)*)?);
-    };
-    (@arr_mut $this:ident, $field:ident, ) => {};
-    (@arr_mut $this:ident, $field:ident, __ { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            {
-                let mut __r = $this.[<$field _mut>]();
-                let mut __e = __r.push_default();
-                $crate::proto!(@spread_mut __e, [] $($sub)*);
-            }
-        }
-        $crate::proto!(@arr_mut $this, $field, $($($rest)*)?);
-    };
-    (@arr_mut $this:ident, $field:ident, $ty:ident { $($sub:tt)* } $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().push($crate::proto!($ty { $($sub)* }));
-        }
-        $crate::proto!(@arr_mut $this, $field, $($($rest)*)?);
-    };
-    (@arr_mut $this:ident, $field:ident, ($k:expr_2021, __ { $($sub:tt)* }) $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            {
-                let mut __r = $this.[<$field _mut>]();
-                let mut __v = __r.default_value();
-                $crate::proto!(@owned __v, $($sub)*);
-                __r.insert($k, __v);
-            }
-        }
-        $crate::proto!(@arr_mut $this, $field, $($($rest)*)?);
-    };
-    (@arr_mut $this:ident, $field:ident, ($k:expr_2021, $ty:ident { $($sub:tt)* }) $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().insert($k, $crate::proto!($ty { $($sub)* }));
-        }
-        $crate::proto!(@arr_mut $this, $field, $($($rest)*)?);
-    };
-    (@arr_mut $this:ident, $field:ident, ($k:expr_2021, $v:expr_2021) $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().insert($k, $v);
-        }
-        $crate::proto!(@arr_mut $this, $field, $($($rest)*)?);
-    };
-    (@arr_mut $this:ident, $field:ident, $val:expr_2021 $(, $($rest:tt)*)?) => {
-        $crate::__paste::paste! {
-            $this.[<$field _mut>]().proto_put($val);
-        }
-        $crate::proto!(@arr_mut $this, $field, $($($rest)*)?);
+    ($(:: $ty:ident)+ { $($body:tt)* }) => {
+        $crate::proto!(@new (<$(:: $ty)+ as ::core::default::Default>::default()) $($body)*)
     };
 }

@@ -487,14 +487,14 @@ Both remove all children. Try both with the bundled `ListValue` and
 default features.
 
 ```rust
-use pbrs::gencode::{ListValue, PbValue};
+use pbrs::gencode::{ListValue, Value};
 
 let mut list = ListValue::new();
-list.values_mut().push(PbValue::new());
+list.values_mut().push(Value::new());
 list.values_mut().clear();
 assert!(list.values().is_empty());
 
-list.values_mut().push(PbValue::new());
+list.values_mut().push(Value::new());
 list.set_values([]);
 assert!(list.values().is_empty());
 ```
@@ -568,14 +568,10 @@ its own setter, such as `set_text`, which clears the others.
 
 ### Read and write typed extensions
 
-`pbrs` 0.2.4 supports `int32` here. Unreleased `main` supports all ten
-integer types plus `bool`, `float` and `double`. Select singular extensions
-declared in the same requested Edition 2024 file as their owned host.
-Unsupported types and cross-file hosts fail generation. For lists,
-[use reflection](#read-and-append-a-repeated-extension).
-
-Use `protoc` 35.1 and a binary crate next to this repository. In `Cargo.toml`,
-point both dependencies at the same checkout.
+The generator emits an `ExtensionId` constant for each extension, with the
+API of [Google's Rust extensions](https://protobuf.dev/reference/rust/rust-generated/).
+This needs `pbrs` 0.3.0, which is unreleased. Use a binary crate next to
+this repository. In `Cargo.toml`, point both dependencies at the same checkout.
 
 ```toml
 [dependencies]
@@ -586,73 +582,81 @@ pbrs = { path = "../pure-protobuf" }
 ```
 
 Save [request.proto](typed-extensions/request.proto) as `proto/request.proto`.
-It adds six fields to `demo.Request`. In `build.rs`, select each by its
-full protobuf name. The plugin accepts one
-`--pbrs_opt=typed_extension=demo.request_id` per name.
+It adds eight fields to `demo.Request`. Generate it from `build.rs`.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    pbrs::codegen::Config::new()
-        .typed_extension("demo.request_id")
-        .typed_extension("demo.trace_enabled")
-        .typed_extension("demo.sample_rate")
-        .typed_extension("demo.latency_ms")
-        .typed_extension("demo.clock_offset_ms")
-        .typed_extension("demo.flags")
-        .compile_protos(&["proto/request.proto"], &["proto"])?;
+    pbrs::codegen::Config::new().compile_protos(&["proto/request.proto"], &["proto"])?;
     Ok(())
 }
 ```
 
-In `src/main.rs`, use the generated constants to read, set and clear values.
+In `src/main.rs`, use the constants to read, set and clear values.
 
 ```rust
 mod pb {
     include!(concat!(env!("OUT_DIR"), "/request.rs"));
 }
 
-use pb::extensions::{CLOCK_OFFSET_MS, FLAGS, LATENCY_MS, REQUEST_ID, SAMPLE_RATE, TRACE_ENABLED};
-use pbrs::{Parse, Serialize};
+use pb::{CLOCK_OFFSET_MS, FLAGS, LATENCY_MS, ORIGIN, REQUEST_ID, SAMPLE_RATE, TAGS, TRACE_ENABLED};
+use pbrs::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut request = pb::Request::new();
-    assert!(!request.has_extension(&SAMPLE_RATE));
-    assert_eq!(request.get_extension(&SAMPLE_RATE), 0.25_f32);
-    assert!(request.get_extension(&LATENCY_MS).is_nan());
+    assert!(!SAMPLE_RATE.has(&request));
+    assert_eq!(SAMPLE_RATE.get(&request), 0.25_f32);
+    assert!(LATENCY_MS.get(&request).is_nan());
 
-    request.set_extension(&REQUEST_ID, u64::MAX);
-    request.set_extension(&TRACE_ENABLED, false);
-    request.set_extension(&SAMPLE_RATE, 0.25);
-    request.set_extension(&LATENCY_MS, 1.5);
-    request.set_extension(&CLOCK_OFFSET_MS, -3);
-    request.set_extension(&FLAGS, 0x8000_0001);
+    REQUEST_ID.set(&mut request, u64::MAX);
+    TRACE_ENABLED.set(&mut request, false);
+    CLOCK_OFFSET_MS.set(&mut request, -3);
+    FLAGS.set(&mut request, 0x8000_0001);
+    ORIGIN.get_mut(&mut request).set_host("a.example");
+    TAGS.get_mut(&mut request).push("blue");
+    TAGS.get_mut(&mut request).push("green");
+
     let mut received = pb::Request::parse(&request.serialize()?)?;
-    assert_eq!(received.get_extension(&REQUEST_ID), u64::MAX);
-    assert!(received.has_extension(&SAMPLE_RATE));
-    assert_eq!(received.get_extension(&LATENCY_MS), 1.5_f64);
-    assert_eq!(received.get_extension(&CLOCK_OFFSET_MS), -3);
-    assert_eq!(received.get_extension(&FLAGS), 0x8000_0001);
-    assert!(received.has_extension(&TRACE_ENABLED));
-    assert!(!received.get_extension(&TRACE_ENABLED));
+    assert_eq!(REQUEST_ID.get(&received), u64::MAX);
+    assert_eq!(CLOCK_OFFSET_MS.get(&received), -3);
+    assert_eq!(FLAGS.get(&received), 0x8000_0001);
+    assert_eq!(ORIGIN.get(&received).host(), "a.example");
+    assert_eq!(TAGS.get(&received).len(), 2);
+    assert!(TRACE_ENABLED.has(&received));
+    assert!(!TRACE_ENABLED.get(&received));
 
-    received.clear_extension(&TRACE_ENABLED);
-    assert!(!received.has_extension(&TRACE_ENABLED));
-    assert!(received.get_extension(&TRACE_ENABLED));
+    TRACE_ENABLED.clear(&mut received);
+    assert!(!TRACE_ENABLED.has(&received));
+    assert!(TRACE_ENABLED.get(&received));
     Ok(())
 }
 ```
 
-Run `cargo run`. `has_extension` distinguishes an explicit default from
-an absent field. Clearing the flag restores `true`. A sender can also
-send NaN explicitly. Test NaN with `is_nan()` and signed zero with `to_bits()`.
+Run `cargo run`. `has` distinguishes an explicit default from an absent
+field, and isn't available for repeated extensions. `get_mut` is available
+for messages and repeated extensions. Clearing the flag restores `true`. A
+sender can also send NaN explicitly. Test NaN with `is_nan()` and signed
+zero with `to_bits()`.
 
-The constant chooses the wire encoding. For example, `sint32` keeps small
-negative clock offsets compact and `fixed32` always writes four flag bytes
-after the tag. Preserve the protobuf type even when the
-[Rust values](#which-value-should-i-push) match. Reads scan stored
-unknown fields and take the last record matching both number and wire type.
-Unselected fields pass through as unknowns. See the
-[Edition 2024 limits](../edition-2024.md#53-generated-code-extension-status).
+- **Names.** The constant is the field name in upper snake case, at the root
+  of the package. An extension declared inside a message is in that message's
+  module, such as `request::TRACE`. A name that is already taken gets a
+  trailing underscore.
+- **Other files.** The extension, its message and its value type can be in
+  different files. Generate them together or map them with
+  [`extern_path`](../codegen-layout.md). Otherwise the extension gets
+  no constant.
+- **Storage.** A message in a proto2 or Edition 2023 file also has accessors
+  for the extensions generated with it. Edition 2024 files and messages from
+  another crate use constants only, and the wire records stay among the
+  unknown fields until you edit them. The first read of a message or
+  repeated extension decodes it, and later reads reuse the result.
+- **Mismatched data.** Google's parser rejects a message whose extension has
+  invalid UTF-8 or a malformed nested message. Constants skip such a record
+  and leave it among the unknown fields. Undeclared numbers of a closed enum
+  stay there too.
+
+Extensions of messages in Edition 2024 files don't appear in JSON output.
+See the [Edition 2024 limits](../edition-2024.md#53-generated-code-extension-status).
 
 ### Read and edit a message with runtime descriptors
 

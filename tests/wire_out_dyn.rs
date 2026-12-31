@@ -94,7 +94,7 @@ fn sized_sinks_keep_generic_contiguous_writes_and_return_values() {
 #[cfg(feature = "conformance")]
 #[test]
 fn generated_cached_child_shares_the_original_wire() -> Result<(), Box<dyn std::error::Error>> {
-    use pbrs::{Parse, Serialize, rt, wkt::PbValue};
+    use pbrs::{Parse, Serialize, rt, wkt::Value};
 
     for size in [32, rt::SHARED_SEND_THRESHOLD] {
         let mut child = Vec::new();
@@ -107,7 +107,7 @@ fn generated_cached_child_shares_the_original_wire() -> Result<(), Box<dyn std::
         frame.extend_from_slice(&child);
         let input = Bytes::from(frame);
         let original = input.slice(start..);
-        let value = PbValue::parse_bytes(input.clone())?;
+        let value = Value::parse_bytes(input.clone())?;
         assert!(value.has_struct_value());
 
         let mut sink = SharedSink::default();

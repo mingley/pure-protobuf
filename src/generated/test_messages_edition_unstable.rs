@@ -176,6 +176,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ForeignEnumEditionUnstable {}
+    impl ::pbrs::__internal::EntityType for ForeignEnumEditionUnstable {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ForeignEnumEditionUnstable {
         type View<'msg> = ForeignEnumEditionUnstable;
     }
@@ -3162,6 +3165,36 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         ::core::result::Result::Ok((key, val))
     }
+    impl ::pbrs::ExtensionHost for TestAllTypesEditionUnstable {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestAllTypesEditionUnstable {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
+    /// The `protobuf_test_messages.edition_unstable.extension_int32` extension of `protobuf_test_messages.edition_unstable.TestAllTypesEditionUnstable`, field number 120.
+    pub const EXTENSION_INT32: ::pbrs::ExtensionId<TestAllTypesEditionUnstable, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                120,
+                "protobuf_test_messages.edition_unstable.extension_int32",
+                ::pbrs::rt::ExtensionKind::Fixed32,
+            ),
+            |_, m| m.has_extension_int32(),
+            |_, m| m.extension_int32(),
+            |_, m, v| m.set_extension_int32(v),
+            |_, m| m.clear_extension_int32(),
+        );
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_conformance_test_protos_test_messages_edition_unstable_proto::*;

@@ -1515,6 +1515,10 @@ pub(crate) fn emit_enum(src: &mut String, ed: &crate::dynamic::EnumDescriptor) {
     );
     let _ = writeln!(
         src,
+        "{impl_deprecation_allowance}impl {runtime}::__internal::EntityType for {name} {{ type Tag = {runtime}::__internal::entity_tag::EnumTag; }}"
+    );
+    let _ = writeln!(
+        src,
         "{impl_deprecation_allowance}impl {runtime}::Proxied for {name} {{ type View<'msg> = {name}; }}"
     );
     let _ = writeln!(
@@ -1553,6 +1557,7 @@ pub(crate) fn emit_nested_mods(
     src: &mut String,
     messages: &[String],
     enums: &[String],
+    extensions: &[NestedExtension],
     pool: &DescriptorPool,
 ) {
     let msg_set: std::collections::BTreeSet<&str> = messages.iter().map(|s| s.as_str()).collect();
@@ -1608,6 +1613,14 @@ pub(crate) fn emit_nested_mods(
             }
             node.oneofs.push((std::sync::Arc::clone(&desc), oneof));
         }
+    }
+    for extension in extensions {
+        let mut node = &mut root;
+        for name in message_module_path(&extension.scope, &msg_set) {
+            node = node.children.entry(name).or_default();
+        }
+        node.items
+            .push((extension.export.clone(), extension.constant.clone()));
     }
     fn emit_node(src: &mut String, name: &str, node: &Node, depth: usize) {
         let _ = writeln!(src, "pub mod {name} {{");

@@ -181,6 +181,9 @@ mod __gen_rust_test_unittest_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ForeignEnum {}
+    impl ::pbrs::__internal::EntityType for ForeignEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ForeignEnum {
         type View<'msg> = ForeignEnum;
     }
@@ -271,6 +274,9 @@ mod __gen_rust_test_unittest_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NestedEnum {}
+    impl ::pbrs::__internal::EntityType for NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NestedEnum {
         type View<'msg> = NestedEnum;
     }
@@ -356,6 +362,9 @@ mod __gen_rust_test_unittest_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestOneof2NestedEnum {}
+    impl ::pbrs::__internal::EntityType for TestOneof2NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestOneof2NestedEnum {
         type View<'msg> = TestOneof2NestedEnum;
     }
@@ -445,6 +454,9 @@ mod __gen_rust_test_unittest_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportEnum {}
+    impl ::pbrs::__internal::EntityType for ImportEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportEnum {
         type View<'msg> = ImportEnum;
     }
@@ -536,6 +548,9 @@ mod __gen_rust_test_unittest_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportEnumForMap {}
+    impl ::pbrs::__internal::EntityType for ImportEnumForMap {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportEnumForMap {
         type View<'msg> = ImportEnumForMap;
     }

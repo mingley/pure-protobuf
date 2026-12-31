@@ -251,7 +251,7 @@ protoc -I proto \
 | `.extern_path(".google.protobuf", "::pbrs::wkt")` | Use the bundled runtime bindings with `conformance` enabled (the default). Remove mapped Google sources from the target list or generation fails. |
 
 The `pbrs::wkt` module re-exports `Any`, `Duration`, `Timestamp`, `Empty`,
-`FieldMask`, `Struct`, `ListValue`, `Value` (as `PbValue`), `NullValue`
+`FieldMask`, `Struct`, `ListValue`, `Value`, `NullValue`
 and the scalar wrappers, including message `View` and `Mut` companions.
 
 Mappings to that module fail for unsupported tooling types from

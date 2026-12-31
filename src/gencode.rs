@@ -26,7 +26,9 @@ pub use crate::generated::any::Any;
 pub use crate::generated::duration::Duration;
 pub use crate::generated::empty::Empty;
 pub use crate::generated::field_mask::FieldMask;
-pub use crate::generated::pb_struct::{ListValue, PbValue, Struct};
+#[doc(hidden)]
+pub use crate::generated::pb_struct::Value as PbValue;
+pub use crate::generated::pb_struct::{ListValue, Struct, Value};
 pub use crate::generated::timestamp::Timestamp;
 pub use crate::generated::wrappers::{
     BoolValue, BytesValue, DoubleValue, FloatValue, Int32Value, Int64Value, StringValue,

@@ -6,9 +6,11 @@ const SKIP: &[&str] = &["no_internal_access_test", "package_disambiguation_test"
 
 /// Copy each suite next to a registry that declares it as a module.
 /// The only edits point `protos` at the test crate's root.
-pub fn emit(root: &Path, out: &Path) {
+/// `local` lists the directories of cases to add to Google's suites.
+pub fn emit(root: &Path, out: &Path, local: &[&str]) {
     let mut files: Vec<PathBuf> = Vec::new();
-    for dir in ["vendor/google/rust-tests/shared", "vendor/google/rust-tests/shared/utf8", "v4_parity/cases"] {
+    let shared = ["vendor/google/rust-tests/shared", "vendor/google/rust-tests/shared/utf8"];
+    for dir in shared.iter().chain(local) {
         let dir = root.join(dir);
         println!("cargo:rerun-if-changed={}", dir.display());
         files.extend(fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()));

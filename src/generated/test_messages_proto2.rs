@@ -180,6 +180,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for Bool {}
+    impl ::pbrs::__internal::EntityType for Bool {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for Bool {
         type View<'msg> = Bool;
     }
@@ -269,6 +272,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ForeignEnumProto2 {}
+    impl ::pbrs::__internal::EntityType for ForeignEnumProto2 {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ForeignEnumProto2 {
         type View<'msg> = ForeignEnumProto2;
     }
@@ -363,6 +369,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NestedEnum {}
+    impl ::pbrs::__internal::EntityType for NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NestedEnum {
         type View<'msg> = NestedEnum;
     }
@@ -457,6 +466,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestAllTypesProto2NestedEnum {}
+    impl ::pbrs::__internal::EntityType for TestAllTypesProto2NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestAllTypesProto2NestedEnum {
         type View<'msg> = TestAllTypesProto2NestedEnum;
     }
@@ -5936,6 +5948,23 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
     }
     ::pbrs::impl_typed_message!(TestAllRequiredTypesProto2, TestAllRequiredTypesProto2View, TestAllRequiredTypesProto2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    impl ::pbrs::ExtensionHost for TestAllRequiredTypesProto2 {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestAllRequiredTypesProto2 {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// groups
     ///
     /// The `protobuf_test_messages.proto2.TestAllRequiredTypesProto2.Data` protobuf message.
@@ -7088,6 +7117,23 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         MessageSetCorrectView,
         MessageSetCorrectMut
     );
+    impl ::pbrs::ExtensionHost for MessageSetCorrect {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for MessageSetCorrect {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MessageSetCorrectExtension1 {
@@ -22053,6 +22099,23 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         ::core::result::Result::Ok((key, val))
     }
+    impl ::pbrs::ExtensionHost for TestAllTypesProto2 {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestAllTypesProto2 {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// groups
     ///
     /// The `protobuf_test_messages.proto2.TestAllTypesProto2.Data` protobuf message.
@@ -23914,6 +23977,23 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         TestAllTypesProto2MessageSetCorrectMut,
         __pbrs_merge_prevalidated
     );
+    impl ::pbrs::ExtensionHost for TestAllTypesProto2MessageSetCorrect {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestAllTypesProto2MessageSetCorrect {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrectExtension1` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestAllTypesProto2MessageSetCorrectExtension1 {
@@ -29706,6 +29786,79 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
     }
     ::pbrs::impl_typed_message!(OptionalGroup, OptionalGroupView, OptionalGroupMut);
+    /// The `protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension` extension of `protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrect`, field number 1547769.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_MessageSetCorrectExtension1_MESSAGE_SET_EXTENSION: ::pbrs::ExtensionId<MessageSetCorrect, MessageSetCorrectExtension1> = ::pbrs::ExtensionId::__field_with_mutator(::pbrs::rt::ExtensionSpec::new(1547769, "protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension", ::pbrs::rt::ExtensionKind::Message), |_, m| m.has_message_set_extension(), |_, m| m.message_set_extension(), |_, m, v| m.set_message_set_extension(v), |_, m| m.clear_message_set_extension(), &::pbrs::rt::FieldMutator(|m| m.message_set_extension_mut()));
+    /// The `protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension` extension of `protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrect`, field number 4135312.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_MessageSetCorrectExtension2_MESSAGE_SET_EXTENSION: ::pbrs::ExtensionId<MessageSetCorrect, MessageSetCorrectExtension2> = ::pbrs::ExtensionId::__field_with_mutator(::pbrs::rt::ExtensionSpec::new(4135312, "protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension", ::pbrs::rt::ExtensionKind::Message), |_, m| m.has_message_set_extension_4135312(), |_, m| m.message_set_extension_4135312(), |_, m, v| m.set_message_set_extension_4135312(v), |_, m| m.clear_message_set_extension_4135312(), &::pbrs::rt::FieldMutator(|m| m.message_set_extension_4135312_mut()));
+    /// The `protobuf_test_messages.proto2.TestAllTypesProto2.ExtensionWithOneof.extension_with_oneof` extension of `protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrect`, field number 123456789.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_ExtensionWithOneof_EXTENSION_WITH_ONEOF: ::pbrs::ExtensionId<TestAllTypesProto2MessageSetCorrect, ExtensionWithOneof> = ::pbrs::ExtensionId::__field_with_mutator(::pbrs::rt::ExtensionSpec::new(123456789, "protobuf_test_messages.proto2.TestAllTypesProto2.ExtensionWithOneof.extension_with_oneof", ::pbrs::rt::ExtensionKind::Message), |_, m| m.has_extension_with_oneof(), |_, m| m.extension_with_oneof(), |_, m, v| m.set_extension_with_oneof(v), |_, m| m.clear_extension_with_oneof(), &::pbrs::rt::FieldMutator(|m| m.extension_with_oneof_mut()));
+    /// The `protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrectExtension1.message_set_extension` extension of `protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrect`, field number 1547769.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestAllTypesProto2MessageSetCorrectExtension1_MESSAGE_SET_EXTENSION: ::pbrs::ExtensionId<TestAllTypesProto2MessageSetCorrect, TestAllTypesProto2MessageSetCorrectExtension1> = ::pbrs::ExtensionId::__field_with_mutator(::pbrs::rt::ExtensionSpec::new(1547769, "protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrectExtension1.message_set_extension", ::pbrs::rt::ExtensionKind::Message), |_, m| m.has_message_set_extension(), |_, m| m.message_set_extension(), |_, m, v| m.set_message_set_extension(v), |_, m| m.clear_message_set_extension(), &::pbrs::rt::FieldMutator(|m| m.message_set_extension_mut()));
+    /// The `protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrectExtension2.message_set_extension` extension of `protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrect`, field number 4135312.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestAllTypesProto2MessageSetCorrectExtension2_MESSAGE_SET_EXTENSION: ::pbrs::ExtensionId<TestAllTypesProto2MessageSetCorrect, TestAllTypesProto2MessageSetCorrectExtension2> = ::pbrs::ExtensionId::__field_with_mutator(::pbrs::rt::ExtensionSpec::new(4135312, "protobuf_test_messages.proto2.TestAllTypesProto2.MessageSetCorrectExtension2.message_set_extension", ::pbrs::rt::ExtensionKind::Message), |_, m| m.has_message_set_extension_4135312(), |_, m| m.message_set_extension_4135312(), |_, m, v| m.set_message_set_extension_4135312(v), |_, m| m.clear_message_set_extension_4135312(), &::pbrs::rt::FieldMutator(|m| m.message_set_extension_4135312_mut()));
+    /// The `protobuf_test_messages.proto2.extension_bytes` extension of `protobuf_test_messages.proto2.TestAllTypesProto2`, field number 134.
+    pub const EXTENSION_BYTES: ::pbrs::ExtensionId<TestAllTypesProto2, ::pbrs::rt::LazyBytes> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                134,
+                "protobuf_test_messages.proto2.extension_bytes",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_extension_bytes(),
+            |_, m| m.extension_bytes(),
+            |_, m, v| m.set_extension_bytes(v),
+            |_, m| m.clear_extension_bytes(),
+        );
+    /// The `protobuf_test_messages.proto2.extension_int32` extension of `protobuf_test_messages.proto2.TestAllTypesProto2`, field number 120.
+    pub const EXTENSION_INT32: ::pbrs::ExtensionId<TestAllTypesProto2, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                120,
+                "protobuf_test_messages.proto2.extension_int32",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_extension_int32(),
+            |_, m| m.extension_int32(),
+            |_, m, v| m.set_extension_int32(v),
+            |_, m| m.clear_extension_int32(),
+        );
+    /// The `protobuf_test_messages.proto2.extension_string` extension of `protobuf_test_messages.proto2.TestAllTypesProto2`, field number 133.
+    pub const EXTENSION_STRING: ::pbrs::ExtensionId<TestAllTypesProto2, ::pbrs::rt::LazyStr> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                133,
+                "protobuf_test_messages.proto2.extension_string",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_extension_string(),
+            |_, m| m.extension_string(),
+            |_, m, v| m.set_extension_string(v),
+            |_, m| m.clear_extension_string(),
+        );
+    /// The `protobuf_test_messages.proto2.groupfield` extension of `protobuf_test_messages.proto2.TestAllTypesProto2`, field number 121.
+    pub const GROUPFIELD: ::pbrs::ExtensionId<TestAllTypesProto2, GroupField> =
+        ::pbrs::ExtensionId::__field_with_mutator(
+            ::pbrs::rt::ExtensionSpec::new(
+                121,
+                "protobuf_test_messages.proto2.groupfield",
+                ::pbrs::rt::ExtensionKind::Group,
+            ),
+            |_, m| m.has_groupfield(),
+            |_, m| m.groupfield(),
+            |_, m, v| m.set_groupfield(v),
+            |_, m| m.clear_groupfield(),
+            &::pbrs::rt::FieldMutator(|m| m.groupfield_mut()),
+        );
     pub mod enum_only_proto2 {
         pub use super::Bool;
     }
@@ -29726,6 +29879,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         pub use super::NestedMessage;
         pub use super::NestedMessageMut;
         pub use super::NestedMessageView;
+        pub mod message_set_correct_extension1 {
+            pub use super::super::__EXTENSION_MessageSetCorrectExtension1_MESSAGE_SET_EXTENSION as MESSAGE_SET_EXTENSION;
+        }
+        pub mod message_set_correct_extension2 {
+            pub use super::super::__EXTENSION_MessageSetCorrectExtension2_MESSAGE_SET_EXTENSION as MESSAGE_SET_EXTENSION;
+        }
     }
     pub mod test_all_types_proto2 {
         pub use super::ExtensionWithOneof;
@@ -29789,6 +29948,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             not_set = 0,
         }
         pub mod extension_with_oneof {
+            pub use super::super::__EXTENSION_ExtensionWithOneof_EXTENSION_WITH_ONEOF as EXTENSION_WITH_ONEOF;
             /// Value of the `oneof_field` oneof.
             #[non_exhaustive]
             #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
@@ -29813,6 +29973,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                 B = 2,
                 not_set = 0,
             }
+        }
+        pub mod message_set_correct_extension1 {
+            pub use super::super::__EXTENSION_TestAllTypesProto2MessageSetCorrectExtension1_MESSAGE_SET_EXTENSION as MESSAGE_SET_EXTENSION;
+        }
+        pub mod message_set_correct_extension2 {
+            pub use super::super::__EXTENSION_TestAllTypesProto2MessageSetCorrectExtension2_MESSAGE_SET_EXTENSION as MESSAGE_SET_EXTENSION;
         }
     }
     pub mod test_large_oneof {

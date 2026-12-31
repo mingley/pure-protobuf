@@ -5,6 +5,10 @@ message Request {
   extensions 100 to max;
 }
 
+message Origin {
+  string host = 1;
+}
+
 extend Request {
   uint64 request_id = 100;
   bool trace_enabled = 101 [default = true];
@@ -12,4 +16,6 @@ extend Request {
   double latency_ms = 103 [default = nan];
   sint32 clock_offset_ms = 104;
   fixed32 flags = 105;
+  Origin origin = 106;
+  repeated string tags = 107;
 }

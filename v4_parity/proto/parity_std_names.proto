@@ -1,0 +1,240 @@
+edition = "2023";
+
+// Messages and enums named like items of the Rust prelude keep their names.
+package parity.std_names;
+
+message Option {
+  int32 id = 1;
+}
+
+message Some {
+  int32 id = 1;
+}
+
+message None {
+  int32 id = 1;
+}
+
+message Result {
+  int32 id = 1;
+}
+
+message Ok {
+  int32 id = 1;
+}
+
+message Err {
+  int32 id = 1;
+}
+
+message Vec {
+  int32 id = 1;
+}
+
+message String {
+  int32 id = 1;
+}
+
+message Box {
+  int32 id = 1;
+}
+
+message Default {
+  int32 id = 1;
+}
+
+message Clone {
+  int32 id = 1;
+}
+
+message Copy {
+  int32 id = 1;
+}
+
+message Send {
+  int32 id = 1;
+}
+
+message Sync {
+  int32 id = 1;
+}
+
+message Sized {
+  int32 id = 1;
+}
+
+message Drop {
+  int32 id = 1;
+}
+
+message Fn {
+  int32 id = 1;
+}
+
+message Iterator {
+  int32 id = 1;
+}
+
+message IntoIterator {
+  int32 id = 1;
+}
+
+message Into {
+  int32 id = 1;
+}
+
+message TryFrom {
+  int32 id = 1;
+}
+
+message ToString {
+  int32 id = 1;
+}
+
+message ToOwned {
+  int32 id = 1;
+}
+
+message AsRef {
+  int32 id = 1;
+}
+
+message PartialEq {
+  int32 id = 1;
+}
+
+message Eq {
+  int32 id = 1;
+}
+
+message Ord {
+  int32 id = 1;
+}
+
+message Debug {
+  int32 id = 1;
+}
+
+message Hash {
+  int32 id = 1;
+}
+
+message Value {
+  int32 id = 1;
+}
+
+message Type {
+  int32 id = 1;
+}
+
+message View {
+  int32 id = 1;
+}
+
+message Mut {
+  int32 id = 1;
+}
+
+message Message {
+  int32 id = 1;
+}
+
+message Proxied {
+  int32 id = 1;
+}
+
+message Serialize {
+  int32 id = 1;
+}
+
+message Parse {
+  int32 id = 1;
+}
+
+message Repeated {
+  int32 id = 1;
+}
+
+message Map {
+  int32 id = 1;
+}
+
+message Enum {
+  int32 id = 1;
+}
+
+message Phantom {
+  int32 id = 1;
+}
+
+message Msg {
+  int32 id = 1;
+}
+
+message Uses {
+  Option f1 = 1;
+  Some f2 = 2;
+  None f3 = 3;
+  Result f4 = 4;
+  Ok f5 = 5;
+  Err f6 = 6;
+  Vec f7 = 7;
+  String f8 = 8;
+  Box f9 = 9;
+  Default f10 = 10;
+  Clone f11 = 11;
+  Copy f12 = 12;
+  Send f13 = 13;
+  Sync f14 = 14;
+  Sized f15 = 15;
+  Drop f16 = 16;
+  Fn f17 = 17;
+  Iterator f18 = 18;
+  IntoIterator f19 = 19;
+  Into f21 = 21;
+  TryFrom f22 = 22;
+  ToString f23 = 23;
+  ToOwned f24 = 24;
+  AsRef f25 = 25;
+  PartialEq f26 = 26;
+  Eq f27 = 27;
+  Ord f28 = 28;
+  Debug f29 = 29;
+  Hash f30 = 30;
+  Value f31 = 31;
+  Type f32 = 32;
+  View f33 = 33;
+  Mut f34 = 34;
+  Message f35 = 35;
+  Proxied f36 = 36;
+  Serialize f37 = 37;
+  Parse f38 = 38;
+  Repeated f39 = 39;
+  Map f40 = 40;
+  Enum f41 = 41;
+  Phantom f42 = 42;
+  Msg f43 = 43;
+  repeated Option options = 44;
+  map<string, Vec> vecs = 45;
+  oneof pick {
+    Result result = 46;
+    String string = 47;
+    string text = 48;
+    Kind.Box kind = 49;
+  }
+  repeated Kind.Box kinds = 50;
+}
+
+message Kind {
+  enum Box {
+    BOX_ZERO = 0;
+    BOX_ONE = 1;
+  }
+  message Self_ {
+    Option option = 1;
+    bytes data = 2;
+  }
+  message Option {
+    string name = 1;
+  }
+}

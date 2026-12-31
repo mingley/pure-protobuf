@@ -19,7 +19,7 @@
 use pbrs::gencode::TestAllTypesProto2;
 use pbrs::gencode::TestAllTypesProto3;
 use pbrs::gencode::{
-    Any, BoolValue, Duration, Empty, FieldMask, ListValue, PbValue, Struct, Timestamp,
+    Any, BoolValue, Duration, Empty, FieldMask, ListValue, Struct, Timestamp, Value,
 };
 use pbrs::prelude::*;
 use pbrs::{Parse, Serialize};
@@ -345,7 +345,7 @@ fn generated_wkt_duration_any_empty_mask() {
 
     let s = Struct::new();
     let _ = ListValue::new();
-    let _ = PbValue::new();
+    let _ = Value::new();
     assert_eq!(s.fields().len(), 0);
 }
 

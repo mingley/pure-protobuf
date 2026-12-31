@@ -4,8 +4,8 @@
 <a id="1-executive-summary-architectural-scope"></a>
 
 `protoc-gen-pbrs` accepts `edition = "2024";` and advertises maximum edition
-`1001`. **Support is partial.** Use [reflection](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors)
-for extensions outside the [typed subset](#extensions).
+`1001`. **Support is partial.** The [extension limits](#extensions) list what
+generated messages leave to [reflection](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors).
 [Google-generated Rust](upb.md) uses a separate kernel.
 
 ## Defaults and overrides
@@ -89,26 +89,28 @@ retains the wider integer.
 
 ## Extensions
 
-On main, [typed extension access](guides/codegen.md#read-and-write-typed-extensions)
-covers all ten integer types plus `bool`, `float` and `double`. Published
-`pbrs 0.2.4` supports `int32` only. Select each singular extension with
-`Config::typed_extension(name)` or the plugin parameter
-`typed_extension=fully.qualified.name`. The declaration and owned host
-must be in the same requested Edition 2024 file. Unsupported selections
-and generated name collisions fail generation.
+The generator emits an [`ExtensionId` constant](guides/codegen.md#read-and-write-typed-extensions)
+for every extension: scalars, strings, bytes, enums, messages, delimited
+messages and repeated fields, declared in any file. This is on main.
+Published `pbrs 0.2.4` supports `int32` only. protoc 36.2 emits no
+extension constants for Rust. The API here follows Google's
+[`ExtensionId`](https://docs.rs/google-protobuf/latest/google_protobuf/)
+and its generated-code guide.
 
-Pass a generated `extensions` constant to `has_extension`, `get_extension`,
-`set_extension` or `clear_extension`. [Reads](../src/extension.rs) use the
-last stored record matching both field number and wire type. An absent
+A singular read uses the last stored record that matches the field number,
+wire type and declared type. Records of a message extension merge. An absent
 extension returns its declared or type default. Setting that same value
-establishes presence. Clearing it restores the default. Unselected
-extensions remain unknown fields. Reserialization can normalize wire bytes.
+establishes presence. Clearing it restores the default. An edited repeated
+extension writes its records in the declared encoding, so the wire bytes can
+change.
 
-For strings, bytes, messages, enums, repeated values or cross-file
-declarations, load the extension descriptors into a `DescriptorPool`.
-Resolve the name with `get_extension` and use the field number on a
-`DynamicMessage`. The [repeated extension example](guides/codegen.md#read-and-append-a-repeated-extension)
-reads mixed packed and expanded records and appends to Google's tag 801.
+- Parsing doesn't validate extension payloads. A malformed one stays an
+  unknown field, where Google's parser rejects the message.
+- Required fields inside an extension are not checked on parse or serialize.
+- JSON and text output of a generated Edition 2024 message leave out its
+  extension names. Use a `DescriptorPool` and a `DynamicMessage` for those.
+  The [repeated extension example](guides/codegen.md#read-and-append-a-repeated-extension)
+  reads mixed packed and expanded records.
 
 ## Verify support
 
@@ -117,7 +119,8 @@ requests the same 6,540 cases at the 2023 and 2024 caps. None declares
 Edition 2024. Use the [checked schemas and wire vectors](../tests/fixtures/edition2024/README.md)
 and [generated consumer tests](../tests/plugin.rs) for this edition.
 The pinned [Google shared extension test](../vendor/google/rust-tests/shared/extensions_test.rs)
-contains no cases. The native consumer tests use its companion schema.
+contains no cases. The [native extension cases](../v4_parity/native_cases/case_extensions.rs)
+use its companion schema.
 
 ```sh
 cargo test --locked -p pbrs --test dynamic --test plugin edition2024

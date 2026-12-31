@@ -1,0 +1,69 @@
+edition = "2024";
+
+package parity.ext;
+
+import "rust/test/extensions.proto";
+
+message Host {
+  int32 id = 1;
+  extensions 100 to max;
+}
+
+message Part {
+  int32 number = 1;
+  repeated string labels = 2;
+  Part child = 3;
+  extensions 100 to max;
+
+  extend Host {
+    // Declared inside the message that it carries.
+    Part part = 100;
+    int32 shared_name = 101;
+  }
+}
+
+extend Part {
+  Part nested_part = 100;
+}
+
+enum Closed {
+  option features.enum_type = CLOSED;
+  FIRST = 5;
+  SECOND = 6;
+}
+
+extend Host {
+  int32 shared_name = 110;
+  sint32 zig32 = 111;
+  sint64 zig64 = 112;
+  fixed32 fix32 = 113;
+  fixed64 fix64 = 114;
+  sfixed32 sfix32 = 115;
+  sfixed64 sfix64 = 116;
+  bytes raw = 117 [default = "a\001b"];
+  string label = 118 [default = "none"];
+  string loose = 119 [features.utf8_validation = NONE];
+  Closed closed = 120 [default = SECOND];
+  Part delimited = 121 [features.message_encoding = DELIMITED];
+  float ratio = 122 [default = -inf];
+  double small = 123 [default = 1e-300];
+
+  repeated sint32 zigs = 211;
+  repeated fixed64 fixes = 214;
+  repeated bytes raws = 217;
+  repeated Closed closeds = 220;
+  repeated Part delimiteds = 221 [features.message_encoding = DELIMITED];
+  repeated int32 expanded = 222 [features.repeated_field_encoding = EXPANDED];
+
+  // The constant ends in an underscore, because an enum has its name.
+  int32 taken = 300;
+  int32 type = 301;
+}
+
+enum TAKEN {
+  TAKEN_ZERO = 0;
+}
+
+extend third_party_protobuf_rust_test.TestExtensions {
+  Part from_other_package = 5000;
+}

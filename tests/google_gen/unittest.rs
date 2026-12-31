@@ -234,6 +234,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for AlmostFlat {}
+    impl ::pbrs::__internal::EntityType for AlmostFlat {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for AlmostFlat {
         type View<'msg> = AlmostFlat;
     }
@@ -378,6 +381,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for Flat {}
+    impl ::pbrs::__internal::EntityType for Flat {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for Flat {
         type View<'msg> = Flat;
     }
@@ -522,6 +528,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for Sparse {}
+    impl ::pbrs::__internal::EntityType for Sparse {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for Sparse {
         type View<'msg> = Sparse;
     }
@@ -638,6 +647,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ForeignEnum {}
+    impl ::pbrs::__internal::EntityType for ForeignEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ForeignEnum {
         type View<'msg> = ForeignEnum;
     }
@@ -730,6 +742,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ForeignOpenEnum {}
+    impl ::pbrs::__internal::EntityType for ForeignOpenEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ForeignOpenEnum {
         type View<'msg> = ForeignOpenEnum;
     }
@@ -815,6 +830,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestEnum {}
+    impl ::pbrs::__internal::EntityType for TestEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestEnum {
         type View<'msg> = TestEnum;
     }
@@ -909,6 +927,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NestedEnum {}
+    impl ::pbrs::__internal::EntityType for NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NestedEnum {
         type View<'msg> = NestedEnum;
     }
@@ -1029,6 +1050,13 @@ mod __gen_rust_test_unittest_proto {
         deprecated,
         reason = "generated implementations must name their deprecated enum type"
     )]
+    impl ::pbrs::__internal::EntityType for TestDeprecatedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
+    #[allow(
+        deprecated,
+        reason = "generated implementations must name their deprecated enum type"
+    )]
     impl ::pbrs::Proxied for TestDeprecatedEnum {
         type View<'msg> = TestDeprecatedEnum;
     }
@@ -1130,6 +1158,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for DynamicEnumType {}
+    impl ::pbrs::__internal::EntityType for DynamicEnumType {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for DynamicEnumType {
         type View<'msg> = DynamicEnumType;
     }
@@ -1223,6 +1254,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestEnumWithDupValue {}
+    impl ::pbrs::__internal::EntityType for TestEnumWithDupValue {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestEnumWithDupValue {
         type View<'msg> = TestEnumWithDupValue;
     }
@@ -1312,6 +1346,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestOneof2NestedEnum {}
+    impl ::pbrs::__internal::EntityType for TestOneof2NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestOneof2NestedEnum {
         type View<'msg> = TestOneof2NestedEnum;
     }
@@ -1406,6 +1443,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestPackedEnumSmallRangeNestedEnum {}
+    impl ::pbrs::__internal::EntityType for TestPackedEnumSmallRangeNestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestPackedEnumSmallRangeNestedEnum {
         type View<'msg> = TestPackedEnumSmallRangeNestedEnum;
     }
@@ -1499,6 +1539,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestRequiredEnumMultiNestedEnum {}
+    impl ::pbrs::__internal::EntityType for TestRequiredEnumMultiNestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestRequiredEnumMultiNestedEnum {
         type View<'msg> = TestRequiredEnumMultiNestedEnum;
     }
@@ -1594,6 +1637,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestRequiredEnumNoMaskNestedEnum {}
+    impl ::pbrs::__internal::EntityType for TestRequiredEnumNoMaskNestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestRequiredEnumNoMaskNestedEnum {
         type View<'msg> = TestRequiredEnumNoMaskNestedEnum;
     }
@@ -1688,6 +1734,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestRequiredNoMaskMultiNestedEnum {}
+    impl ::pbrs::__internal::EntityType for TestRequiredNoMaskMultiNestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestRequiredNoMaskMultiNestedEnum {
         type View<'msg> = TestRequiredNoMaskMultiNestedEnum;
     }
@@ -1769,6 +1818,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestReservedEnumFields {}
+    impl ::pbrs::__internal::EntityType for TestReservedEnumFields {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestReservedEnumFields {
         type View<'msg> = TestReservedEnumFields;
     }
@@ -1876,6 +1928,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestSparseEnum {}
+    impl ::pbrs::__internal::EntityType for TestSparseEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestSparseEnum {
         type View<'msg> = TestSparseEnum;
     }
@@ -2357,6 +2412,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for VeryLargeEnum {}
+    impl ::pbrs::__internal::EntityType for VeryLargeEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for VeryLargeEnum {
         type View<'msg> = VeryLargeEnum;
     }
@@ -2548,6 +2606,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportEnum {}
+    impl ::pbrs::__internal::EntityType for ImportEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportEnum {
         type View<'msg> = ImportEnum;
     }
@@ -2639,6 +2700,9 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportEnumForMap {}
+    impl ::pbrs::__internal::EntityType for ImportEnumForMap {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportEnumForMap {
         type View<'msg> = ImportEnumForMap;
     }
@@ -10819,6 +10883,23 @@ mod __gen_rust_test_unittest_proto {
         }
         ::core::result::Result::Ok((key, val))
     }
+    impl ::pbrs::ExtensionHost for RedactedFields {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for RedactedFields {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `rust_unittest.RepeatedGroup_extension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct RepeatedGroup_extension {
@@ -17797,6 +17878,23 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     ::pbrs::impl_typed_message!(TestAllExtensions, TestAllExtensionsView, TestAllExtensionsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    impl ::pbrs::ExtensionHost for TestAllExtensions {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestAllExtensions {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestAllTypesCold {
         repeated_int32: ::pbrs::Repeated<i32>,
@@ -33389,6 +33487,23 @@ mod __gen_rust_test_unittest_proto {
         TestEmptyMessageWithExtensionsView,
         TestEmptyMessageWithExtensionsMut
     );
+    impl ::pbrs::ExtensionHost for TestEmptyMessageWithExtensions {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestEmptyMessageWithExtensions {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `rust_unittest.TestExtensionInsideTable` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestExtensionInsideTable {
@@ -34231,6 +34346,23 @@ mod __gen_rust_test_unittest_proto {
         TestExtensionInsideTableView,
         TestExtensionInsideTableMut
     );
+    impl ::pbrs::ExtensionHost for TestExtensionInsideTable {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestExtensionInsideTable {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `rust_unittest.TestExtensionOrderings1` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestExtensionOrderings1 {
@@ -35776,6 +35908,23 @@ mod __gen_rust_test_unittest_proto {
         TestExtensionRangeSerializeView,
         TestExtensionRangeSerializeMut
     );
+    impl ::pbrs::ExtensionHost for TestExtensionRangeSerialize {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestExtensionRangeSerialize {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `rust_unittest.TestExtremeDefaultValues` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestExtremeDefaultValues {
@@ -38954,6 +39103,23 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     ::pbrs::impl_typed_message!(TestFieldOrderings, TestFieldOrderingsView, TestFieldOrderingsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    impl ::pbrs::ExtensionHost for TestFieldOrderings {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestFieldOrderings {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `rust_unittest.TestFieldOrderings.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestFieldOrderingsNestedMessage {
@@ -40707,6 +40873,23 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     ::pbrs::impl_typed_message!(TestGroupExtension, TestGroupExtensionView, TestGroupExtensionMut; __pbrs_shared_bytes_len);
+    impl ::pbrs::ExtensionHost for TestGroupExtension {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestGroupExtension {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestHugeFieldNumbersCold {
         test_all_types: ::pbrs::rt::LazyMsg<TestAllTypes>,
@@ -42425,6 +42608,23 @@ mod __gen_rust_test_unittest_proto {
             }
         }
         ::core::result::Result::Ok((key, val))
+    }
+    impl ::pbrs::ExtensionHost for TestHugeFieldNumbers {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestHugeFieldNumbers {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
     }
     /// The `rust_unittest.TestHugeFieldNumbers.OptionalGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
@@ -49374,6 +49574,23 @@ mod __gen_rust_test_unittest_proto {
         TestMixedFieldsAndExtensionsView,
         TestMixedFieldsAndExtensionsMut
     );
+    impl ::pbrs::ExtensionHost for TestMixedFieldsAndExtensions {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestMixedFieldsAndExtensions {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `rust_unittest.TestMultipleExtensionRanges` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMultipleExtensionRanges {
@@ -49562,6 +49779,23 @@ mod __gen_rust_test_unittest_proto {
         TestMultipleExtensionRangesView,
         TestMultipleExtensionRangesMut
     );
+    impl ::pbrs::ExtensionHost for TestMultipleExtensionRanges {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestMultipleExtensionRanges {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// Test that mutual recursion works.
     ///
     /// The `rust_unittest.TestMutualRecursionA` protobuf message.
@@ -54396,6 +54630,23 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     ::pbrs::impl_typed_message!(Layer2RepeatedGroup, Layer2RepeatedGroupView, Layer2RepeatedGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    impl ::pbrs::ExtensionHost for Layer2RepeatedGroup {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for Layer2RepeatedGroup {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// Needed for a Python test.
     ///
     /// The `rust_unittest.TestNestedMessageHasBits` protobuf message.
@@ -63619,6 +63870,23 @@ mod __gen_rust_test_unittest_proto {
         TestPackedExtensionsView,
         TestPackedExtensionsMut
     );
+    impl ::pbrs::ExtensionHost for TestPackedExtensions {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestPackedExtensions {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestPackedTypesCold {
         packed_int32: ::pbrs::rt::PackedI32,
@@ -65965,6 +66233,23 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     ::pbrs::impl_typed_message!(TestParsingMerge, TestParsingMergeView, TestParsingMergeMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    impl ::pbrs::ExtensionHost for TestParsingMerge {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestParsingMerge {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// The `rust_unittest.TestParsingMerge.OptionalGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestParsingMergeOptionalGroup {
@@ -80512,6 +80797,23 @@ mod __gen_rust_test_unittest_proto {
         TestUnpackedExtensionsView,
         TestUnpackedExtensionsMut
     );
+    impl ::pbrs::ExtensionHost for TestUnpackedExtensions {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestUnpackedExtensions {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestUnpackedTypesCold {
         unpacked_int32: ::pbrs::Repeated<i32>,
@@ -94819,6 +95121,1943 @@ mod __gen_rust_test_unittest_proto {
         }
     }
     ::pbrs::impl_typed_message!(ImportMessage, ImportMessageView, ImportMessageMut);
+    /// The `rust_unittest.TestExtensionOrderings1.test_ext_orderings1` extension of `rust_unittest.TestFieldOrderings`, field number 13.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionOrderings1_TEST_EXT_ORDERINGS1: ::pbrs::ExtensionId<
+        TestFieldOrderings,
+        TestExtensionOrderings1,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            13,
+            "rust_unittest.TestExtensionOrderings1.test_ext_orderings1",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_test_ext_orderings1(),
+        |_, m| m.test_ext_orderings1(),
+        |_, m, v| m.set_test_ext_orderings1(v),
+        |_, m| m.clear_test_ext_orderings1(),
+        &::pbrs::rt::FieldMutator(|m| m.test_ext_orderings1_mut()),
+    );
+    /// The `rust_unittest.TestExtensionOrderings2.TestExtensionOrderings3.test_ext_orderings3` extension of `rust_unittest.TestFieldOrderings`, field number 14.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionOrderings3_TEST_EXT_ORDERINGS3: ::pbrs::ExtensionId<
+        TestFieldOrderings,
+        TestExtensionOrderings3,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            14,
+            "rust_unittest.TestExtensionOrderings2.TestExtensionOrderings3.test_ext_orderings3",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_test_ext_orderings3(),
+        |_, m| m.test_ext_orderings3(),
+        |_, m, v| m.set_test_ext_orderings3(v),
+        |_, m| m.clear_test_ext_orderings3(),
+        &::pbrs::rt::FieldMutator(|m| m.test_ext_orderings3_mut()),
+    );
+    /// The `rust_unittest.TestExtensionOrderings2.test_ext_orderings2` extension of `rust_unittest.TestFieldOrderings`, field number 12.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionOrderings2_TEST_EXT_ORDERINGS2: ::pbrs::ExtensionId<
+        TestFieldOrderings,
+        TestExtensionOrderings2,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            12,
+            "rust_unittest.TestExtensionOrderings2.test_ext_orderings2",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_test_ext_orderings2(),
+        |_, m| m.test_ext_orderings2(),
+        |_, m, v| m.set_test_ext_orderings2(v),
+        |_, m| m.clear_test_ext_orderings2(),
+        &::pbrs::rt::FieldMutator(|m| m.test_ext_orderings2_mut()),
+    );
+    /// The `rust_unittest.TestExtensionRangeSerialize.bar_five` extension of `rust_unittest.TestExtensionRangeSerialize`, field number 19.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionRangeSerialize_BAR_FIVE: ::pbrs::ExtensionId<
+        TestExtensionRangeSerialize,
+        i32,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            19,
+            "rust_unittest.TestExtensionRangeSerialize.bar_five",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_bar_five(),
+        |_, m| m.bar_five(),
+        |_, m, v| m.set_bar_five(v),
+        |_, m| m.clear_bar_five(),
+    );
+    /// The `rust_unittest.TestExtensionRangeSerialize.bar_four` extension of `rust_unittest.TestExtensionRangeSerialize`, field number 15.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionRangeSerialize_BAR_FOUR: ::pbrs::ExtensionId<
+        TestExtensionRangeSerialize,
+        i32,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            15,
+            "rust_unittest.TestExtensionRangeSerialize.bar_four",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_bar_four(),
+        |_, m| m.bar_four(),
+        |_, m, v| m.set_bar_four(v),
+        |_, m| m.clear_bar_four(),
+    );
+    /// The `rust_unittest.TestExtensionRangeSerialize.bar_one` extension of `rust_unittest.TestExtensionRangeSerialize`, field number 2.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionRangeSerialize_BAR_ONE: ::pbrs::ExtensionId<
+        TestExtensionRangeSerialize,
+        i32,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            2,
+            "rust_unittest.TestExtensionRangeSerialize.bar_one",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_bar_one(),
+        |_, m| m.bar_one(),
+        |_, m, v| m.set_bar_one(v),
+        |_, m| m.clear_bar_one(),
+    );
+    /// The `rust_unittest.TestExtensionRangeSerialize.bar_three` extension of `rust_unittest.TestExtensionRangeSerialize`, field number 10.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionRangeSerialize_BAR_THREE: ::pbrs::ExtensionId<
+        TestExtensionRangeSerialize,
+        i32,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            10,
+            "rust_unittest.TestExtensionRangeSerialize.bar_three",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_bar_three(),
+        |_, m| m.bar_three(),
+        |_, m, v| m.set_bar_three(v),
+        |_, m| m.clear_bar_three(),
+    );
+    /// The `rust_unittest.TestExtensionRangeSerialize.bar_two` extension of `rust_unittest.TestExtensionRangeSerialize`, field number 4.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestExtensionRangeSerialize_BAR_TWO: ::pbrs::ExtensionId<
+        TestExtensionRangeSerialize,
+        i32,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            4,
+            "rust_unittest.TestExtensionRangeSerialize.bar_two",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_bar_two(),
+        |_, m| m.bar_two(),
+        |_, m, v| m.set_bar_two(v),
+        |_, m| m.clear_bar_two(),
+    );
+    /// The `rust_unittest.TestMixedFieldsAndExtensions.c` extension of `rust_unittest.TestMixedFieldsAndExtensions`, field number 2.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestMixedFieldsAndExtensions_C: ::pbrs::ExtensionId<
+        TestMixedFieldsAndExtensions,
+        i32,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            2,
+            "rust_unittest.TestMixedFieldsAndExtensions.c",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_c(),
+        |_, m| m.c(),
+        |_, m, v| m.set_c(v),
+        |_, m| m.clear_c(),
+    );
+    /// The `rust_unittest.TestMixedFieldsAndExtensions.d` extension of `rust_unittest.TestMixedFieldsAndExtensions`, field number 4.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestMixedFieldsAndExtensions_D: ::pbrs::ExtensionId<
+        TestMixedFieldsAndExtensions,
+        ::pbrs::Repeated<u32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            4,
+            "rust_unittest.TestMixedFieldsAndExtensions.d",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        ),
+        |_, m| !m.d().is_empty(),
+        |_, m| m.d(),
+        |_, m, v| m.set_d(v),
+        |_, m| m.d_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.d_mut()),
+    );
+    /// Used to test if generated extension name is correct when there are
+    /// underscores.
+    ///
+    /// The `rust_unittest.TestNestedExtension.nested_string_extension` extension of `rust_unittest.TestAllExtensions`, field number 1003.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestNestedExtension_NESTED_STRING_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyStr,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            1003,
+            "rust_unittest.TestNestedExtension.nested_string_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_nested_string_extension(),
+        |_, m| m.nested_string_extension(),
+        |_, m, v| m.set_nested_string_extension(v),
+        |_, m| m.clear_nested_string_extension(),
+    );
+    /// The `rust_unittest.TestNestedExtension.optional_foreign_enum_extension` extension of `rust_unittest.TestGroupExtension`, field number 22.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestNestedExtension_OPTIONAL_FOREIGN_ENUM_EXTENSION: ::pbrs::ExtensionId<
+        TestGroupExtension,
+        ForeignEnum,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            22,
+            "rust_unittest.TestNestedExtension.optional_foreign_enum_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_optional_foreign_enum_extension(),
+        |_, m| m.optional_foreign_enum_extension(),
+        |_, m, v| m.set_optional_foreign_enum_extension(v),
+        |_, m| m.clear_optional_foreign_enum_extension(),
+    );
+    /// The `rust_unittest.TestNestedExtension.optionalgroup_extension` extension of `rust_unittest.TestGroupExtension`, field number 16.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestNestedExtension_OPTIONALGROUP_EXTENSION: ::pbrs::ExtensionId<
+        TestGroupExtension,
+        TestNestedExtensionOptionalGroup_extension,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            16,
+            "rust_unittest.TestNestedExtension.optionalgroup_extension",
+            ::pbrs::rt::ExtensionKind::Group,
+        ),
+        |_, m| m.has_optionalgroup_extension(),
+        |_, m| m.optionalgroup_extension(),
+        |_, m, v| m.set_optionalgroup_extension(v),
+        |_, m| m.clear_optionalgroup_extension(),
+        &::pbrs::rt::FieldMutator(|m| m.optionalgroup_extension_mut()),
+    );
+    /// Check for bug where string extensions declared in tested scope did not
+    /// compile.
+    ///
+    /// The `rust_unittest.TestNestedExtension.test` extension of `rust_unittest.TestAllExtensions`, field number 1002.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestNestedExtension_TEST: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyStr,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            1002,
+            "rust_unittest.TestNestedExtension.test",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_test(),
+        |_, m| m.test(),
+        |_, m, v| m.set_test(v),
+        |_, m| m.clear_test(),
+    );
+    /// The `rust_unittest.TestParsingMerge.optional_ext` extension of `rust_unittest.TestParsingMerge`, field number 1000.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestParsingMerge_OPTIONAL_EXT: ::pbrs::ExtensionId<
+        TestParsingMerge,
+        TestAllTypes,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            1000,
+            "rust_unittest.TestParsingMerge.optional_ext",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_optional_ext(),
+        |_, m| m.optional_ext(),
+        |_, m, v| m.set_optional_ext(v),
+        |_, m| m.clear_optional_ext(),
+        &::pbrs::rt::FieldMutator(|m| m.optional_ext_mut()),
+    );
+    /// The `rust_unittest.TestParsingMerge.repeated_ext` extension of `rust_unittest.TestParsingMerge`, field number 1001.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestParsingMerge_REPEATED_EXT: ::pbrs::ExtensionId<
+        TestParsingMerge,
+        ::pbrs::Repeated<TestAllTypes>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            1001,
+            "rust_unittest.TestParsingMerge.repeated_ext",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| !m.repeated_ext().is_empty(),
+        |_, m| m.repeated_ext(),
+        |_, m, v| m.set_repeated_ext(v),
+        |_, m| m.repeated_ext_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_ext_mut()),
+    );
+    /// The `rust_unittest.TestRequired.multi` extension of `rust_unittest.TestAllExtensions`, field number 1001.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestRequired_MULTI: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<TestRequired>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            1001,
+            "rust_unittest.TestRequired.multi",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| !m.multi().is_empty(),
+        |_, m| m.multi(),
+        |_, m, v| m.set_multi(v),
+        |_, m| m.multi_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.multi_mut()),
+    );
+    /// The `rust_unittest.TestRequired.single` extension of `rust_unittest.TestAllExtensions`, field number 1000.
+    #[doc(hidden)]
+    #[allow(non_upper_case_globals, reason = "the name includes a message name")]
+    pub const __EXTENSION_TestRequired_SINGLE: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        TestRequired,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            1000,
+            "rust_unittest.TestRequired.single",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_single(),
+        |_, m| m.single(),
+        |_, m, v| m.set_single(v),
+        |_, m| m.clear_single(),
+        &::pbrs::rt::FieldMutator(|m| m.single_mut()),
+    );
+    /// The `rust_unittest.default_bool_extension` extension of `rust_unittest.TestAllExtensions`, field number 73.
+    pub const DEFAULT_BOOL_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, bool> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                73,
+                "rust_unittest.default_bool_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_default_bool_extension(),
+            |_, m| m.default_bool_extension(),
+            |_, m, v| m.set_default_bool_extension(v),
+            |_, m| m.clear_default_bool_extension(),
+        );
+    /// The `rust_unittest.default_bytes_extension` extension of `rust_unittest.TestAllExtensions`, field number 75.
+    pub const DEFAULT_BYTES_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyBytes,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            75,
+            "rust_unittest.default_bytes_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_default_bytes_extension(),
+        |_, m| m.default_bytes_extension(),
+        |_, m, v| m.set_default_bytes_extension(v),
+        |_, m| m.clear_default_bytes_extension(),
+    );
+    /// TODO: ctype=CORD is not supported for extension. Add
+    /// ctype=CORD option back after it is supported.
+    ///
+    /// The `rust_unittest.default_cord_extension` extension of `rust_unittest.TestAllExtensions`, field number 85.
+    pub const DEFAULT_CORD_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, ::pbrs::rt::LazyStr> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                85,
+                "rust_unittest.default_cord_extension",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_default_cord_extension(),
+            |_, m| m.default_cord_extension(),
+            |_, m, v| m.set_default_cord_extension(v),
+            |_, m| m.clear_default_cord_extension(),
+        );
+    /// The `rust_unittest.default_double_extension` extension of `rust_unittest.TestAllExtensions`, field number 72.
+    pub const DEFAULT_DOUBLE_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, f64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                72,
+                "rust_unittest.default_double_extension",
+                ::pbrs::rt::ExtensionKind::Fixed64,
+            ),
+            |_, m| m.has_default_double_extension(),
+            |_, m| m.default_double_extension(),
+            |_, m, v| m.set_default_double_extension(v),
+            |_, m| m.clear_default_double_extension(),
+        );
+    /// The `rust_unittest.default_fixed32_extension` extension of `rust_unittest.TestAllExtensions`, field number 67.
+    pub const DEFAULT_FIXED32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                67,
+                "rust_unittest.default_fixed32_extension",
+                ::pbrs::rt::ExtensionKind::Fixed32,
+            ),
+            |_, m| m.has_default_fixed32_extension(),
+            |_, m| m.default_fixed32_extension(),
+            |_, m, v| m.set_default_fixed32_extension(v),
+            |_, m| m.clear_default_fixed32_extension(),
+        );
+    /// The `rust_unittest.default_fixed64_extension` extension of `rust_unittest.TestAllExtensions`, field number 68.
+    pub const DEFAULT_FIXED64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                68,
+                "rust_unittest.default_fixed64_extension",
+                ::pbrs::rt::ExtensionKind::Fixed64,
+            ),
+            |_, m| m.has_default_fixed64_extension(),
+            |_, m| m.default_fixed64_extension(),
+            |_, m, v| m.set_default_fixed64_extension(v),
+            |_, m| m.clear_default_fixed64_extension(),
+        );
+    /// The `rust_unittest.default_float_extension` extension of `rust_unittest.TestAllExtensions`, field number 71.
+    pub const DEFAULT_FLOAT_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, f32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                71,
+                "rust_unittest.default_float_extension",
+                ::pbrs::rt::ExtensionKind::Fixed32,
+            ),
+            |_, m| m.has_default_float_extension(),
+            |_, m| m.default_float_extension(),
+            |_, m, v| m.set_default_float_extension(v),
+            |_, m| m.clear_default_float_extension(),
+        );
+    /// The `rust_unittest.default_foreign_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 82.
+    pub const DEFAULT_FOREIGN_ENUM_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, ForeignEnum> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                82,
+                "rust_unittest.default_foreign_enum_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_default_foreign_enum_extension(),
+            |_, m| m.default_foreign_enum_extension(),
+            |_, m, v| m.set_default_foreign_enum_extension(v),
+            |_, m| m.clear_default_foreign_enum_extension(),
+        );
+    /// Singular with defaults
+    ///
+    /// The `rust_unittest.default_int32_extension` extension of `rust_unittest.TestAllExtensions`, field number 61.
+    pub const DEFAULT_INT32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                61,
+                "rust_unittest.default_int32_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_default_int32_extension(),
+            |_, m| m.default_int32_extension(),
+            |_, m, v| m.set_default_int32_extension(v),
+            |_, m| m.clear_default_int32_extension(),
+        );
+    /// The `rust_unittest.default_int64_extension` extension of `rust_unittest.TestAllExtensions`, field number 62.
+    pub const DEFAULT_INT64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                62,
+                "rust_unittest.default_int64_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_default_int64_extension(),
+            |_, m| m.default_int64_extension(),
+            |_, m, v| m.set_default_int64_extension(v),
+            |_, m| m.clear_default_int64_extension(),
+        );
+    /// The `rust_unittest.default_nested_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 81.
+    pub const DEFAULT_NESTED_ENUM_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, NestedEnum> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                81,
+                "rust_unittest.default_nested_enum_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_default_nested_enum_extension(),
+            |_, m| m.default_nested_enum_extension(),
+            |_, m, v| m.set_default_nested_enum_extension(v),
+            |_, m| m.clear_default_nested_enum_extension(),
+        );
+    /// The `rust_unittest.default_sfixed32_extension` extension of `rust_unittest.TestAllExtensions`, field number 69.
+    pub const DEFAULT_SFIXED32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                69,
+                "rust_unittest.default_sfixed32_extension",
+                ::pbrs::rt::ExtensionKind::Fixed32,
+            ),
+            |_, m| m.has_default_sfixed32_extension(),
+            |_, m| m.default_sfixed32_extension(),
+            |_, m, v| m.set_default_sfixed32_extension(v),
+            |_, m| m.clear_default_sfixed32_extension(),
+        );
+    /// The `rust_unittest.default_sfixed64_extension` extension of `rust_unittest.TestAllExtensions`, field number 70.
+    pub const DEFAULT_SFIXED64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                70,
+                "rust_unittest.default_sfixed64_extension",
+                ::pbrs::rt::ExtensionKind::Fixed64,
+            ),
+            |_, m| m.has_default_sfixed64_extension(),
+            |_, m| m.default_sfixed64_extension(),
+            |_, m, v| m.set_default_sfixed64_extension(v),
+            |_, m| m.clear_default_sfixed64_extension(),
+        );
+    /// The `rust_unittest.default_sint32_extension` extension of `rust_unittest.TestAllExtensions`, field number 65.
+    pub const DEFAULT_SINT32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                65,
+                "rust_unittest.default_sint32_extension",
+                ::pbrs::rt::ExtensionKind::ZigZag,
+            ),
+            |_, m| m.has_default_sint32_extension(),
+            |_, m| m.default_sint32_extension(),
+            |_, m, v| m.set_default_sint32_extension(v),
+            |_, m| m.clear_default_sint32_extension(),
+        );
+    /// The `rust_unittest.default_sint64_extension` extension of `rust_unittest.TestAllExtensions`, field number 66.
+    pub const DEFAULT_SINT64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                66,
+                "rust_unittest.default_sint64_extension",
+                ::pbrs::rt::ExtensionKind::ZigZag,
+            ),
+            |_, m| m.has_default_sint64_extension(),
+            |_, m| m.default_sint64_extension(),
+            |_, m, v| m.set_default_sint64_extension(v),
+            |_, m| m.clear_default_sint64_extension(),
+        );
+    /// The `rust_unittest.default_string_extension` extension of `rust_unittest.TestAllExtensions`, field number 74.
+    pub const DEFAULT_STRING_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyStr,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            74,
+            "rust_unittest.default_string_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_default_string_extension(),
+        |_, m| m.default_string_extension(),
+        |_, m, v| m.set_default_string_extension(v),
+        |_, m| m.clear_default_string_extension(),
+    );
+    /// The `rust_unittest.default_string_piece_extension` extension of `rust_unittest.TestAllExtensions`, field number 84.
+    pub const DEFAULT_STRING_PIECE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyStr,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            84,
+            "rust_unittest.default_string_piece_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_default_string_piece_extension(),
+        |_, m| m.default_string_piece_extension(),
+        |_, m, v| m.set_default_string_piece_extension(v),
+        |_, m| m.clear_default_string_piece_extension(),
+    );
+    /// The `rust_unittest.default_uint32_extension` extension of `rust_unittest.TestAllExtensions`, field number 63.
+    pub const DEFAULT_UINT32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                63,
+                "rust_unittest.default_uint32_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_default_uint32_extension(),
+            |_, m| m.default_uint32_extension(),
+            |_, m, v| m.set_default_uint32_extension(v),
+            |_, m| m.clear_default_uint32_extension(),
+        );
+    /// The `rust_unittest.default_uint64_extension` extension of `rust_unittest.TestAllExtensions`, field number 64.
+    pub const DEFAULT_UINT64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                64,
+                "rust_unittest.default_uint64_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_default_uint64_extension(),
+            |_, m| m.default_uint64_extension(),
+            |_, m, v| m.set_default_uint64_extension(v),
+            |_, m| m.clear_default_uint64_extension(),
+        );
+    /// The `rust_unittest.inner` extension of `rust_unittest.TestNestedGroupExtensionOuter.Layer1OptionalGroup.Layer2RepeatedGroup`, field number 3.
+    pub const INNER: ::pbrs::ExtensionId<
+        Layer2RepeatedGroup,
+        TestNestedGroupExtensionInnerExtension,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            3,
+            "rust_unittest.inner",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_inner(),
+        |_, m| m.inner(),
+        |_, m, v| m.set_inner(v),
+        |_, m| m.clear_inner(),
+        &::pbrs::rt::FieldMutator(|m| m.inner_mut()),
+    );
+    /// The `rust_unittest.my_extension_int` extension of `rust_unittest.TestFieldOrderings`, field number 5.
+    pub const MY_EXTENSION_INT: ::pbrs::ExtensionId<TestFieldOrderings, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                5,
+                "rust_unittest.my_extension_int",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_my_extension_int(),
+            |_, m| m.my_extension_int(),
+            |_, m, v| m.set_my_extension_int(v),
+            |_, m| m.clear_my_extension_int(),
+        );
+    /// The `rust_unittest.my_extension_string` extension of `rust_unittest.TestFieldOrderings`, field number 50.
+    pub const MY_EXTENSION_STRING: ::pbrs::ExtensionId<TestFieldOrderings, ::pbrs::rt::LazyStr> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                50,
+                "rust_unittest.my_extension_string",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_my_extension_string(),
+            |_, m| m.my_extension_string(),
+            |_, m, v| m.set_my_extension_string(v),
+            |_, m| m.clear_my_extension_string(),
+        );
+    /// The `rust_unittest.oneof_bytes_extension` extension of `rust_unittest.TestAllExtensions`, field number 114.
+    pub const ONEOF_BYTES_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, ::pbrs::rt::LazyBytes> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                114,
+                "rust_unittest.oneof_bytes_extension",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_oneof_bytes_extension(),
+            |_, m| m.oneof_bytes_extension(),
+            |_, m, v| m.set_oneof_bytes_extension(v),
+            |_, m| m.clear_oneof_bytes_extension(),
+        );
+    /// The `rust_unittest.oneof_nested_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 112.
+    pub const ONEOF_NESTED_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        NestedMessage,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            112,
+            "rust_unittest.oneof_nested_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_oneof_nested_message_extension(),
+        |_, m| m.oneof_nested_message_extension(),
+        |_, m, v| m.set_oneof_nested_message_extension(v),
+        |_, m| m.clear_oneof_nested_message_extension(),
+        &::pbrs::rt::FieldMutator(|m| m.oneof_nested_message_extension_mut()),
+    );
+    /// The `rust_unittest.oneof_string_extension` extension of `rust_unittest.TestAllExtensions`, field number 113.
+    pub const ONEOF_STRING_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, ::pbrs::rt::LazyStr> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                113,
+                "rust_unittest.oneof_string_extension",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_oneof_string_extension(),
+            |_, m| m.oneof_string_extension(),
+            |_, m, v| m.set_oneof_string_extension(v),
+            |_, m| m.clear_oneof_string_extension(),
+        );
+    /// For oneof test
+    ///
+    /// The `rust_unittest.oneof_uint32_extension` extension of `rust_unittest.TestAllExtensions`, field number 111.
+    pub const ONEOF_UINT32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                111,
+                "rust_unittest.oneof_uint32_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_oneof_uint32_extension(),
+            |_, m| m.oneof_uint32_extension(),
+            |_, m, v| m.set_oneof_uint32_extension(v),
+            |_, m| m.clear_oneof_uint32_extension(),
+        );
+    /// The `rust_unittest.optional_bool_extension` extension of `rust_unittest.TestAllExtensions`, field number 13.
+    pub const OPTIONAL_BOOL_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, bool> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                13,
+                "rust_unittest.optional_bool_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_bool_extension(),
+            |_, m| m.optional_bool_extension(),
+            |_, m, v| m.set_optional_bool_extension(v),
+            |_, m| m.clear_optional_bool_extension(),
+        );
+    /// The `rust_unittest.optional_bytes_cord_extension` extension of `rust_unittest.TestAllExtensions`, field number 86.
+    pub const OPTIONAL_BYTES_CORD_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyBytes,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            86,
+            "rust_unittest.optional_bytes_cord_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_optional_bytes_cord_extension(),
+        |_, m| m.optional_bytes_cord_extension(),
+        |_, m, v| m.set_optional_bytes_cord_extension(v),
+        |_, m| m.clear_optional_bytes_cord_extension(),
+    );
+    /// The `rust_unittest.optional_bytes_extension` extension of `rust_unittest.TestAllExtensions`, field number 15.
+    pub const OPTIONAL_BYTES_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyBytes,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            15,
+            "rust_unittest.optional_bytes_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_optional_bytes_extension(),
+        |_, m| m.optional_bytes_extension(),
+        |_, m, v| m.set_optional_bytes_extension(v),
+        |_, m| m.clear_optional_bytes_extension(),
+    );
+    /// TODO: ctype=CORD is not supported for extension. Add
+    /// ctype=CORD option back after it is supported.
+    ///
+    /// The `rust_unittest.optional_cord_extension` extension of `rust_unittest.TestAllExtensions`, field number 25.
+    pub const OPTIONAL_CORD_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, ::pbrs::rt::LazyStr> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                25,
+                "rust_unittest.optional_cord_extension",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_optional_cord_extension(),
+            |_, m| m.optional_cord_extension(),
+            |_, m, v| m.set_optional_cord_extension(v),
+            |_, m| m.clear_optional_cord_extension(),
+        );
+    /// The `rust_unittest.optional_double_extension` extension of `rust_unittest.TestAllExtensions`, field number 12.
+    pub const OPTIONAL_DOUBLE_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, f64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                12,
+                "rust_unittest.optional_double_extension",
+                ::pbrs::rt::ExtensionKind::Fixed64,
+            ),
+            |_, m| m.has_optional_double_extension(),
+            |_, m| m.optional_double_extension(),
+            |_, m, v| m.set_optional_double_extension(v),
+            |_, m| m.clear_optional_double_extension(),
+        );
+    /// The `rust_unittest.optional_fixed32_extension` extension of `rust_unittest.TestAllExtensions`, field number 7.
+    pub const OPTIONAL_FIXED32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                7,
+                "rust_unittest.optional_fixed32_extension",
+                ::pbrs::rt::ExtensionKind::Fixed32,
+            ),
+            |_, m| m.has_optional_fixed32_extension(),
+            |_, m| m.optional_fixed32_extension(),
+            |_, m, v| m.set_optional_fixed32_extension(v),
+            |_, m| m.clear_optional_fixed32_extension(),
+        );
+    /// The `rust_unittest.optional_fixed64_extension` extension of `rust_unittest.TestAllExtensions`, field number 8.
+    pub const OPTIONAL_FIXED64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                8,
+                "rust_unittest.optional_fixed64_extension",
+                ::pbrs::rt::ExtensionKind::Fixed64,
+            ),
+            |_, m| m.has_optional_fixed64_extension(),
+            |_, m| m.optional_fixed64_extension(),
+            |_, m, v| m.set_optional_fixed64_extension(v),
+            |_, m| m.clear_optional_fixed64_extension(),
+        );
+    /// The `rust_unittest.optional_float_extension` extension of `rust_unittest.TestAllExtensions`, field number 11.
+    pub const OPTIONAL_FLOAT_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, f32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                11,
+                "rust_unittest.optional_float_extension",
+                ::pbrs::rt::ExtensionKind::Fixed32,
+            ),
+            |_, m| m.has_optional_float_extension(),
+            |_, m| m.optional_float_extension(),
+            |_, m, v| m.set_optional_float_extension(v),
+            |_, m| m.clear_optional_float_extension(),
+        );
+    /// The `rust_unittest.optional_foreign_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 22.
+    pub const OPTIONAL_FOREIGN_ENUM_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, ForeignEnum> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                22,
+                "rust_unittest.optional_foreign_enum_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_foreign_enum_extension(),
+            |_, m| m.optional_foreign_enum_extension(),
+            |_, m, v| m.set_optional_foreign_enum_extension(v),
+            |_, m| m.clear_optional_foreign_enum_extension(),
+        );
+    /// The `rust_unittest.optional_foreign_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 19.
+    pub const OPTIONAL_FOREIGN_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ForeignMessage,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            19,
+            "rust_unittest.optional_foreign_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_optional_foreign_message_extension(),
+        |_, m| m.optional_foreign_message_extension(),
+        |_, m, v| m.set_optional_foreign_message_extension(v),
+        |_, m| m.clear_optional_foreign_message_extension(),
+        &::pbrs::rt::FieldMutator(|m| m.optional_foreign_message_extension_mut()),
+    );
+    /// The `rust_unittest.optional_import_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 23.
+    pub const OPTIONAL_IMPORT_ENUM_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, ImportEnum> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                23,
+                "rust_unittest.optional_import_enum_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_import_enum_extension(),
+            |_, m| m.optional_import_enum_extension(),
+            |_, m, v| m.set_optional_import_enum_extension(v),
+            |_, m| m.clear_optional_import_enum_extension(),
+        );
+    /// The `rust_unittest.optional_import_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 20.
+    pub const OPTIONAL_IMPORT_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ImportMessage,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            20,
+            "rust_unittest.optional_import_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_optional_import_message_extension(),
+        |_, m| m.optional_import_message_extension(),
+        |_, m, v| m.set_optional_import_message_extension(v),
+        |_, m| m.clear_optional_import_message_extension(),
+        &::pbrs::rt::FieldMutator(|m| m.optional_import_message_extension_mut()),
+    );
+    /// Singular
+    ///
+    /// The `rust_unittest.optional_int32_extension` extension of `rust_unittest.TestAllExtensions`, field number 1.
+    pub const OPTIONAL_INT32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                1,
+                "rust_unittest.optional_int32_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_int32_extension(),
+            |_, m| m.optional_int32_extension(),
+            |_, m, v| m.set_optional_int32_extension(v),
+            |_, m| m.clear_optional_int32_extension(),
+        );
+    /// The `rust_unittest.optional_int64_extension` extension of `rust_unittest.TestAllExtensions`, field number 2.
+    pub const OPTIONAL_INT64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                2,
+                "rust_unittest.optional_int64_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_int64_extension(),
+            |_, m| m.optional_int64_extension(),
+            |_, m, v| m.set_optional_int64_extension(v),
+            |_, m| m.clear_optional_int64_extension(),
+        );
+    /// The `rust_unittest.optional_lazy_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 27.
+    pub const OPTIONAL_LAZY_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        NestedMessage,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            27,
+            "rust_unittest.optional_lazy_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_optional_lazy_message_extension(),
+        |_, m| m.optional_lazy_message_extension(),
+        |_, m, v| m.set_optional_lazy_message_extension(v),
+        |_, m| m.clear_optional_lazy_message_extension(),
+        &::pbrs::rt::FieldMutator(|m| m.optional_lazy_message_extension_mut()),
+    );
+    /// The `rust_unittest.optional_nested_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 21.
+    pub const OPTIONAL_NESTED_ENUM_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, NestedEnum> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                21,
+                "rust_unittest.optional_nested_enum_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_nested_enum_extension(),
+            |_, m| m.optional_nested_enum_extension(),
+            |_, m, v| m.set_optional_nested_enum_extension(v),
+            |_, m| m.clear_optional_nested_enum_extension(),
+        );
+    /// The `rust_unittest.optional_nested_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 18.
+    pub const OPTIONAL_NESTED_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        NestedMessage,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            18,
+            "rust_unittest.optional_nested_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| m.has_optional_nested_message_extension(),
+        |_, m| m.optional_nested_message_extension(),
+        |_, m, v| m.set_optional_nested_message_extension(v),
+        |_, m| m.clear_optional_nested_message_extension(),
+        &::pbrs::rt::FieldMutator(|m| m.optional_nested_message_extension_mut()),
+    );
+    /// The `rust_unittest.optional_sfixed32_extension` extension of `rust_unittest.TestAllExtensions`, field number 9.
+    pub const OPTIONAL_SFIXED32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                9,
+                "rust_unittest.optional_sfixed32_extension",
+                ::pbrs::rt::ExtensionKind::Fixed32,
+            ),
+            |_, m| m.has_optional_sfixed32_extension(),
+            |_, m| m.optional_sfixed32_extension(),
+            |_, m, v| m.set_optional_sfixed32_extension(v),
+            |_, m| m.clear_optional_sfixed32_extension(),
+        );
+    /// The `rust_unittest.optional_sfixed64_extension` extension of `rust_unittest.TestAllExtensions`, field number 10.
+    pub const OPTIONAL_SFIXED64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                10,
+                "rust_unittest.optional_sfixed64_extension",
+                ::pbrs::rt::ExtensionKind::Fixed64,
+            ),
+            |_, m| m.has_optional_sfixed64_extension(),
+            |_, m| m.optional_sfixed64_extension(),
+            |_, m, v| m.set_optional_sfixed64_extension(v),
+            |_, m| m.clear_optional_sfixed64_extension(),
+        );
+    /// The `rust_unittest.optional_sint32_extension` extension of `rust_unittest.TestAllExtensions`, field number 5.
+    pub const OPTIONAL_SINT32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                5,
+                "rust_unittest.optional_sint32_extension",
+                ::pbrs::rt::ExtensionKind::ZigZag,
+            ),
+            |_, m| m.has_optional_sint32_extension(),
+            |_, m| m.optional_sint32_extension(),
+            |_, m, v| m.set_optional_sint32_extension(v),
+            |_, m| m.clear_optional_sint32_extension(),
+        );
+    /// The `rust_unittest.optional_sint64_extension` extension of `rust_unittest.TestAllExtensions`, field number 6.
+    pub const OPTIONAL_SINT64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, i64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                6,
+                "rust_unittest.optional_sint64_extension",
+                ::pbrs::rt::ExtensionKind::ZigZag,
+            ),
+            |_, m| m.has_optional_sint64_extension(),
+            |_, m| m.optional_sint64_extension(),
+            |_, m, v| m.set_optional_sint64_extension(v),
+            |_, m| m.clear_optional_sint64_extension(),
+        );
+    /// The `rust_unittest.optional_string_extension` extension of `rust_unittest.TestAllExtensions`, field number 14.
+    pub const OPTIONAL_STRING_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyStr,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            14,
+            "rust_unittest.optional_string_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_optional_string_extension(),
+        |_, m| m.optional_string_extension(),
+        |_, m, v| m.set_optional_string_extension(v),
+        |_, m| m.clear_optional_string_extension(),
+    );
+    /// The `rust_unittest.optional_string_piece_extension` extension of `rust_unittest.TestAllExtensions`, field number 24.
+    pub const OPTIONAL_STRING_PIECE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::rt::LazyStr,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            24,
+            "rust_unittest.optional_string_piece_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| m.has_optional_string_piece_extension(),
+        |_, m| m.optional_string_piece_extension(),
+        |_, m, v| m.set_optional_string_piece_extension(v),
+        |_, m| m.clear_optional_string_piece_extension(),
+    );
+    /// The `rust_unittest.optional_uint32_extension` extension of `rust_unittest.TestAllExtensions`, field number 3.
+    pub const OPTIONAL_UINT32_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                3,
+                "rust_unittest.optional_uint32_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_uint32_extension(),
+            |_, m| m.optional_uint32_extension(),
+            |_, m, v| m.set_optional_uint32_extension(v),
+            |_, m| m.clear_optional_uint32_extension(),
+        );
+    /// The `rust_unittest.optional_uint64_extension` extension of `rust_unittest.TestAllExtensions`, field number 4.
+    pub const OPTIONAL_UINT64_EXTENSION: ::pbrs::ExtensionId<TestAllExtensions, u64> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                4,
+                "rust_unittest.optional_uint64_extension",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_optional_uint64_extension(),
+            |_, m| m.optional_uint64_extension(),
+            |_, m, v| m.set_optional_uint64_extension(v),
+            |_, m| m.clear_optional_uint64_extension(),
+        );
+    /// The `rust_unittest.optionalgroup_extension` extension of `rust_unittest.TestAllExtensions`, field number 16.
+    pub const OPTIONALGROUP_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        OptionalGroup_extension,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            16,
+            "rust_unittest.optionalgroup_extension",
+            ::pbrs::rt::ExtensionKind::Group,
+        ),
+        |_, m| m.has_optionalgroup_extension(),
+        |_, m| m.optionalgroup_extension(),
+        |_, m, v| m.set_optionalgroup_extension(v),
+        |_, m| m.clear_optionalgroup_extension(),
+        &::pbrs::rt::FieldMutator(|m| m.optionalgroup_extension_mut()),
+    );
+    /// The `rust_unittest.packed_bool_extension` extension of `rust_unittest.TestPackedExtensions`, field number 102.
+    pub const PACKED_BOOL_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<bool>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            102,
+            "rust_unittest.packed_bool_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        )
+        .packed(),
+        |_, m| !m.packed_bool_extension().is_empty(),
+        |_, m| m.packed_bool_extension(),
+        |_, m, v| m.set_packed_bool_extension(v),
+        |_, m| m.packed_bool_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_bool_extension_mut()),
+    );
+    /// The `rust_unittest.packed_double_extension` extension of `rust_unittest.TestPackedExtensions`, field number 101.
+    pub const PACKED_DOUBLE_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<f64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            101,
+            "rust_unittest.packed_double_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        )
+        .packed(),
+        |_, m| !m.packed_double_extension().is_empty(),
+        |_, m| m.packed_double_extension(),
+        |_, m, v| m.set_packed_double_extension(v),
+        |_, m| m.packed_double_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_double_extension_mut()),
+    );
+    /// The `rust_unittest.packed_enum_extension` extension of `rust_unittest.TestPackedExtensions`, field number 103.
+    pub const PACKED_ENUM_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<ForeignEnum>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            103,
+            "rust_unittest.packed_enum_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        )
+        .packed(),
+        |_, m| !m.packed_enum_extension().is_empty(),
+        |_, m| m.packed_enum_extension(),
+        |_, m, v| m.set_packed_enum_extension(v),
+        |_, m| m.packed_enum_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_enum_extension_mut()),
+    );
+    /// The `rust_unittest.packed_fixed32_extension` extension of `rust_unittest.TestPackedExtensions`, field number 96.
+    pub const PACKED_FIXED32_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<u32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            96,
+            "rust_unittest.packed_fixed32_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        )
+        .packed(),
+        |_, m| !m.packed_fixed32_extension().is_empty(),
+        |_, m| m.packed_fixed32_extension(),
+        |_, m, v| m.set_packed_fixed32_extension(v),
+        |_, m| m.packed_fixed32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_fixed32_extension_mut()),
+    );
+    /// The `rust_unittest.packed_fixed64_extension` extension of `rust_unittest.TestPackedExtensions`, field number 97.
+    pub const PACKED_FIXED64_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<u64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            97,
+            "rust_unittest.packed_fixed64_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        )
+        .packed(),
+        |_, m| !m.packed_fixed64_extension().is_empty(),
+        |_, m| m.packed_fixed64_extension(),
+        |_, m, v| m.set_packed_fixed64_extension(v),
+        |_, m| m.packed_fixed64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_fixed64_extension_mut()),
+    );
+    /// The `rust_unittest.packed_float_extension` extension of `rust_unittest.TestPackedExtensions`, field number 100.
+    pub const PACKED_FLOAT_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<f32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            100,
+            "rust_unittest.packed_float_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        )
+        .packed(),
+        |_, m| !m.packed_float_extension().is_empty(),
+        |_, m| m.packed_float_extension(),
+        |_, m, v| m.set_packed_float_extension(v),
+        |_, m| m.packed_float_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_float_extension_mut()),
+    );
+    /// The `rust_unittest.packed_int32_extension` extension of `rust_unittest.TestPackedExtensions`, field number 90.
+    pub const PACKED_INT32_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            90,
+            "rust_unittest.packed_int32_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        )
+        .packed(),
+        |_, m| !m.packed_int32_extension().is_empty(),
+        |_, m| m.packed_int32_extension(),
+        |_, m, v| m.set_packed_int32_extension(v),
+        |_, m| m.packed_int32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_int32_extension_mut()),
+    );
+    /// The `rust_unittest.packed_int64_extension` extension of `rust_unittest.TestPackedExtensions`, field number 91.
+    pub const PACKED_INT64_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            91,
+            "rust_unittest.packed_int64_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        )
+        .packed(),
+        |_, m| !m.packed_int64_extension().is_empty(),
+        |_, m| m.packed_int64_extension(),
+        |_, m, v| m.set_packed_int64_extension(v),
+        |_, m| m.packed_int64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_int64_extension_mut()),
+    );
+    /// The `rust_unittest.packed_sfixed32_extension` extension of `rust_unittest.TestPackedExtensions`, field number 98.
+    pub const PACKED_SFIXED32_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            98,
+            "rust_unittest.packed_sfixed32_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        )
+        .packed(),
+        |_, m| !m.packed_sfixed32_extension().is_empty(),
+        |_, m| m.packed_sfixed32_extension(),
+        |_, m, v| m.set_packed_sfixed32_extension(v),
+        |_, m| m.packed_sfixed32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_sfixed32_extension_mut()),
+    );
+    /// The `rust_unittest.packed_sfixed64_extension` extension of `rust_unittest.TestPackedExtensions`, field number 99.
+    pub const PACKED_SFIXED64_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            99,
+            "rust_unittest.packed_sfixed64_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        )
+        .packed(),
+        |_, m| !m.packed_sfixed64_extension().is_empty(),
+        |_, m| m.packed_sfixed64_extension(),
+        |_, m, v| m.set_packed_sfixed64_extension(v),
+        |_, m| m.packed_sfixed64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_sfixed64_extension_mut()),
+    );
+    /// The `rust_unittest.packed_sint32_extension` extension of `rust_unittest.TestPackedExtensions`, field number 94.
+    pub const PACKED_SINT32_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            94,
+            "rust_unittest.packed_sint32_extension",
+            ::pbrs::rt::ExtensionKind::ZigZag,
+        )
+        .packed(),
+        |_, m| !m.packed_sint32_extension().is_empty(),
+        |_, m| m.packed_sint32_extension(),
+        |_, m, v| m.set_packed_sint32_extension(v),
+        |_, m| m.packed_sint32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_sint32_extension_mut()),
+    );
+    /// The `rust_unittest.packed_sint64_extension` extension of `rust_unittest.TestPackedExtensions`, field number 95.
+    pub const PACKED_SINT64_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            95,
+            "rust_unittest.packed_sint64_extension",
+            ::pbrs::rt::ExtensionKind::ZigZag,
+        )
+        .packed(),
+        |_, m| !m.packed_sint64_extension().is_empty(),
+        |_, m| m.packed_sint64_extension(),
+        |_, m, v| m.set_packed_sint64_extension(v),
+        |_, m| m.packed_sint64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_sint64_extension_mut()),
+    );
+    /// The `rust_unittest.packed_uint32_extension` extension of `rust_unittest.TestPackedExtensions`, field number 92.
+    pub const PACKED_UINT32_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<u32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            92,
+            "rust_unittest.packed_uint32_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        )
+        .packed(),
+        |_, m| !m.packed_uint32_extension().is_empty(),
+        |_, m| m.packed_uint32_extension(),
+        |_, m, v| m.set_packed_uint32_extension(v),
+        |_, m| m.packed_uint32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_uint32_extension_mut()),
+    );
+    /// The `rust_unittest.packed_uint64_extension` extension of `rust_unittest.TestPackedExtensions`, field number 93.
+    pub const PACKED_UINT64_EXTENSION: ::pbrs::ExtensionId<
+        TestPackedExtensions,
+        ::pbrs::Repeated<u64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            93,
+            "rust_unittest.packed_uint64_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        )
+        .packed(),
+        |_, m| !m.packed_uint64_extension().is_empty(),
+        |_, m| m.packed_uint64_extension(),
+        |_, m, v| m.set_packed_uint64_extension(v),
+        |_, m| m.packed_uint64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.packed_uint64_extension_mut()),
+    );
+    /// The `rust_unittest.redacted_extension` extension of `rust_unittest.RedactedFields`, field number 20.
+    pub const REDACTED_EXTENSION: ::pbrs::ExtensionId<RedactedFields, ::pbrs::rt::LazyStr> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                20,
+                "rust_unittest.redacted_extension",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_redacted_extension(),
+            |_, m| m.redacted_extension(),
+            |_, m, v| m.set_redacted_extension(v),
+            |_, m| m.clear_redacted_extension(),
+        );
+    /// The `rust_unittest.repeated_bool_extension` extension of `rust_unittest.TestAllExtensions`, field number 43.
+    pub const REPEATED_BOOL_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<bool>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            43,
+            "rust_unittest.repeated_bool_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_bool_extension().is_empty(),
+        |_, m| m.repeated_bool_extension(),
+        |_, m, v| m.set_repeated_bool_extension(v),
+        |_, m| m.repeated_bool_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_bool_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_bytes_extension` extension of `rust_unittest.TestAllExtensions`, field number 45.
+    pub const REPEATED_BYTES_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<::pbrs::rt::LazyBytes>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            45,
+            "rust_unittest.repeated_bytes_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| !m.repeated_bytes_extension().is_empty(),
+        |_, m| m.repeated_bytes_extension(),
+        |_, m, v| m.set_repeated_bytes_extension(v),
+        |_, m| m.repeated_bytes_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_bytes_extension_mut()),
+    );
+    /// TODO: ctype=CORD is not supported for extension. Add
+    /// ctype=CORD option back after it is supported.
+    ///
+    /// The `rust_unittest.repeated_cord_extension` extension of `rust_unittest.TestAllExtensions`, field number 55.
+    pub const REPEATED_CORD_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<::pbrs::rt::LazyStr>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            55,
+            "rust_unittest.repeated_cord_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| !m.repeated_cord_extension().is_empty(),
+        |_, m| m.repeated_cord_extension(),
+        |_, m, v| m.set_repeated_cord_extension(v),
+        |_, m| m.repeated_cord_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_cord_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_double_extension` extension of `rust_unittest.TestAllExtensions`, field number 42.
+    pub const REPEATED_DOUBLE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<f64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            42,
+            "rust_unittest.repeated_double_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        ),
+        |_, m| !m.repeated_double_extension().is_empty(),
+        |_, m| m.repeated_double_extension(),
+        |_, m, v| m.set_repeated_double_extension(v),
+        |_, m| m.repeated_double_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_double_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_fixed32_extension` extension of `rust_unittest.TestAllExtensions`, field number 37.
+    pub const REPEATED_FIXED32_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<u32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            37,
+            "rust_unittest.repeated_fixed32_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        ),
+        |_, m| !m.repeated_fixed32_extension().is_empty(),
+        |_, m| m.repeated_fixed32_extension(),
+        |_, m, v| m.set_repeated_fixed32_extension(v),
+        |_, m| m.repeated_fixed32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_fixed32_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_fixed64_extension` extension of `rust_unittest.TestAllExtensions`, field number 38.
+    pub const REPEATED_FIXED64_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<u64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            38,
+            "rust_unittest.repeated_fixed64_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        ),
+        |_, m| !m.repeated_fixed64_extension().is_empty(),
+        |_, m| m.repeated_fixed64_extension(),
+        |_, m, v| m.set_repeated_fixed64_extension(v),
+        |_, m| m.repeated_fixed64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_fixed64_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_float_extension` extension of `rust_unittest.TestAllExtensions`, field number 41.
+    pub const REPEATED_FLOAT_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<f32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            41,
+            "rust_unittest.repeated_float_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        ),
+        |_, m| !m.repeated_float_extension().is_empty(),
+        |_, m| m.repeated_float_extension(),
+        |_, m, v| m.set_repeated_float_extension(v),
+        |_, m| m.repeated_float_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_float_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_foreign_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 52.
+    pub const REPEATED_FOREIGN_ENUM_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<ForeignEnum>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            52,
+            "rust_unittest.repeated_foreign_enum_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_foreign_enum_extension().is_empty(),
+        |_, m| m.repeated_foreign_enum_extension(),
+        |_, m, v| m.set_repeated_foreign_enum_extension(v),
+        |_, m| m.repeated_foreign_enum_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_foreign_enum_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_foreign_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 49.
+    pub const REPEATED_FOREIGN_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<ForeignMessage>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            49,
+            "rust_unittest.repeated_foreign_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| !m.repeated_foreign_message_extension().is_empty(),
+        |_, m| m.repeated_foreign_message_extension(),
+        |_, m, v| m.set_repeated_foreign_message_extension(v),
+        |_, m| m.repeated_foreign_message_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_foreign_message_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_import_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 53.
+    pub const REPEATED_IMPORT_ENUM_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<ImportEnum>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            53,
+            "rust_unittest.repeated_import_enum_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_import_enum_extension().is_empty(),
+        |_, m| m.repeated_import_enum_extension(),
+        |_, m, v| m.set_repeated_import_enum_extension(v),
+        |_, m| m.repeated_import_enum_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_import_enum_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_import_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 50.
+    pub const REPEATED_IMPORT_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<ImportMessage>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            50,
+            "rust_unittest.repeated_import_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| !m.repeated_import_message_extension().is_empty(),
+        |_, m| m.repeated_import_message_extension(),
+        |_, m, v| m.set_repeated_import_message_extension(v),
+        |_, m| m.repeated_import_message_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_import_message_extension_mut()),
+    );
+    /// Repeated
+    ///
+    /// The `rust_unittest.repeated_int32_extension` extension of `rust_unittest.TestAllExtensions`, field number 31.
+    pub const REPEATED_INT32_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            31,
+            "rust_unittest.repeated_int32_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_int32_extension().is_empty(),
+        |_, m| m.repeated_int32_extension(),
+        |_, m, v| m.set_repeated_int32_extension(v),
+        |_, m| m.repeated_int32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_int32_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_int64_extension` extension of `rust_unittest.TestAllExtensions`, field number 32.
+    pub const REPEATED_INT64_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            32,
+            "rust_unittest.repeated_int64_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_int64_extension().is_empty(),
+        |_, m| m.repeated_int64_extension(),
+        |_, m, v| m.set_repeated_int64_extension(v),
+        |_, m| m.repeated_int64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_int64_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_nested_enum_extension` extension of `rust_unittest.TestAllExtensions`, field number 51.
+    pub const REPEATED_NESTED_ENUM_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<NestedEnum>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            51,
+            "rust_unittest.repeated_nested_enum_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_nested_enum_extension().is_empty(),
+        |_, m| m.repeated_nested_enum_extension(),
+        |_, m, v| m.set_repeated_nested_enum_extension(v),
+        |_, m| m.repeated_nested_enum_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_nested_enum_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_nested_message_extension` extension of `rust_unittest.TestAllExtensions`, field number 48.
+    pub const REPEATED_NESTED_MESSAGE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<NestedMessage>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            48,
+            "rust_unittest.repeated_nested_message_extension",
+            ::pbrs::rt::ExtensionKind::Message,
+        ),
+        |_, m| !m.repeated_nested_message_extension().is_empty(),
+        |_, m| m.repeated_nested_message_extension(),
+        |_, m, v| m.set_repeated_nested_message_extension(v),
+        |_, m| m.repeated_nested_message_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_nested_message_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_sfixed32_extension` extension of `rust_unittest.TestAllExtensions`, field number 39.
+    pub const REPEATED_SFIXED32_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            39,
+            "rust_unittest.repeated_sfixed32_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        ),
+        |_, m| !m.repeated_sfixed32_extension().is_empty(),
+        |_, m| m.repeated_sfixed32_extension(),
+        |_, m, v| m.set_repeated_sfixed32_extension(v),
+        |_, m| m.repeated_sfixed32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_sfixed32_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_sfixed64_extension` extension of `rust_unittest.TestAllExtensions`, field number 40.
+    pub const REPEATED_SFIXED64_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            40,
+            "rust_unittest.repeated_sfixed64_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        ),
+        |_, m| !m.repeated_sfixed64_extension().is_empty(),
+        |_, m| m.repeated_sfixed64_extension(),
+        |_, m, v| m.set_repeated_sfixed64_extension(v),
+        |_, m| m.repeated_sfixed64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_sfixed64_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_sint32_extension` extension of `rust_unittest.TestAllExtensions`, field number 35.
+    pub const REPEATED_SINT32_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            35,
+            "rust_unittest.repeated_sint32_extension",
+            ::pbrs::rt::ExtensionKind::ZigZag,
+        ),
+        |_, m| !m.repeated_sint32_extension().is_empty(),
+        |_, m| m.repeated_sint32_extension(),
+        |_, m, v| m.set_repeated_sint32_extension(v),
+        |_, m| m.repeated_sint32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_sint32_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_sint64_extension` extension of `rust_unittest.TestAllExtensions`, field number 36.
+    pub const REPEATED_SINT64_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            36,
+            "rust_unittest.repeated_sint64_extension",
+            ::pbrs::rt::ExtensionKind::ZigZag,
+        ),
+        |_, m| !m.repeated_sint64_extension().is_empty(),
+        |_, m| m.repeated_sint64_extension(),
+        |_, m, v| m.set_repeated_sint64_extension(v),
+        |_, m| m.repeated_sint64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_sint64_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_string_extension` extension of `rust_unittest.TestAllExtensions`, field number 44.
+    pub const REPEATED_STRING_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<::pbrs::rt::LazyStr>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            44,
+            "rust_unittest.repeated_string_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| !m.repeated_string_extension().is_empty(),
+        |_, m| m.repeated_string_extension(),
+        |_, m, v| m.set_repeated_string_extension(v),
+        |_, m| m.repeated_string_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_string_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_string_piece_extension` extension of `rust_unittest.TestAllExtensions`, field number 54.
+    pub const REPEATED_STRING_PIECE_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<::pbrs::rt::LazyStr>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            54,
+            "rust_unittest.repeated_string_piece_extension",
+            ::pbrs::rt::ExtensionKind::Bytes,
+        ),
+        |_, m| !m.repeated_string_piece_extension().is_empty(),
+        |_, m| m.repeated_string_piece_extension(),
+        |_, m, v| m.set_repeated_string_piece_extension(v),
+        |_, m| m.repeated_string_piece_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_string_piece_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_uint32_extension` extension of `rust_unittest.TestAllExtensions`, field number 33.
+    pub const REPEATED_UINT32_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<u32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            33,
+            "rust_unittest.repeated_uint32_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_uint32_extension().is_empty(),
+        |_, m| m.repeated_uint32_extension(),
+        |_, m, v| m.set_repeated_uint32_extension(v),
+        |_, m| m.repeated_uint32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_uint32_extension_mut()),
+    );
+    /// The `rust_unittest.repeated_uint64_extension` extension of `rust_unittest.TestAllExtensions`, field number 34.
+    pub const REPEATED_UINT64_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<u64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            34,
+            "rust_unittest.repeated_uint64_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.repeated_uint64_extension().is_empty(),
+        |_, m| m.repeated_uint64_extension(),
+        |_, m, v| m.set_repeated_uint64_extension(v),
+        |_, m| m.repeated_uint64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeated_uint64_extension_mut()),
+    );
+    /// The `rust_unittest.repeatedgroup_extension` extension of `rust_unittest.TestAllExtensions`, field number 46.
+    pub const REPEATEDGROUP_EXTENSION: ::pbrs::ExtensionId<
+        TestAllExtensions,
+        ::pbrs::Repeated<RepeatedGroup_extension>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            46,
+            "rust_unittest.repeatedgroup_extension",
+            ::pbrs::rt::ExtensionKind::Group,
+        ),
+        |_, m| !m.repeatedgroup_extension().is_empty(),
+        |_, m| m.repeatedgroup_extension(),
+        |_, m, v| m.set_repeatedgroup_extension(v),
+        |_, m| m.repeatedgroup_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.repeatedgroup_extension_mut()),
+    );
+    /// The `rust_unittest.test_all_types` extension of `rust_unittest.TestHugeFieldNumbers`, field number 536860000.
+    pub const TEST_ALL_TYPES: ::pbrs::ExtensionId<TestHugeFieldNumbers, TestAllTypes> =
+        ::pbrs::ExtensionId::__field_with_mutator(
+            ::pbrs::rt::ExtensionSpec::new(
+                536860000,
+                "rust_unittest.test_all_types",
+                ::pbrs::rt::ExtensionKind::Message,
+            ),
+            |_, m| m.has_test_all_types(),
+            |_, m| m.test_all_types(),
+            |_, m, v| m.set_test_all_types(v),
+            |_, m| m.clear_test_all_types(),
+            &::pbrs::rt::FieldMutator(|m| m.test_all_types_mut()),
+        );
+    /// The `rust_unittest.test_extension_inside_table_extension` extension of `rust_unittest.TestExtensionInsideTable`, field number 5.
+    pub const TEST_EXTENSION_INSIDE_TABLE_EXTENSION: ::pbrs::ExtensionId<
+        TestExtensionInsideTable,
+        i32,
+    > = ::pbrs::ExtensionId::__field(
+        ::pbrs::rt::ExtensionSpec::new(
+            5,
+            "rust_unittest.test_extension_inside_table_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| m.has_test_extension_inside_table_extension(),
+        |_, m| m.test_extension_inside_table_extension(),
+        |_, m, v| m.set_test_extension_inside_table_extension(v),
+        |_, m| m.clear_test_extension_inside_table_extension(),
+    );
+    /// The `rust_unittest.unpacked_bool_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 102.
+    pub const UNPACKED_BOOL_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<bool>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            102,
+            "rust_unittest.unpacked_bool_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.unpacked_bool_extension().is_empty(),
+        |_, m| m.unpacked_bool_extension(),
+        |_, m, v| m.set_unpacked_bool_extension(v),
+        |_, m| m.unpacked_bool_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_bool_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_double_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 101.
+    pub const UNPACKED_DOUBLE_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<f64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            101,
+            "rust_unittest.unpacked_double_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        ),
+        |_, m| !m.unpacked_double_extension().is_empty(),
+        |_, m| m.unpacked_double_extension(),
+        |_, m, v| m.set_unpacked_double_extension(v),
+        |_, m| m.unpacked_double_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_double_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_enum_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 103.
+    pub const UNPACKED_ENUM_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<ForeignEnum>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            103,
+            "rust_unittest.unpacked_enum_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.unpacked_enum_extension().is_empty(),
+        |_, m| m.unpacked_enum_extension(),
+        |_, m, v| m.set_unpacked_enum_extension(v),
+        |_, m| m.unpacked_enum_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_enum_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_fixed32_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 96.
+    pub const UNPACKED_FIXED32_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<u32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            96,
+            "rust_unittest.unpacked_fixed32_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        ),
+        |_, m| !m.unpacked_fixed32_extension().is_empty(),
+        |_, m| m.unpacked_fixed32_extension(),
+        |_, m, v| m.set_unpacked_fixed32_extension(v),
+        |_, m| m.unpacked_fixed32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_fixed32_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_fixed64_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 97.
+    pub const UNPACKED_FIXED64_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<u64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            97,
+            "rust_unittest.unpacked_fixed64_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        ),
+        |_, m| !m.unpacked_fixed64_extension().is_empty(),
+        |_, m| m.unpacked_fixed64_extension(),
+        |_, m, v| m.set_unpacked_fixed64_extension(v),
+        |_, m| m.unpacked_fixed64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_fixed64_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_float_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 100.
+    pub const UNPACKED_FLOAT_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<f32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            100,
+            "rust_unittest.unpacked_float_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        ),
+        |_, m| !m.unpacked_float_extension().is_empty(),
+        |_, m| m.unpacked_float_extension(),
+        |_, m, v| m.set_unpacked_float_extension(v),
+        |_, m| m.unpacked_float_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_float_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_int32_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 90.
+    pub const UNPACKED_INT32_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            90,
+            "rust_unittest.unpacked_int32_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.unpacked_int32_extension().is_empty(),
+        |_, m| m.unpacked_int32_extension(),
+        |_, m, v| m.set_unpacked_int32_extension(v),
+        |_, m| m.unpacked_int32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_int32_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_int64_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 91.
+    pub const UNPACKED_INT64_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            91,
+            "rust_unittest.unpacked_int64_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.unpacked_int64_extension().is_empty(),
+        |_, m| m.unpacked_int64_extension(),
+        |_, m, v| m.set_unpacked_int64_extension(v),
+        |_, m| m.unpacked_int64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_int64_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_sfixed32_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 98.
+    pub const UNPACKED_SFIXED32_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            98,
+            "rust_unittest.unpacked_sfixed32_extension",
+            ::pbrs::rt::ExtensionKind::Fixed32,
+        ),
+        |_, m| !m.unpacked_sfixed32_extension().is_empty(),
+        |_, m| m.unpacked_sfixed32_extension(),
+        |_, m, v| m.set_unpacked_sfixed32_extension(v),
+        |_, m| m.unpacked_sfixed32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_sfixed32_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_sfixed64_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 99.
+    pub const UNPACKED_SFIXED64_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            99,
+            "rust_unittest.unpacked_sfixed64_extension",
+            ::pbrs::rt::ExtensionKind::Fixed64,
+        ),
+        |_, m| !m.unpacked_sfixed64_extension().is_empty(),
+        |_, m| m.unpacked_sfixed64_extension(),
+        |_, m, v| m.set_unpacked_sfixed64_extension(v),
+        |_, m| m.unpacked_sfixed64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_sfixed64_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_sint32_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 94.
+    pub const UNPACKED_SINT32_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<i32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            94,
+            "rust_unittest.unpacked_sint32_extension",
+            ::pbrs::rt::ExtensionKind::ZigZag,
+        ),
+        |_, m| !m.unpacked_sint32_extension().is_empty(),
+        |_, m| m.unpacked_sint32_extension(),
+        |_, m, v| m.set_unpacked_sint32_extension(v),
+        |_, m| m.unpacked_sint32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_sint32_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_sint64_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 95.
+    pub const UNPACKED_SINT64_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<i64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            95,
+            "rust_unittest.unpacked_sint64_extension",
+            ::pbrs::rt::ExtensionKind::ZigZag,
+        ),
+        |_, m| !m.unpacked_sint64_extension().is_empty(),
+        |_, m| m.unpacked_sint64_extension(),
+        |_, m, v| m.set_unpacked_sint64_extension(v),
+        |_, m| m.unpacked_sint64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_sint64_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_uint32_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 92.
+    pub const UNPACKED_UINT32_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<u32>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            92,
+            "rust_unittest.unpacked_uint32_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.unpacked_uint32_extension().is_empty(),
+        |_, m| m.unpacked_uint32_extension(),
+        |_, m, v| m.set_unpacked_uint32_extension(v),
+        |_, m| m.unpacked_uint32_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_uint32_extension_mut()),
+    );
+    /// The `rust_unittest.unpacked_uint64_extension` extension of `rust_unittest.TestUnpackedExtensions`, field number 93.
+    pub const UNPACKED_UINT64_EXTENSION: ::pbrs::ExtensionId<
+        TestUnpackedExtensions,
+        ::pbrs::Repeated<u64>,
+    > = ::pbrs::ExtensionId::__field_with_mutator(
+        ::pbrs::rt::ExtensionSpec::new(
+            93,
+            "rust_unittest.unpacked_uint64_extension",
+            ::pbrs::rt::ExtensionKind::Varint,
+        ),
+        |_, m| !m.unpacked_uint64_extension().is_empty(),
+        |_, m| m.unpacked_uint64_extension(),
+        |_, m, v| m.set_unpacked_uint64_extension(v),
+        |_, m| m.unpacked_uint64_extension_mut().clear(),
+        &::pbrs::rt::FieldMutator(|m| m.unpacked_uint64_extension_mut()),
+    );
     pub mod enums_for_benchmark {
         pub use super::AlmostFlat;
         pub use super::Flat;
@@ -94923,10 +97162,24 @@ mod __gen_rust_test_unittest_proto {
         pub use super::LazyMessageMut;
         pub use super::LazyMessageView;
     }
+    pub mod test_extension_orderings1 {
+        pub use super::__EXTENSION_TestExtensionOrderings1_TEST_EXT_ORDERINGS1 as TEST_EXT_ORDERINGS1;
+    }
     pub mod test_extension_orderings2 {
+        pub use super::__EXTENSION_TestExtensionOrderings2_TEST_EXT_ORDERINGS2 as TEST_EXT_ORDERINGS2;
         pub use super::TestExtensionOrderings3;
         pub use super::TestExtensionOrderings3Mut;
         pub use super::TestExtensionOrderings3View;
+        pub mod test_extension_orderings3 {
+            pub use super::super::__EXTENSION_TestExtensionOrderings3_TEST_EXT_ORDERINGS3 as TEST_EXT_ORDERINGS3;
+        }
+    }
+    pub mod test_extension_range_serialize {
+        pub use super::__EXTENSION_TestExtensionRangeSerialize_BAR_FIVE as BAR_FIVE;
+        pub use super::__EXTENSION_TestExtensionRangeSerialize_BAR_FOUR as BAR_FOUR;
+        pub use super::__EXTENSION_TestExtensionRangeSerialize_BAR_ONE as BAR_ONE;
+        pub use super::__EXTENSION_TestExtensionRangeSerialize_BAR_THREE as BAR_THREE;
+        pub use super::__EXTENSION_TestExtensionRangeSerialize_BAR_TWO as BAR_TWO;
     }
     pub mod test_field_orderings {
         pub use super::TestFieldOrderingsNestedMessage as NestedMessage;
@@ -94981,6 +97234,10 @@ mod __gen_rust_test_unittest_proto {
             pub use super::super::SubGroupView;
         }
     }
+    pub mod test_mixed_fields_and_extensions {
+        pub use super::__EXTENSION_TestMixedFieldsAndExtensions_C as C;
+        pub use super::__EXTENSION_TestMixedFieldsAndExtensions_D as D;
+    }
     pub mod test_mutual_recursion_a {
         pub use super::SubGroupR;
         pub use super::SubGroupRMut;
@@ -94993,6 +97250,10 @@ mod __gen_rust_test_unittest_proto {
         pub use super::TestMutualRecursionASubMessageView as SubMessageView;
     }
     pub mod test_nested_extension {
+        pub use super::__EXTENSION_TestNestedExtension_NESTED_STRING_EXTENSION as NESTED_STRING_EXTENSION;
+        pub use super::__EXTENSION_TestNestedExtension_OPTIONALGROUP_EXTENSION as OPTIONALGROUP_EXTENSION;
+        pub use super::__EXTENSION_TestNestedExtension_OPTIONAL_FOREIGN_ENUM_EXTENSION as OPTIONAL_FOREIGN_ENUM_EXTENSION;
+        pub use super::__EXTENSION_TestNestedExtension_TEST as TEST;
         pub use super::TestNestedExtensionOptionalGroup_extension as OptionalGroup_extension;
         pub use super::TestNestedExtensionOptionalGroup_extensionMut as OptionalGroup_extensionMut;
         pub use super::TestNestedExtensionOptionalGroup_extensionView as OptionalGroup_extensionView;
@@ -95146,6 +97407,8 @@ mod __gen_rust_test_unittest_proto {
         pub use super::TestPackedEnumSmallRangeNestedEnum as NestedEnum;
     }
     pub mod test_parsing_merge {
+        pub use super::__EXTENSION_TestParsingMerge_OPTIONAL_EXT as OPTIONAL_EXT;
+        pub use super::__EXTENSION_TestParsingMerge_REPEATED_EXT as REPEATED_EXT;
         pub use super::RepeatedFieldsGenerator;
         pub use super::RepeatedFieldsGeneratorMut;
         pub use super::RepeatedFieldsGeneratorView;
@@ -95173,6 +97436,10 @@ mod __gen_rust_test_unittest_proto {
             pub use super::super::NestedNestedMessageMut;
             pub use super::super::NestedNestedMessageView;
         }
+    }
+    pub mod test_required {
+        pub use super::__EXTENSION_TestRequired_MULTI as MULTI;
+        pub use super::__EXTENSION_TestRequired_SINGLE as SINGLE;
     }
     pub mod test_required_enum_multi {
         pub use super::TestRequiredEnumMultiNestedEnum as NestedEnum;

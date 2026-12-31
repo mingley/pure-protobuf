@@ -2489,7 +2489,7 @@ fn main() {
     let mut t = pbrs::wkt::Timestamp::new();
     pbrs::CopyFrom::copy_from(&mut t, a.time());
     assert_eq!(t.seconds(), 37);
-    let _: pbrs::wkt::PbValue = Default::default();
+    let _: pbrs::wkt::Value = Default::default();
     let _: pbrs::wkt::NullValue = Default::default();
 }
 "#,

@@ -16,7 +16,7 @@ mod vectors;
 #[cfg(test)]
 mod tests {
     use super::{
-        generated::{PbBox as Box, Node},
+        generated::{Box, Node},
         vectors,
     };
     use pbrs::{Parse, Serialize};

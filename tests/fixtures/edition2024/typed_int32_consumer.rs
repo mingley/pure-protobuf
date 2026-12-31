@@ -66,24 +66,24 @@ mod allocation_probe {
 #[cfg(test)]
 mod tests {
     use super::{checked, default_checked, original};
-    use checked::extensions::{EXT_INT32, EXT_INT32_WITH_DEFAULT};
+    use checked::{EXT_INT32, EXT_INT32_WITH_DEFAULT};
     use pbrs::{ClearAndParse, Parse, Serialize};
 
     #[test]
     fn defaults_presence_and_explicit_zero() {
         let mut value = checked::ExtendableMessage::new();
-        assert_eq!(value.get_extension(&EXT_INT32), 0);
-        assert_eq!(value.get_extension(&EXT_INT32_WITH_DEFAULT), 42);
-        assert!(!value.has_extension(&EXT_INT32_WITH_DEFAULT));
+        assert_eq!(EXT_INT32.get(&value), 0);
+        assert_eq!(EXT_INT32_WITH_DEFAULT.get(&value), 42);
+        assert!(!EXT_INT32_WITH_DEFAULT.has(&value));
         assert_eq!(value.serialize().unwrap(), [0_u8; 0]);
-        value.set_extension(&EXT_INT32_WITH_DEFAULT, 42);
-        assert!(value.has_extension(&EXT_INT32_WITH_DEFAULT));
+        EXT_INT32_WITH_DEFAULT.set(&mut value, 42);
+        assert!(EXT_INT32_WITH_DEFAULT.has(&value));
         assert_eq!(value.serialize().unwrap(), [0xd0, 0x06, 42]);
-        value.set_extension(&EXT_INT32_WITH_DEFAULT, 0);
+        EXT_INT32_WITH_DEFAULT.set(&mut value, 0);
         assert_eq!(value.serialize().unwrap(), [0xd0, 0x06, 0]);
-        value.clear_extension(&EXT_INT32_WITH_DEFAULT);
-        assert!(!value.has_extension(&EXT_INT32_WITH_DEFAULT));
-        assert_eq!(value.get_extension(&EXT_INT32_WITH_DEFAULT), 42);
+        EXT_INT32_WITH_DEFAULT.clear(&mut value);
+        assert!(!EXT_INT32_WITH_DEFAULT.has(&value));
+        assert_eq!(EXT_INT32_WITH_DEFAULT.get(&value), 42);
         assert_eq!(value.serialize().unwrap(), [0_u8; 0]);
     }
 
@@ -96,18 +96,18 @@ mod tests {
             0xb8, 0x06, 3,
         ];
         let mut value = checked::ExtendableMessage::parse(&wire).unwrap();
-        assert_eq!(value.get_extension(&EXT_INT32), 11);
-        assert!(value.has_extension(&EXT_INT32));
+        assert_eq!(EXT_INT32.get(&value), 11);
+        assert!(EXT_INT32.has(&value));
         assert_eq!(value.serialize().unwrap(), wire);
-        value.set_extension(&EXT_INT32, 4);
+        EXT_INT32.set(&mut value, 4);
         assert_eq!(
             value.serialize().unwrap(),
             [
                 0xc0, 0x0c, 9, 0xad, 0x06, 1, 0, 0, 0, 0xc8, 0x06, 99, 0xb8, 0x06, 3, 0xa8, 0x06, 4
             ]
         );
-        value.clear_extension(&EXT_INT32);
-        assert!(!value.has_extension(&EXT_INT32));
+        EXT_INT32.clear(&mut value);
+        assert!(!EXT_INT32.has(&value));
         assert_eq!(
             value.serialize().unwrap(),
             [
@@ -121,23 +121,21 @@ mod tests {
         let mut value = checked::ExtendableMessage::parse(&[0xa8, 0x06, 7]).unwrap();
         assert_eq!(value.serialized_len(), 3);
         value.merge_from_bytes(&[0xa8, 0x06, 11]).unwrap();
-        assert_eq!(value.get_extension(&EXT_INT32), 11);
+        assert_eq!(EXT_INT32.get(&value), 11);
         let source = checked::ExtendableMessage::parse(&[0xa8, 0x06, 12]).unwrap();
         pbrs::MergeFrom::merge_from(&mut value, &source);
-        assert_eq!(value.get_extension(&EXT_INT32), 12);
-        value.set_extension(&EXT_INT32, -1);
+        assert_eq!(EXT_INT32.get(&value), 12);
+        EXT_INT32.set(&mut value, -1);
         let negative = [
             0xa8, 0x06, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1,
         ];
         assert_eq!(value.serialize().unwrap(), negative);
         assert_eq!(value.serialized_len(), negative.len());
         assert_eq!(
-            checked::ExtendableMessage::parse(&negative)
-                .unwrap()
-                .get_extension(&EXT_INT32),
+            EXT_INT32.get(&checked::ExtendableMessage::parse(&negative).unwrap()),
             -1
         );
-        value.clear_extension(&EXT_INT32);
+        EXT_INT32.clear(&mut value);
         assert_eq!(value.serialized_len(), 0);
         assert_eq!(value.serialize().unwrap(), [0_u8; 0]);
     }
@@ -158,25 +156,25 @@ mod tests {
         let control = default_checked::ExtendableMessage::parse(wire).unwrap();
         assert_eq!(value.serialize().unwrap(), control.serialize().unwrap());
         assert_eq!(value.serialize().unwrap().as_slice(), wire);
-        assert_eq!(value.get_extension(&EXT_INT32), 101);
-        assert_eq!(value.get_extension(&EXT_INT32_WITH_DEFAULT), 99);
+        assert_eq!(EXT_INT32.get(&value), 101);
+        assert_eq!(EXT_INT32_WITH_DEFAULT.get(&value), 99);
     }
 
     #[test]
     fn default_and_absent_access_allocate_nothing() {
         let allocations = super::allocation_probe::during(|| {
             let mut value = std::hint::black_box(checked::ExtendableMessage::new());
-            assert_eq!(value.get_extension(&EXT_INT32_WITH_DEFAULT), 42);
-            assert!(!value.has_extension(&EXT_INT32));
-            value.clear_extension(&EXT_INT32);
+            assert_eq!(EXT_INT32_WITH_DEFAULT.get(&value), 42);
+            assert!(!EXT_INT32.has(&value));
+            EXT_INT32.clear(&mut value);
             std::hint::black_box(value);
         });
         assert_eq!(allocations, 0);
         let mut value = checked::ExtendableMessage::new();
-        value.set_extension(&EXT_INT32, 7);
+        EXT_INT32.set(&mut value, 7);
         let allocations = super::allocation_probe::during(|| {
-            value.set_extension(&EXT_INT32, 11);
-            std::hint::black_box(value.get_extension(&EXT_INT32));
+            EXT_INT32.set(&mut value, 11);
+            std::hint::black_box(EXT_INT32.get(&value));
         });
         assert_eq!(allocations, 0);
     }
@@ -184,32 +182,32 @@ mod tests {
     #[test]
     fn nested_and_original_descriptors() {
         let mut checked = checked::ExtendableMessage::new();
-        let nested = &checked::extensions::EXTENDABLE_MESSAGE_NESTED_SCOPED_EXTENSION;
-        checked.set_extension(nested, 3);
+        let nested = &checked::extendable_message::NESTED_SCOPED_EXTENSION;
+        nested.set(&mut checked, 3);
         assert_eq!(checked.serialize().unwrap(), [0xb0, 0x09, 3]);
         let mut original = original::TestExtensions::new();
         assert_eq!(
-            original.get_extension(&original::extensions::I32_EXTENSION_WITH_DEFAULT),
+            original::I32_EXTENSION_WITH_DEFAULT.get(&original),
             100
         );
-        original.set_extension(&original::extensions::I32_EXTENSION, 1);
-        original.set_extension(&original::extensions::TEST_EXTENSIONS_NESTED_EXTENSION, 2);
+        original::I32_EXTENSION.set(&mut original, 1);
+        original::test_extensions::NESTED_EXTENSION.set(&mut original, 2);
         assert_eq!(original.serialize().unwrap(), [0x08, 1, 0xa0, 0x1f, 2]);
     }
 
     #[test]
     fn original_varint_extrema_round_trip() {
-        use original::extensions::{BOOL_EXTENSION, I64_EXTENSION, U32_EXTENSION, U64_EXTENSION};
+        use original::{BOOL_EXTENSION, I64_EXTENSION, U32_EXTENSION, U64_EXTENSION};
         let mut value = original::TestExtensions::new();
-        assert_eq!(value.get_extension(&I64_EXTENSION), 0_i64);
-        assert_eq!(value.get_extension(&U32_EXTENSION), 0_u32);
-        assert_eq!(value.get_extension(&U64_EXTENSION), 0_u64);
-        assert!(!value.get_extension(&BOOL_EXTENSION));
+        assert_eq!(I64_EXTENSION.get(&value), 0_i64);
+        assert_eq!(U32_EXTENSION.get(&value), 0_u32);
+        assert_eq!(U64_EXTENSION.get(&value), 0_u64);
+        assert!(!BOOL_EXTENSION.get(&value));
         assert_eq!(value.serialized_len(), 0);
-        value.set_extension(&I64_EXTENSION, i64::MIN);
-        value.set_extension(&U32_EXTENSION, u32::MAX);
-        value.set_extension(&U64_EXTENSION, u64::MAX);
-        value.set_extension(&BOOL_EXTENSION, true);
+        I64_EXTENSION.set(&mut value, i64::MIN);
+        U32_EXTENSION.set(&mut value, u32::MAX);
+        U64_EXTENSION.set(&mut value, u64::MAX);
+        BOOL_EXTENSION.set(&mut value, true);
         let wire = [
             0x58, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 1, 0x60, 0xff, 0xff, 0xff,
             0xff, 0x0f, 0x68, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 0x80, 1, 1,
@@ -221,10 +219,10 @@ mod tests {
             original::TestExtensions::parse_bytes(wire.to_vec().into()).unwrap(),
         ] {
             let allocations = super::allocation_probe::during(|| {
-                assert_eq!(parsed.get_extension(&I64_EXTENSION), i64::MIN);
-                assert_eq!(parsed.get_extension(&U32_EXTENSION), u32::MAX);
-                assert_eq!(parsed.get_extension(&U64_EXTENSION), u64::MAX);
-                assert!(parsed.get_extension(&BOOL_EXTENSION));
+                assert_eq!(I64_EXTENSION.get(&parsed), i64::MIN);
+                assert_eq!(U32_EXTENSION.get(&parsed), u32::MAX);
+                assert_eq!(U64_EXTENSION.get(&parsed), u64::MAX);
+                assert!(BOOL_EXTENSION.get(&parsed));
             });
             assert_eq!(allocations, 0);
             assert_eq!(parsed.serialize().unwrap(), wire);
@@ -233,22 +231,22 @@ mod tests {
 
     #[test]
     fn bool_uses_all_bits_and_preserves_unrelated_records() {
-        use original::extensions::BOOL_EXTENSION;
+        use original::BOOL_EXTENSION;
         // Tag 16 false, tag 16 wrong wire type, unselected tag 2, then tag 16 = 2^32.
         let wire = [
             0x80, 1, 0, 0x82, 1, 1, 7, 0x12, 1, 65, 0x80, 1, 0x80, 0x80, 0x80, 0x80, 0x10,
         ];
         let mut value = original::TestExtensions::parse(&wire).unwrap();
-        assert!(value.get_extension(&BOOL_EXTENSION));
+        assert!(BOOL_EXTENSION.get(&value));
         assert_eq!(value.serialize().unwrap(), wire);
-        value.set_extension(&BOOL_EXTENSION, false);
-        assert!(value.has_extension(&BOOL_EXTENSION));
-        assert!(!value.get_extension(&BOOL_EXTENSION));
+        BOOL_EXTENSION.set(&mut value, false);
+        assert!(BOOL_EXTENSION.has(&value));
+        assert!(!BOOL_EXTENSION.get(&value));
         let edited = [0x82, 1, 1, 7, 0x12, 1, 65, 0x80, 1, 0];
         assert_eq!(value.serialized_len(), edited.len());
         assert_eq!(value.serialize().unwrap(), edited);
-        value.clear_extension(&BOOL_EXTENSION);
-        assert!(!value.has_extension(&BOOL_EXTENSION));
+        BOOL_EXTENSION.clear(&mut value);
+        assert!(!BOOL_EXTENSION.has(&value));
         let retained = &wire[3..10];
         assert_eq!(value.serialized_len(), retained.len());
         assert_eq!(value.serialize().unwrap(), retained);
@@ -256,12 +254,12 @@ mod tests {
 
     #[test]
     fn float_extensions_preserve_bits_and_presence() {
-        use original::extensions::{F32_EXTENSION, F64_EXTENSION};
+        use original::{F32_EXTENSION, F64_EXTENSION};
         let mut value = original::TestExtensions::new();
-        assert!(!value.has_extension(&F32_EXTENSION));
-        assert!(!value.has_extension(&F64_EXTENSION));
-        assert_eq!(value.get_extension(&F32_EXTENSION).to_bits(), 0);
-        assert_eq!(value.get_extension(&F64_EXTENSION).to_bits(), 0);
+        assert!(!F32_EXTENSION.has(&value));
+        assert!(!F64_EXTENSION.has(&value));
+        assert_eq!(F32_EXTENSION.get(&value).to_bits(), 0);
+        assert_eq!(F64_EXTENSION.get(&value).to_bits(), 0);
         for (single, double) in [
             (0.0_f32, -0.0_f64),
             (-0.0, 0.0),
@@ -273,8 +271,8 @@ mod tests {
             ),
         ] {
             assert_eq!(value.serialized_len(), 0);
-            value.set_extension(&F32_EXTENSION, single);
-            value.set_extension(&F64_EXTENSION, double);
+            F32_EXTENSION.set(&mut value, single);
+            F64_EXTENSION.set(&mut value, double);
             let mut wire = vec![0x75]; // field 14, fixed32
             wire.extend_from_slice(&single.to_le_bytes());
             wire.push(0x79); // field 15, fixed64
@@ -286,30 +284,30 @@ mod tests {
                 original::TestExtensions::parse_bytes(wire.clone().into()).unwrap(),
             ] {
                 let allocations = super::allocation_probe::during(|| {
-                    assert!(parsed.has_extension(&F32_EXTENSION));
-                    assert!(parsed.has_extension(&F64_EXTENSION));
+                    assert!(F32_EXTENSION.has(&parsed));
+                    assert!(F64_EXTENSION.has(&parsed));
                     assert_eq!(
-                        parsed.get_extension(&F32_EXTENSION).to_bits(),
+                        F32_EXTENSION.get(&parsed).to_bits(),
                         single.to_bits()
                     );
                     assert_eq!(
-                        parsed.get_extension(&F64_EXTENSION).to_bits(),
+                        F64_EXTENSION.get(&parsed).to_bits(),
                         double.to_bits()
                     );
                 });
                 assert_eq!(allocations, 0);
                 assert_eq!(parsed.serialize().unwrap(), wire);
             }
-            value.clear_extension(&F32_EXTENSION);
+            F32_EXTENSION.clear(&mut value);
             assert_eq!(value.serialized_len(), 9);
-            value.clear_extension(&F64_EXTENSION);
+            F64_EXTENSION.clear(&mut value);
             assert_eq!(value.serialize().unwrap(), Vec::<u8>::new());
         }
     }
 
     #[test]
     fn float_extensions_only_replace_matching_wire_records() {
-        use original::extensions::{F32_EXTENSION, F64_EXTENSION};
+        use original::{F32_EXTENSION, F64_EXTENSION};
         let mut wire = vec![
             0x75, 0, 0, 0, 0, // tag 14, +0
             0x79, 0, 0, 0, 0, 0, 0, 0, 0, // tag 15, +0
@@ -323,44 +321,44 @@ mod tests {
         ];
         wire.extend_from_slice(&retained);
         let mut value = original::TestExtensions::parse(&wire).unwrap();
-        assert_eq!(value.get_extension(&F32_EXTENSION).to_bits(), 0x7fc1_2345);
+        assert_eq!(F32_EXTENSION.get(&value).to_bits(), 0x7fc1_2345);
         assert_eq!(
-            value.get_extension(&F64_EXTENSION).to_bits(),
+            F64_EXTENSION.get(&value).to_bits(),
             (-0.0_f64).to_bits()
         );
         assert_eq!(value.serialize().unwrap(), wire);
-        value.set_extension(&F32_EXTENSION, -0.0);
-        value.clear_extension(&F64_EXTENSION);
-        assert!(!value.has_extension(&F64_EXTENSION));
+        F32_EXTENSION.set(&mut value, -0.0);
+        F64_EXTENSION.clear(&mut value);
+        assert!(!F64_EXTENSION.has(&value));
         let mut expected = retained.to_vec();
         expected.extend_from_slice(&[0x75, 0, 0, 0, 0x80]);
         assert_eq!(value.serialized_len(), expected.len());
         assert_eq!(value.serialize().unwrap(), expected);
-        value.clear_extension(&F32_EXTENSION);
-        assert!(!value.has_extension(&F32_EXTENSION));
+        F32_EXTENSION.clear(&mut value);
+        assert!(!F32_EXTENSION.has(&value));
         assert_eq!(value.serialize().unwrap(), retained);
     }
 
     #[test]
     fn integer_defaults_extrema_and_exact_wire() {
-        use super::integers::{Sample, extensions::*};
+        use super::integers::{Sample, *};
         let mut value = Sample::new();
         macro_rules! check {
             ($id:ident, $default:expr, $min:expr, $max:expr) => {{
-                assert_eq!(value.get_extension(&$id), $default);
-                assert!(!value.has_extension(&$id));
+                assert_eq!($id.get(&value), $default);
+                assert!(!$id.has(&value));
                 for n in [$min, $max, 0, $default] {
-                    value.set_extension(&$id, n);
+                    $id.set(&mut value, n);
                     let size = value.serialized_len();
                     let bytes = value.serialize().unwrap();
                     assert_eq!(size, bytes.len());
                     let parsed = Sample::parse(&bytes).unwrap();
-                    assert!(parsed.has_extension(&$id));
-                    assert_eq!(parsed.get_extension(&$id), n);
+                    assert!($id.has(&parsed));
+                    assert_eq!($id.get(&parsed), n);
                 }
-                value.clear_extension(&$id);
-                assert!(!value.has_extension(&$id));
-                assert_eq!(value.get_extension(&$id), $default);
+                $id.clear(&mut value);
+                assert!(!$id.has(&value));
+                assert_eq!($id.get(&value), $default);
                 assert_eq!(value.serialized_len(), 0);
             }};
         }
@@ -371,12 +369,12 @@ mod tests {
         check!(ERROR, i32::MIN, i32::MIN, i32::MAX);
         check!(SHIFT, i64::MIN, i64::MIN, i64::MAX);
 
-        value.set_extension(&DELTA, -1);
-        value.set_extension(&OFFSET, -2);
-        value.set_extension(&MASK, 0x0123_4567);
-        value.set_extension(&BITS, 0xfedc_ba98_7654_3210);
-        value.set_extension(&ERROR, -2);
-        value.set_extension(&SHIFT, -1);
+        DELTA.set(&mut value, -1);
+        OFFSET.set(&mut value, -2);
+        MASK.set(&mut value, 0x0123_4567);
+        BITS.set(&mut value, 0xfedc_ba98_7654_3210);
+        ERROR.set(&mut value, -2);
+        SHIFT.set(&mut value, -1);
         assert_eq!(
             value.serialize().unwrap(),
             [
@@ -389,7 +387,7 @@ mod tests {
 
     #[test]
     fn integer_updates_respect_wire_types_and_order() {
-        use super::integers::{Sample, extensions::*};
+        use super::integers::{Sample, *};
         let mut value = Sample::parse(&[8, 4, 0x1d, 1, 0, 0, 0]).unwrap();
         assert_eq!(value.serialized_len(), 7);
         // Low 32 bits are 1. Truncate before the ZigZag sign conversion.
@@ -400,22 +398,22 @@ mod tests {
             ])
             .unwrap();
         let allocations = super::allocation_probe::during(|| {
-            assert_eq!(value.get_extension(&DELTA), -1);
-            assert_eq!(value.get_extension(&MASK), 2);
-            assert!(value.has_extension(&MASK));
+            assert_eq!(DELTA.get(&value), -1);
+            assert_eq!(MASK.get(&value), 2);
+            assert!(MASK.has(&value));
         });
         assert_eq!(allocations, 0);
         assert_eq!(value.serialized_len(), 27);
-        value.set_extension(&DELTA, -3);
-        value.clear_extension(&MASK);
-        assert!(!value.has_extension(&MASK));
+        DELTA.set(&mut value, -3);
+        MASK.clear(&mut value);
+        assert!(!MASK.has(&value));
         assert_eq!(value.serialized_len(), 11);
         assert_eq!(
             value.serialize().unwrap(),
             [0x0d, 11, 0, 0, 0, 0x18, 3, 0x78, 7, 8, 5]
         );
-        value.clear_extension(&DELTA);
-        assert!(!value.has_extension(&DELTA));
+        DELTA.clear(&mut value);
+        assert!(!DELTA.has(&value));
         assert_eq!(value.serialized_len(), 9);
     }
 
@@ -427,8 +425,8 @@ mod tests {
         // A valid length-delimited field at an int32 extension number is unknown.
         let wire = [0xaa, 0x06, 1, 9];
         let mut value = checked::ExtendableMessage::parse(&wire).unwrap();
-        assert!(!value.has_extension(&EXT_INT32));
-        value.clear_extension(&EXT_INT32);
+        assert!(!EXT_INT32.has(&value));
+        EXT_INT32.clear(&mut value);
         assert_eq!(value.serialize().unwrap(), wire);
         // Typed and default paths canonicalize non-minimal tags and values.
         for input in [
@@ -438,7 +436,7 @@ mod tests {
         ] {
             let value = checked::ExtendableMessage::parse(input).unwrap();
             let default_value = default_checked::ExtendableMessage::parse(input).unwrap();
-            assert_eq!(value.get_extension(&EXT_INT32), 7);
+            assert_eq!(EXT_INT32.get(&value), 7);
             assert_eq!(value.serialize().unwrap(), [0xa8, 0x06, 7]);
             assert_eq!(
                 value.serialize().unwrap(),

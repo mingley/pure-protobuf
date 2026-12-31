@@ -71,15 +71,15 @@ fn every_shared_well_known_message_has_canonical_metadata() {
     check::<wkt::Int32Value>();
     check::<wkt::Int64Value>();
     check::<wkt::ListValue>();
-    check::<wkt::PbValue>();
+    check::<wkt::Value>();
     check::<wkt::StringValue>();
     check::<wkt::Struct>();
     check::<wkt::Timestamp>();
     check::<wkt::UInt32Value>();
     check::<wkt::UInt64Value>();
-    assert_eq!(<wkt::PbValue as Name>::NAME, "Value");
+    assert_eq!(<wkt::Value as Name>::NAME, "Value");
     assert_eq!(
-        <wkt::PbValue as MessageName>::FULL_NAME,
+        <wkt::Value as MessageName>::FULL_NAME,
         "google.protobuf.Value"
     );
 }

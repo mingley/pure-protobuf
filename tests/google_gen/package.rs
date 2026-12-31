@@ -172,6 +172,9 @@ mod __gen_rust_test_package_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for EnumWithPackage {}
+    impl ::pbrs::__internal::EntityType for EnumWithPackage {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for EnumWithPackage {
         type View<'msg> = EnumWithPackage;
     }
@@ -253,6 +256,9 @@ mod __gen_rust_test_package_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportedEnumWithPackage {}
+    impl ::pbrs::__internal::EntityType for ImportedEnumWithPackage {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportedEnumWithPackage {
         type View<'msg> = ImportedEnumWithPackage;
     }

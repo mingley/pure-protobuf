@@ -31,8 +31,8 @@
 
 use pbrs::gencode::{
     BoolValue, BytesValue, DoubleValue, Duration, Empty, FieldMask, FloatValue, Int32Value,
-    Int64Value, ListValue, PbValue, StringValue, Struct, TestAllTypesProto3, Timestamp,
-    UInt32Value, UInt64Value, conformance_pool,
+    Int64Value, ListValue, StringValue, Struct, TestAllTypesProto3, Timestamp, UInt32Value,
+    UInt64Value, Value as PbValue, conformance_pool,
 };
 use pbrs::{DescriptorPool, DynamicMessage, MapKeyValue, MessageDescriptor, Value};
 use std::sync::Arc;

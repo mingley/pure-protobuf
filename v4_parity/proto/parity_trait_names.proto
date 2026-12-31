@@ -1,0 +1,13 @@
+edition = "2023";
+
+// Google's generated code doesn't compile with a message of this name.
+package parity.trait_names;
+
+message From {
+  int32 id = 1;
+}
+
+message Uses {
+  From from = 1;
+  map<string, From> by_name = 2;
+}

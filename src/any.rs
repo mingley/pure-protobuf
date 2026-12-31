@@ -74,10 +74,10 @@ well_known_names! {
     Int32Value => "Int32Value",
     Int64Value => "Int64Value",
     ListValue => "ListValue",
-    PbValue => "Value",
     StringValue => "StringValue",
     Struct => "Struct",
     Timestamp => "Timestamp",
     UInt32Value => "UInt32Value",
     UInt64Value => "UInt64Value",
+    Value => "Value",
 }

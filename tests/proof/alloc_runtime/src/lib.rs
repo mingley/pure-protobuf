@@ -101,20 +101,20 @@ fn shared_controls() {
 }
 
 fn extension_controls() {
-    use alloc_extensions::proof::alloc_ext::{Host, extensions::VALUE};
+    use alloc_extensions::proof::alloc_ext::{Host, VALUE};
     use pbrs::{Parse, Serialize};
     let mut host = Host::new();
-    assert_eq!(host.get_extension(&VALUE), 42);
-    assert!(!host.has_extension(&VALUE));
-    host.set_extension(&VALUE, 42);
-    assert!(host.has_extension(&VALUE));
+    assert_eq!(VALUE.get(&host), 42);
+    assert!(!VALUE.has(&host));
+    VALUE.set(&mut host, 42);
+    assert!(VALUE.has(&host));
     let wire = Serialize::serialize(&host).unwrap();
     assert_eq!(wire, [0xa8, 0x06, 42]);
     let mut parsed = Host::parse(&wire).unwrap();
-    assert_eq!(parsed.get_extension(&VALUE), 42);
-    parsed.clear_extension(&VALUE);
-    assert!(!parsed.has_extension(&VALUE));
-    assert_eq!(parsed.get_extension(&VALUE), 42);
+    assert_eq!(VALUE.get(&parsed), 42);
+    VALUE.clear(&mut parsed);
+    assert!(!VALUE.has(&parsed));
+    assert_eq!(VALUE.get(&parsed), 42);
     assert!(Serialize::serialize(&parsed).unwrap().is_empty());
 }
 
