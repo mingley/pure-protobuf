@@ -276,33 +276,6 @@ pub(crate) fn emit_codec(
         src,
         "    pub fn merge_group(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, num: u32, depth: u32) -> ::core::result::Result<(), {runtime}::ParseError> {{ self.merge_inner(data, wire, pos, depth, false, ::core::option::Option::Some(num)) }}"
     );
-    let prevalidated = uses_prevalidated_merge(desc);
-    if prevalidated {
-        let _ = writeln!(
-            src,
-            "    pub fn merge_inner(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{ self.__pbrs_merge_mode(data, wire, pos, depth, enforce, until, false) }}"
-        );
-        let _ = writeln!(
-            src,
-            "    #[doc(hidden)] pub fn __pbrs_merge_prevalidated(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{ self.__pbrs_merge_mode(data, wire, pos, depth, enforce, until, true) }}"
-        );
-        let _ = writeln!(
-            src,
-            "    fn __pbrs_merge_mode(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>, prevalidated: bool) -> ::core::result::Result<(), {runtime}::ParseError> {{"
-        );
-    } else {
-        let _ = writeln!(
-            src,
-            "    pub fn merge_inner(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{"
-        );
-    }
-    let _ = writeln!(
-        src,
-        "        if depth > {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let _ = enforce;"
-    );
-    if messages::needs_size_cache(desc) {
-        let _ = writeln!(src, "        self.cached_size.dirty();");
-    }
     let lights: Vec<_> = desc
         .fields
         .values()
@@ -317,6 +290,48 @@ pub(crate) fn emit_codec(
         && (1..=4).contains(&lights.len())
         && !heavies.is_empty()
         && !OWNED_MESSAGE_FIELDS.with(|owned| owned.get());
+    // A split loop is small enough to compile once for each mode, so that the
+    // first parse does not carry the read of a checked child.
+    let (mode, unchecked, checked) = if split_heavy {
+        ("<const PREVALIDATED: bool>", "::<false>", "::<true>")
+    } else {
+        ("", "", "")
+    };
+    let (mode_arg, unchecked_arg, checked_arg) = if split_heavy {
+        ("", "", "")
+    } else {
+        (", prevalidated: bool", ", false", ", true")
+    };
+    let prevalidated = uses_prevalidated_merge(desc);
+    if prevalidated {
+        let _ = writeln!(
+            src,
+            "    pub fn merge_inner(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{ self.__pbrs_merge_mode{unchecked}(data, wire, pos, depth, enforce, until{unchecked_arg}) }}"
+        );
+        let _ = writeln!(
+            src,
+            "    #[doc(hidden)] pub fn __pbrs_merge_prevalidated(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{ self.__pbrs_merge_mode{checked}(data, wire, pos, depth, enforce, until{checked_arg}) }}"
+        );
+        let _ = writeln!(
+            src,
+            "    fn __pbrs_merge_mode{mode}(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>{mode_arg}) -> ::core::result::Result<(), {runtime}::ParseError> {{"
+        );
+        if split_heavy {
+            let _ = writeln!(src, "        let prevalidated = PREVALIDATED;");
+        }
+    } else {
+        let _ = writeln!(
+            src,
+            "    pub fn merge_inner(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, depth: u32, enforce: bool, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{"
+        );
+    }
+    let _ = writeln!(
+        src,
+        "        if depth > {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let _ = enforce;"
+    );
+    if messages::needs_size_cache(desc) {
+        let _ = writeln!(src, "        self.cached_size.dirty();");
+    }
     let _ = writeln!(src, "        while *pos < data.len() {{");
     if prevalidated && split_heavy {
         emit_short_merges(src, desc, cold, pool);

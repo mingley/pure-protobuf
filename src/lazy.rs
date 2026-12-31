@@ -1024,10 +1024,14 @@ impl ProtoBytes {
     #[doc(hidden)]
     #[inline(always)]
     pub fn from_borrowed(bytes: &[u8]) -> Self {
+        // Keep the three forms apart here. Calling `from_bytes`, which picks
+        // among them again, makes LLVM copy the value in small pieces.
         if !bytes.is_empty() && bytes.len() <= Wire::INLINE {
             Self(BytesRepr::Wire(Wire::detached(bytes)))
+        } else if bytes.is_empty() {
+            Self(BytesRepr::Empty)
         } else {
-            Self::from_bytes(bytes)
+            Self(BytesRepr::Owned(Bytes::copy_from_slice(bytes)))
         }
     }
 
@@ -1567,7 +1571,7 @@ impl<T> LazyMsg<T> {
     /// Validate small private children directly in their final slot.
     /// Retain the exact original bytes for forwarding until the first edit.
     #[doc(hidden)]
-    #[inline]
+    #[inline(always)]
     pub fn parse_child<const LEAF: bool>(
         parent: &mut Option<Wire>,
         data: &[u8],
