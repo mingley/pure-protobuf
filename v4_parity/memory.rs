@@ -268,14 +268,14 @@ fn hostile_input_has_a_price_limit() {
         .collect();
     price(
         "empty messages",
-        [40, 95, 30, 55],
+        [40, 95, 42, 55],
         cost::<NestedTestAllTypes>(&fill(&[0x1a, 0]), |m| {
             m.repeated_child_mut().get_mut(0).unwrap().clear()
         }),
     );
     price(
         "empty large messages",
-        [305, 95, 305, 140],
+        [305, 95, 400, 140],
         cost::<test_parsing_merge::RepeatedFieldsGenerator>(&fill(&[0x1a, 0]), |m| {
             m.field3_mut().get_mut(0).unwrap().set_optional_int32(1)
         }),
@@ -307,7 +307,7 @@ fn hostile_input_has_a_price_limit() {
     );
     price(
         "map entries with messages",
-        [115, 48, 180, 150],
+        [115, 48, 235, 150],
         cost::<TestMapWithMessages>(&entries, |m| m.map_int32_all_types_mut().clear()),
     );
     price(

@@ -597,6 +597,10 @@ impl Counts {
     }
 
     /// Returns true if the send stream concurrency can be incremented
+    pub(crate) fn num_send_streams(&self) -> usize {
+        self.num_send_streams
+    }
+
     pub fn can_inc_num_send_streams(&self) -> bool {
         self.max_send_streams > self.num_send_streams
     }

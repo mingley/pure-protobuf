@@ -5,7 +5,7 @@
 //! `[patch.crates-io]` points that at the unpacked core so this test does not
 //! need the version to be live.
 //!
-//! Set `PBRS_PACKAGE_ARCHIVE_DIR` to exercise three existing, version-matched
+//! Set `PBRS_PACKAGE_ARCHIVE_DIR` to exercise five existing, version-matched
 //! archives with `unpacked_crates_build_isolated_consumers`. This skips
 //! repacking and tests consumer behavior. Verify archive digests and provenance
 //! separately. The independent source-inventory test still inventories the workspace.
@@ -278,9 +278,15 @@ fn unpacked_crates_build_isolated_consumers() {
     let (pbrs_name, pbrs_ver) = package_ident(&repo_root().join("Cargo.toml"));
     let (grpc_name, grpc_ver) = package_ident(&repo_root().join("pbrs-grpc/Cargo.toml"));
     let (tonic_name, tonic_ver) = package_ident(&repo_root().join("protobuf-tonic/Cargo.toml"));
+    let (derive_name, derive_ver) =
+        package_ident(&repo_root().join("protobuf-tonic-derive/Cargo.toml"));
+    let (build_name, build_ver) =
+        package_ident(&repo_root().join("protobuf-tonic-build/Cargo.toml"));
     assert_eq!(pbrs_name, "pbrs");
     assert_eq!(grpc_name, "pbrs-grpc");
     assert_eq!(tonic_name, "protobuf-tonic");
+    assert_eq!(derive_name, "protobuf-tonic-derive");
+    assert_eq!(build_name, "protobuf-tonic-build");
 
     let crate_dir = if let Some(input) = std::env::var_os("PBRS_PACKAGE_ARCHIVE_DIR") {
         let dir = PathBuf::from(input);
@@ -301,7 +307,9 @@ fn unpacked_crates_build_isolated_consumers() {
         for (pkg, ver) in [
             (pbrs_name.as_str(), pbrs_ver.as_str()),
             (grpc_name.as_str(), grpc_ver.as_str()),
+            (derive_name.as_str(), derive_ver.as_str()),
             (tonic_name.as_str(), tonic_ver.as_str()),
+            (build_name.as_str(), build_ver.as_str()),
         ] {
             let list = cargo_package_list(pkg, &pack_target);
             println!("--- cargo package -p {pkg} --list ({pkg}-{ver}.crate) ---");
@@ -310,14 +318,31 @@ fn unpacked_crates_build_isolated_consumers() {
             }
             assert_licenses(pkg, &list);
         }
-        cargo_package_all(&[&pbrs_name, &tonic_name, &grpc_name], &pack_target);
+        cargo_package_all(
+            &[
+                &pbrs_name,
+                &derive_name,
+                &tonic_name,
+                &grpc_name,
+                &build_name,
+            ],
+            &pack_target,
+        );
 
         pack_target.join("package")
     };
     let pbrs_crate = crate_dir.join(format!("{pbrs_name}-{pbrs_ver}.crate"));
     let grpc_crate = crate_dir.join(format!("{grpc_name}-{grpc_ver}.crate"));
     let tonic_crate = crate_dir.join(format!("{tonic_name}-{tonic_ver}.crate"));
-    for p in [&pbrs_crate, &grpc_crate, &tonic_crate] {
+    let derive_crate = crate_dir.join(format!("{derive_name}-{derive_ver}.crate"));
+    let build_crate = crate_dir.join(format!("{build_name}-{build_ver}.crate"));
+    for p in [
+        &pbrs_crate,
+        &grpc_crate,
+        &tonic_crate,
+        &derive_crate,
+        &build_crate,
+    ] {
         assert!(p.is_file(), "missing {}", p.display());
         println!("consumer archive: {}", p.display());
     }
@@ -331,6 +356,8 @@ fn unpacked_crates_build_isolated_consumers() {
     let pbrs_src = unpack_crate(&pbrs_crate, &unpack_root.join("pbrs"));
     let grpc_src = unpack_crate(&grpc_crate, &unpack_root.join("pbrs-grpc"));
     let tonic_src = unpack_crate(&tonic_crate, &unpack_root.join("protobuf-tonic"));
+    let derive_src = unpack_crate(&derive_crate, &unpack_root.join("protobuf-tonic-derive"));
+    let build_src = unpack_crate(&build_crate, &unpack_root.join("protobuf-tonic-build"));
 
     let pbrs_consumer = outside_dir("consumer", "pbrs");
     write_consumer(
@@ -370,19 +397,40 @@ fn main() {
     );
     cargo_run_consumer(&grpc_consumer, "OK");
 
+    // The build crate generates Prost messages that use the packed derive.
     let tonic_consumer = outside_dir("consumer", "protobuf-tonic");
     write_consumer(
         &tonic_consumer,
         &format!(
-            "[package]\nname = \"protobuf-tonic-pkg-consumer\"\nversion = \"0.0.1\"\nedition = \"2021\"\n[workspace]\n[dependencies]\nprotobuf-tonic = {{ path = \"{}\" }}\n[patch.crates-io]\npbrs = {{ path = \"{}\" }}\n",
+            "[package]\nname = \"protobuf-tonic-pkg-consumer\"\nversion = \"0.0.1\"\nedition = \"2021\"\n[workspace]\n[dependencies]\nprost = \"0.14\"\nprotobuf-tonic = {{ path = \"{}\" }}\n[build-dependencies]\nprotobuf-tonic-build = {{ path = \"{}\" }}\n[patch.crates-io]\npbrs = {{ path = \"{}\" }}\nprotobuf-tonic-derive = {{ path = \"{}\" }}\n",
             tonic_src.display(),
-            pbrs_src.display()
+            build_src.display(),
+            pbrs_src.display(),
+            derive_src.display()
         ),
-        r#"fn main() {
-    let _ = protobuf_tonic::ProtobufCodec::<(), ()>::default();
-    println!("ProtobufCodec");
+        r#"mod pb {
+    include!(concat!(env!("OUT_DIR"), "/note.rs"));
+}
+use protobuf_tonic::{FastMessage, FastProstCodec, ProtobufCodec};
+fn main() {
+    let _ = ProtobufCodec::<(), ()>::default();
+    let _ = FastProstCodec::<pb::Note, pb::Note>::default();
+    let note = pb::Note { text: "ada".to_owned() };
+    let decoded = pb::Note::fast_decode(note.fast_encode_to_vec().into()).expect("decode");
+    println!("{}", decoded.text);
 }
 "#,
     );
-    cargo_run_consumer(&tonic_consumer, "ProtobufCodec");
+    std::fs::write(
+        tonic_consumer.join("build.rs"),
+        "fn main() -> std::io::Result<()> {\n    protobuf_tonic_build::compile_protos(\"proto/note.proto\")\n}\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(tonic_consumer.join("proto")).unwrap();
+    std::fs::write(
+        tonic_consumer.join("proto/note.proto"),
+        "syntax = \"proto3\";\npackage note;\nmessage Note { string text = 1; }\n",
+    )
+    .unwrap();
+    cargo_run_consumer(&tonic_consumer, "ada");
 }

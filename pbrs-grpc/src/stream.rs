@@ -409,6 +409,30 @@ impl<T> Streaming<T> {
         )
     }
 
+    /// A stream of messages that are already in memory or cheap to compute.
+    ///
+    /// The iterator is polled as the client reads. Do not block in it.
+    ///
+    /// ```
+    /// use pbrs_grpc::{HelloReply, Response, Streaming};
+    ///
+    /// let replies = ["one", "two"].map(|text| {
+    ///     let mut reply = HelloReply::new();
+    ///     reply.set_message(text);
+    ///     reply
+    /// });
+    /// let response = Response::new(Streaming::from_messages(replies));
+    /// ```
+    #[must_use]
+    pub fn from_messages<I>(messages: I) -> Self
+    where
+        T: 'static,
+        I: IntoIterator<Item = T>,
+        I::IntoIter: Send + 'static,
+    {
+        Self::from_stream(futures_util::stream::iter(messages.into_iter().map(Ok)))
+    }
+
     pub(crate) fn from_input<S>(
         stream: S,
         limits: MessageLimits,
@@ -1049,6 +1073,48 @@ impl<T> StreamSender<T> {
             }
             permit.map_err(|_| Status::cancelled())?.send(Ok(item));
             Ok(())
+        }
+    }
+
+    /// Send every message of `messages`, then half-close this handle.
+    ///
+    /// This is the short form of an upload from a stream. Stopping early means
+    /// the peer finished the RPC first, so await the call for its status:
+    ///
+    /// ```
+    /// use pbrs_grpc::{GreeterClient, HelloRequest, Request, Status};
+    ///
+    /// # async fn demo(client: GreeterClient) -> Result<(), Status> {
+    /// let names = ["Ada", "Grace"].map(|name| {
+    ///     let mut request = HelloRequest::new();
+    ///     request.set_name(name);
+    ///     request
+    /// });
+    /// let (upload, call) = client.client_hello(Request::new(()));
+    /// upload.send_all(futures_util::stream::iter(names)).await.ok();
+    /// let reply = call.await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// For a bidirectional call, spawn this and read the replies meanwhile.
+    pub async fn send_all<S>(self, messages: S) -> Result<(), Status>
+    where
+        T: CodecMessage,
+        S: Stream<Item = T>,
+    {
+        let mut messages = std::pin::pin!(messages);
+        loop {
+            let next = tokio::select! {
+                biased;
+                // Do not wait for a slow source once the peer is gone.
+                () = self.closed() => return Err(Status::cancelled()),
+                next = poll_fn(|cx| messages.as_mut().poll_next(cx)) => next,
+            };
+            match next {
+                Some(message) => self.send(message).await?,
+                None => return Ok(()),
+            }
         }
     }
 

@@ -64,6 +64,9 @@ tonic = { version = "0.14.6", default-features = false, features = ["codegen", "
 # `release_max_level_debug`, which disables `tracing::trace!` process-wide for
 # every downstream crate.
 tracing = { version = "0.1.40", default-features = false, features = ["std"] }
+# rustls verifies certificates with this crate. Direct because rustls has no
+# public way to check revocation for a chain whose roots depend on the peer.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 webpki-roots = "1"
 ruzstd = { version = "0.9", optional = true }
 

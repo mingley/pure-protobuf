@@ -318,8 +318,13 @@ pub(crate) fn rust_type_path(s: &str) -> String {
         if same_file {
             return Some(public_id.clone());
         }
-        if !pkg.is_empty() {
-            let pkg_path = pkg_mod_path(pkg);
+        let relative = tonic_prost_layout();
+        if relative || !pkg.is_empty() {
+            let pkg_path = if relative {
+                relative_package_path(pkg)
+            } else {
+                pkg_mod_path(pkg)
+            };
             let rel = key
                 .strip_prefix(pkg.as_str())
                 .unwrap_or(key)
@@ -486,6 +491,7 @@ pub(crate) fn is_reserved_accessor(name: &str) -> bool {
             | "to_text_with_unknown"
             | "from_text"
             | "cold_mut"
+            | "open_cold"
     )
 }
 
@@ -892,6 +898,95 @@ pub(crate) fn pkg_mod_path(pkg: &str) -> String {
     )
 }
 
+/// Path from a file module in the current package to the module of `pkg`, with
+/// as few parents as possible. An application can then nest the packages below
+/// a module of its own.
+fn relative_package_path(pkg: &str) -> String {
+    let split = |name: &str| -> Vec<String> {
+        name.split('.')
+            .filter(|part| !part.is_empty())
+            .map(prost_snake)
+            .collect()
+    };
+    let current = CURRENT_PACKAGE.with(|package| split(&package.borrow()));
+    let target = split(pkg);
+    let shared = current
+        .iter()
+        .zip(&target)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut path = vec!["super"; 1 + current.len() - shared];
+    path.extend(target[shared..].iter().map(String::as_str));
+    path.join("::")
+}
+
+/// File that `tonic::include_proto!` opens for `package`.
+pub(crate) fn package_file_name(package: &str) -> String {
+    if package.is_empty() {
+        return "_.rs".to_string();
+    }
+    let parts: Vec<String> = package.split('.').map(prost_snake).collect();
+    format!("{}.rs", parts.join("."))
+}
+
+/// Split an identifier into words the way prost-build does: `GetHTTPPage`
+/// gives `Get`, `HTTP` and `Page`.
+fn words(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in name.split(|c: char| !c.is_alphanumeric()) {
+        let chars: Vec<char> = part.chars().collect();
+        let mut word = String::new();
+        for (i, c) in chars.iter().enumerate() {
+            // A digit continues the case before it.
+            let case = |end: usize| chars[..end].iter().rev().find(|c| c.is_alphabetic());
+            let after_lower = c.is_uppercase() && case(i).is_some_and(|c| c.is_lowercase());
+            let ends_acronym = c.is_uppercase()
+                && case(i).is_some_and(|c| c.is_uppercase())
+                && chars.get(i + 1).is_some_and(|c| c.is_lowercase());
+            if (after_lower || ends_acronym) && !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+            word.push(*c);
+        }
+        if !word.is_empty() {
+            out.push(word);
+        }
+    }
+    out
+}
+
+fn escape_ident(ident: String) -> String {
+    if matches!(
+        ident.as_str(),
+        "_" | "self" | "super" | "crate" | "Self" | "extern"
+    ) {
+        format!("{ident}_")
+    } else if ident.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("_{ident}")
+    } else if is_rust_keyword(&ident) {
+        format!("r#{ident}")
+    } else {
+        ident
+    }
+}
+
+/// `snake_case` name of a method or package component in prost-build.
+pub(crate) fn prost_snake(name: &str) -> String {
+    let words: Vec<String> = words(name).iter().map(|word| word.to_lowercase()).collect();
+    escape_ident(words.join("_"))
+}
+
+/// `UpperCamelCase` name of a service in prost-build.
+pub(crate) fn prost_camel(name: &str) -> String {
+    let mut out = String::new();
+    for word in words(name) {
+        let mut chars = word.chars();
+        out.extend(chars.next().into_iter().flat_map(char::to_uppercase));
+        out.push_str(&chars.as_str().to_lowercase());
+    }
+    escape_ident(out)
+}
+
 pub(crate) fn to_snake(s: &str) -> String {
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -916,6 +1011,30 @@ pub(crate) fn to_snake(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prost_names_match_heck() {
+        // Expected names come from prost-build 0.14's `to_snake` and
+        // `to_upper_camel`.
+        for (name, snake, camel) in [
+            ("SayHello", "say_hello", "SayHello"),
+            ("GetHTTPPage", "get_http_page", "GetHttpPage"),
+            ("HTTPEcho", "http_echo", "HttpEcho"),
+            ("getURL", "get_url", "GetUrl"),
+            ("V1Beta2API", "v1_beta2_api", "V1Beta2Api"),
+            ("ABc", "a_bc", "ABc"),
+            ("snake_case_Name", "snake_case_name", "SnakeCaseName"),
+            ("__odd__", "odd", "Odd"),
+            ("Type", "r#type", "Type"),
+            ("self", "self_", "Self_"),
+            ("1st", "_1st", "_1st"),
+        ] {
+            assert_eq!(prost_snake(name), snake, "{name}");
+            assert_eq!(prost_camel(name), camel, "{name}");
+        }
+        assert_eq!(package_file_name(""), "_.rs");
+        assert_eq!(package_file_name("Acme.fooBar.v1"), "acme.foo_bar.v1.rs");
+    }
 
     #[test]
     fn flattened_names_reserve_proxies_and_recheck_parent_prefixes() {

@@ -23,8 +23,8 @@ use crate::status::{Code, Status};
 use crate::stream::Streaming;
 use crate::telemetry::{
     CallLabels, CallRole, CancellationEvent, CancellationReason, DiagnosticConfig,
-    LifecycleObserver, OwnedCallLabels, RejectionEvent, RejectionReason, diagnostic_debug_value,
-    diagnostic_identity,
+    LifecycleObserver, OwnedCallLabels, RejectionEvent, RejectionReason, ServerCallDetails,
+    diagnostic_debug_value, diagnostic_identity,
 };
 use crate::tls::PeerIdentity;
 use crate::transport::h2::{RecvStream, SendResponse};
@@ -629,7 +629,7 @@ impl Rpc {
         self.reject_with_reason(status, RejectionReason::ServerInterceptor);
     }
 
-    fn reject_with_reason(mut self, status: Status, reason: RejectionReason) {
+    pub(super) fn reject_with_reason(mut self, status: Status, reason: RejectionReason) {
         let _deadline = self.deadline();
         let uri = self.request.uri().clone();
         let labels = CallLabels::new(
@@ -806,6 +806,9 @@ impl Rpc {
                 "gRPC-Web supports unary and server-streaming methods",
             ));
             return Either::Left(std::future::ready(()));
+        }
+        if self.call_cancel.is_alone() {
+            self.call_cancel.set_follows_input();
         }
         let fut = self.serve_request(handler, InboundRpc::read_streaming, ResponseWriter::stream);
         #[cfg(feature = "grpc-web")]
@@ -1018,6 +1021,10 @@ impl InboundRpc {
             rpc.channelz_server,
             rpc.channelz_socket,
         );
+        if let (Some(observer), Some(labels)) = (&rpc.observer, &owned_labels) {
+            rpc.call_cancel.deadline.register();
+            observer.on_server_call_routed(&labels.as_borrowed(), true);
+        }
         Self {
             respond: rpc.respond,
             config: rpc.config,
@@ -1366,18 +1373,18 @@ pub(crate) fn end_call(
                     reason: CancellationReason::DeadlineExceeded,
                 });
             }
-            if observer.counts_message_bytes() {
-                observer.on_server_message_bytes(
-                    labels.unwrap_or(&CallLabels::UNLABELED_SERVER),
-                    status,
-                    &flag.deadline.message_bytes(),
-                );
+            let labels = labels.unwrap_or(&CallLabels::UNLABELED_SERVER);
+            let details = ServerCallDetails {
+                registered: flag.deadline.registered(),
+                bytes: observer
+                    .counts_message_bytes()
+                    .then(|| flag.deadline.message_bytes()),
+            };
+            if !details.registered {
+                observer.on_server_call_routed(labels, false);
             }
-            observer.on_server_call_end(
-                labels.unwrap_or(&CallLabels::UNLABELED_SERVER),
-                status,
-                elapsed.unwrap_or_default(),
-            );
+            let elapsed = elapsed.unwrap_or_default();
+            observer.on_server_call_finished(labels, status, elapsed, &details);
         }
         if let Some(hooks) = flag.deadline.take_end_hooks() {
             // A second panic while unwinding would abort the process.

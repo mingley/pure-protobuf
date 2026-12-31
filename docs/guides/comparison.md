@@ -20,9 +20,10 @@ other.
 
 | Your situation | Use | Start here |
 | --- | --- | --- |
-| You run Tonic and want to keep it | `pbrs` with `protobuf-tonic` | [Use pbrs messages with Tonic](tonic.md) |
+| You run Tonic and want to keep it and its Prost messages | `protobuf-tonic-build` with `protobuf-tonic` | [Change the build](tonic.md#keep-your-prost-messages) |
+| You run Tonic and can change the messages | `pbrs` with `protobuf-tonic` | [Switch to pbrs messages](tonic.md#switch-to-pbrs-messages) |
 | You run Tonic and want a different server or client | `pbrs-grpc` with Tonic-shaped stubs | [From Tonic to pbrs-grpc](migration.md#from-tonic-to-pbrs-grpc) |
-| Your code depends on Prost messages | `pbrs-grpc` with the `prost` feature | [Keep your Prost messages](migration.md#keep-your-prost-messages) |
+| You want a different transport and your code depends on Prost messages | `pbrs-grpc` with the `prost` feature | [Keep your Prost messages](migration.md#keep-your-prost-messages) |
 | You are starting a new service | `pbrs` and `pbrs-grpc` | [Your first service](first-service.md) |
 | You only need Protobuf | `pbrs` | [Your first message](first-message.md) |
 
@@ -124,10 +125,9 @@ is not finished, and its [support policy](../support-policy.md) is a proposal.
 
 **Load balancing.**
 
-- `Endpoint::balance_list` and `Endpoint::balance_channel` accept plaintext
+- `Endpoint::balance_list`, `balance_channel` and `balance_keyed` accept plaintext
   endpoints only. Use `Channel::connect_tls_uri` for balancing over TLS.
-- xDS has no session affinity, SPIFFE bundle maps or ring hash endpoint keys.
-  See [every xDS limit](xds.md#limits).
+- xDS is optional and has [some limits](xds.md#limits).
 
 **Security.**
 
@@ -167,7 +167,7 @@ gives the closest `pbrs-grpc` API and the behavior to check.
 |---|---|---|
 | `WithAuthority` | `Channel::origin` | Overrides HTTP/2 `:authority`. Configure the TLS verification name separately with `ClientTls`. |
 | `WithConnectParams` | `ChannelConfig::connect_timeout` | Bound each dial. A failed static connection redials on demand. `Channel::wait_for_ready` can retry the handshake within the RPC deadline. |
-| `WithContextDialer` | `Endpoint::connect_with_connector` | Supply a connector for one endpoint, or pass an established stream to `Channel::from_io`. |
+| `WithContextDialer` | `Endpoint::connect_with_connector` | Uses one connection. `connect_with_redial` runs the connector again for every reconnect. `Channel::from_io` takes an open stream. |
 | `WithNoProxy` | `Channel::connect` | TCP dials consult `HTTPS_PROXY` and `NO_PROXY`. Use an explicit connector when the application owns proxy selection. |
 | `WithInsecure` | `Channel::connect` | The direct TCP constructor uses cleartext HTTP/2. Use `Channel::connect_tls` for authenticated TLS. |
 | `WithIdleTimeout` | `ChannelConfig::max_connection_idle` | Idle time starts after the last outstanding RPC. Long-lived streams count as active. |
@@ -183,13 +183,13 @@ gives the closest `pbrs-grpc` API and the behavior to check.
 | `client_auth_optional` | `ServerTls::optional_mtls` | Verify a certificate when present. `ServerTls::mtls` requires one. |
 | `ServerTlsConfig::timeout` | `ServerConfig::handshake_timeout` | TLS accept and the HTTP/2 preface each get their own budget. The default is 20 seconds per stage. |
 | `use_key_log` | `ServerTls::key_log_file` | Key logging is off by default. Enable it only for controlled debugging. Protect `SSLKEYLOGFILE` as secret material. |
-| `trace_fn` | `Server::observer` | Receive call lifecycle events. Install tracing spans in application middleware. |
+| `trace_fn` | `Router::trace_fn` | Returns the `tracing` span in which a call runs. Use `Server::observer` for call lifecycle events. |
 
 <a id="7-feature-parity-with-tonic-tc-08"></a>
 
 ## Next steps
 
 - [Migrate from Prost, Google's crate or Tonic](migration.md)
-- [Keep Tonic and use pbrs messages](tonic.md)
+- [Make a Tonic service faster](tonic.md)
 - [Read the full Tonic feature audit](../parity.md#tonic-feature-matrix)
 - [See what works today](../status.md)

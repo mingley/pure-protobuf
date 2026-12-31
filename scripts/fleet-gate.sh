@@ -15,7 +15,7 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 
 cargo fmt --check
 cargo clippy --lib --all-features -p pbrs -p pbrs-grpc -p protobuf-tonic \
-  -p pbrs-grpc-example-greeter -- -D warnings
+  -p protobuf-tonic-derive -p protobuf-tonic-build -p pbrs-grpc-example-greeter -- -D warnings
 cargo test -q -p pbrs --lib
 cargo test -q -p pbrs-grpc --lib --test rpc --test serving
 cargo test -q --test documentation

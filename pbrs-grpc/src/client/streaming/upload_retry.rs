@@ -9,7 +9,7 @@ use super::{
     note_client_stream_end, policy_retry_delay, prefer_deadline, reject_attempt, remaining_timeout,
     response_commits, retry_exhausted, upload_failure_status, upload_timed_out,
 };
-use crate::client::call::{attempt_metadata, meter_attempt};
+use crate::client::call::{attempt_metadata, meter_attempt, place_attempt};
 use crate::client::{
     Channel,
     call::Opened,
@@ -20,7 +20,7 @@ use crate::interceptor::AttemptStart;
 use crate::rpc_cancel::RpcCancel;
 use crate::service_config::{CallRetryThrottle, RetryPolicy, RetryThrottler};
 use crate::stream::{Item, Streaming};
-use crate::telemetry::OwnedCallLabels;
+use crate::telemetry::ObservedCall;
 use crate::transport::SendStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -621,7 +621,7 @@ pub(super) async fn execute<
     Resp: CodecMessage + Send + 'static,
 >(
     prepared: Prepared<'_>,
-    labels: Option<Box<OwnedCallLabels>>,
+    labels: Option<Box<ObservedCall>>,
     call: &mut CallGuard,
     rx: Streaming<Req>,
 ) -> Result<Response<Resp>, Status> {
@@ -633,7 +633,7 @@ pub(super) async fn execute_bidi<
     Resp: CodecMessage + Send + 'static,
 >(
     prepared: Prepared<'_>,
-    labels: Option<Box<OwnedCallLabels>>,
+    labels: Option<Box<ObservedCall>>,
     call: &mut CallGuard,
     rx: Streaming<Req>,
     permit: Option<crate::client::call::RpcPermit>,
@@ -645,7 +645,7 @@ pub(super) async fn execute_bidi<
 // must prove it through the lifetime-dependent exchange of each upload.
 fn execute_with<Req, Resp, M>(
     prepared: Prepared<'_>,
-    labels: Option<Box<OwnedCallLabels>>,
+    labels: Option<Box<ObservedCall>>,
     call: &mut CallGuard,
     rx: Streaming<Req>,
     mode: M,
@@ -661,7 +661,7 @@ where
 
 async fn retry_loop<Req, Resp, M>(
     prepared: Prepared<'_>,
-    labels: Option<Box<OwnedCallLabels>>,
+    labels: Option<Box<ObservedCall>>,
     call: &mut CallGuard,
     mut rx: Streaming<Req>,
     mut mode: M,
@@ -768,6 +768,7 @@ where
             }
         };
         dispatch.on_headers_opened();
+        place_attempt(&mut guard, &opened.load);
         if let (Some(obs), Some(labels), Some(queued)) = (observer, labels.as_deref(), queued) {
             obs.on_queue_wait(&labels.as_borrowed(), queued.elapsed());
         }

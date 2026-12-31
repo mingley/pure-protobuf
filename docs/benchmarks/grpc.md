@@ -3,7 +3,7 @@
 Every recorded comparison between `pbrs-grpc` and Tonic. For the short
 version, see [results at a glance](README.md#pbrs-grpc-vs-tonic).
 
-**On this page:** [How to read the tables](#how-to-read-the-tables) · [Same codec](#grpc-with-the-same-codec) · [Native codec](#native-codec-with-pbrs-grpc) · [First replies](#two-replies-from-a-fixed-tonic-server) · [Server changes](#server-changes-since-this-matrix) · [Workers](#client-workers) · [Connections](#connection-count) · [Longer streams](#longer-streams) · [Scheduled calls](#scheduled-calls) · [Application workloads](#sx-workloads)
+**On this page:** [How to read the tables](#how-to-read-the-tables) · [Latest](#latest-results) · [Same codec](#grpc-with-the-same-codec) · [Native codec](#native-codec-with-pbrs-grpc) · [First replies](#two-replies-from-a-fixed-tonic-server) · [Server changes](#server-changes-since-this-matrix) · [Workers](#client-workers) · [Connections](#connection-count) · [Longer streams](#longer-streams) · [Scheduled calls](#scheduled-calls) · [Application workloads](#sx-workloads)
 
 ## How to read the tables
 
@@ -24,6 +24,18 @@ Unless a section says otherwise, results come from December 19 to 22, 2026 on
 a shared AMD EPYC 9V74, Linux x86-64, with four CPUs of quota. Shared hosts
 are noisy: identical builds differed by a median 11% to 17% in the
 [worker study](#client-workers).
+
+## Latest results
+
+The [December 31 study](../evidence/endpoints-20261231/README.md) measured the
+same nine workloads after changes to large streams, TLS and ping-pong, on an
+Intel Xeon with four CPUs. It also covers 64 KiB and 1 MiB messages, other
+loads and TLS. The tables below are older.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/grpc-vs-tonic-dark.svg">
+  <img src="charts/grpc-vs-tonic.svg" width="760" alt="Dot plot of pbrs-grpc throughput relative to Tonic for nine workloads, with each of six blocks. Every block favors pbrs-grpc.">
+</picture>
 
 ## gRPC with the same codec
 
@@ -48,11 +60,6 @@ column medians can give a different answer.
 | 128 uploads | 6,798 | 7,021 | 5,404 | +6.5% | 1.334× | 1.084× | 1.144× |
 | 8 ping-pongs | 7,398 | 7,678 | 7,428 | +8.4% | 1.046× | 0.960× | 1.009× |
 | 128 pipelined | 4,466 | 4,275 | 3,212 | −3.0% | 1.311× | 1.230× | 1.086× |
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/grpc-vs-tonic-dark.svg">
-  <img src="charts/grpc-vs-tonic.svg" width="760" alt="Dot plot of pbrs-grpc throughput relative to Tonic for nine workloads, with each of six blocks. Every median favors pbrs-grpc. Five workloads include a block that Tonic won.">
-</picture>
 
 ### Native codec with pbrs-grpc
 

@@ -4,7 +4,7 @@
 //! admission, method defaults and compression negotiation stay role-specific.
 
 use super::{
-    ChannelConfig, Codec, CompressionAlgorithm, Duration, MessageLimits, ServerConfig, Wire,
+    ChannelConfig, Chosen, Codec, CompressionAlgorithm, Duration, MessageLimits, ServerConfig, Wire,
 };
 
 macro_rules! both {
@@ -14,11 +14,25 @@ macro_rules! both {
     };
 }
 
+impl ServerConfig {
+    fn choose(&mut self, setting: Chosen) {
+        self.chosen.0 |= setting.0;
+    }
+}
+
+impl ChannelConfig {
+    // One client has one configuration, so nothing has to be merged.
+    fn choose(&mut self, _: Chosen) {
+        let _ = self;
+    }
+}
+
 both! {
     /// Cap each inbound payload and its uncompressed size. Default 4 MiB.
     #[must_use]
     pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
         self.limits = self.limits.with_max_decoding(limit);
+        self.choose(Chosen::MAX_DECODING);
         self
     }
 
@@ -26,6 +40,7 @@ both! {
     #[must_use]
     pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
         self.limits = self.limits.with_max_encoding(limit);
+        self.choose(Chosen::MAX_ENCODING);
         self
     }
 
@@ -37,6 +52,9 @@ both! {
     #[must_use]
     pub fn message_limits(mut self, limits: MessageLimits) -> Self {
         self.limits = limits;
+        self.choose(Chosen::MAX_DECODING);
+        self.choose(Chosen::MAX_ENCODING);
+        self.choose(Chosen::FRAME_LIMITS);
         self
     }
 
@@ -226,6 +244,7 @@ both! {
     #[must_use]
     pub fn gzip_compression_level(mut self, level: u32) -> Self {
         self.gzip_compression_level = level.min(9);
+        self.choose(Chosen::GZIP_LEVEL);
         self
     }
 
@@ -237,6 +256,7 @@ both! {
     #[must_use]
     pub fn accept_compressed(mut self, accept: bool) -> Self {
         self.accept_compressed = accept;
+        self.choose(Chosen::ACCEPT_COMPRESSED);
         self
     }
 
@@ -356,6 +376,10 @@ both! {
     #[must_use]
     pub fn header_table(self) -> u32 {
         self.http2.header_table_size
+    }
+
+    pub(crate) fn steady_receive_window(&self) -> u32 {
+        self.http2.steady_receive_window()
     }
 
     /// Shared allowance for small DATA frames. See [`Self::data_frame_budget`].

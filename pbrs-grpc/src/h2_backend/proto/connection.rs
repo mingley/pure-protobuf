@@ -32,6 +32,8 @@ where
 
     /// Give ready response readers a turn before consuming more buffered DATA.
     readers: ReaderTurn,
+    /// DATA read since the readers last had a turn.
+    unread: usize,
 
     /// Let other ready streams join a write. Set by the gRPC server.
     gather: Option<OutputGather>,
@@ -98,6 +100,10 @@ impl OutputGather {
         self.skip = self.backoff;
     }
 }
+
+/// Most DATA to read before its readers get a turn. A long run would need a
+/// new buffer for each frame while the released ones sit idle.
+const READ_BURST_BYTES: usize = 256 * 1024;
 
 /// Only clients with a backlog of small responses need this allocation.
 /// Keep the pending yield alive across polls, including a change of driver.
@@ -258,6 +264,7 @@ where
             codec,
             driver_waker: None,
             readers: ReaderTurn::default(),
+            unread: 0,
             gather: None,
             inner: ConnectionInner {
                 state: State::Open,
@@ -275,6 +282,11 @@ where
     /// Write the output of concurrently ready streams together.
     pub(crate) fn gather_output(&mut self) {
         self.gather = Some(OutputGather::default());
+    }
+
+    /// Close the connection when the peer sends PINGs too often.
+    pub(crate) fn enforce_pings(&mut self, policy: PingPolicy) {
+        self.inner.ping_pong.enforce(policy);
     }
 
     #[cfg(test)]
@@ -417,6 +429,15 @@ where
         self.inner.streams.has_streams_or_other_references()
     }
 
+    pub(crate) fn peer_go_away(&self) -> Option<Reason> {
+        self.inner.go_away.received
+    }
+
+    pub(crate) fn closed_unused(&self) -> bool {
+        let going_away = self.inner.go_away.going_away();
+        going_away.is_some_and(|sent| sent.reason() == Reason::NO_ERROR)
+    }
+
     pub(crate) fn observe_go_away(&mut self, observer: impl client::GoAwayObserver + 'static) {
         self.inner.go_away.observer = Some(Box::new(observer));
     }
@@ -453,6 +474,7 @@ where
                         Poll::Ready(result) => result,
                         // The connection is not ready to make progress
                         Poll::Pending => {
+                            self.unread = 0;
                             // Input has been read and dispatched. A new driver
                             // task registers itself below before it may wait.
                             if same_task {
@@ -475,6 +497,9 @@ where
                             {
                                 self.inner.as_dyn().go_away_now(Reason::NO_ERROR);
                                 continue;
+                            }
+                            if self.codec.has_spare_buffers() && !self.inner.streams.has_streams() {
+                                self.codec.release_spare_buffers();
                             }
 
                             return Poll::Pending;
@@ -537,7 +562,14 @@ where
             // Building that view copied five references on every frame.
             match ready!(Pin::new(&mut self.codec).poll_next(cx)?) {
                 Some(crate::h2_backend::frame::Frame::Data(frame)) => {
-                    if self.inner.streams.recv_data(frame)? {
+                    // A larger frame rarely ends a message, so its reader
+                    // could not go on.
+                    if frame.payload().len() < READ_BURST_BYTES {
+                        self.unread += frame.payload().len();
+                    }
+                    let full = self.unread >= READ_BURST_BYTES;
+                    if self.inner.streams.recv_data(frame)? || full {
+                        self.unread = 0;
                         self.readers.start();
                     }
                 }
@@ -738,6 +770,7 @@ where
                 // but should allow continuing to process current streams
                 // until they are all EOS. Once they are, State should
                 // transition to GoAway.
+                self.go_away.received.get_or_insert(frame.reason());
                 // A waiter can redial as soon as recv_go_away wakes it,
                 // long before the old streams have finished draining.
                 if let Some(observer) = &self.go_away.observer {
@@ -755,6 +788,12 @@ where
                 *self.error = Some(frame);
             }
             Some(Ping(frame)) => {
+                if !frame.is_ack() && !self.ping_pong.permits_ping(|| self.streams.ping_load()) {
+                    return Err(Error::library_go_away_data(
+                        Reason::ENHANCE_YOUR_CALM,
+                        "too_many_pings",
+                    ));
+                }
                 let status = self.ping_pong.recv_ping(frame);
                 if status.is_shutdown() {
                     assert!(

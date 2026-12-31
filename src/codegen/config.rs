@@ -287,7 +287,11 @@ thread_local! {
     pub(crate) static COMMENT_SELECTORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     pub(crate) static SKIP_DEBUG: Cell<bool> = const { Cell::new(false) };
     pub(crate) static DEBUG_SELECTORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    pub(crate) static TONIC_PROST_LAYOUT: Cell<bool> = const { Cell::new(false) };
+    pub(crate) static BUILD_TRANSPORT: Cell<bool> = const { Cell::new(true) };
     pub(crate) static CURRENT_TARGET: RefCell<String> = const { RefCell::new(String::new()) };
+    // Package of the current target. Relative type paths start here.
+    pub(crate) static CURRENT_PACKAGE: RefCell<String> = const { RefCell::new(String::new()) };
     // Imported type paths depend on the target's local identifier set. Keep
     // their formatting work once per target, separate from local identifiers.
     pub(crate) static TYPE_PATHS: RefCell<std::collections::BTreeMap<String, String>> =
@@ -319,6 +323,12 @@ thread_local! {
     pub(crate) static CLIENT_ATTRIBUTES: RefCell<Vec<(String, String)>> =
         const { RefCell::new(Vec::new()) };
     pub(crate) static SERVER_ATTRIBUTES: RefCell<Vec<(String, String)>> =
+        const { RefCell::new(Vec::new()) };
+    pub(crate) static CLIENT_MOD_ATTRIBUTES: RefCell<Vec<(String, String)>> =
+        const { RefCell::new(Vec::new()) };
+    pub(crate) static SERVER_MOD_ATTRIBUTES: RefCell<Vec<(String, String)>> =
+        const { RefCell::new(Vec::new()) };
+    pub(crate) static TRAIT_ATTRIBUTES: RefCell<Vec<(String, String)>> =
         const { RefCell::new(Vec::new()) };
 }
 
@@ -733,7 +743,10 @@ impl CodegenStateGuard {
         COMMENT_SELECTORS.with(|c| c.borrow_mut().clear());
         SKIP_DEBUG.with(|c| c.set(false));
         DEBUG_SELECTORS.with(|c| c.borrow_mut().clear());
+        TONIC_PROST_LAYOUT.with(|c| c.set(false));
+        BUILD_TRANSPORT.with(|c| c.set(true));
         CURRENT_TARGET.with(|c| c.borrow_mut().clear());
+        CURRENT_PACKAGE.with(|c| c.borrow_mut().clear());
         TYPE_PATHS.with(|c| c.borrow_mut().clear());
         TYPE_FILES.with(|c| *c.borrow_mut() = None);
         REQUIRED_MESSAGE_TYPES.with(|c| *c.borrow_mut() = None);
@@ -748,6 +761,9 @@ impl CodegenStateGuard {
         FIELD_ATTRIBUTES.with(|c| c.borrow_mut().clear());
         CLIENT_ATTRIBUTES.with(|c| c.borrow_mut().clear());
         SERVER_ATTRIBUTES.with(|c| c.borrow_mut().clear());
+        CLIENT_MOD_ATTRIBUTES.with(|c| c.borrow_mut().clear());
+        SERVER_MOD_ATTRIBUTES.with(|c| c.borrow_mut().clear());
+        TRAIT_ATTRIBUTES.with(|c| c.borrow_mut().clear());
     }
 }
 
@@ -829,6 +845,8 @@ pub(crate) struct ExplicitOptions {
     build_server: Option<bool>,
     generate_default_stubs: Option<bool>,
     use_arc_self: Option<bool>,
+    tonic_prost_layout: Option<bool>,
+    build_transport: Option<bool>,
     disable_comments: Option<bool>,
     comment_selectors: Vec<String>,
     skip_debug: Option<bool>,
@@ -845,6 +863,9 @@ pub(crate) struct ExplicitOptions {
     pub(crate) field_attributes: Vec<(String, String)>,
     pub(crate) client_attributes: Vec<(String, String)>,
     pub(crate) server_attributes: Vec<(String, String)>,
+    pub(crate) client_mod_attributes: Vec<(String, String)>,
+    pub(crate) server_mod_attributes: Vec<(String, String)>,
+    pub(crate) trait_attributes: Vec<(String, String)>,
     include_source_info: Option<bool>,
 }
 
@@ -871,6 +892,8 @@ pub(crate) struct ResolvedConfig {
     pub(crate) build_server: bool,
     pub(crate) generate_default_stubs: bool,
     pub(crate) use_arc_self: bool,
+    pub(crate) tonic_prost_layout: bool,
+    pub(crate) build_transport: bool,
     pub(crate) disable_comments: bool,
     pub(crate) comment_selectors: Vec<String>,
     pub(crate) skip_debug: bool,
@@ -887,6 +910,9 @@ pub(crate) struct ResolvedConfig {
     pub(crate) field_attributes: Vec<(String, String)>,
     pub(crate) client_attributes: Vec<(String, String)>,
     pub(crate) server_attributes: Vec<(String, String)>,
+    pub(crate) client_mod_attributes: Vec<(String, String)>,
+    pub(crate) server_mod_attributes: Vec<(String, String)>,
+    pub(crate) trait_attributes: Vec<(String, String)>,
     pub(crate) include_source_info: bool,
 }
 
@@ -1153,6 +1179,12 @@ pub(crate) fn parse_plugin_parameter(parameter: &str) -> Result<ExplicitOptions,
             "use_arc_self" => {
                 explicit.use_arc_self = Some(parse_bool_param("use_arc_self", val)?);
             }
+            "tonic_prost_layout" => {
+                explicit.tonic_prost_layout = Some(parse_bool_param("tonic_prost_layout", val)?);
+            }
+            "build_transport" => {
+                explicit.build_transport = Some(parse_bool_param("build_transport", val)?);
+            }
             "disable_comments_for" | "disable_comments_for_hex" => {
                 let value = val.ok_or_else(|| CodegenError::InvalidParameter {
                     key: key.to_string(),
@@ -1338,6 +1370,7 @@ pub(crate) fn parse_plugin_parameter(parameter: &str) -> Result<ExplicitOptions,
             | "server_attribute"
             | "client_mod_attribute"
             | "server_mod_attribute"
+            | "trait_attribute"
             | "type_attribute_hex"
             | "message_attribute_hex"
             | "enum_attribute_hex"
@@ -1345,7 +1378,8 @@ pub(crate) fn parse_plugin_parameter(parameter: &str) -> Result<ExplicitOptions,
             | "client_attribute_hex"
             | "server_attribute_hex"
             | "client_mod_attribute_hex"
-            | "server_mod_attribute_hex" => {
+            | "server_mod_attribute_hex"
+            | "trait_attribute_hex" => {
                 let val_str = val.ok_or_else(|| CodegenError::InvalidParameter {
                     key: key.to_string(),
                     detail: format!("expected 'path=attribute' for '{key}'"),
@@ -1391,11 +1425,20 @@ pub(crate) fn parse_plugin_parameter(parameter: &str) -> Result<ExplicitOptions,
                     "field_attribute" => explicit
                         .field_attributes
                         .push((path.to_string(), attr.to_string())),
-                    "client_attribute" | "client_mod_attribute" => explicit
+                    "client_attribute" => explicit
                         .client_attributes
                         .push((path.to_string(), attr.to_string())),
-                    "server_attribute" | "server_mod_attribute" => explicit
+                    "server_attribute" => explicit
                         .server_attributes
+                        .push((path.to_string(), attr.to_string())),
+                    "client_mod_attribute" => explicit
+                        .client_mod_attributes
+                        .push((path.to_string(), attr.to_string())),
+                    "server_mod_attribute" => explicit
+                        .server_mod_attributes
+                        .push((path.to_string(), attr.to_string())),
+                    "trait_attribute" => explicit
+                        .trait_attributes
                         .push((path.to_string(), attr.to_string())),
                     _ => {}
                 }
@@ -1416,8 +1459,11 @@ pub(crate) fn parse_plugin_parameter(parameter: &str) -> Result<ExplicitOptions,
 
 pub(crate) fn resolve_options(explicit: &ExplicitOptions) -> ResolvedConfig {
     let alloc_only = explicit.alloc_only.unwrap_or(false);
+    let tonic_prost_layout = explicit.tonic_prost_layout.unwrap_or(false);
     let stubs = if let Some(s) = explicit.stubs {
         s
+    } else if tonic_prost_layout {
+        StubStyle::Tonic
     } else if alloc_only {
         StubStyle::None
     } else {
@@ -1485,7 +1531,15 @@ pub(crate) fn resolve_options(explicit: &ExplicitOptions) -> ResolvedConfig {
     };
     let build_client = explicit.build_client.unwrap_or(true);
     let build_server = explicit.build_server.unwrap_or(true);
-    let generate_default_stubs = explicit.generate_default_stubs.unwrap_or(true);
+    // tonic-build requires every method unless asked for defaults.
+    let generate_default_stubs = explicit
+        .generate_default_stubs
+        .unwrap_or(!tonic_prost_layout);
+    // `connect` needs Tonic's `transport` feature. `protobuf-tonic` enables it,
+    // but a build with its own codec may not.
+    let build_transport = explicit
+        .build_transport
+        .unwrap_or(tonic_prost_layout || explicit.codec_path.is_none());
     let use_arc_self = explicit.use_arc_self.unwrap_or(false);
     let disable_comments = explicit.disable_comments.unwrap_or(false);
     let skip_debug = explicit.skip_debug.unwrap_or(false);
@@ -1516,6 +1570,27 @@ pub(crate) fn resolve_options(explicit: &ExplicitOptions) -> ResolvedConfig {
             Ok("1") | Ok("true")
         )
     };
+    let mut extern_paths = explicit.extern_paths.clone();
+    if tonic_prost_layout && explicit.no_wkt.is_none() {
+        // Each package file must stand alone, so well-known types come from
+        // the runtime the way prost-build takes them from `prost_types`.
+        let runtime = runtime_crate.as_deref().unwrap_or("pbrs");
+        let runtime = if runtime.starts_with("::") || runtime.starts_with("crate") {
+            runtime.to_string()
+        } else {
+            format!("::{runtime}")
+        };
+        for name in BUNDLED_WKT_TYPES {
+            let full = format!("google.protobuf.{name}");
+            let mapped = explicit.extern_paths.iter().any(|(path, _)| {
+                full.strip_prefix(path.trim_start_matches('.'))
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            });
+            if !mapped {
+                extern_paths.push((format!(".{full}"), format!("{runtime}::wkt::{name}")));
+            }
+        }
+    }
     ResolvedConfig {
         stubs,
         emit_deps,
@@ -1538,12 +1613,14 @@ pub(crate) fn resolve_options(explicit: &ExplicitOptions) -> ResolvedConfig {
         build_server,
         generate_default_stubs,
         use_arc_self,
+        tonic_prost_layout,
+        build_transport,
         disable_comments,
         comment_selectors: explicit.comment_selectors.clone(),
         skip_debug,
         debug_selectors: explicit.debug_selectors.clone(),
         include_file,
-        extern_paths: explicit.extern_paths.clone(),
+        extern_paths,
         runtime_crate,
         grpc_crate,
         tonic_crate,
@@ -1554,6 +1631,9 @@ pub(crate) fn resolve_options(explicit: &ExplicitOptions) -> ResolvedConfig {
         field_attributes: explicit.field_attributes.clone(),
         client_attributes: explicit.client_attributes.clone(),
         server_attributes: explicit.server_attributes.clone(),
+        client_mod_attributes: explicit.client_mod_attributes.clone(),
+        server_mod_attributes: explicit.server_mod_attributes.clone(),
+        trait_attributes: explicit.trait_attributes.clone(),
         include_source_info,
     }
 }
@@ -1572,6 +1652,14 @@ pub(crate) fn generate_default_stubs() -> bool {
 
 pub(crate) fn use_arc_self() -> bool {
     USE_ARC_SELF.with(Cell::get)
+}
+
+pub(crate) fn tonic_prost_layout() -> bool {
+    TONIC_PROST_LAYOUT.with(Cell::get)
+}
+
+pub(crate) fn build_transport() -> bool {
+    BUILD_TRANSPORT.with(Cell::get)
 }
 
 pub(crate) fn selective_comments_enabled() -> bool {
@@ -1733,7 +1821,10 @@ mod attribute_path_tests {
             .enum_attribute(".pkg.Mode", "#[allow(dead_code, unused_variables)]")
             .field_attribute("Foo.value", "#[doc = \"field, 雪\"]")
             .client_attribute(".pkg.Service", "#[allow(dead_code, unused_variables)]")
-            .server_attribute(".pkg.Service", "#[doc = \"server, λ\"]");
+            .server_attribute(".pkg.Service", "#[doc = \"server, λ\"]")
+            .client_mod_attribute("pkg", "#[doc = \"client module, λ\"]")
+            .server_mod_attribute("pkg", "#[doc = \"server module, λ\"]")
+            .trait_attribute("Service", "#[doc = \"trait, λ\"]");
 
         let parameter = config.to_parameter_string();
         assert!(parameter.contains("type_attribute_hex="));
@@ -1745,19 +1836,22 @@ mod attribute_path_tests {
         assert_eq!(parsed.field_attributes, config.field_attributes);
         assert_eq!(parsed.client_attributes, config.client_attributes);
         assert_eq!(parsed.server_attributes, config.server_attributes);
+        assert_eq!(parsed.client_mod_attributes, config.client_mod_attributes);
+        assert_eq!(parsed.server_mod_attributes, config.server_mod_attributes);
+        assert_eq!(parsed.trait_attributes, config.trait_attributes);
 
         let path = parameter_hex(".pkg.Service");
         let attr = parameter_hex("#[doc = \"plugin, λ\"]");
         let plugin = format!(
             "client_mod_attribute_hex={path}={attr},server_mod_attribute_hex={path}={attr}"
         );
-        let parsed = parse_plugin_parameter(&plugin).expect("encoded plugin aliases");
+        let parsed = parse_plugin_parameter(&plugin).expect("encoded module attributes");
         let expected = vec![(
             ".pkg.Service".to_string(),
             "#[doc = \"plugin, λ\"]".to_string(),
         )];
-        assert_eq!(parsed.client_attributes, expected);
-        assert_eq!(parsed.server_attributes, expected);
+        assert_eq!(parsed.client_mod_attributes, expected);
+        assert_eq!(parsed.server_mod_attributes, expected);
 
         for parameter in [
             "type_attribute_hex=2=23",      // odd-length path
@@ -1824,12 +1918,45 @@ pub(crate) fn emit_field_attributes(src: &mut String, message: &str, field: &str
     });
 }
 
+/// Attributes for a generated client struct. Without service modules, the
+/// module attributes land here too.
 pub(crate) fn emit_client_attributes(src: &mut String, fq_path: &str, indent: &str) {
+    if !tonic_prost_layout() {
+        CLIENT_MOD_ATTRIBUTES.with(|rules| emit_attr_lines(src, &rules.borrow(), fq_path, indent));
+    }
     CLIENT_ATTRIBUTES.with(|rules| emit_attr_lines(src, &rules.borrow(), fq_path, indent));
 }
 
+/// Attributes for a generated server struct, like [`emit_client_attributes`].
 pub(crate) fn emit_server_attributes(src: &mut String, fq_path: &str, indent: &str) {
+    if !tonic_prost_layout() {
+        SERVER_MOD_ATTRIBUTES.with(|rules| emit_attr_lines(src, &rules.borrow(), fq_path, indent));
+    }
     SERVER_ATTRIBUTES.with(|rules| emit_attr_lines(src, &rules.borrow(), fq_path, indent));
+}
+
+/// Attributes for a `foo_client` module, matched against the package as in
+/// tonic-build. A full service path works as well.
+pub(crate) fn emit_client_mod_attributes(src: &mut String, package: &str, service: &str) {
+    CLIENT_MOD_ATTRIBUTES.with(|rules| emit_either_attrs(src, &rules.borrow(), package, service));
+}
+
+/// Attributes for a `foo_server` module, like [`emit_client_mod_attributes`].
+pub(crate) fn emit_server_mod_attributes(src: &mut String, package: &str, service: &str) {
+    SERVER_MOD_ATTRIBUTES.with(|rules| emit_either_attrs(src, &rules.borrow(), package, service));
+}
+
+/// Attributes for a service trait. Its bare name and its full path both match.
+pub(crate) fn emit_trait_attributes(src: &mut String, name: &str, service: &str) {
+    TRAIT_ATTRIBUTES.with(|rules| emit_either_attrs(src, &rules.borrow(), name, service));
+}
+
+fn emit_either_attrs(src: &mut String, rules: &[(String, String)], first: &str, second: &str) {
+    for (path, attr) in rules {
+        if attr_path_matches(path, first) || attr_path_matches(path, second) {
+            let _ = writeln!(src, "{}", normalize_attr(attr));
+        }
+    }
 }
 
 /// Options for [`compile_protos`] and [`Config::compile_descriptor_set`].
@@ -1890,6 +2017,8 @@ pub struct Config {
     build_server: Option<bool>,
     generate_default_stubs: Option<bool>,
     use_arc_self: Option<bool>,
+    tonic_prost_layout: Option<bool>,
+    build_transport: Option<bool>,
     disable_comments: Option<bool>,
     comment_selectors: Vec<String>,
     skip_debug: Option<bool>,
@@ -1909,6 +2038,9 @@ pub struct Config {
     pub(crate) field_attributes: Vec<(String, String)>,
     pub(crate) client_attributes: Vec<(String, String)>,
     pub(crate) server_attributes: Vec<(String, String)>,
+    pub(crate) client_mod_attributes: Vec<(String, String)>,
+    pub(crate) server_mod_attributes: Vec<(String, String)>,
+    pub(crate) trait_attributes: Vec<(String, String)>,
     include_source_info: Option<bool>,
 }
 
@@ -2031,6 +2163,45 @@ impl Config {
         } else {
             StubStyle::None
         });
+        self
+    }
+
+    /// Lay the output out like `tonic-prost-build`, so that code written for
+    /// it keeps its module paths. Selects Tonic stubs unless another flavour
+    /// is set explicitly.
+    ///
+    /// - Each protobuf package gets one file, `<package>.rs`, for
+    ///   `tonic::include_proto!("<package>")`. Packages refer to each other by
+    ///   relative path, so they can sit in any parent module.
+    /// - Services live in `greeter_client::GreeterClient` and
+    ///   `greeter_server::{Greeter, GreeterServer, SERVICE_NAME}`. The trait
+    ///   uses `#[tonic::async_trait]`.
+    /// - A unary or client-streaming `google.protobuf.Empty` is `()`. Other
+    ///   well-known types come from `pbrs::wkt`.
+    /// - Imported files are generated too, except `google/protobuf`.
+    ///
+    /// Without this option, a service's trait, client and server sit next to
+    /// its messages. The two traits take different `impl` blocks: this one
+    /// needs `#[tonic::async_trait]`, the other a plain `async fn`.
+    ///
+    /// ```no_run
+    /// // build.rs
+    /// pbrs::codegen::Config::new()
+    ///     .tonic_prost_layout(true)
+    ///     .compile_protos(&["proto/helloworld.proto"], &["proto"])
+    ///     .expect("codegen");
+    /// ```
+    pub fn tonic_prost_layout(&mut self, enable: bool) -> &mut Self {
+        self.tonic_prost_layout = Some(enable);
+        self
+    }
+
+    /// Emit `connect` on Tonic clients. It needs Tonic's `transport` feature.
+    ///
+    /// On by default, except when [`Self::codec_path`] replaces the
+    /// `protobuf-tonic` codec outside [`Self::tonic_prost_layout`].
+    pub fn build_transport(&mut self, enable: bool) -> &mut Self {
+        self.build_transport = Some(enable);
         self
     }
 
@@ -2326,7 +2497,9 @@ impl Config {
 
     /// Generate default service methods returning `UNIMPLEMENTED`.
     ///
-    /// This applies to native `pbrs-grpc` stubs. It is enabled by default.
+    /// This applies to native `pbrs-grpc` stubs, where it is enabled by
+    /// default, and to [`Self::tonic_prost_layout`], where it is off by default
+    /// and replaces `FooStream` associated types with `tonic`'s `BoxStream`.
     pub fn generate_default_stubs(&mut self, enable: bool) -> &mut Self {
         self.generate_default_stubs = Some(enable);
         self
@@ -2334,9 +2507,8 @@ impl Config {
 
     /// Use `Arc<Self>` receivers in generated service traits where supported.
     ///
-    /// This option is accepted for API parity. The current native and Tonic
-    /// adapter modes keep their default receiver shape unless an opt-in mode
-    /// uses this during emission.
+    /// [`Self::tonic_prost_layout`] traits support it. The other modes accept
+    /// it for API parity and keep `&self`.
     pub fn use_arc_self(&mut self, enable: bool) -> &mut Self {
         self.use_arc_self = Some(enable);
         self
@@ -2548,13 +2720,18 @@ impl Config {
         self
     }
 
-    /// Alias for [`Self::client_attribute`].
+    /// Add a Rust attribute to generated `foo_client` modules.
+    ///
+    /// `path` matches the package or the service. Without
+    /// [`Self::tonic_prost_layout`] there is no module, and the attribute goes
+    /// on the client struct of a matching service.
     pub fn client_mod_attribute(
         &mut self,
         path: impl Into<String>,
         attr: impl Into<String>,
     ) -> &mut Self {
-        self.client_attribute(path, attr)
+        self.client_mod_attributes.push((path.into(), attr.into()));
+        self
     }
 
     /// Add a Rust attribute to generated servers matching service `path`.
@@ -2567,13 +2744,27 @@ impl Config {
         self
     }
 
-    /// Alias for [`Self::server_attribute`].
+    /// Add a Rust attribute to generated `foo_server` modules, like
+    /// [`Self::client_mod_attribute`].
     pub fn server_mod_attribute(
         &mut self,
         path: impl Into<String>,
         attr: impl Into<String>,
     ) -> &mut Self {
-        self.server_attribute(path, attr)
+        self.server_mod_attributes.push((path.into(), attr.into()));
+        self
+    }
+
+    /// Add a Rust attribute to generated Tonic service traits.
+    ///
+    /// `path` matches the service name, with or without its package.
+    pub fn trait_attribute(
+        &mut self,
+        path: impl Into<String>,
+        attr: impl Into<String>,
+    ) -> &mut Self {
+        self.trait_attributes.push((path.into(), attr.into()));
+        self
     }
 
     /// Include source code info (locations and comments) in generated descriptors and code.
@@ -2686,6 +2877,12 @@ impl Config {
         if let Some(use_arc_self) = self.use_arc_self {
             opts.push(format!("use_arc_self={use_arc_self}"));
         }
+        if let Some(tonic_prost_layout) = self.tonic_prost_layout {
+            opts.push(format!("tonic_prost_layout={tonic_prost_layout}"));
+        }
+        if let Some(build_transport) = self.build_transport {
+            opts.push(format!("build_transport={build_transport}"));
+        }
         for selector in &self.comment_selectors {
             if selector.contains(',') || selector.trim() != selector {
                 opts.push(format!(
@@ -2744,6 +2941,15 @@ impl Config {
         }
         for (path, attr) in &self.server_attributes {
             opts.push(attribute_parameter("server_attribute", path, attr));
+        }
+        for (path, attr) in &self.client_mod_attributes {
+            opts.push(attribute_parameter("client_mod_attribute", path, attr));
+        }
+        for (path, attr) in &self.server_mod_attributes {
+            opts.push(attribute_parameter("server_mod_attribute", path, attr));
+        }
+        for (path, attr) in &self.trait_attributes {
+            opts.push(attribute_parameter("trait_attribute", path, attr));
         }
         if let Some(si) = self.include_source_info {
             opts.push(format!("include_source_info={si}"));

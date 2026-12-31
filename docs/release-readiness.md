@@ -3,6 +3,8 @@
 This page is for maintainers. It records the versions on crates.io and lists what
 must pass before the next release. The `main` branch is ahead of these versions:
 it is `pbrs` 0.3.0 with `pbrs-grpc` and `protobuf-tonic` 0.2.0, not yet released.
+Two crates join them for the first time: `protobuf-tonic-build` and
+`protobuf-tonic-derive`, both 0.2.0.
 
 <a id="candidate-versions"></a>
 ## Published versions
@@ -45,16 +47,17 @@ still require a source checkout.
    conformance, `grpc-web`, `i686` transport, toolchains, dependency audit, and
    isolated package consumers. Failed or skipped required jobs block
    publication.
-5. **Rehearse the final packages and provenance.** Verify all three archives,
+5. **Rehearse the final packages and provenance.** Verify all five archives,
    the SBOM, `release-context.json`, its CI authority, and the
    [artifact attestations](RELEASE.md#provenance-rehearsal-and-verification).
    Local packaging does not replace hosted rehearsal. Recorded checks in
    [status](status.md) apply to the source revisions they name.
 6. **Publish through the sole release workflow.** Confirm Trusted Publisher
-   settings separately for all three crates. Follow
+   settings separately for each published crate, and a token for the
+   [two new ones](RELEASE.md#crates). Follow
    [cutting a release](RELEASE.md#cutting-a-release) with an annotated signed
    tag that GitHub marks verified and whose version matches a manifest.
-7. **Verify all three uploads.** Confirm each new crates.io version and the
+7. **Verify all five uploads.** Confirm each new crates.io version and the
    release artifacts identify the qualified source. Follow
    [same-tag recovery](RELEASE.md#recovery) after a partial upload.
 

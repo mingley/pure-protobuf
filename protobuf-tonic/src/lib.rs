@@ -7,8 +7,7 @@
 
 extern crate self as protobuf_tonic;
 
-use bytes::Buf;
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use pbrs::{ClearAndParse, Parse, Serialize};
 use prost::Message as ProstMessage;
 use std::error::Error;
@@ -75,8 +74,19 @@ where
     }
 }
 
+/// Messages below this size are parsed in place. A larger message shares
+/// Tonic's buffer, because pbrs keeps a string or bytes field of this size as
+/// a window instead of copying it. A smaller message has nothing worth
+/// holding the whole buffer for.
+const SHARE_THRESHOLD: usize = 4096;
+
 #[inline]
 fn reserve_message_len<T: Serialize>(item: &T, dst: &mut EncodeBuf<'_>) {
+    // Other serializers append one finished buffer. Asking them for a length
+    // first would walk the message twice.
+    if !T::ENCODE_APPEND_ONLY {
+        return;
+    }
     let len = item.serialized_len();
     if len <= MAX_PROTOBUF_MESSAGE_BYTES {
         dst.reserve(len);
@@ -126,11 +136,20 @@ impl<T: Parse + Default + ClearAndParse> Decoder for ProtobufDecoder<T> {
     type Error = Status;
 
     fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<Self::Item>, Self::Error> {
-        // Tonic's DecodeBuf splits and freezes its backing BytesMut. Generated
-        // messages can retain views of large fields in that allocation.
-        let n = src.remaining();
-        let bytes = src.copy_to_bytes(n);
-        Parse::parse_bytes(bytes)
+        let len = src.remaining();
+        let parsed = match src.chunk() {
+            // The message copies what it keeps, so it does not hold Tonic's
+            // buffer, and Tonic can reuse that buffer for the next message.
+            data if len < SHARE_THRESHOLD && data.len() == len => {
+                let parsed = T::parse(data);
+                src.advance(len);
+                parsed
+            }
+            // Generated messages keep views of large fields in the buffer
+            // that this splits off.
+            _ => T::parse_bytes(src.copy_to_bytes(len)),
+        };
+        parsed
             .map(Some)
             .map_err(|e| Status::internal(e.to_string()))
     }
@@ -140,7 +159,12 @@ impl<T: Parse + Default + ClearAndParse> Decoder for ProtobufDecoder<T> {
     }
 }
 
+pub mod fast;
 pub mod hello;
+
+#[doc(hidden)]
+pub use fast::__private;
+pub use fast::{FastMessage, FastProstCodec};
 
 /// Failure while converting between wire-compatible prost and pbrs messages.
 ///

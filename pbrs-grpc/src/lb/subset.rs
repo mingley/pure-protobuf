@@ -155,6 +155,19 @@ impl RandomSubsetting {
         self.child.pick_child(hash, selection).await
     }
 
+    #[cfg(feature = "xds")]
+    pub(super) async fn claim(
+        &self,
+        addr: &ResolvedAddress,
+        selection: &mut super::Selection<'_>,
+    ) -> bool {
+        Box::pin(self.child.claim(addr, selection)).await
+    }
+
+    pub(super) async fn note_closed(&self, addr: &ResolvedAddress) -> bool {
+        Box::pin(self.child.note_closed(addr)).await
+    }
+
     /// Record a successful dial through the child policy.
     pub async fn note_success(&self, addr: &ResolvedAddress) {
         Box::pin(self.child.note_success(addr)).await;

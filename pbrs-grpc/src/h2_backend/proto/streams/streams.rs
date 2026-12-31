@@ -25,6 +25,7 @@ use std::{fmt, io};
 // The send-buffer guard is always acquired last and released first.
 #[derive(Debug)]
 struct Shared {
+    uploads: crate::transport::hosted::UploadSlot,
     state: Mutex<Inner>,
 }
 
@@ -283,6 +284,7 @@ where
             Inner::new(peer, config);
         Streams {
             inner: Arc::new(Shared {
+                uploads: Default::default(),
                 state: Mutex::new(inner),
             }),
             send_buffer: Arc::new(SendBuffer::new()),
@@ -893,6 +895,14 @@ where
         self.inner.lock().unwrap().counts.expire_grants()
     }
 
+    pub(crate) fn upload_slot(&self) -> &crate::transport::hosted::UploadSlot {
+        &self.inner.uploads
+    }
+
+    pub(crate) fn num_send_streams(&self) -> usize {
+        self.inner.lock().unwrap().counts.num_send_streams()
+    }
+
     pub(crate) fn set_tcp_peer(&self, peer: std::net::SocketAddr) {
         self.inner.lock().unwrap().tcp_peer = Some(peer);
     }
@@ -920,6 +930,15 @@ fn receive_headers<B>(
 }
 
 impl<B> DynStreams<'_, B> {
+    /// Streams the peer has open, and a counter of the frames queued for it.
+    pub fn ping_load(&self) -> (usize, u32) {
+        let me = self.inner.lock().unwrap();
+        (
+            me.counts.num_recv_streams(),
+            me.actions.send.frames_queued(),
+        )
+    }
+
     // Keep detached-frame owners before the mutex guard in every resetting
     // entry point. A peer error may clear another stream's outbound queue;
     // those buffers must also be destroyed after the callee's send guard.
@@ -2522,6 +2541,20 @@ impl<B> StreamRef<B> {
             .poll_capacity(cx, &mut stream, &mut me.counts)
     }
 
+    /// Wait until the local queue can take `want` more bytes.
+    pub(crate) fn poll_room(
+        &mut self,
+        cx: &Context,
+        want: usize,
+    ) -> Poll<Option<Result<(), Error>>> {
+        let mut me = self.opaque.inner.lock().unwrap();
+        let me = &mut *me;
+        let mut stream = me.store.resolve(self.opaque.key);
+        me.actions
+            .send
+            .poll_room(cx, want, &mut stream, &mut me.counts)
+    }
+
     /// Wait for outbound DATA to drain, failing on reset or disconnect.
     pub(crate) fn poll_send_drained(
         &mut self,
@@ -2591,6 +2624,13 @@ impl<B> Clone for StreamRef<B> {
 impl OpaqueStreamRef {
     pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
         self.inner.lock().unwrap().tcp_peer
+    }
+
+    /// The connection's upload slot while no other request stream is open.
+    pub(crate) fn lone_upload_slot(&self) -> Option<&crate::transport::hosted::UploadSlot> {
+        let shared = &self.inner;
+        let lone = shared.lock().unwrap().counts.num_send_streams() <= 1;
+        lone.then_some(&shared.uploads)
     }
 
     fn new(inner: Arc<Shared>, stream: &mut store::Ptr) -> OpaqueStreamRef {

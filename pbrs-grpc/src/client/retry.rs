@@ -10,7 +10,7 @@ use crate::request::Response;
 use crate::service_config::{CallRetryThrottle, HedgingPolicy, RetryPolicy, retry_backoff};
 use crate::status::Status;
 use crate::telemetry::{
-    AttemptGuard, AttemptLabels, CallGuard, CancellationReason, LifecycleObserver, OwnedCallLabels,
+    AttemptGuard, AttemptLabels, CallGuard, CancellationReason, LifecycleObserver, ObservedCall,
 };
 use http::HeaderValue;
 use std::net::SocketAddr;
@@ -470,7 +470,7 @@ pub(crate) struct HedgeUnary {
     pub(crate) ua: HeaderValue,
     pub(crate) policy: HedgingPolicy,
     pub(crate) call_guard: CallGuard,
-    pub(crate) owned_labels: Option<Box<OwnedCallLabels>>,
+    pub(crate) owned_labels: Option<Box<ObservedCall>>,
     pub(crate) observer: Option<Arc<dyn LifecycleObserver>>,
     pub(crate) permit: Option<super::call::RpcPermit>,
     pub(crate) binlog: Option<crate::binlog::CallLogger>,
@@ -686,7 +686,7 @@ fn spawn_hedge_attempt<Resp>(
         }));
         if let (Some(obs), Some(call)) = (&observer, &owned_labels) {
             let borrowed = call.as_borrowed();
-            obs.on_attempt_start(&AttemptLabels::new(borrowed, attempt));
+            obs.on_attempt_started(&AttemptLabels::new(borrowed, attempt), &call.details());
         }
         let tap = attempt_guard.metered(tap.as_ref());
         let mut redialed = false;
@@ -707,6 +707,7 @@ fn spawn_hedge_attempt<Resp>(
                     if let (Some(obs), Some(call)) = (&observer, &owned_labels) {
                         obs.on_queue_wait(&call.as_borrowed(), queue_start.elapsed());
                     }
+                    attempt_guard.placed(live.load.place());
                     live
                 }
                 Err(status) => {
@@ -739,7 +740,7 @@ fn spawn_hedge_attempt<Resp>(
             // Channelz: the hedged attempt's stream starts here
             // (past setup rejects, so every start pairs with an end).
             let mut stream_accounting = HedgeStreamAccounting::start(live_socket);
-            let routing = channel.local.for_attempt(route.balanced());
+            let routing = channel.local.for_attempt(&route);
             let mut hedge = HedgeAttempt {
                 commit: &commit,
                 number: attempt,

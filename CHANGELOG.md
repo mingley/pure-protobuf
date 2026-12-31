@@ -3,7 +3,8 @@
 ## Unreleased
 
 The next release is `pbrs` 0.3.0 with `pbrs-grpc` and `protobuf-tonic` 0.2.0.
-The adapters expose `pbrs` types, so they need new versions too.
+The adapters expose `pbrs` types, so they need new versions too. The crates
+`protobuf-tonic-build` and `protobuf-tonic-derive` are new.
 
 ### pbrs
 
@@ -133,14 +134,100 @@ The adapters expose `pbrs` types, so they need new versions too.
   and field zero still fail. Merging packed runs now reports custom codec errors.
 - Fixed field presence in typed and dynamic merges and preserved size agreement
   for packed dynamic values. [Merge semantics](docs/guides/performance.md)
+- `Config::tonic_prost_layout(true)` writes the files, modules and traits that
+  `tonic-prost-build` writes. A Tonic service can then switch to pbrs messages
+  and change only the code that builds or reads them.
+  [Guide](docs/guides/tonic.md#switch-to-pbrs-messages)
+- Tonic stubs gained `connect`, `with_origin` and `from_arc`, and client methods
+  accept a plain message. They no longer need `http` and `tokio-stream` as direct
+  dependencies. `build_transport(false)` leaves `connect` out, and
+  `trait_attribute` adds attributes to service traits.
+- Small messages build faster. Lists and edited fixed-width runs keep their
+  vector in the message, which makes messages with many list fields larger.
+  Regenerate bindings to get all of it. See the
+  [measurements](docs/evidence/small-builds-20261231/).
 
 ### pbrs-grpc
 
 - **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
   wildcard arm where you match on them.
+- A 64 KiB message now goes out over TLS in one socket write instead of two.
+  A blocked TLS connection can hold 128 KiB of encrypted output, up from 64.
+- **Every `Stream` of connections is now an `Incoming`.** Pass a
+  `TcpListenerStream` to `serve_with_incoming` as it is, and handlers see the
+  peer address, Unix credentials and client certificate. A type that is a
+  `Stream` of IO results and also implements `Incoming` itself no longer
+  compiles; remove one of the two.
+- `Channel::connect`, `Endpoint` and generated clients take `http://`,
+  `https://` and `unix://` URIs as well as `host:port`. An `https://` target
+  trusts the public web roots unless you pass a `ClientTls`.
+- One service on a `Router` can have its own interceptors, message limits,
+  timeout, RPC cap and compression: mount
+  `Server::new(GreeterServer::new(g)).max_decoding_message_size(n)`, or the
+  result of `GreeterServer::new(g).intercept(f)`, which did not compile there.
+- `Endpoint` has builder methods for timeouts, TLS, user agent, windows,
+  keepalive and TCP options. `connect_with_redial` and
+  `connect_with_connector_lazy` call your connector again after a disconnect.
+- `Endpoint::balance_keyed` returns a channel whose endpoints you insert and
+  remove by key. It can start empty, and so can `Endpoint::balance_channel`.
+- `trace_fn` on `Router`, `Server` or one service runs each call in a
+  `tracing` span of your choice.
+- `StreamSender::send_all` uploads a whole stream, and
+  `Streaming::from_messages` makes one from an iterator. `HealthReporter` can
+  name a service by its generated type with `set_service_serving`. Messages
+  convert into `Request` and `Response` with `into()`.
+- `Status` gained `with_metadata`, `from_header_map`, `add_header` and
+  `into_http` for use in Tower layers and HTTP handlers.
+- `Server` and `Router` gained setters for the response codec, adaptive
+  windows and gRPC-Web origins. Before, these needed a `ServerConfig`.
+- TCP connections from an `Incoming` get the server's TCP options, including
+  `TCP_NODELAY`.
+- `ServerTls::builder` and `ClientTls::builder` read certificates, keys and
+  trusted CAs from files, and pick up new ones without a restart. If a file is
+  damaged, the last good version stays in use. [Guide](docs/guides/tls.md)
+- `SpiffeBundleMap` trusts peers by the trust domain of their SPIFFE ID.
+  xDS certificate providers read one from `spiffe_trust_bundle_map_file`. A
+  bootstrap document with that field was an error before.
+- `CrlProvider` supplies certificate revocation lists. `DirectoryCrlProvider`
+  follows a directory, and `StaticCrlProvider` takes lists you already have.
+- `observe_handshakes` on `ServerTls` and `ClientTls` also reports failed TLS
+  handshakes, and why they failed. `otel::Metrics` can count them as
+  `grpc.client.tls.handshakes` and `grpc.server.tls.handshakes`.
+- `ClientTls::key_log_file` and `with_handshake_observer` on
+  `XdsServerConfig::fallback_tls` now also apply where xDS supplies the TLS
+  settings.
+- **Servers now close connections from clients that send PINGs too often.**
+  The default permits one every five minutes during a call and one every two
+  hours without, like other gRPC servers. If clients use a shorter keepalive
+  interval, set `ServerConfig::permit_keep_alive_time` and
+  `permit_keep_alive_without_calls` before upgrading.
+  [Guide](docs/guides/transport-controls.md#limit-the-pings-that-clients-send)
+- **Client keepalive PINGs now stop while no call is active.** Set
+  `ChannelConfig::keep_alive_while_idle(true)` for the old behavior.
+- A channel can open more connections to a backend while calls wait for its
+  stream limit, with `ChannelConfig::max_connections_per_subchannel`, the
+  service config or xDS. It works with every load balancing policy and closes
+  the added connections when idle.
+  [Guide](docs/guides/transport-controls.md#open-more-connections-at-the-stream-limit)
+- `otel::channel::observe` records connections, weighted round robin and
+  outlier detection for the whole process, including first connections and why
+  each one ended. `otel::Metrics` can label attempts with the xDS cluster and
+  locality, and calls with a `TelemetryLabel` from the request.
+  [Guide](docs/guides/operations.md#use-opentelemetry)
+- `otel::Metrics` on a server reports `other` for calls that reached no
+  method.
 - Servers can take TLS settings, routes and RBAC access rules from an xDS
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)
+- `xds:` channels keep the calls of a session on one backend with the
+  `stateful_session` filter. The guide shows
+  [how to pass the cookie on](docs/guides/xds.md#keep-a-session-on-one-backend).
+- `ring_hash` places an endpoint by its `hash_key` from the control plane or
+  `ResolvedEndpoint`, so it keeps its share when its address changes. Calls
+  without the configured `requestHashHeader` no longer open a connection each:
+  they share connections and open one at a time.
+- `xds:` channels read the `trusted_xds_server` and `fail_on_data_errors`
+  [server features](docs/guides/xds.md#trust-the-control-plane-with-more).
 - Clients that tonic generates work on `xds:` channels with the `tonic` and
   `xds` features. Routes, timeouts, retries, faults, circuit breakers and
   load reports apply to them.
@@ -209,6 +296,17 @@ The adapters expose `pbrs` types, so they need new versions too.
   client, eight-message uploads went from 0.98× to
   [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
   server CPU per call fell by half.
+- Streams of 16 and 64 KiB messages over plaintext are faster. On 64 KiB
+  messages the client went from 0.81× to
+  [1.13× Tonic](docs/evidence/bulk-data-20261231/README.md) receiving
+  replies, and the server from 0.81× to 1.14× receiving uploads. Messages of
+  1 MiB still trail Tonic. On Linux the end of a long transfer can arrive
+  about 2 ms later.
+- A bidirectional stream that is alone on its connection runs on the
+  connection's own tasks, and the connection lock retries before it sleeps.
+  With idle cores, calls of eight ping-pongs reach
+  [1.65× Tonic](docs/evidence/lone-pingpong-20261231/README.md) one at a time
+  and 1.16× eight at a time.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and
@@ -273,6 +371,20 @@ The adapters expose `pbrs` types, so they need new versions too.
   [startup recovery](docs/resolver-contract.md#recovering-from-an-invalid-first-dns-config).
 - Preserve custom response metadata, back off keepalive PINGs on peer
   rejection and handle HPACK insertion counter wrap without panicking.
+
+### protobuf-tonic
+
+- **Tonic services can keep their Prost messages and still get a faster codec.**
+  Replace `tonic-prost-build` with the new `protobuf-tonic-build` and
+  `tonic-prost` with `protobuf-tonic`. Structs, builder options and application
+  code stay the same.
+  [Guide](docs/guides/tonic.md#keep-your-prost-messages) ·
+  [Measurements](docs/evidence/tonic-codec-20261231/)
+- `FastMessage` and `FastProstCodec` are the trait and the codec behind it. Use
+  `fast_decode` and `fast_encode_to_vec` outside gRPC calls.
+- Received pbrs messages below 4 KiB are parsed in place. They no longer keep
+  Tonic's whole receive buffer alive.
+- Encoding Google kernel and dynamic messages no longer walks them twice.
 
 [Earlier unreleased changes in detail](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/CHANGELOG.md#unreleased)
 

@@ -1551,6 +1551,15 @@ fn decode_varint_slow(buf: &[u8], pos: &mut usize) -> Result<u64, ParseError> {
     Err(ParseError::new("truncated varint"))
 }
 
+/// The two bytes of a value below `0x4000`, as one integer. A sink can store
+/// them with one instruction. From an array of bytes the compiler writes each
+/// one to the stack and reads the pair back, which stalls.
+#[inline(always)]
+fn two_byte_varint(value: u64) -> u32 {
+    let value = value as u32;
+    (value & 0x7f) | 0x80 | (value & 0x3f80) << 1
+}
+
 #[inline(always)]
 pub fn encode_varint(out: &mut impl WireOut, value: u64) {
     // One- and two-byte fast paths stay inline: tags, small values, and
@@ -1560,7 +1569,7 @@ pub fn encode_varint(out: &mut impl WireOut, value: u64) {
     if value < 0x80 {
         out.push(value as u8);
     } else if value < 0x4000 {
-        out.extend_from_slice(&[(value as u8) | 0x80, (value >> 7) as u8]);
+        out.extend_from_slice(&(two_byte_varint(value) as u16).to_le_bytes());
     } else {
         encode_varint_slow(out, value);
     }
@@ -1692,6 +1701,18 @@ fn decode_tag_slow(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), ParseError
 
 #[inline(always)]
 pub fn encode_len_header(out: &mut impl WireOut, number: u32, len: u64) {
+    // Most tags take one byte. Write the length with it, so that the sink
+    // checks its capacity once.
+    let tag = (number << 3) | WIRE_LEN;
+    if tag < 0x80 {
+        if len < 0x80 {
+            return out.extend_from_slice(&(tag as u16 | (len as u16) << 8).to_le_bytes());
+        }
+        if len < 0x4000 {
+            let header = tag | (two_byte_varint(len) << 8);
+            return out.extend_from_slice(&header.to_le_bytes()[..3]);
+        }
+    }
     encode_tag(out, number, WIRE_LEN);
     encode_varint(out, len);
 }

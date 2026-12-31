@@ -9,7 +9,7 @@ number comes from raw samples committed in this repository.
   <img src="charts/headline.svg" width="760" alt="Bar chart of typical speed. pbrs messages lead Prost clearly on parsing, reading and serializing, and slightly on building. pbrs-grpc leads Tonic on all four kinds of call.">
 </picture>
 
-**On this page:** [Messages vs Prost](#pbrs-messages-vs-prost) · [Google kernel vs C upb](#google-kernel-vs-c-upb) · [gRPC vs Tonic](#pbrs-grpc-vs-tonic) · [How we measure](#how-we-measure) · [Limits](#what-these-results-do-not-show) · [Reproduce](#check-it-yourself)
+**On this page:** [Messages vs Prost](#pbrs-messages-vs-prost) · [Inside Tonic](#inside-a-tonic-server) · [Google kernel vs C upb](#google-kernel-vs-c-upb) · [gRPC vs Tonic](#pbrs-grpc-vs-tonic) · [How we measure](#how-we-measure) · [Limits](#what-these-results-do-not-show) · [Reproduce](#check-it-yourself)
 
 <a id="generated-rust"></a>
 
@@ -38,9 +38,41 @@ build a new message.
 <!-- end -->
 
 **Where we lose:** building small messages and lists of byte strings, by up to
-1.6×, and handling an empty message. Against C upb with FASTTABLE, the same
-messages trail in 34 of 130 cases, including parsing lists of records (0.55×). [All 130 cases and every
-loss](protobuf.md)
+1.6×, and handling an empty message. A [later change](../evidence/small-builds-20261231/)
+fixed most of the small builds and is not in this table yet. Against C upb with
+FASTTABLE, the same messages trail in 34 of 130 cases, including parsing lists of
+records (0.55×). [All 130 cases and every loss](protobuf.md)
+
+## Inside a Tonic server
+
+This is what a Tonic service gains from changing its messages. Client and
+server are Tonic in every row. **Prost, fast codec** keeps the Prost structs
+and [changes only the build](../guides/tonic.md#keep-your-prost-messages).
+**pbrs messages** [replace the structs](../guides/tonic.md#switch-to-pbrs-messages).
+
+**The more message data in a call, the larger the gain.** Tiny calls are level,
+because the transport does nearly all of their work.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tonic-codecs-dark.svg">
+  <img src="charts/tonic-codecs.svg" width="760" alt="Bar chart of calls per second in one Tonic server, relative to its Prost codec, for the fast Prost codec and for pbrs messages. Tiny calls are level. Calls with many records or integers gain the most. The chart also shows the limit that no codec can pass.">
+</picture>
+
+<!-- charts.py tonic -->
+| Calls per second | Prost | Prost, fast codec | pbrs messages | Server CPU µs per call |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny call: an ID and a name | 113,365 | 114,599 (1.02×) | 115,892 (1.02×) | 8.7 / 8.6 / 8.5 |
+| Typical order, nested fields | 64,861 | 68,044 (1.06×) | 75,152 (1.16×) | 15.3 / 14.6 / 13.2 |
+| Reply with 100 records | 23,825 | 32,597 (1.36×) | 44,251 (1.86×) | 37.6 / 30.4 / 22.5 |
+| 1,024 packed integers | 32,499 | 56,833 (1.75×) | 47,055 (1.45×) | 30.6 / 17.5 / 21.2 |
+| Stream of 128 small messages | 31,972 | 33,476 (1.04×) | 32,353 (1.02×) | 31.1 / 29.8 / 30.8 |
+<!-- end -->
+
+The last column gives Prost, the fast codec and pbrs in that order.
+
+**Where we lose:** pbrs messages gain only about 2% on a long stream of
+small messages, and trail the fast Prost codec on packed integers.
+[Latency, allocations and every step](../evidence/tonic-codec-20261231/)
 
 <a id="google-wire-kernel"></a>
 
@@ -89,27 +121,27 @@ Both stacks send Prost messages here, so the difference is the gRPC client
 and server.
 
 **pbrs-grpc completed more calls per second in all nine workloads.** Unary
-calls gained the most. Most of that gain needs both ends: changing only the
-server gave 1.02×, and only the client 1.17×. Ping-pongs and 8 uploads are
-within the noise between identical builds.
+calls and 8 uploads ran about twice as fast. pbrs-grpc won every block of every
+workload. Most of the unary gain comes from the client: at one call in flight,
+changing only the client gave 1.64× and only the server 1.01×.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/grpc-vs-tonic-dark.svg">
-  <img src="charts/grpc-vs-tonic.svg" width="760" alt="Dot plot of pbrs-grpc throughput relative to Tonic for nine workloads. Every median favors pbrs-grpc. Five workloads include a block that Tonic won.">
+  <img src="charts/grpc-vs-tonic.svg" width="760" alt="Dot plot of pbrs-grpc throughput relative to Tonic for nine workloads. Every block of every workload favors pbrs-grpc.">
 </picture>
 
 <!-- charts.py grpc -->
 | Calls per second | pbrs-grpc | Tonic | pbrs-grpc speed |
 | --- | ---: | ---: | ---: |
-| Unary | 64,410 | 40,871 | 1.62× |
-| 2 replies | 39,107 | 30,571 | 1.30× |
-| 4 replies | 37,902 | 29,888 | 1.21× |
-| 8 replies | 36,432 | 25,041 | 1.42× |
-| 128 replies | 6,093 | 4,501 | 1.34× |
-| 8 uploads | 34,302 | 31,254 | 1.06× |
-| 128 uploads | 7,021 | 5,404 | 1.33× |
-| 8 ping-pongs | 7,678 | 7,428 | 1.05× |
-| 128 pipelined | 4,275 | 3,212 | 1.31× |
+| Unary | 59,865 | 27,746 | 2.11× |
+| 2 replies | 38,297 | 26,116 | 1.49× |
+| 4 replies | 37,907 | 25,178 | 1.49× |
+| 8 replies | 34,410 | 23,452 | 1.47× |
+| 128 replies | 7,024 | 4,929 | 1.43× |
+| 8 uploads | 49,961 | 24,552 | 1.98× |
+| 128 uploads | 10,126 | 7,262 | 1.39× |
+| 8 ping-pongs | 7,765 | 6,731 | 1.16× |
+| 128 pipelined | 5,179 | 3,707 | 1.40× |
 <!-- end -->
 
 At the server's stream limit, a pbrs-grpc client also waited less for its
@@ -120,10 +152,12 @@ slowest first replies than a Tonic client did.
   <img src="charts/grpc-first-reply.svg" width="760" alt="Bar chart of first-reply p99 for a pbrs-grpc client and a Tonic client against the same Tonic server. The pbrs-grpc client is lower in all four loads.">
 </picture>
 
-**Where we lose:** with a Tonic client, our server trailed Tonic's on
-ping-pongs (0.96×) and was level on four replies (0.99×). It also trailed on
-128 KiB replies (0.94× to 0.99×). An older run with four connections lost on
-128 replies and 128 uploads. [Full tables](grpc.md)
+**Where we lose:** streams of 1 MiB messages ran at 0.87× to 0.93× Tonic. With
+a Tonic client, our server trailed on 64 KiB replies (0.89×) and on long
+ping-pong calls (0.98×). With a Tonic server, our client trailed on 64 KiB
+uploads (0.95×).
+[Every size, load and TLS](../evidence/endpoints-20261231/README.md) ·
+[Full tables](grpc.md)
 
 ## How we measure
 
@@ -133,8 +167,8 @@ ping-pongs (0.96×) and was level on four replies (0.99×). It also trailed on
   block, then report the median of those ratios.
 - **All the work.** Message times include freeing the memory. gRPC clients
   and servers run in separate processes on separate CPUs.
-- **Optimized peers.** Everything is a release build. Peers are Prost 0.14.4,
-  Tonic 0.14.6 and C upb 35.1.
+- **Optimized peers.** Everything is a release build. Peers are Prost 0.14.4 or
+  0.14.6, Tonic 0.14.6 or 0.14.11, and C upb 35.1. Each study names its own.
 - **Losses stay in.** The dot plots show every case in their study. Changes
   that did not pay off are in [experiments](experiments.md).
 

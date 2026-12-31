@@ -37,6 +37,8 @@ envoy/extensions/filters/http/router/v3/router.proto
 envoy/extensions/filters/http/fault/v3/fault.proto
 envoy/extensions/filters/common/fault/v3/fault.proto
 envoy/extensions/filters/http/rbac/v3/rbac.proto
+envoy/extensions/filters/http/stateful_session/v3/stateful_session.proto
+envoy/extensions/http/stateful_session/cookie/v3/cookie.proto
 envoy/extensions/rbac/audit_loggers/stream/v3/stream.proto
 envoy/extensions/transport_sockets/tls/v3/tls.proto
 envoy/extensions/clusters/aggregate/v3/cluster.proto
@@ -76,6 +78,7 @@ envoy.config.core.v3:
   ControlPlane identifier
   Address socket_address
   SocketAddress protocol address port_value
+  HealthStatusSet statuses
   Metadata filter_metadata typed_filter_metadata
   RuntimeFractionalPercent default_value
   AggregatedConfigSource
@@ -136,6 +139,13 @@ envoy.config.rbac.v3:
 envoy.extensions.filters.http.rbac.v3:
   RBAC rules matcher
   RBACPerRoute rbac
+envoy.extensions.filters.http.stateful_session.v3:
+  StatefulSession session_state
+  StatefulSessionPerRoute disabled stateful_session
+envoy.extensions.http.stateful_session.cookie.v3:
+  CookieBasedSessionState cookie
+envoy.type.http.v3:
+  Cookie name ttl path
 envoy.extensions.rbac.audit_loggers.stream.v3:
   StdoutAuditLog
 google.api.expr.v1alpha1:
@@ -157,14 +167,15 @@ envoy.extensions.filters.common.fault.v3:
   FaultDelay fixed_delay header_delay percentage
   FaultDelay.HeaderDelay
 envoy.config.cluster.v3:
-  Cluster name type cluster_type eds_cluster_config lb_policy load_balancing_policy load_assignment circuit_breakers outlier_detection transport_socket transport_socket_matches lrs_server ring_hash_lb_config least_request_lb_config metadata lrs_report_endpoint_metrics
+  Cluster name type cluster_type eds_cluster_config lb_policy load_balancing_policy load_assignment circuit_breakers outlier_detection transport_socket transport_socket_matches lrs_server ring_hash_lb_config least_request_lb_config metadata lrs_report_endpoint_metrics common_lb_config
+  Cluster.CommonLbConfig override_host_status
   Cluster.TransportSocketMatch name
   Cluster.CustomClusterType name typed_config
   Cluster.EdsClusterConfig eds_config service_name
   Cluster.RingHashLbConfig minimum_ring_size hash_function maximum_ring_size
   Cluster.LeastRequestLbConfig choice_count
-  CircuitBreakers thresholds
-  CircuitBreakers.Thresholds priority max_requests
+  CircuitBreakers thresholds per_host_thresholds
+  CircuitBreakers.Thresholds priority max_connections max_requests
   OutlierDetection interval base_ejection_time max_ejection_time max_ejection_percent success_rate_stdev_factor enforcing_success_rate success_rate_minimum_hosts success_rate_request_volume failure_percentage_threshold enforcing_failure_percentage failure_percentage_minimum_hosts failure_percentage_request_volume
   LoadBalancingPolicy policies
   LoadBalancingPolicy.Policy typed_extension_config

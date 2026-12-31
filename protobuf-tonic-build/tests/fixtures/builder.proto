@@ -1,0 +1,52 @@
+syntax = "proto2";
+package builder.v1;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "vendor.proto";
+
+// A request with one of everything the builder options can change.
+message Request {
+  optional string name = 1;
+  optional bytes payload = 2;
+  map<string, bytes> parts = 3;
+  optional Inner inner = 4;
+  optional Request parent = 5;
+  oneof kind {
+    string text = 6;
+    Inner nested = 7;
+    bytes raw = 8;
+  }
+  optional Level level = 9 [default = LEVEL_HIGH];
+  optional google.protobuf.Timestamp at = 10;
+  optional vendor.v1.Stamp stamp = 11;
+  repeated group Row = 12 {
+    optional int32 n = 1;
+  }
+
+  message Inner {
+    enum Mode {
+      MODE_OFF = 0;
+      MODE_ON = 1;
+    }
+    optional Mode mode = 1;
+    oneof pick {
+      int32 a = 2;
+      int64 b = 3;
+    }
+  }
+}
+
+message Reply {}
+
+enum Level {
+  LEVEL_LOW = 0;
+  LEVEL_HIGH = 1;
+}
+
+service Things {
+  rpc Get(Request) returns (Reply);
+  rpc Watch(google.protobuf.Empty) returns (stream google.protobuf.Timestamp);
+  rpc Put(stream Request) returns (Reply);
+  rpc Talk(stream Request) returns (stream Reply);
+}

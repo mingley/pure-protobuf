@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="520" viewBox="0 0 640 520" role="img" aria-label="Bar chart of typical pbrs speed relative to its peers, where 1× is equal. against Prost: parse 1.74×, parse and read 1.53×, parse and serialize 1.51×, build and serialize 1.09×; against Tonic: unary 1.62×, server streaming 1.32×, client streaming 1.20×, bidirectional 1.18×." font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
-<title>Bar chart of typical pbrs speed relative to its peers, where 1× is equal. against Prost: parse 1.74×, parse and read 1.53×, parse and serialize 1.51×, build and serialize 1.09×; against Tonic: unary 1.62×, server streaming 1.32×, client streaming 1.20×, bidirectional 1.18×.</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="520" viewBox="0 0 640 520" role="img" aria-label="Bar chart of typical pbrs speed relative to its peers, where 1× is equal. against Prost: parse 1.74×, parse and read 1.53×, parse and serialize 1.51×, build and serialize 1.09×; against Tonic: unary 2.11×, server streaming 1.48×, client streaming 1.69×, bidirectional 1.28×." font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title>Bar chart of typical pbrs speed relative to its peers, where 1× is equal. against Prost: parse 1.74×, parse and read 1.53×, parse and serialize 1.51×, build and serialize 1.09×; against Tonic: unary 2.11×, server streaming 1.48×, client streaming 1.69×, bidirectional 1.28×.</title>
 <rect width="640" height="520" rx="8" fill="#0d1117"/>
 <text x="20.0" y="34.0" font-size="21" fill="#efefef" text-anchor="start" font-weight="600">Typical speed against Prost and Tonic</text>
 <text x="20.0" y="56.0" font-size="15" fill="#9c9c9c" text-anchor="start" font-weight="400">Median over all measured workloads of each kind. Longer is better.</text>
@@ -7,45 +7,45 @@
 <text x="620.0" y="104.0" font-size="14" fill="#9c9c9c" text-anchor="end" font-weight="400">Cases ahead</text>
 <line x1="196.0" y1="116.0" x2="196.0" y2="232.0" stroke="#4a525c" stroke-width="1"/>
 <text x="186.0" y="135.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Parse</text>
-<path d="M196.0 121.0H457.2Q461.2 121.0 461.2 125.0V135.0Q461.2 139.0 457.2 139.0H196.0Z" fill="#338ced"/>
-<text x="469.2" y="135.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.74×</text>
+<path d="M196.0 121.0H433.1Q437.1 121.0 437.1 125.0V135.0Q437.1 139.0 433.1 139.0H196.0Z" fill="#338ced"/>
+<text x="445.1" y="135.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.74×</text>
 <text x="620.0" y="135.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">35 of 36</text>
 <text x="186.0" y="164.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Parse and read</text>
-<path d="M196.0 150.0H424.0Q428.0 150.0 428.0 154.0V164.0Q428.0 168.0 424.0 168.0H196.0Z" fill="#338ced"/>
-<text x="436.0" y="164.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.53×</text>
+<path d="M196.0 150.0H402.9Q406.9 150.0 406.9 154.0V164.0Q406.9 168.0 402.9 168.0H196.0Z" fill="#338ced"/>
+<text x="414.9" y="164.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.53×</text>
 <text x="620.0" y="164.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">35 of 36</text>
 <text x="186.0" y="193.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Parse and serialize</text>
-<path d="M196.0 179.0H422.0Q426.0 179.0 426.0 183.0V193.0Q426.0 197.0 422.0 197.0H196.0Z" fill="#338ced"/>
-<text x="434.0" y="193.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.51×</text>
+<path d="M196.0 179.0H401.1Q405.1 179.0 405.1 183.0V193.0Q405.1 197.0 401.1 197.0H196.0Z" fill="#338ced"/>
+<text x="413.1" y="193.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.51×</text>
 <text x="620.0" y="193.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">35 of 36</text>
 <text x="186.0" y="222.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Build and serialize</text>
-<path d="M196.0 208.0H357.8Q361.8 208.0 361.8 212.0V222.0Q361.8 226.0 357.8 226.0H196.0Z" fill="#338ced"/>
-<text x="369.8" y="222.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.09×</text>
+<path d="M196.0 208.0H342.7Q346.7 208.0 346.7 212.0V222.0Q346.7 226.0 342.7 226.0H196.0Z" fill="#338ced"/>
+<text x="354.7" y="222.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.09×</text>
 <text x="620.0" y="222.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">13 of 22</text>
-<line x1="348.0" y1="116.0" x2="348.0" y2="232.0" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="348.0" y="249.0" font-size="14" fill="#9c9c9c" text-anchor="middle" font-weight="400">1× = same speed</text>
+<line x1="334.2" y1="116.0" x2="334.2" y2="232.0" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="334.2" y="249.0" font-size="14" fill="#9c9c9c" text-anchor="middle" font-weight="400">1× = same speed</text>
 <text x="20.0" y="280.0" font-size="16" fill="#efefef" text-anchor="start" font-weight="600">gRPC: pbrs-grpc vs Tonic</text>
 <text x="620.0" y="280.0" font-size="14" fill="#9c9c9c" text-anchor="end" font-weight="400">Workloads ahead</text>
 <line x1="196.0" y1="292.0" x2="196.0" y2="408.0" stroke="#4a525c" stroke-width="1"/>
 <text x="186.0" y="311.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Unary</text>
-<path d="M196.0 297.0H439.0Q443.0 297.0 443.0 301.0V311.0Q443.0 315.0 439.0 315.0H196.0Z" fill="#338ced"/>
-<text x="451.0" y="311.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.62×</text>
+<path d="M196.0 297.0H483.0Q487.0 297.0 487.0 301.0V311.0Q487.0 315.0 483.0 315.0H196.0Z" fill="#338ced"/>
+<text x="495.0" y="311.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">2.11×</text>
 <text x="620.0" y="311.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">1 of 1</text>
 <text x="186.0" y="340.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Server streaming</text>
-<path d="M196.0 326.0H393.0Q397.0 326.0 397.0 330.0V340.0Q397.0 344.0 393.0 344.0H196.0Z" fill="#338ced"/>
-<text x="405.0" y="340.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.32×</text>
+<path d="M196.0 326.0H396.4Q400.4 326.0 400.4 330.0V340.0Q400.4 344.0 396.4 344.0H196.0Z" fill="#338ced"/>
+<text x="408.4" y="340.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.48×</text>
 <text x="620.0" y="340.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">4 of 4</text>
 <text x="186.0" y="369.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Client streaming</text>
-<path d="M196.0 355.0H374.1Q378.1 355.0 378.1 359.0V369.0Q378.1 373.0 374.1 373.0H196.0Z" fill="#338ced"/>
-<text x="386.1" y="369.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.20×</text>
+<path d="M196.0 355.0H425.3Q429.3 355.0 429.3 359.0V369.0Q429.3 373.0 425.3 373.0H196.0Z" fill="#338ced"/>
+<text x="437.3" y="369.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.69×</text>
 <text x="620.0" y="369.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">2 of 2</text>
 <text x="186.0" y="398.0" font-size="15" fill="#efefef" text-anchor="end" font-weight="400">Bidirectional</text>
-<path d="M196.0 384.0H371.1Q375.1 384.0 375.1 388.0V398.0Q375.1 402.0 371.1 402.0H196.0Z" fill="#338ced"/>
-<text x="383.1" y="398.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.18×</text>
+<path d="M196.0 384.0H368.8Q372.8 384.0 372.8 388.0V398.0Q372.8 402.0 368.8 402.0H196.0Z" fill="#338ced"/>
+<text x="380.8" y="398.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">1.28×</text>
 <text x="620.0" y="398.0" font-size="15" fill="#9c9c9c" text-anchor="end" font-weight="400">2 of 2</text>
-<line x1="348.0" y1="292.0" x2="348.0" y2="408.0" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="348.0" y="425.0" font-size="14" fill="#9c9c9c" text-anchor="middle" font-weight="400">1× = same speed</text>
+<line x1="334.2" y1="292.0" x2="334.2" y2="408.0" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="334.2" y="425.0" font-size="14" fill="#9c9c9c" text-anchor="middle" font-weight="400">1× = same speed</text>
 <text x="20.0" y="462.0" font-size="14" fill="#9c9c9c" text-anchor="start" font-weight="400">Messages: CPU time, 130 cases, December 31, 2026, Intel Xeon.</text>
 <text x="20.0" y="482.0" font-size="14" fill="#9c9c9c" text-anchor="start" font-weight="400">gRPC: calls per second, 9 workloads, both using Prost messages,</text>
-<text x="20.0" y="502.0" font-size="14" fill="#9c9c9c" text-anchor="start" font-weight="400">December 2026, AMD EPYC. Shared virtual machines.</text>
+<text x="20.0" y="502.0" font-size="14" fill="#9c9c9c" text-anchor="start" font-weight="400">December 31, 2026, Intel Xeon. Shared virtual machines.</text>
 </svg>

@@ -76,6 +76,27 @@ impl HealthReporter {
         self.set(name.as_ref(), ServingStatus::NotServing);
     }
 
+    /// [`Self::set_serving`] under the name of the generated service `S`.
+    ///
+    /// ```
+    /// use pbrs_grpc::{Greeter, GreeterServer};
+    ///
+    /// struct Hello;
+    /// impl Greeter for Hello {}
+    ///
+    /// let (health, reporter) = pbrs_grpc::health::service();
+    /// reporter.set_service_serving::<GreeterServer<Hello>>();
+    /// assert!(reporter.status("helloworld.Greeter").is_some());
+    /// ```
+    pub fn set_service_serving<S: crate::Service>(&self) {
+        self.set(S::NAME, ServingStatus::Serving);
+    }
+
+    /// [`Self::set_not_serving`] under the name of the generated service `S`.
+    pub fn set_service_not_serving<S: crate::Service>(&self) {
+        self.set(S::NAME, ServingStatus::NotServing);
+    }
+
     /// Replace the status of `name`.
     pub fn set_status(&self, name: impl AsRef<str>, status: ServingStatus) {
         self.set(name.as_ref(), status);

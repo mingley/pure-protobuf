@@ -62,6 +62,22 @@ impl<T> Call<T> {
         self
     }
 
+    /// Edit the status of a call that fails.
+    #[cfg(feature = "xds")]
+    pub(crate) fn on_error(mut self, edit: impl FnOnce(&mut Status) + Send + 'static) -> Self
+    where
+        T: 'static,
+    {
+        let rpc = std::mem::replace(&mut self.fut, Box::pin(std::future::pending()));
+        self.fut = Box::pin(async move {
+            rpc.await.map_err(|mut status| {
+                edit(&mut status);
+                status
+            })
+        });
+        self
+    }
+
     /// Cancel the RPC. A pending call can then return [`crate::Code::Cancelled`].
     pub fn cancel(&self) {
         self.cancel.signal();

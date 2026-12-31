@@ -50,6 +50,7 @@ impl CancelFlag {
     const CANCELLED: u8 = 1;
     const ARMED: u8 = 2;
     const FOLLOWS_INPUT: u8 = 4;
+    const ALONE: u8 = 8;
 
     pub(crate) fn new() -> Arc<Self> {
         if let Some(flag) = take_spare_cancel() {
@@ -79,6 +80,15 @@ impl CancelFlag {
 
     pub(super) fn follows_input(&self) -> bool {
         self.state.load(Ordering::Relaxed) & Self::FOLLOWS_INPUT != 0
+    }
+
+    /// The connection had no other suspended call when this one arrived.
+    pub(super) fn set_alone(&self) {
+        self.state.fetch_or(Self::ALONE, Ordering::Relaxed);
+    }
+
+    pub(super) fn is_alone(&self) -> bool {
+        self.state.load(Ordering::Relaxed) & Self::ALONE != 0
     }
 
     pub(crate) fn is_cancelled(&self) -> bool {
@@ -783,7 +793,9 @@ impl ResponseWriter {
         };
         let limit = if direct == 0 { OutBatch::BURST } else { 1 };
         let mut items = Vec::with_capacity(stream.initial_batch_capacity(limit));
-        let mut interactive = false;
+        // A lone ping-pong call replies once per request. Waiting for more
+        // replies would wake a second runtime thread for nothing.
+        let mut interactive = call.follows_input();
         let mut first_full = true;
         let mut wait_for_first = false;
         loop {

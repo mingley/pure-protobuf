@@ -87,6 +87,14 @@ pub mod envoy {
                         ));
                     }
                 }
+                pub mod stateful_session {
+                    pub mod v3 {
+                        include!(concat!(
+                            env!("OUT_DIR"),
+                            "/envoy_extensions_filters_http_stateful_session_v3.rs"
+                        ));
+                    }
+                }
                 pub mod router {
                     pub mod v3 {
                         include!(concat!(
@@ -102,6 +110,18 @@ pub mod envoy {
                         include!(concat!(
                             env!("OUT_DIR"),
                             "/envoy_extensions_filters_network_http_connection_manager_v3.rs"
+                        ));
+                    }
+                }
+            }
+        }
+        pub mod http {
+            pub mod stateful_session {
+                pub mod cookie {
+                    pub mod v3 {
+                        include!(concat!(
+                            env!("OUT_DIR"),
+                            "/envoy_extensions_http_stateful_session_cookie_v3.rs"
                         ));
                     }
                 }
@@ -198,6 +218,11 @@ pub mod envoy {
         }
     }
     pub mod r#type {
+        pub mod http {
+            pub mod v3 {
+                include!(concat!(env!("OUT_DIR"), "/envoy_type_http_v3.rs"));
+            }
+        }
         pub mod matcher {
             pub mod v3 {
                 include!(concat!(env!("OUT_DIR"), "/envoy_type_matcher_v3.rs"));

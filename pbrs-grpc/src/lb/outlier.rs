@@ -19,6 +19,7 @@
 
 use super::locality::LocalitySplit;
 use super::{HealthSignal, LbPolicyFactory, LrTrack, Pick, Readiness, register_lb_policy_factory};
+use crate::metrics;
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::OutlierDetectionConfig;
 use crate::short_lock::Mutex;
@@ -127,10 +128,8 @@ pub struct OutlierStats {
     pub ejection_counts: Vec<(ResolvedAddress, u32)>,
 }
 
-/// A91 counters for one detection method. Cumulative; export to OTel
-/// instruments (names, units, target labels) lands with the OTel
-/// metrics lane — these hooks already carry the per-method and
-/// per-reason splits A91 requires.
+/// A91 counters for one detection method, since the policy was created.
+/// `otel::channel::observe` exports the same events for every channel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutlierMethodMetrics {
     /// Enforced ejections (`ejections_enforced`).
@@ -202,6 +201,16 @@ impl OutlierMetrics {
 enum Detector {
     SuccessRate,
     FailurePercentage,
+}
+
+impl Detector {
+    fn report(self, addr: &ResolvedAddress, unenforced: Option<&'static str>) {
+        let method = match self {
+            Self::SuccessRate => "success_rate",
+            Self::FailurePercentage => "failure_percentage",
+        };
+        metrics::from_policy(Some(addr), &metrics::Event::Ejection { method, unenforced });
+    }
 }
 
 impl OutlierDetection {
@@ -335,6 +344,28 @@ impl OutlierDetection {
         pick
     }
 
+    /// Count a call to an address that a session asked for. An ejected
+    /// address gets none.
+    #[cfg(feature = "xds")]
+    pub(super) async fn claim(
+        &self,
+        addr: &ResolvedAddress,
+        selection: &mut super::Selection<'_>,
+    ) -> bool {
+        let mut state = self.state.lock().await;
+        self.maybe_sweep(&mut state, Instant::now());
+        self.republish(&mut state).await;
+        if state.ejected.contains_key(addr) || !self.child.claim(addr, selection).await {
+            return false;
+        }
+        selection.reports.outlier = state.outcome(addr);
+        true
+    }
+
+    pub(super) async fn note_closed(&self, addr: &ResolvedAddress) -> bool {
+        Box::pin(self.child.note_closed(addr)).await
+    }
+
     /// Sweep when the interval has elapsed. Idempotent: sets the next
     /// deadline first, so a sweep runs at most once per interval no
     /// matter how many picks land inside it.
@@ -384,6 +415,7 @@ impl OutlierDetection {
             if enforced >= room {
                 // A91: detected but trimmed by the cap.
                 state.metrics.unenforced_overflow(*method);
+                method.report(addr, Some("max_ejection_overflow"));
                 continue;
             }
             if state.ejected.contains_key(addr) {
@@ -393,6 +425,7 @@ impl OutlierDetection {
             if !roll_enforcement(*enforcement) {
                 // A91: detected but skipped by the enforcement roll.
                 state.metrics.unenforced_enforcement(*method);
+                method.report(addr, Some("enforcement_percentage"));
                 continue;
             }
             let count = state.ejections.get(addr).copied().unwrap_or(0);
@@ -405,6 +438,7 @@ impl OutlierDetection {
                 .min(self.cap);
             state.ejected.insert(addr.clone(), now + duration);
             state.metrics.enforced(*method);
+            method.report(addr, None);
             enforced += 1;
         }
     }

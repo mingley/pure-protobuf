@@ -55,6 +55,7 @@ impl CallDeadline {
     const WEB_PARTIAL: u8 = 16;
     const CANCELLATION: u8 = 32;
     const HOOKED: u8 = 64;
+    const REGISTERED: u8 = 128;
 
     pub(crate) fn new() -> Self {
         #[allow(
@@ -192,6 +193,15 @@ impl CallDeadline {
 
     pub(crate) fn end(&self) -> bool {
         self.flags.fetch_or(Self::ENDED, Ordering::AcqRel) & Self::ENDED == 0
+    }
+
+    /// A method of the server takes the call.
+    pub(crate) fn register(&self) {
+        self.flags.fetch_or(Self::REGISTERED, Ordering::AcqRel);
+    }
+
+    pub(crate) fn registered(&self) -> bool {
+        self.flags.load(Ordering::Acquire) & Self::REGISTERED != 0
     }
 
     fn started(&self) -> bool {

@@ -11,15 +11,17 @@ use super::bootstrap::{Target, XdsBootstrap};
 use super::cache::{Cache, Change, Lookup};
 use super::lrs::{ClusterLoad, Loads, LocalityId, Lock, Reporter};
 use super::resource::{
-    self, Action, Cluster, Discovery, Endpoint, Kind, Listener, Locality, Resource, RouteConfig,
-    RouteSource, VirtualHost,
+    self, Action, Cluster, Discovery, Endpoint, Health, Kind, Listener, Locality, Resource,
+    RouteConfig, RouteSource, SessionHosts, VirtualHost,
 };
-use super::router::{ClusterView, Routes, Table, TableWatch};
+use super::router::{ClusterView, Names, Routes, Table, TableWatch};
 use super::security::Security;
 use crate::client::pool;
 use crate::config::ChannelConfig;
+use crate::metrics::{Place, Scope};
 use crate::resolver::{
     ConfigUpdate, Resolution, ResolvedAddress, ResolvedEndpoint, ResolverConfig, ResolverTask,
+    SessionRole,
 };
 use crate::service_config::SharedServiceConfig;
 use crate::status::Status;
@@ -63,6 +65,9 @@ pub(super) struct Driver {
     clusters: HashMap<String, ClusterState>,
     /// Clusters the published table can still send requests to.
     published: BTreeSet<String>,
+    /// Whether the listener has session filters. They need to know about
+    /// endpoints that drain (A55).
+    sessions: bool,
     dns_events: (mpsc::Sender<DnsEvent>, mpsc::Receiver<DnsEvent>),
     table: watch::Sender<Option<Arc<Table>>>,
 }
@@ -77,6 +82,7 @@ struct Dns {
 /// A cluster the routes name, with the channel that carries its requests.
 struct ClusterState {
     channel: Channel,
+    scope: Arc<Scope>,
     updates: watch::Sender<Arc<Resolution>>,
     generation: u64,
     names: HashMap<String, ChildNames>,
@@ -138,6 +144,7 @@ impl Driver {
             visited_dns: HashSet::new(),
             clusters: HashMap::new(),
             published: BTreeSet::new(),
+            sessions: false,
             dns_events: mpsc::channel(4),
             table,
         };
@@ -213,15 +220,24 @@ impl Driver {
                 ))));
             }
         };
-        let config: Arc<RouteConfig> = match &listener.routes {
-            RouteSource::Inline(config) => Arc::clone(config),
+        self.sessions = !listener.sessions.is_empty();
+        let (config, source): (Arc<RouteConfig>, _) = match &listener.routes {
+            RouteSource::Inline(config) => (
+                Arc::clone(config),
+                self.cache.source(Kind::Listener, &listener_name),
+            ),
             RouteSource::Named(name) => match self.cache.lookup(Kind::Route, name) {
                 Lookup::Pending => return None,
                 Lookup::Failed(status) => return Some(Err(status)),
-                Lookup::Found(Resource::Route(config)) => config,
+                Lookup::Found(Resource::Route(config)) => {
+                    (config, self.cache.source(Kind::Route, name))
+                }
                 Lookup::Found(_) => return None,
             },
         };
+        let trusted = source
+            .and_then(|source| self.cache.server(&source))
+            .is_some_and(|server| server.trusted);
         let authority = self.settings.target.authority();
         let Some(host) = best_host(&config.virtual_hosts, authority) else {
             return Some(Err(Status::unavailable(format!(
@@ -269,6 +285,7 @@ impl Driver {
             listener,
             config,
             host,
+            trusted,
             clusters,
             service_configs,
         }))
@@ -291,7 +308,7 @@ impl Driver {
             .map(|state| std::mem::take(&mut state.names))
             .unwrap_or_default();
         names.retain(|leaf, _| leaves.iter().any(|current| current.name == *leaf));
-        let (mut endpoints, config) = lay_out(&leaves, &mut names);
+        let (mut endpoints, config) = lay_out(&leaves, &mut names, self.sessions);
         let config = config.to_string();
         let mut security = leaves
             .first()
@@ -318,6 +335,11 @@ impl Driver {
         let limits = single.map_or((None, Vec::new()), |leaf| {
             (Some(leaf.cluster.max_requests), leaf.drops.clone())
         });
+        let default_place = Arc::new(Place {
+            backend_service: single.map_or("", |leaf| &leaf.name).into(),
+            locality: "".into(),
+        });
+        let places = locate(&leaves);
         let in_flight = requests_in_flight(name, single.map_or("", Leaf::service));
         let mut load = None;
         let mut counted = HashMap::new();
@@ -337,6 +359,29 @@ impl Driver {
             }
             load = single.map(|_| cluster);
         }
+        let mut hostnames = HashMap::new();
+        for endpoint in leaves
+            .iter()
+            .flat_map(|leaf| leaf.priorities.iter().flatten())
+            .flat_map(|locality| &locality.endpoints)
+        {
+            if let Some(name) = &endpoint.hostname {
+                hostnames
+                    .entry(endpoint.address)
+                    .or_insert_with(|| name.clone());
+            }
+        }
+        let hostnames = (!hostnames.is_empty()).then(|| {
+            Arc::new(Names {
+                by_address: hostnames,
+                // The control plane's own TLS settings name whom to trust.
+                // The application's cover one name only.
+                verified: match (&security, &self.settings.tls) {
+                    (None, Some(tls)) => Some(tls.name()),
+                    _ => None,
+                },
+            })
+        });
         let hashes = leaves
             .iter()
             .any(|leaf| resource::hashes_requests(&leaf.cluster.lb_policy));
@@ -350,9 +395,17 @@ impl Driver {
             let (tls, unusable) = match &security {
                 None => (self.settings.tls.clone(), None),
                 Some(security) => match security.client_tls(&self.settings.bootstrap) {
-                    Ok(tls) => (Some(tls.observed_like(self.settings.tls.as_ref())), None),
+                    Ok(tls) => {
+                        let tls = tls.observed_like(self.settings.tls.as_ref());
+                        (Some(tls), None)
+                    }
                     Err(status) => (self.settings.tls.clone(), Some(status)),
                 },
+            };
+            // An aggregate serves several, and each has a name of its own.
+            let tls = match single {
+                Some(leaf) => tls.map(|tls| tls.for_backend_service(&leaf.name)),
+                None => tls,
             };
             if unusable.is_some() {
                 // Without its TLS the cluster must not be contacted at all.
@@ -364,8 +417,11 @@ impl Driver {
             );
             let (updates, receiver) = watch::channel(Arc::clone(&initial));
             let authority = self.settings.authority.clone();
+            let scope = Scope::new(&self.settings.target.to_string(), tls.is_some());
+            scope.locate(default_place, places);
             let (channel, broken) = pool::connect_xds_cluster(
                 name,
+                Arc::clone(&scope),
                 authority,
                 self.settings.config,
                 tls,
@@ -384,12 +440,14 @@ impl Driver {
                 load,
                 loads: (!loads.is_empty()).then(|| Arc::clone(&loads)),
                 hashes,
+                hostnames,
                 error: broken.clone().or(error),
             });
             self.clusters.insert(
                 name.to_owned(),
                 ClusterState {
                     channel,
+                    scope,
                     updates,
                     generation: 0,
                     names,
@@ -402,6 +460,7 @@ impl Driver {
             return Some(view);
         }
         let state = self.clusters.get_mut(name)?;
+        state.scope.locate(default_place, places);
         state.names = names;
         if state.broken.is_some() {
             endpoints.clear();
@@ -425,6 +484,7 @@ impl Driver {
             load,
             loads: (!state.loads.is_empty()).then(|| Arc::clone(&state.loads)),
             hashes,
+            hostnames,
             error: state.broken.clone().or(error),
         });
         Some(Arc::clone(&state.view))
@@ -512,9 +572,8 @@ impl Driver {
                         endpoints: addresses
                             .into_iter()
                             .map(|address| Endpoint {
-                                address,
-                                alternates: Vec::new(),
-                                weight: 1,
+                                hostname: host.parse().ok(),
+                                ..Endpoint::new(address)
                             })
                             .collect(),
                     }]];
@@ -525,10 +584,12 @@ impl Driver {
                         lb_policy: json!([{"pick_first": {}}]),
                         by_locality: false,
                         outlier: None,
+                        max_connections: None,
                         max_requests: cluster.max_requests,
                         security: cluster.security.clone(),
                         report_load: cluster.report_load,
                         load_metrics: cluster.load_metrics.clone(),
+                        session_hosts: cluster.session_hosts,
                     });
                 }
             },
@@ -665,10 +726,46 @@ impl ChildNames {
     }
 }
 
+/// What sessions may do with an endpoint. `None` for one that takes no
+/// requests at all.
+const fn session_role(sessions: bool, hosts: SessionHosts, health: Health) -> Option<SessionRole> {
+    Some(match (sessions, health, hosts.allow(health)) {
+        (true, Health::Draining, true) => SessionRole::Draining,
+        (_, Health::Draining, _) => return None,
+        (false, ..) => SessionRole::None,
+        (true, _, true) => SessionRole::Open,
+        (true, _, false) => SessionRole::Closed,
+    })
+}
+
+/// Metric labels for each endpoint (A78, A89). An address in two clusters has
+/// those of the first, as for load reports.
+fn locate(leaves: &[Leaf]) -> HashMap<ResolvedAddress, Arc<Place>> {
+    let mut places = HashMap::new();
+    for leaf in leaves {
+        let backend_service: Arc<str> = leaf.name.as_str().into();
+        for locality in leaf.priorities.iter().flatten() {
+            let place = Arc::new(Place {
+                backend_service: Arc::clone(&backend_service),
+                locality: locality.id.label().into(),
+            });
+            for endpoint in &locality.endpoints {
+                for address in [endpoint.address].iter().chain(&endpoint.alternates) {
+                    places
+                        .entry(ResolvedAddress::Tcp(*address))
+                        .or_insert_with(|| Arc::clone(&place));
+                }
+            }
+        }
+    }
+    places
+}
+
 /// The endpoint list and service config for a cluster's channel.
 fn lay_out(
     leaves: &[Leaf],
     names: &mut HashMap<String, ChildNames>,
+    sessions: bool,
 ) -> (Vec<ResolvedEndpoint>, Value) {
     let mut endpoints = Vec::new();
     let mut children = serde_json::Map::new();
@@ -697,8 +794,15 @@ fn lay_out(
                     address,
                     alternates,
                     weight,
+                    health,
+                    hash_key,
+                    hostname: _,
                 } in &locality.endpoints
                 {
+                    let hosts = leaf.cluster.session_hosts;
+                    let Some(session) = session_role(sessions, hosts, *health) else {
+                        continue;
+                    };
                     // A policy that does not split by locality sees one
                     // list, so each endpoint carries its locality's share.
                     let weight = if by_locality {
@@ -711,6 +815,8 @@ fn lay_out(
                         .in_group(child.as_str(), 1);
                     let others = alternates.iter().copied().map(ResolvedAddress::Tcp);
                     endpoint.alternates = others.collect();
+                    endpoint.hash_key.clone_from(hash_key);
+                    endpoint.session = session;
                     endpoints.push(if by_locality {
                         endpoint.in_group(Arc::clone(&locality.name), locality.weight)
                     } else {
@@ -728,8 +834,15 @@ fn lay_out(
             json!({"loadBalancingConfig": [{"round_robin": {}}]}),
         );
     }
-    let config = json!({"loadBalancingConfig": [{
+    let policy = json!([{
         "priority_experimental": {"children": children, "priorities": order},
-    }]});
-    (endpoints, config)
+    }]);
+    let mut config = serde_json::Map::from_iter([("loadBalancingConfig".to_owned(), policy)]);
+    // One channel serves every leaf, so no leaf's limit may be exceeded.
+    let limits = leaves.iter().map(|leaf| leaf.cluster.max_connections);
+    if let Some(limit) = limits.min().flatten() {
+        let scaling = json!({"maxConnectionsPerSubchannel": limit});
+        config.insert("connectionScaling".to_owned(), scaling);
+    }
+    (endpoints, config.into())
 }

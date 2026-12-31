@@ -395,6 +395,29 @@ pub(crate) fn emit_doc_comments(
     }
 }
 
+/// Whether the mutator of this field can wait for a write to create it.
+fn defers_mut(f: &FieldDescriptor) -> bool {
+    f.cardinality == Cardinality::Repeated && !(f.is_map && is_btree_map(f))
+}
+
+/// The early return of `foo_mut()` while the message has no cold storage.
+/// Adding nothing to such a field must not allocate it.
+fn deferred_mut(
+    f: &FieldDescriptor,
+    cold: ColdPlacement,
+    proxy: &str,
+    borrow: &str,
+    storage: &str,
+) -> String {
+    if !cold.stored_cold(f) {
+        return String::new();
+    }
+    let id = field_id(f);
+    format!(
+        "if self.cold.is_none() {{ return {proxy}::deferred(&mut self.cold, |slot| {borrow}Self::open_cold(slot).{id}{storage}); }} "
+    )
+}
+
 fn hide_extension_accessor(src: &mut String, f: &FieldDescriptor) {
     if f.name.starts_with(HIDDEN_EXTENSION) {
         src.push_str("    #[doc(hidden)]\n");
@@ -720,6 +743,16 @@ pub(crate) fn emit_message(
             src,
             "    #[inline(always)] fn cold_mut(&mut self) -> &mut {cold_name} {{ self.cold.get_or_insert_with({runtime}::rt::default_box) }}"
         );
+        if desc
+            .fields
+            .values()
+            .any(|f| cold.stored_cold(f) && defers_mut(f))
+        {
+            let _ = writeln!(
+                src,
+                "    #[inline(always)] fn open_cold(slot: &mut {runtime}::rt::ColdSlot) -> &mut {cold_name} {{ {runtime}::rt::open_cold(slot) }}"
+            );
+        }
     }
     let empty_ok = !desc
         .fields
@@ -867,14 +900,24 @@ pub(crate) fn emit_accessors(
             );
         }
         emit_mut_doc(src, f, false);
+        let absent = if !defers_mut(f) {
+            String::new()
+        } else {
+            deferred_mut(f, cold, &format!("{runtime}::MapMut"), "&mut ", "")
+        };
         let _ = writeln!(
             src,
-            "    pub fn {id}_mut(&mut self) -> {runtime}::{map}Mut<'_, {k}, {v}> {{ self.cached_size.dirty(); {st}.as_mut() }}"
+            "    pub fn {id}_mut(&mut self) -> {runtime}::{map}Mut<'_, {k}, {v}> {{ self.cached_size.dirty(); {absent}{st}.as_mut() }}"
         );
         emit_set_doc(src, desc, f);
+        let absent = if cold.stored_cold(f) {
+            "if v.is_empty() && self.cold.is_none() { return; } "
+        } else {
+            ""
+        };
         let _ = writeln!(
             src,
-            "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::{map}<{k}, {v}>>) {{ self.cached_size.dirty(); {st} = v.into_proxied({runtime}::__internal::Private); }}"
+            "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::{map}<{k}, {v}>>) {{ let v = v.into_proxied({runtime}::__internal::Private); {absent}self.cached_size.dirty(); {st} = v; }}"
         );
         if is_selected_bytes(f) {
             emit_bytes_shared_accessor(src, f, cold);
@@ -897,9 +940,16 @@ pub(crate) fn emit_accessors(
             );
         }
         emit_mut_doc(src, f, false);
+        let absent = deferred_mut(
+            f,
+            cold,
+            &format!("{runtime}::RepeatedMut"),
+            "",
+            ".as_mut_vec()",
+        );
         let _ = writeln!(
             src,
-            "    pub fn {id}_mut(&mut self) -> {runtime}::RepeatedMut<'_, {t}> {{ self.cached_size.dirty(); {st}.as_mut() }}"
+            "    pub fn {id}_mut(&mut self) -> {runtime}::RepeatedMut<'_, {t}> {{ self.cached_size.dirty(); {absent}{st}.as_mut() }}"
         );
         emit_set_doc(src, desc, f);
         let _ = writeln!(
@@ -999,9 +1049,14 @@ pub(crate) fn emit_accessors(
             let _ = writeln!(src, "        {t}Mut({st}.get_or_insert())");
             let _ = writeln!(src, "    }}");
             emit_clear_doc(src, f);
+            let absent = if cold.stored_cold(f) {
+                "if self.cold.is_none() { return; } "
+            } else {
+                ""
+            };
             let _ = writeln!(
                 src,
-                "    pub fn clear_{m}(&mut self) {{ self.cached_size.dirty(); {st}.clear(); }}"
+                "    pub fn clear_{m}(&mut self) {{ {absent}self.cached_size.dirty(); {st}.clear(); }}"
             );
         } else {
             let _ = writeln!(
@@ -1914,7 +1969,8 @@ fn emit_view_accessors(src: &mut String, view: &str, accessors: &str) {
             .replace("'_", "'msg")
             .replace("&[u8]", "&'msg [u8]")
             .replace("&::", "&'msg ::")
-            .replace("&crate::", "&'msg crate::");
+            .replace("&crate::", "&'msg crate::")
+            .replace("&super::", "&'msg super::");
         let args = signature
             .split_once(") ->")
             .map_or("", |(params, _)| params.trim_start_matches(", "))

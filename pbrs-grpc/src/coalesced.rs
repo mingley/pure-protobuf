@@ -43,7 +43,7 @@ impl Wake for Notifications {
 
 pin_project_lite::pin_project! {
     /// Connection future with bounded local processing of internal wakes.
-    pub(super) struct Coalesced<F> {
+    pub(crate) struct Coalesced<F> {
         #[pin]
         future: F,
         notifications: Arc<Notifications>,
@@ -60,7 +60,7 @@ pin_project_lite::pin_project! {
 }
 
 impl<F> Coalesced<F> {
-    pub(super) fn new(future: F) -> Self {
+    pub(crate) fn new(future: F) -> Self {
         let notifications = Arc::new(Notifications {
             flags: AtomicU8::new(0),
             parent: AtomicWaker::new(),
@@ -71,6 +71,10 @@ impl<F> Coalesced<F> {
             notifications,
             proxy,
         }
+    }
+
+    pub(crate) const fn get_ref(&self) -> &F {
+        &self.future
     }
 }
 

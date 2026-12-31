@@ -63,6 +63,7 @@ fn is_short_ascii(b: &[u8]) -> bool {
 /// payload inline when no parent buffer exists. Empty windows release the
 /// backing buffer.
 #[derive(Clone, Debug)]
+#[repr(transparent)]
 pub struct Wire {
     inner: WireInner,
 }
@@ -254,8 +255,9 @@ impl Wire {
     fn first_window(slot: &mut Option<Self>, data: &[u8], start: usize, end: usize) -> Self {
         debug_assert!(slot.is_none() && start < end && end <= data.len());
         let limit = u32_offset(data.len(), 0);
-        let buf = Self::copy_buffer(data);
-        *slot = Some(Self::private(buf.clone(), 0, limit));
+        crate::copy_counts::note_wire(data.len());
+        let (buf, parent) = SharedBuf::copy_twice(data);
+        *slot = Some(Self::private(parent, 0, limit));
         Self::private(buf, u32_offset(0, start), u32_offset(0, end))
     }
 
@@ -453,7 +455,8 @@ pub type LazyStr = ProtoString;
 
 // Generated zeroed defaults require a defined zero tag, independent of the
 // compiler's niche choices for the payloads on each target.
-#[repr(u8)]
+// A tag of a whole word lets a new value move without a partial-word stall.
+#[repr(usize)]
 #[derive(Default)]
 enum StrRepr {
     #[default]
@@ -521,6 +524,63 @@ impl ProtoString {
             StrRepr::Owned(s) => s.into_vec(),
             _ => self.as_bytes().to_vec(),
         }
+    }
+
+    /// [`Self::from_bytes`] for setters. It writes a short value to its
+    /// message in whole words. A parser that fills the message in place gains
+    /// nothing from that.
+    #[inline(always)]
+    pub(crate) fn copied(s: &[u8]) -> Self {
+        const { assert!(crate::string::INLINE_CAP <= 32) };
+        if s.is_empty() {
+            Self(StrRepr::Empty)
+        } else if cfg!(target_pointer_width = "64") && s.len() <= crate::string::INLINE_CAP {
+            Self::inline(s)
+        } else {
+            Self::from_bytes(s)
+        }
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[inline(always)]
+    fn inline(s: &[u8]) -> Self {
+        // Word 0 is the tag of `StrRepr::Owned`. Byte 8 is that of
+        // `Repr::Inline`, which is zero. The length and the bytes follow.
+        let [a, b, c, d] = crate::string::load_words(s);
+        let words = [
+            2,
+            ((s.len() as u64) << 8 | a << 16).to_le(),
+            (a >> 48 | b << 16).to_le(),
+            (b >> 48 | c << 16).to_le(),
+            (c >> 48 | d << 16).to_le(),
+            0,
+        ];
+        // SAFETY: `StrRepr` is `repr(usize)` and `Repr` is `repr(u8)`, so
+        // their tags and fields have these offsets, and the wrappers between them are
+        // transparent. The tags are valid, and so are any payload bytes.
+        // The caller checked that the length fits.
+        let value = unsafe { core::mem::transmute::<[u64; 6], Self>(words) };
+        debug_assert_eq!(value.as_bytes(), s);
+        value
+    }
+
+    #[cfg(not(target_pointer_width = "64"))]
+    fn inline(s: &[u8]) -> Self {
+        Self::from_bytes(s)
+    }
+
+    /// Append [`Self::copied`] to a list. Each form writes its own value.
+    #[inline(always)]
+    pub(crate) fn push_copied(values: &mut Vec<Self>, s: &[u8]) {
+        crate::repeated::push_in_place(values, |slot| {
+            if s.is_empty() {
+                slot.write(Self(StrRepr::Empty))
+            } else if s.len() <= crate::string::INLINE_CAP {
+                slot.write(Self::inline(s))
+            } else {
+                slot.write(Self(StrRepr::Owned(OwnedStr::from_bytes(s))))
+            }
+        });
     }
 
     pub fn clear(&mut self) {
@@ -737,9 +797,11 @@ impl ProtoString {
             return Ok(Self(StrRepr::Wire(w.window(rel_start, rel_end))));
         }
         // Exact copy without pinning the parent: near-whole fields (the
-        // parent copy would be pure overhead) or sparse fields in large
-        // frames (pinning would retain 4x or more of the field).
+        // parent copy would be pure overhead), sparse fields in large
+        // frames (pinning would retain 4x or more of the field), or a final
+        // field with no parent yet (no later field could share it).
         let copy_exact = s.len().saturating_add(8) >= data.len()
+            || (rel_end == data.len() && slot.is_none())
             || (data.len() > Self::LARGE_FRAME && s.len().saturating_mul(4) < data.len());
         if s.len() <= Self::MEDIUM_OWNED_COPY && copy_exact {
             if VERIFY {
@@ -843,7 +905,7 @@ pub struct ProtoBytes(BytesRepr);
 #[doc(hidden)]
 pub type LazyBytes = ProtoBytes;
 
-#[repr(u8)]
+#[repr(usize)]
 #[derive(Default)]
 enum BytesRepr {
     #[default]
@@ -1082,13 +1144,56 @@ impl ProtoBytes {
     pub(crate) fn copied(s: &[u8]) -> Self {
         if s.is_empty() {
             Self(BytesRepr::Empty)
+        } else if s.len() <= Wire::INLINE {
+            Self::inline(s)
         } else {
-            Self(if s.len() <= Wire::INLINE {
-                BytesRepr::Wire(Wire::detached(s))
-            } else {
-                BytesRepr::Owned(Bytes::copy_from_slice(s))
-            })
+            Self(BytesRepr::Owned(Bytes::copy_from_slice(s)))
         }
+    }
+
+    /// Write a short value in whole words, as [`ProtoString::inline`] does.
+    #[cfg(target_pointer_width = "64")]
+    #[inline(always)]
+    fn inline(s: &[u8]) -> Self {
+        const { assert!(Wire::INLINE == 34) };
+        // Word 0 is the tag of `BytesRepr::Wire`. The four bytes at 8 are the
+        // tag of `WireInner::Inline`, which is zero. The buffer follows, then
+        // the start of the window, also zero, and its end.
+        let [a, b, c, d, e] = crate::string::load_words(s);
+        let words = [
+            1,
+            (a << 32).to_le(),
+            (a >> 32 | b << 32).to_le(),
+            (b >> 32 | c << 32).to_le(),
+            (c >> 32 | d << 32).to_le(),
+            (d >> 32 | e << 32 | (s.len() as u64) << 56).to_le(),
+        ];
+        // SAFETY: `BytesRepr` is `repr(usize)` and `WireInner` is `repr(u32)`,
+        // so their tags and fields have these offsets, and `Wire` between
+        // them is transparent. The tags are valid, and so are any payload
+        // bytes. The caller checked that the length fits.
+        let value = unsafe { core::mem::transmute::<[u64; 6], Self>(words) };
+        debug_assert_eq!(value.as_bytes(), s);
+        value
+    }
+
+    #[cfg(not(target_pointer_width = "64"))]
+    fn inline(s: &[u8]) -> Self {
+        Self(BytesRepr::Wire(Wire::detached(s)))
+    }
+
+    /// Append [`Self::copied`] to a list. Each form writes its own value.
+    #[inline(always)]
+    pub(crate) fn push_copied(values: &mut Vec<Self>, s: &[u8]) {
+        crate::repeated::push_in_place(values, |slot| {
+            if s.is_empty() {
+                slot.write(Self(BytesRepr::Empty))
+            } else if s.len() <= Wire::INLINE {
+                slot.write(Self::inline(s))
+            } else {
+                slot.write(Self(BytesRepr::Owned(Bytes::copy_from_slice(s))))
+            }
+        });
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -1862,6 +1967,38 @@ mod tests {
     use bytes::Bytes;
 
     #[test]
+    fn setters_and_lists_keep_short_values_of_every_length() {
+        use crate::__internal::Private;
+        use crate::proxied::IntoProxied;
+
+        // Every byte is different, so a wrong shift or overlap shows.
+        let input: String = (33..33 + 48u8).map(char::from).collect();
+        let (mut strings, mut bytes) = (Vec::<ProtoString>::new(), Vec::<LazyBytes>::new());
+        for len in 0..=input.len() {
+            let text = &input[..len];
+            let string: ProtoString = text.into_proxied(Private);
+            assert_eq!(string.as_bytes(), text.as_bytes());
+            assert_eq!(string, ProtoString::from_bytes(text.as_bytes()));
+            assert_eq!(string.clone(), string);
+            text.push_proxied(Private, &mut strings);
+
+            let blob: LazyBytes = text.as_bytes().into_proxied(Private);
+            assert_eq!(blob.as_bytes(), text.as_bytes());
+            assert_eq!(blob.clone(), blob);
+            text.as_bytes().push_proxied(Private, &mut bytes);
+        }
+        assert_eq!((strings.len(), bytes.len()), (49, 49));
+        for (len, (string, blob)) in strings.iter().zip(&bytes).enumerate() {
+            assert_eq!(string.as_bytes(), &input.as_bytes()[..len]);
+            assert_eq!(blob.as_bytes(), &input.as_bytes()[..len]);
+        }
+        let high = [0xff; 34];
+        for len in 0..=high.len() {
+            assert_eq!(LazyBytes::copied(&high[..len]).as_bytes(), &high[..len]);
+        }
+    }
+
+    #[test]
     fn inline_runs_preserve_all_splits_and_refuse_excess_bytes() {
         let input: Vec<u8> = (0..=Wire::INLINE as u8).collect();
         for len in 1..=Wire::INLINE {
@@ -2201,7 +2338,10 @@ mod tests {
                 ] {
                     let had_parent = slot.is_some();
                     let cap = crate::string::INLINE_CAP;
-                    let inline = len <= 23 || (len <= cap && !had_parent && remaining <= cap);
+                    // Nothing after a final field can share a new parent.
+                    let last = remaining == 0 && !had_parent;
+                    let inline =
+                        len <= 23 || (len <= cap && !had_parent && remaining <= cap) || last;
                     let field = LazyStr::from_parse_span(&mut slot, &data, 10, end).unwrap();
                     assert_eq!(slot.is_some(), had_parent || !inline);
                     if !inline {

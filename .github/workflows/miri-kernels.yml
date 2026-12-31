@@ -51,6 +51,12 @@ jobs:
           rustc --version
           cargo miri --version
           cargo miri test --locked -p pbrs --lib
+      - name: Install protoc
+        run: bash scripts/ci-install-apt.sh protobuf-compiler
+      - name: Miri on the codec for Prost structs
+        env:
+          MIRIFLAGS: "-Zmiri-disable-isolation"
+        run: "cargo miri test --locked -p protobuf-tonic --lib fast::"
   generated:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

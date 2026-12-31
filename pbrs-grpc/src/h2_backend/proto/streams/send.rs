@@ -551,7 +551,7 @@ impl Send {
         }
 
         if !stream.send_capacity_inc {
-            stream.wait_send(cx, counts);
+            stream.wait_send_capacity(cx, counts);
             return Poll::Pending;
         }
 
@@ -562,11 +562,31 @@ impl Send {
         // If capacity has been reduced to zero, for example due to a race
         // with a SETTINGS frame, return Pending instead of Ready(Ok(0)).
         if capacity == 0 {
-            stream.wait_send(cx, counts);
+            stream.wait_send_capacity(cx, counts);
             return Poll::Pending;
         }
 
         Poll::Ready(Some(Ok(capacity)))
+    }
+
+    /// Wait until the local queue can take `want` more bytes.
+    pub fn poll_room(
+        &mut self,
+        cx: &Context,
+        want: usize,
+        stream: &mut store::Ptr,
+        counts: &mut Counts,
+    ) -> Poll<Option<Result<(), Error>>> {
+        if !stream.state.is_send_streaming() {
+            return Poll::Ready(stream.state.send_error().map(Err));
+        }
+        let limit = self.max_buffer_size();
+        if stream.buffered_send_data + want <= limit {
+            return Poll::Ready(Some(Ok(())));
+        }
+        // Refill in batches, so that a producer does not wake for each frame.
+        stream.wait_send_queue((limit - want.min(limit)).min(limit / 2), cx, counts);
+        Poll::Pending
     }
 
     #[inline]

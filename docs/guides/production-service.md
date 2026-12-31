@@ -158,8 +158,9 @@ service on loopback until that is in place.
 
 - Use a maintained CA and an identity for the service's real DNS name.
 - Restrict who can read the private keys.
-- Plan renewal. The built-in constructors read certificates once and never
-  reload them. See [replace a certificate](operations.md#credential-refresh).
+- Plan renewal. Give files to the [TLS builders](tls.md#files-that-change) to
+  follow new certificates without a restart. Constructors that take PEM text
+  read it once. See [replace a certificate](operations.md#credential-refresh).
 - To trust the operating system's roots, enable the `native-roots` feature and
   use `ClientTls::native_roots`.
 - `key_log_file()` writes session secrets for packet decryption. Never enable

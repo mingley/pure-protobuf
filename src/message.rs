@@ -141,8 +141,15 @@ pub trait ClearAndParse: SealedInternal {
     where
         Self: Default,
     {
-        let mut msg = Self::default();
-        msg.merge_from_bytes(data).map(|()| msg)
+        // Build the message in the return slot. Moving it out of a local
+        // right after its last field was written costs more than the copy.
+        let mut parsed = Ok(Self::default());
+        if let Ok(msg) = &mut parsed {
+            if let Err(error) = msg.merge_from_bytes(data) {
+                parsed = Err(error);
+            }
+        }
+        parsed
     }
 
     fn clear_and_parse(&mut self, data: &[u8]) -> Result<(), ParseError>;

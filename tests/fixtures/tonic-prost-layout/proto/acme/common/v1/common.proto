@@ -1,0 +1,7 @@
+syntax = "proto3";
+package acme.common.v1;
+
+// Imported by orders.proto and left out of the build script's file list.
+message Money {
+  int64 units = 1;
+}

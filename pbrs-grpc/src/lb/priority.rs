@@ -76,6 +76,8 @@ struct State {
     membership: BTreeMap<String, Vec<ResolvedEndpoint>>,
     /// Reverse index, rebuilt on every republish.
     owner: HashMap<ResolvedAddress, String>,
+    #[cfg(feature = "xds")]
+    hosts: super::hosts::Hosts,
     children: HashMap<String, PriorityChild>,
     /// Index into `config.priorities`.
     current: Option<usize>,
@@ -135,6 +137,8 @@ impl Priority {
                 flat: Vec::new(),
                 membership: BTreeMap::new(),
                 owner: HashMap::new(),
+                #[cfg(feature = "xds")]
+                hosts: super::hosts::Hosts::new(),
                 children: HashMap::new(),
                 current: None,
                 last_error: None,
@@ -196,6 +200,8 @@ impl Priority {
                 membership.get(name).cloned().unwrap_or_default(),
             );
         }
+        #[cfg(feature = "xds")]
+        state.hosts.take(&mut map);
         if map == state.membership {
             return;
         }
@@ -257,7 +263,14 @@ impl Priority {
         // Owned first: borrows through the guard cannot cross a
         // mutation of another field.
         if let Some(endpoints) = endpoints {
-            state.membership = group_endpoints(endpoints);
+            #[cfg_attr(
+                not(feature = "xds"),
+                expect(unused_mut, reason = "sessions are xDS only")
+            )]
+            let mut membership = group_endpoints(endpoints);
+            #[cfg(feature = "xds")]
+            state.hosts.take(&mut membership);
+            state.membership = membership;
         }
         let keep: Vec<String> = state.config.children.keys().cloned().collect();
         state.membership.retain(|name, _| keep.contains(name));
@@ -471,8 +484,16 @@ impl Priority {
     pub(super) async fn pick_tracked(
         &self,
         hash: Option<u64>,
-        selection: Option<&mut super::Selection<'_>>,
+        #[cfg_attr(
+            not(feature = "xds"),
+            expect(unused_mut, reason = "sessions are xDS only")
+        )]
+        mut selection: Option<&mut super::Selection<'_>>,
     ) -> Pick {
+        #[cfg(feature = "xds")]
+        let session = selection.as_deref().and_then(super::Selection::session);
+        #[cfg(feature = "xds")]
+        let mut host = None;
         let child = {
             let mut state = self.state.lock().await;
             self.choose(&mut state, Instant::now()).await;
@@ -486,6 +507,10 @@ impl Priority {
                     "priority policy has empty priority list",
                 ));
             };
+            #[cfg(feature = "xds")]
+            if let Some(session) = session {
+                host = state.hosts.find(session.hosts(), name);
+            }
             state.children.get(name).map(|child| child.policy.clone())
         };
         let Some(child) = child else {
@@ -493,13 +518,62 @@ impl Priority {
                 "priority policy has empty priority list",
             ));
         };
+        #[cfg(feature = "xds")]
+        if let (Some(session), Some(selection)) = (session, selection.as_deref_mut()) {
+            if let Some(host) = host {
+                if host.is_draining() || child.claim(&host.address, selection).await {
+                    selection.redial = true;
+                    session.picked(Arc::clone(&host.text));
+                    return Pick::Use(host.address.clone());
+                }
+            }
+            let pick = child.pick_child(hash, Some(selection)).await;
+            if let Pick::Use(address) = &pick {
+                if let Some(host) = self.state.lock().await.hosts.get(address) {
+                    session.picked(Arc::clone(&host.text));
+                }
+            }
+            return pick;
+        }
         child.pick_child(hash, selection).await
+    }
+
+    /// The child to tell about a dial. `pick_first` takes every report as
+    /// one about its current address, so it hears of no other.
+    async fn dialed(&self, addr: &ResolvedAddress, connected: bool) -> Option<LbPolicy> {
+        #[cfg(feature = "xds")]
+        {
+            let mut state = self.state.lock().await;
+            let session_host = state.hosts.get(addr).is_some();
+            state.hosts.dialed(addr, connected);
+            drop(state);
+            let child = self.route(addr).await?;
+            if let LbPolicy::PickFirst(policy) = &child {
+                if session_host && !policy.is_current(addr).await {
+                    return None;
+                }
+            }
+            Some(child)
+        }
+        #[cfg(not(feature = "xds"))]
+        {
+            let _ = connected;
+            self.route(addr).await
+        }
+    }
+
+    /// The connection to an address is gone.
+    pub(super) async fn note_closed(&self, addr: &ResolvedAddress) -> bool {
+        match self.route(addr).await {
+            Some(child) => Box::pin(child.note_closed(addr)).await,
+            None => false,
+        }
     }
 
     /// Record a successful dial through the owning child, then
     /// re-choose (failback when a higher priority recovers).
     pub async fn note_success(&self, addr: &ResolvedAddress) {
-        let child = self.route(addr).await;
+        let child = self.dialed(addr, true).await;
         if let Some(child) = child {
             Box::pin(child.note_success(addr)).await;
             let mut state = self.state.lock().await;
@@ -514,7 +588,7 @@ impl Priority {
             let mut state = self.state.lock().await;
             state.last_error = Some(status.clone());
         }
-        let child = self.route(addr).await;
+        let child = self.dialed(addr, false).await;
         if let Some(child) = child {
             Box::pin(child.note_failure(addr, status)).await;
             let mut state = self.state.lock().await;

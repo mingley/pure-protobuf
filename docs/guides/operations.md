@@ -204,6 +204,35 @@ fn measure(router: Router, channel: Channel) -> (Router, Channel) {
 `Metrics::new` uses the global meter provider. Your application installs the
 OpenTelemetry SDK and exporter. Without them, nothing is exported.
 
+#### Record connections and load balancing too
+
+With the `otel` feature, `otel::Metrics` records calls and
+`otel::channel::observe` records connections and load balancing:
+
+```rust
+use opentelemetry::global;
+use pbrs_grpc::otel::{Metrics, channel, label};
+use pbrs_grpc::{Channel, Status};
+
+async fn connect() -> Result<Channel, Status> {
+    let meter = global::meter("my-service");
+    // For the whole process, before opening channels.
+    channel::observe(&meter, &[label::LOCALITY]);
+    // For the channels and servers that you give it to.
+    let metrics = Metrics::with_meter(meter).with_optional_labels(&[label::CUSTOM]);
+    Ok(Channel::connect_uri("dns:///backend.example:80", Default::default())
+        .await?
+        .observer(metrics))
+}
+```
+
+- To tell calls apart by purpose, put a `TelemetryLabel` in the extensions of
+  a request. It becomes `grpc.client.call.custom` once that label is on.
+- `grpc.subchannel.disconnections` can say why connections end, with the
+  optional label `grpc.disconnect_error`.
+- A server reports `other` as the method of a call that reached none, so
+  callers cannot create new time series with made-up names.
+
 ### Send metrics somewhere else
 
 Implement `MetricSink` and wrap it in a `BoundedMetricObserver`. You list the
@@ -344,7 +373,9 @@ Connections that were never closed keep the trust they started with. The
 [TLS tests](../../pbrs-grpc/tests/tls.rs) cover a restart from TLS to mutual
 TLS: an old client cannot get around the new rule by reconnecting.
 
-To change certificates without a restart, pass your own rustls configuration
+To change certificates without a restart, give files to `ServerTls::builder`
+and `ClientTls::builder`. They [follow the files as they change](tls.md#files-that-change).
+For full control, pass your own rustls configuration
 with a certificate resolver to `ServerTls::from_rustls`. New handshakes use the
 new certificate. Existing connections and resumed sessions do not, so plan for
 both. See [application-owned rustls configs](../decisions/caller-rustls-config.md).

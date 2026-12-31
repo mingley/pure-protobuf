@@ -1,8 +1,8 @@
 # What works today
 
 This page lists what you can use, what works in part, and what is missing. It
-describes the `main` branch: `pbrs` 0.3, and `pbrs-grpc` and `protobuf-tonic`
-0.2. Those versions are not on crates.io yet. See the
+describes the `main` branch: `pbrs` 0.3, and `pbrs-grpc`, `protobuf-tonic` and
+`protobuf-tonic-build` 0.2. Those versions are not on crates.io yet. See the
 [published versions](release-readiness.md#published-versions).
 
 ## On this page
@@ -26,7 +26,7 @@ describes the `main` branch: `pbrs` 0.3, and `pbrs-grpc` and `protobuf-tonic`
 | Load balancing | DNS and custom resolvers, eight policies, and your own |
 | Retries | Service config policies for all four call shapes, within limits |
 | Services | Health, reflection, channelz and authorization policies |
-| Tonic | Tonic 0.14 with pbrs messages, through `protobuf-tonic` |
+| Tonic | Tonic 0.14 with pbrs messages, through `protobuf-tonic`. A [faster codec](guides/tonic.md#keep-your-prost-messages) for Prost messages, through `protobuf-tonic-build` |
 | Prost | Prost messages on `pbrs-grpc`, with a feature |
 
 Start with the [Protobuf guide](guides/first-message.md), the

@@ -1,11 +1,11 @@
 //! The xDS bootstrap document: which control plane to ask, and who we are.
 
 use super::proto::envoy::config::core::v3 as core_pb;
-use super::security::CertificateFiles;
+use super::security::{CertificateFiles, TrustFile};
 use crate::config::ChannelConfig;
 use crate::service_config::parse_duration_str;
 use crate::status::Status;
-use crate::tls::{ClientTls, Identity};
+use crate::tls::{ClientTls, REFRESH_INTERVAL};
 use crate::{BearerCredentials, Channel, resolver::ResolverConfig};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -14,6 +14,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::OnceCell;
 
 /// Where an `xds:` channel or an xDS server finds its control plane.
 ///
@@ -27,7 +28,9 @@ use std::time::Duration;
 /// `certificate_providers` (`file_watcher`),
 /// `client_default_listener_resource_name_template` and
 /// `server_listener_resource_name_template`. Channel credentials may be
-/// `insecure` or `tls`, and call credentials `jwt_token_file`. Unknown fields
+/// `insecure` or `tls`, and call credentials `jwt_token_file`. The
+/// `server_features` that have an effect are `ignore_resource_deletion`,
+/// `fail_on_data_errors` and `trusted_xds_server`. Unknown fields, features
 /// and credential types are skipped.
 #[derive(Clone)]
 pub struct XdsBootstrap {
@@ -57,6 +60,10 @@ pub(super) struct Server {
     tokens: Vec<BearerCredentials>,
     /// A53: keep a cached resource that the server stops listing.
     pub(super) ignore_deletion: bool,
+    /// A88: drop a cached resource when it is deleted or its update is bad.
+    pub(super) fail_on_data_errors: bool,
+    /// A81: let the server choose the authority of a request.
+    pub(super) trusted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -68,8 +75,12 @@ enum Creds {
 #[derive(Clone, Debug, Default)]
 struct TlsFiles {
     ca_certificate_file: Option<PathBuf>,
+    spiffe_trust_bundle_map_file: Option<PathBuf>,
     certificate_file: Option<PathBuf>,
     private_key_file: Option<PathBuf>,
+    /// Kept between connections, so that files damaged later do not take away
+    /// what already works.
+    current: Arc<OnceCell<ClientTls>>,
 }
 
 /// A field that is absent or null reads as `None`. Any other wrong type is
@@ -306,8 +317,10 @@ fn parse_server(raw: &Value) -> Result<Server, Status> {
                 let path = |name| string(config, name).map(|path| path.map(PathBuf::from));
                 Some(Creds::Tls(TlsFiles {
                     ca_certificate_file: path("ca_certificate_file")?,
+                    spiffe_trust_bundle_map_file: path("spiffe_trust_bundle_map_file")?,
                     certificate_file: path("certificate_file")?,
                     private_key_file: path("private_key_file")?,
+                    current: Arc::default(),
                 }))
             }
             _ => continue,
@@ -323,11 +336,13 @@ fn parse_server(raw: &Value) -> Result<Server, Status> {
             tokens.push(BearerCredentials::jwt_file(path));
         }
     }
+    let features = list(raw, "server_features")?;
+    let has = |name: &str| features.iter().any(|feature| feature == name);
     Ok(Server {
         tokens,
-        ignore_deletion: list(raw, "server_features")?
-            .iter()
-            .any(|feature| feature == "ignore_resource_deletion"),
+        ignore_deletion: has("ignore_resource_deletion"),
+        fail_on_data_errors: has("fail_on_data_errors"),
+        trusted: has("trusted_xds_server"),
         creds: creds.ok_or_else(|| {
             invalid(format_args!(
                 "server {uri:?} lists no supported channel_creds; use insecure or tls"
@@ -351,22 +366,21 @@ fn parse_certificates(raw: &Value) -> Result<BTreeMap<String, CertificateFiles>,
         let config = provider.get("config").unwrap_or(&Value::Null);
         let bad = |what: &str| invalid(format_args!("certificate provider {name:?} {what}"));
         let path = |field| string(config, field).map(|path| path.map(PathBuf::from));
-        if string(config, "spiffe_trust_bundle_map_file")?.is_some() {
-            return Err(bad(
-                "uses spiffe_trust_bundle_map_file, which is not supported",
-            ));
-        }
         let identity = match (path("certificate_file")?, path("private_key_file")?) {
             (Some(certificate), Some(key)) => Some((certificate, key)),
             (None, None) => None,
             _ => return Err(bad("needs both certificate_file and private_key_file")),
         };
-        let ca = path("ca_certificate_file")?;
-        if ca.is_none() && identity.is_none() {
+        // A87: the CA file is for implementations that lack trust bundles.
+        let ca = path("ca_certificate_file")?.map(TrustFile::Ca);
+        let trust = path("spiffe_trust_bundle_map_file")?
+            .map(TrustFile::Spiffe)
+            .or(ca);
+        if trust.is_none() && identity.is_none() {
             return Err(bad("names no files"));
         }
         let refresh = match string(config, "refresh_interval")? {
-            None => Duration::from_secs(600),
+            None => REFRESH_INTERVAL,
             Some(text) => {
                 parse_duration_str(&text).ok_or_else(|| bad("has a bad refresh_interval"))?
             }
@@ -374,7 +388,7 @@ fn parse_certificates(raw: &Value) -> Result<BTreeMap<String, CertificateFiles>,
         providers.insert(
             name.clone(),
             CertificateFiles {
-                ca,
+                trust,
                 identity,
                 refresh,
             },
@@ -412,8 +426,8 @@ fn parse_node(raw: &Value) -> Result<core_pb::Node, Status> {
 }
 
 impl Server {
-    /// A channel to this server. Certificates are read on every connection
-    /// attempt, so a rotated file is picked up.
+    /// A channel to this server. Certificate files are read on every
+    /// connection attempt, so a rotated one is picked up.
     pub(super) async fn connect(&self) -> Result<Channel, Status> {
         let config = ChannelConfig::default()
             .keep_alive_interval(Duration::from_secs(300))
@@ -431,7 +445,7 @@ impl Server {
                 Channel::connect_uri_with(address, config, ResolverConfig::static_only()).await
             }
             (Creds::Tls(files), false) => {
-                Channel::connect_tls_with(address, config, files.load(address).await?).await
+                Channel::connect_tls_with(address, config, files.tls(address).await?).await
             }
             (Creds::Tls(_), true) => Err(invalid(format_args!(
                 "tls channel_creds need a host:port or dns: server_uri, found {:?}",
@@ -448,35 +462,30 @@ impl Server {
 }
 
 impl TlsFiles {
-    async fn load(&self, address: &str) -> Result<ClientTls, Status> {
+    async fn tls(&self, address: &str) -> Result<ClientTls, Status> {
+        let build = || self.build(address);
+        self.current.get_or_try_init(build).await.cloned()
+    }
+
+    async fn build(&self, address: &str) -> Result<ClientTls, Status> {
         let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
         let host = host.trim_start_matches('[').trim_end_matches(']');
-        let read = async |path: &PathBuf| {
-            tokio::fs::read(path)
-                .await
-                .map_err(|error| Status::unavailable(format!("{}: {error}", path.display())))
-        };
-        let ca = match &self.ca_certificate_file {
-            Some(path) => Some(read(path).await?),
-            None => None,
-        };
-        let identity = match (&self.certificate_file, &self.private_key_file) {
-            (Some(cert), Some(key)) => {
-                Some(Identity::from_pem(read(cert).await?, read(key).await?)?)
-            }
-            (None, None) => None,
+        let mut tls = ClientTls::builder(host).refresh_interval(Duration::ZERO);
+        if let Some(path) = &self.spiffe_trust_bundle_map_file {
+            tls = tls.spiffe_bundles_file(path);
+        } else if let Some(path) = &self.ca_certificate_file {
+            tls = tls.ca_file(path);
+        }
+        match (&self.certificate_file, &self.private_key_file) {
+            (Some(certificate), Some(key)) => tls = tls.identity_files(certificate, key),
+            (None, None) => {}
             _ => {
                 return Err(invalid(
                     "tls channel_creds need both certificate_file and private_key_file",
                 ));
             }
-        };
-        match (ca, identity) {
-            (Some(ca), Some(identity)) => ClientTls::ca_mtls(host, ca, identity),
-            (Some(ca), None) => ClientTls::ca(host, ca),
-            (None, Some(identity)) => ClientTls::webpki_mtls(host, identity),
-            (None, None) => ClientTls::webpki(host),
         }
+        tls.build().await
     }
 }
 

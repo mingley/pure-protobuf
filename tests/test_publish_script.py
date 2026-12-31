@@ -14,13 +14,21 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# In publish order.
+MANIFESTS = {
+    "pbrs": "Cargo.toml",
+    "protobuf-tonic-derive": "protobuf-tonic-derive/Cargo.toml",
+    "protobuf-tonic": "protobuf-tonic/Cargo.toml",
+    "pbrs-grpc": "pbrs-grpc/Cargo.toml",
+    "protobuf-tonic-build": "protobuf-tonic-build/Cargo.toml",
+}
 
 
 class PublishScriptTest(unittest.TestCase):
     def run_script(
         self, *, dry_run: bool | str, curl_code: str,
         publish_exit: int = 3, git_dirty: bool = False,
-        mismatched_dependency: tuple[str, str, str] | None = None,
+        mismatched_dependency: tuple[str, str, str, str] | None = None,
         curl_codes: tuple[str, ...] = (), registry_token: str = "not-a-real-token",
         collect_artifacts: bool = False, stale_archives: bool = False,
         missing_archive: str | None = None,
@@ -28,17 +36,12 @@ class PublishScriptTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             repo = root / "repo"
-            for relative in (
-                "scripts/publish-crates.sh",
-                "Cargo.toml",
-                "protobuf-tonic/Cargo.toml",
-                "pbrs-grpc/Cargo.toml",
-            ):
+            for relative in ("scripts/publish-crates.sh", *MANIFESTS.values()):
                 destination = repo / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes((ROOT / relative).read_bytes())
             if mismatched_dependency:
-                crate, section, kind = mismatched_dependency
+                crate, section, dependency, kind = mismatched_dependency
                 manifest = repo / crate / "Cargo.toml"
                 content = manifest.read_text()
                 header = f"[{section}]\n"
@@ -53,16 +56,16 @@ class PublishScriptTest(unittest.TestCase):
                     if kind == "version":
                         return re.sub(r'version = "[^"]+"', 'version = "9.9.9"', line)
                     if kind == "path":
-                        return line.replace('path = ".."', 'path = "../not-core"')
+                        return re.sub(r'path = "[^"]+"', 'path = "../not-ours"', line)
                     raise AssertionError(f"unknown mismatch kind: {kind}")
 
                 mismatched, count = re.subn(
-                    r'(?m)^pbrs = \{ version = "[^"]+", path = "\.\." \}$',
+                    rf'(?m)^{dependency} = \{{ version = "[^"]+", path = "[^"]+" \}}$',
                     mismatch,
                     block,
                     count=1,
                 )
-                self.assertEqual(count, 1, f"missing pbrs constraint in {crate} {section}")
+                self.assertEqual(count, 1, f"missing {dependency} constraint in {crate} {section}")
                 manifest.write_text(content[:start] + mismatched + content[end:])
             bin_dir = root / "bin"
             bin_dir.mkdir()
@@ -104,12 +107,8 @@ class PublishScriptTest(unittest.TestCase):
                 if args[0] in ("package", "publish"):
                     name = args[args.index("-p") + 1]
                     root = Path(os.environ["FAKE_REPO_ROOT"])
-                    manifests = {
-                        "pbrs": root / "Cargo.toml",
-                        "protobuf-tonic": root / "protobuf-tonic/Cargo.toml",
-                        "pbrs-grpc": root / "pbrs-grpc/Cargo.toml",
-                    }
-                    package = tomllib.loads(manifests[name].read_text())["package"]
+                    manifest = root / ("" if name == "pbrs" else name) / "Cargo.toml"
+                    package = tomllib.loads(manifest.read_text())["package"]
                     target = Path(os.environ.get("CARGO_TARGET_DIR", str(root / "target")))
                     if not target.is_absolute():
                         target = root / target
@@ -155,7 +154,7 @@ class PublishScriptTest(unittest.TestCase):
             collection = None
             if proc.returncode == 0 and collect_artifacts:
                 if missing_archive:
-                    for relative in ("Cargo.toml", "protobuf-tonic/Cargo.toml", "pbrs-grpc/Cargo.toml"):
+                    for relative in MANIFESTS.values():
                         package = tomllib.loads((repo / relative).read_text())["package"]
                         if package["name"] == missing_archive:
                             (package_dir / f"{package['name']}-{package['version']}.crate").unlink()
@@ -191,13 +190,15 @@ class PublishScriptTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(any(call == "curl" for call in calls))
         packages = [call for call in calls if call.startswith("cargo package")]
-        self.assertEqual(len(packages), 3)
-        self.assertNotIn("--config", packages[0])
-        for call in packages[1:]:
-            self.assertRegex(
-                call,
-                r'--config patch\.crates-io\.pbrs\.path=".*/pbrs-release-stage\.[^"]+"',
-            )
+        self.assertEqual([call.split()[3] for call in packages], list(MANIFESTS))
+        patched = [
+            re.findall(r'--config patch\.crates-io\.([\w-]+)\.path=".*?/pbrs-release-stage\.[^/"]+(/[^"]*)?"', call)
+            for call in packages
+        ]
+        core = ("pbrs", "")
+        self.assertEqual(patched, [
+            [], [], [core, ("protobuf-tonic-derive", "/protobuf-tonic-derive")], [core], [],
+        ])
         self.assertTrue(any(call.startswith("git worktree add ") for call in calls))
         self.assertTrue(any(call.startswith("git worktree remove ") for call in calls))
 
@@ -211,7 +212,7 @@ class PublishScriptTest(unittest.TestCase):
 
     def expected_archives(self):
         archives = set()
-        for relative in ("Cargo.toml", "protobuf-tonic/Cargo.toml", "pbrs-grpc/Cargo.toml"):
+        for relative in MANIFESTS.values():
             package = tomllib.loads((ROOT / relative).read_text())["package"]
             archives.add(f"{package['name']}-{package['version']}.crate")
         return archives
@@ -228,24 +229,26 @@ class PublishScriptTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(any(call.startswith("cargo publish") for call in calls))
-        self.assertEqual(sum(call.startswith("cargo package") for call in calls), 3)
-        self.assertEqual(sum(call == "curl" for call in calls), 3)
+        self.assertEqual(sum(call.startswith("cargo package") for call in calls), 5)
+        self.assertEqual(sum(call == "curl" for call in calls), 5)
         self.assert_complete_collection(artifacts)
         self.assertTrue(all(value == "mock archive from package\n" for value in artifacts["collected"].values()))
 
     def test_partial_retry_collects_existing_and_newly_published_versions(self):
         proc, calls, artifacts = self.run_script(
             dry_run=False, curl_code="network_error", publish_exit=0,
-            curl_codes=("200", "404", "200", "200"), collect_artifacts=True,
+            curl_codes=("200", "200", "404", "200", "200", "200"), collect_artifacts=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         operations = [call for call in calls if call.startswith("cargo ")]
         self.assertEqual(operations, [
             "cargo package -p pbrs --no-verify",
+            "cargo package -p protobuf-tonic-derive --no-verify",
             "cargo publish -p protobuf-tonic",
             "cargo package -p pbrs-grpc --no-verify",
+            "cargo package -p protobuf-tonic-build --no-verify",
         ])
-        self.assertEqual(sum(call == "curl" for call in calls), 4)
+        self.assertEqual(sum(call == "curl" for call in calls), 6)
         self.assert_complete_collection(artifacts)
         self.assertEqual(sum(value == "mock archive from publish\n" for value in artifacts["collected"].values()), 1)
 
@@ -273,26 +276,32 @@ class PublishScriptTest(unittest.TestCase):
         proc, calls, _ = self.run_script(dry_run=False, curl_code="404_then_200", publish_exit=0)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(sum(call.startswith("cargo publish") for call in calls), 1)
-        self.assertEqual(sum(call == "curl" for call in calls), 4)
+        self.assertEqual(sum(call == "curl" for call in calls), 6)
 
-    def test_mismatched_adapter_core_dependency_fails_before_registry_or_packaging(self):
-        for crate in ("protobuf-tonic", "pbrs-grpc"):
-            for section in ("build-dependencies", "dependencies"):
-                for kind in ("version", "path"):
-                    for dry_run in (False, True):
-                        with self.subTest(
-                            crate=crate, section=section, kind=kind, dry_run=dry_run,
-                        ):
-                            proc, calls, _ = self.run_script(
-                                dry_run=dry_run,
-                                curl_code="404",
-                                mismatched_dependency=(crate, section, kind),
-                            )
-                            self.assertNotEqual(proc.returncode, 0)
-                            reason = "must require" if kind == "version" else "must point"
-                            self.assertIn(f"{crate} {section}.pbrs {reason}", proc.stderr)
-                            self.assertFalse(any(call == "curl" for call in calls))
-                            self.assertFalse(any(call.startswith("cargo ") for call in calls))
+    def test_mismatched_internal_dependency_fails_before_registry_or_packaging(self):
+        edges = [
+            (crate, section, "pbrs")
+            for crate in ("protobuf-tonic", "pbrs-grpc")
+            for section in ("build-dependencies", "dependencies")
+        ]
+        edges.append(("protobuf-tonic", "dependencies", "protobuf-tonic-derive"))
+        for crate, section, dependency in edges:
+            for kind in ("version", "path"):
+                for dry_run in (False, True):
+                    with self.subTest(
+                        crate=crate, section=section, dependency=dependency,
+                        kind=kind, dry_run=dry_run,
+                    ):
+                        proc, calls, _ = self.run_script(
+                            dry_run=dry_run,
+                            curl_code="404",
+                            mismatched_dependency=(crate, section, dependency, kind),
+                        )
+                        self.assertNotEqual(proc.returncode, 0)
+                        reason = "must require" if kind == "version" else "must point"
+                        self.assertIn(f"{crate} {section}.{dependency} {reason}", proc.stderr)
+                        self.assertFalse(any(call == "curl" for call in calls))
+                        self.assertFalse(any(call.startswith("cargo ") for call in calls))
 
     def test_invalid_dry_run_mode_does_not_turn_into_upload(self):
         proc, calls, _ = self.run_script(dry_run="yes", curl_code="404")
@@ -303,7 +312,11 @@ class PublishScriptTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("cargo"), "requires Git and Cargo")
 class RealPublishDryRunTest(unittest.TestCase):
-    names = ("pbrs", "protobuf-tonic", "pbrs-grpc")
+    names = tuple(MANIFESTS)
+    internal = {
+        "protobuf-tonic": ("pbrs", "protobuf-tonic-derive"),
+        "pbrs-grpc": ("pbrs",),
+    }
     future_asset = "docs/evidence/future packaged asset.txt"
     adapter_readme = "docs/evidence/remapped adapter readme.md"
     corpus_file = "docs/evidence/unrelated.csv"
@@ -338,7 +351,7 @@ class RealPublishDryRunTest(unittest.TestCase):
         self.write("scripts/publish-crates.sh", (ROOT / "scripts/publish-crates.sh").read_text())
         self.write("Cargo.toml", textwrap.dedent("""\
             [workspace]
-            members = [".", "protobuf-tonic", "pbrs-grpc", "examples/another-member"]
+            members = [".", "protobuf-tonic", "protobuf-tonic-derive", "protobuf-tonic-build", "pbrs-grpc", "examples/another-member"]
             resolver = "2"
             [package]
             name = "pbrs"
@@ -354,12 +367,14 @@ class RealPublishDryRunTest(unittest.TestCase):
                 name = "{name}"
                 version = "0.1.0"
                 edition = "2021"
-                [dependencies]
-                pbrs = {{ version = "0.1.0", path = ".." }}
-                [build-dependencies]
-                pbrs = {{ version = "0.1.0", path = ".." }}
-            """))
-            self.write(f"{name}/src/lib.rs", "pub use pbrs::greeting;\n")
+            """) + "".join(
+                f"[{section}]\n" + "".join(
+                    f'{dependency} = {{ version = "0.1.0", path = "{self.source(dependency)}" }}\n'
+                    for dependency in self.internal[name]
+                )
+                for section in ("dependencies", "build-dependencies") if name in self.internal
+            ))
+            self.write(f"{name}/src/lib.rs", "pub fn greeting() {}\n")
         self.write("examples/another-member/Cargo.toml",
                    '[package]\nname = "extra-member"\nversion = "0.1.0"\nedition = "2021"\n')
         self.write("examples/another-member/src/main.rs", "fn main() {}\n")
@@ -392,6 +407,10 @@ class RealPublishDryRunTest(unittest.TestCase):
         curl = self.bin_dir / "curl"
         curl.write_text("#!/bin/sh\nexit 93\n")
         curl.chmod(0o755)
+
+    @staticmethod
+    def source(name):
+        return ".." if name == "pbrs" else f"../{name}"
 
     def write(self, name, text):
         path = self.repo / name
@@ -454,8 +473,9 @@ class RealPublishDryRunTest(unittest.TestCase):
         self.run_in(self.repo, self.git, "worktree", "add", "--quiet", "--detach", full, self.sha)
         for name in self.names:
             args = ["package", "-p", name, "--no-verify", "--offline", "--allow-dirty"]
-            if name != "pbrs":
-                args.extend(["--config", f'patch.crates-io.pbrs.path="{full}"'])
+            for dependency in self.internal.get(name, ()):
+                path = full if dependency == "pbrs" else full / dependency
+                args.extend(["--config", f'patch.crates-io.{dependency}.path="{path}"'])
             self.run_in(full, self.cargo, *args, env={**self.env, "CARGO_TARGET_DIR": str(reference)})
             filename = f"{name}-0.1.0.crate"
             archive = self.output / "package" / filename
@@ -509,7 +529,8 @@ class RealPublishDryRunTest(unittest.TestCase):
         proc = self.rehearse(FAIL_PACKAGE="protobuf-tonic")
         self.assertNotEqual(proc.returncode, 0)
         events = [json.loads(row) for row in self.log.read_text().splitlines()]
-        self.assertEqual([row["name"] for row in events], ["pbrs", "protobuf-tonic"])
+        self.assertEqual([row["name"] for row in events],
+                         ["pbrs", "protobuf-tonic-derive", "protobuf-tonic"])
 
     def test_changed_future_packaged_source_refuses_stale_head(self):
         self.start_caller(asset=True)

@@ -5,12 +5,14 @@ use super::accept::Server;
 #[allow(unused_imports, reason = "intra-doc links resolve against these names")]
 use super::router::Router;
 use super::rpc::Rpc;
+use crate::config::ServerConfig;
 use crate::limits::ByteBudgetTracker;
-use crate::telemetry::LifecycleObserver;
+use crate::telemetry::{LifecycleObserver, ObserverChain, RejectionReason};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use tokio::sync::Semaphore;
 
 /// A gRPC service that can be served.
 ///
@@ -63,6 +65,15 @@ pub trait Service: Send + Sync + 'static {
     /// the method declares. Returning without consuming it resets the stream.
     fn call(&self, rpc: Rpc) -> impl Future<Output = ()> + Send;
 
+    /// Settings this service keeps when it shares a [`Router`] with others.
+    ///
+    /// The router applies the per-RPC settings that were set explicitly:
+    /// message limits, timeout, RPC cap and compression. Connection settings
+    /// always come from the router. The default has no settings.
+    fn mount_config(&self) -> Option<crate::ServerConfig> {
+        None
+    }
+
     /// Build the per-method future used by both server and router.
     ///
     /// The default boxes [`Self::call`]. Generated services select the method
@@ -75,6 +86,81 @@ pub trait Service: Send + Sync + 'static {
 /// Object-safe [`Service`], so [`Router`] can hold a heterogeneous map.
 pub(crate) trait DynService: Send + Sync + 'static {
     fn dispatch<'a>(&'a self, rpc: Rpc) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+}
+
+/// A routed service with per-RPC settings of its own.
+///
+/// It takes the place of the service in the route table, so services without
+/// settings pay nothing for it.
+#[derive(Clone)]
+pub(super) struct Scoped {
+    service: Arc<dyn DynService>,
+    own: ServerConfig,
+    /// `own` merged with the settings of the serving router.
+    config: Arc<ServerConfig>,
+    slots: Option<Arc<Semaphore>>,
+}
+
+impl Scoped {
+    pub(super) fn new(service: Arc<dyn DynService>, own: ServerConfig) -> Self {
+        Self {
+            service,
+            own,
+            config: Arc::new(own),
+            slots: super::accept::rpc_slots(own),
+        }
+    }
+
+    pub(super) fn set_own(&mut self, own: ServerConfig) {
+        self.own = own;
+        self.slots = super::accept::rpc_slots(own);
+    }
+
+    pub(super) fn on(&self, router: ServerConfig) -> Self {
+        Self {
+            config: Arc::new(router.for_mounted(self.own)),
+            ..self.clone()
+        }
+    }
+}
+
+/// Continue `rpc` under the settings of its service. `None` if they reject it.
+pub(super) fn scope(mut rpc: Rpc, config: Arc<ServerConfig>) -> Option<Rpc> {
+    rpc.config = config;
+    // Publish the deadline this service adds.
+    let _deadline = rpc.deadline();
+    if !rpc.accepts_compressed() && rpc.encoding().is_some() {
+        rpc.reject_with_reason(
+            crate::wire::headers::encoding_not_supported(false),
+            RejectionReason::InvalidRequest,
+        );
+        return None;
+    }
+    Some(rpc)
+}
+
+impl DynService for Scoped {
+    fn dispatch<'a>(&'a self, rpc: Rpc) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        let done = || Box::pin(std::future::ready(()));
+        let Some(rpc) = scope(rpc, Arc::clone(&self.config)) else {
+            return done();
+        };
+        let Some(slots) = &self.slots else {
+            return self.service.dispatch(rpc);
+        };
+        let Ok(permit) = Arc::clone(slots).try_acquire_owned() else {
+            rpc.reject_with_reason(
+                crate::Status::resource_exhausted("too many concurrent RPCs for this service"),
+                RejectionReason::ConcurrencyLimit,
+            );
+            return done();
+        };
+        let call = self.service.dispatch(rpc);
+        Box::pin(async move {
+            let _permit = permit;
+            call.await;
+        })
+    }
 }
 
 impl<S: Service> DynService for S {
@@ -154,6 +240,11 @@ impl Hooks {
     pub(super) fn attach(&self, rpc: &mut Rpc) {
         rpc.response_interceptor = self.response_interceptor.clone();
         rpc.observer = self.observer.clone();
+        self.log_header(rpc);
+    }
+
+    #[inline]
+    fn log_header(&self, rpc: &mut Rpc) {
         if let Some(tap) = self
             .binlog
             .as_ref()
@@ -175,6 +266,30 @@ impl Hooks {
 
     pub(super) fn prepare(&self, rpc: &mut Rpc) -> Result<(), crate::Status> {
         self.attach(rpc);
+        self.intercept(rpc)
+    }
+
+    /// Run these hooks for a service that is mounted in a router, after the
+    /// hooks of the router. The executor and byte budget belong to the
+    /// connection, so the router's stay in effect.
+    pub(super) fn prepare_mounted(&self, rpc: &mut Rpc) -> Result<(), crate::Status> {
+        if let Some(hook) = &self.response_interceptor {
+            rpc.push_response_hook(Arc::clone(hook));
+        }
+        if let Some(observer) = &self.observer {
+            let observer = Arc::clone(observer);
+            rpc.observer = Some(match rpc.observer.take() {
+                None => observer,
+                Some(first) => Arc::new(ObserverChain::new(first, observer)),
+            });
+        }
+        if rpc.binlog.is_none() {
+            self.log_header(rpc);
+        }
+        self.intercept(rpc)
+    }
+
+    fn intercept(&self, rpc: &mut Rpc) -> Result<(), crate::Status> {
         // A synchronous log sink may have used the remaining budget.
         if rpc.call_cancel.deadline.expired() {
             return Err(crate::Status::deadline_exceeded());

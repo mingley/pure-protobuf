@@ -27,12 +27,12 @@ fn socket_and_idle_ping_policies_preserve_defaults_and_remain_independent() {
             .tcp_nodelay(false)
             .tcp_nodelay_enabled()
     );
-    assert!(ChannelConfig::new().keep_alive_while_idle_enabled());
-    let active_only = ChannelConfig::new().keep_alive_while_idle(false);
-    assert!(!active_only.keep_alive_while_idle_enabled());
-    assert_eq!(active_only.keep_alive_ping_interval(), None);
+    assert!(!ChannelConfig::new().keep_alive_while_idle_enabled());
+    let while_idle = ChannelConfig::new().keep_alive_while_idle(true);
+    assert!(while_idle.keep_alive_while_idle_enabled());
+    assert_eq!(while_idle.keep_alive_ping_interval(), None);
     assert_eq!(
-        active_only
+        while_idle
             .keep_alive_interval(Duration::ZERO)
             .keep_alive_ping_interval(),
         Some(Duration::from_millis(1)),

@@ -1,0 +1,23 @@
+[package]
+name = "protobuf-tonic-derive"
+version = "0.2.0"
+authors = ["Michael Ingley <michael.ingley@gmail.com>"]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Derive macro that gives prost-generated messages a faster tonic codec"
+repository = "https://github.com/mingley/pure-protobuf"
+documentation = "https://docs.rs/protobuf-tonic-derive/"
+keywords = ["tonic", "grpc", "protobuf", "prost", "derive"]
+categories = ["encoding"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = "2"
+
+[lints]
+workspace = true

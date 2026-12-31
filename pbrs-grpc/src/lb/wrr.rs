@@ -446,12 +446,26 @@ impl WeightedRoundRobin {
         let mut state = self.state.lock().await;
         let pick = self.pick_locked(&mut state);
         if let (Some(selection), Pick::Use(addr)) = (selection, &pick) {
-            selection.reports.weighted = state.weights.get(addr).map(|weight| ReportTarget {
-                policy: Arc::clone(self),
-                member: Arc::clone(&weight.member),
-            });
+            selection.reports.weighted = self.target(&state, addr);
         }
         pick
+    }
+
+    fn target(self: &Arc<Self>, state: &State, addr: &ResolvedAddress) -> Option<ReportTarget> {
+        state.weights.get(addr).map(|weight| ReportTarget {
+            policy: Arc::clone(self),
+            member: Arc::clone(&weight.member),
+        })
+    }
+
+    /// Weigh a call to an address that a session asked for.
+    #[cfg(feature = "xds")]
+    pub(super) async fn claim(
+        self: &Arc<Self>,
+        addr: &ResolvedAddress,
+        selection: &mut super::Selection<'_>,
+    ) {
+        selection.reports.weighted = self.target(&*self.state.lock().await, addr);
     }
 
     fn pick_locked(&self, state: &mut State) -> Pick {
@@ -498,6 +512,9 @@ impl WeightedRoundRobin {
             }
             return state.last_error.clone().map_or(Pick::Wait, Pick::Fail);
         }
+        if crate::metrics::recording() {
+            self.report_schedule(state, &ready, now);
+        }
         let weights = self.effective_weights(state, &ready, now);
         let mut schedule = StaticStride::new(&weights);
         // Keep fractional service across refreshes. Re-randomizing each
@@ -516,6 +533,37 @@ impl WeightedRoundRobin {
         });
         state.stats.scheduler_rebuilds += 1;
         scheduler.pick()
+    }
+
+    /// Tell metrics about the weights that a new schedule starts from (A78).
+    #[cold]
+    fn report_schedule(&self, state: &mut State, ready: &[ResolvedAddress], now: Instant) {
+        let (mut not_yet_usable, mut stale) = (0, 0);
+        let mut weights = Vec::with_capacity(ready.len());
+        let expiration = self.config.weight_expiration_period;
+        for addr in ready {
+            let entry = state.weights.get_mut(addr);
+            let old = entry
+                .as_ref()
+                .and_then(|entry| entry.last_updated)
+                .is_some_and(|at| now.duration_since(at) >= expiration);
+            let weight = entry.map_or(0.0, |entry| {
+                entry.get(now, self.config.blackout_period, expiration)
+            });
+            if old {
+                stale += 1;
+            } else if weight == 0.0 {
+                not_yet_usable += 1;
+            }
+            weights.push(weight);
+        }
+        let event = crate::metrics::Event::Schedule {
+            fallback: weights.iter().filter(|weight| **weight > 0.0).count() < 2,
+            weights: &weights,
+            not_yet_usable,
+            stale,
+        };
+        crate::metrics::from_policy(ready.first(), &event);
     }
 
     /// A58 scheduler weights for `ready`: `GetWeight` per member, all 1.0

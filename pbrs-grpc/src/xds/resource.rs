@@ -23,8 +23,10 @@ use super::proto::envoy::r#type::v3 as type_pb;
 use super::proto::{udpa, xds};
 use super::rbac::{self, Rbac};
 use super::security::{self, Security};
+use super::session::{self, Session};
 use crate::service_config::{LbPolicyConfig, MethodConfig, RetryPolicy, ServiceConfig};
 use crate::status::Code;
+use http::uri::Authority;
 use pbrs::prelude::*;
 use pbrs::rt::LazyStr;
 use pbrs::{MapView, ProtoStr, wkt};
@@ -32,7 +34,7 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// Why a resource was rejected. The text goes back to the control plane.
@@ -98,6 +100,8 @@ pub(super) struct Listener {
     pub(super) max_stream_duration: Option<Duration>,
     /// Fault filters in chain order, as `(instance name, config)`.
     pub(super) faults: Vec<(String, Arc<Fault>)>,
+    /// Session filters, likewise. `None` keeps no sessions.
+    pub(super) sessions: Vec<(String, Option<Arc<Session>>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -118,6 +122,8 @@ pub(super) enum Filter {
     Fault(Arc<Fault>),
     /// Servers only. `None` allows every request.
     Rbac(Option<Arc<Rbac>>),
+    /// Clients only. `None` keeps no sessions.
+    Session(Option<Arc<Session>>),
 }
 
 /// Filter overrides by filter instance name. `None` disables the filter.
@@ -164,6 +170,8 @@ pub(super) struct Forward {
     pub(super) max_stream_duration: Option<Duration>,
     pub(super) retry: Option<RetrySettings>,
     pub(super) hash: Vec<HashPolicy>,
+    /// Send the endpoint's hostname as the authority (A81).
+    pub(super) auto_host_rewrite: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -302,12 +310,43 @@ pub(super) struct Cluster {
     /// Service config `outlier_detection` settings, without a child policy.
     pub(super) outlier: Option<Value>,
     pub(super) max_requests: u32,
+    /// Connections that each endpoint may have (gRFC A105).
+    pub(super) max_connections: Option<u32>,
     /// TLS for connections to the endpoints. `None` leaves it to the
     /// application.
     pub(super) security: Option<Arc<Security>>,
     /// Report load to the server that sent this cluster.
     pub(super) report_load: bool,
     pub(super) load_metrics: MetricFilter,
+    pub(super) session_hosts: SessionHosts,
+}
+
+/// The endpoint states that an existing session may stay with (A55).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SessionHosts {
+    unknown: bool,
+    healthy: bool,
+    draining: bool,
+}
+
+impl Default for SessionHosts {
+    fn default() -> Self {
+        Self {
+            unknown: true,
+            healthy: true,
+            draining: false,
+        }
+    }
+}
+
+impl SessionHosts {
+    pub(super) const fn allow(self, health: Health) -> bool {
+        match health {
+            Health::Unknown => self.unknown,
+            Health::Healthy => self.healthy,
+            Health::Draining => self.draining,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -332,7 +371,7 @@ pub(super) struct Locality {
     pub(super) name: Arc<str>,
     pub(super) id: LocalityId,
     pub(super) weight: u32,
-    /// The endpoints that can take traffic.
+    /// The endpoints that can take traffic, and those that finish sessions.
     pub(super) endpoints: Vec<Endpoint>,
 }
 
@@ -341,6 +380,33 @@ pub(super) struct Endpoint {
     pub(super) address: SocketAddr,
     pub(super) alternates: Vec<SocketAddr>,
     pub(super) weight: u32,
+    pub(super) health: Health,
+    /// What `ring_hash` hashes instead of the address (A76).
+    pub(super) hash_key: Option<Arc<str>>,
+    /// The authority for requests that ask for it (A81).
+    pub(super) hostname: Option<Authority>,
+}
+
+impl Endpoint {
+    pub(super) const fn new(address: SocketAddr) -> Self {
+        Self {
+            address,
+            alternates: Vec::new(),
+            weight: 1,
+            health: Health::Unknown,
+            hash_key: None,
+            hostname: None,
+        }
+    }
+}
+
+/// The health states of endpoints that a client keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Health {
+    Unknown,
+    Healthy,
+    /// Takes no new sessions.
+    Draining,
 }
 
 /// Unwrap and validate one resource from a response. The name is returned
@@ -424,7 +490,7 @@ pub(super) fn decode<M: pbrs::Parse + Default>(any: &wkt::Any, what: &str) -> Re
     M::parse(any.value()).map_err(|error| format!("cannot decode {what}: {error}"))
 }
 
-fn duration(value: &wkt::Duration, what: &str) -> Result<Duration, Invalid> {
+pub(super) fn duration(value: &wkt::Duration, what: &str) -> Result<Duration, Invalid> {
     let bad = || format!("{what} must be a valid duration that is not negative");
     // The protobuf range is about 10,000 years.
     if value.seconds() > 315_576_000_000 {
@@ -459,18 +525,20 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
         return Err("listener has no api_listener".to_owned());
     }
     let manager = parse_manager(&listener.api_listener().api_listener(), Side::Client)?;
-    let faults = manager
-        .filters
-        .into_iter()
-        .filter_map(|(name, filter)| match filter {
-            Filter::Fault(fault) => Some((name, fault)),
-            Filter::Rbac(_) => None,
-        })
-        .collect();
+    let mut faults = Vec::new();
+    let mut sessions = Vec::new();
+    for (name, filter) in manager.filters {
+        match filter {
+            Filter::Fault(fault) => faults.push((name, fault)),
+            Filter::Session(session) => sessions.push((name, session)),
+            Filter::Rbac(_) => {}
+        }
+    }
     Ok(Listener {
         routes: manager.routes,
         max_stream_duration: manager.max_stream_duration,
         faults,
+        sessions,
     })
 }
 
@@ -550,11 +618,11 @@ fn parse_filters(
             return Err(format!("duplicate HTTP filter {name:?}"));
         }
         // A filter that exists only on the other side counts as unknown (A39).
-        let own = match side {
-            Side::Client => FAULT,
-            Side::Server => RBAC,
-        };
-        let known = url_is(&config, ROUTER) || url_is(&config, own);
+        let known = url_is(&config, ROUTER)
+            || match side {
+                Side::Client => url_is(&config, FAULT) || session::is_filter(&config),
+                Side::Server => url_is(&config, RBAC),
+            };
         if !known && filter.is_optional() {
             continue;
         }
@@ -565,6 +633,9 @@ fn parse_filters(
             ends_in_router = true;
         } else if known {
             let filter = match side {
+                Side::Client if session::is_filter(&config) => {
+                    Filter::Session(session::parse(&config)?)
+                }
                 Side::Client => Filter::Fault(Arc::new(parse_fault(&config)?)),
                 Side::Server => Filter::Rbac(rbac::parse(&config)?),
             };
@@ -603,6 +674,9 @@ fn parse_overrides(configs: MapView<'_, LazyStr, wkt::Any>) -> Result<Overrides,
             out.insert(name, Some(Filter::Fault(Arc::new(parse_fault(config)?))));
         } else if url_is(config, RBAC_OVERRIDE) {
             out.insert(name, Some(Filter::Rbac(rbac::parse_override(config)?)));
+        } else if session::is_override(config) {
+            let session = session::parse_override(config)?;
+            out.insert(name, Some(Filter::Session(session)));
         } else if url_is(config, ROUTER) {
             return Err(format!(
                 "filter override {name:?}: the router has no overrides"
@@ -839,6 +913,7 @@ fn parse_forward(
         max_stream_duration,
         retry: parse_retry(action.retry_policy_opt().as_deref())?.or_else(|| host_retry.cloned()),
         hash,
+        auto_host_rewrite: action.has_auto_host_rewrite() && action.auto_host_rewrite().value(),
     }))
 }
 
@@ -1037,8 +1112,16 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         .as_deref()
         .map(parse_outlier)
         .transpose()?;
-    let max_requests = cluster
-        .circuit_breakers()
+    let breakers = cluster.circuit_breakers();
+    let max_connections = breakers
+        .per_host_thresholds()
+        .into_iter()
+        .find(|limit| limit.priority() == core_pb::RoutingPriority::Default)
+        .and_then(|limit| limit.max_connections_opt().map(|limit| limit.value()));
+    if max_connections == Some(0) {
+        return Err("per_host_thresholds.max_connections must be at least 1".to_owned());
+    }
+    let max_requests = breakers
         .thresholds()
         .into_iter()
         .find(|limit| limit.priority() == core_pb::RoutingPriority::Default)
@@ -1053,12 +1136,36 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         by_locality,
         outlier,
         max_requests,
+        max_connections,
         security,
         report_load: cluster.has_lrs_server(),
         load_metrics: MetricFilter::new(
             cluster.lrs_report_endpoint_metrics().into_iter().map(text),
         ),
+        session_hosts: parse_session_hosts(cluster),
     })
+}
+
+fn parse_session_hosts(cluster: &cluster_pb::Cluster) -> SessionHosts {
+    let config = cluster.common_lb_config();
+    if !config.has_override_host_status() {
+        return SessionHosts::default();
+    }
+    // Other states never keep a session (A55).
+    let mut hosts = SessionHosts {
+        unknown: false,
+        healthy: false,
+        draining: false,
+    };
+    for status in config.override_host_status().statuses() {
+        match status {
+            core_pb::HealthStatus::Unknown => hosts.unknown = true,
+            core_pb::HealthStatus::Healthy => hosts.healthy = true,
+            core_pb::HealthStatus::Draining => hosts.draining = true,
+            _ => {}
+        }
+    }
+    hosts
 }
 
 fn dns_target(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<String, Invalid> {
@@ -1202,7 +1309,11 @@ fn convert_policy(
 /// A registered gRPC policy named by the last part of the type URL.
 fn custom_policy(url: &ProtoStr, config: &wkt::Struct) -> Result<Option<Value>, Invalid> {
     let url = text(url);
-    let name = url.rsplit('/').next().unwrap_or_default();
+    let name = match url.rsplit('/').next().unwrap_or_default() {
+        "ring_hash_experimental" => "ring_hash",
+        "least_request_experimental" => "least_request",
+        name => name,
+    };
     crate::lb::ensure_default_policies_registered();
     if !crate::lb::is_policy_registered(name) {
         return Ok(None);
@@ -1364,6 +1475,22 @@ fn parse_outlier(config: &cluster_pb::OutlierDetection) -> Result<Value, Invalid
 
 // Endpoints.
 
+fn hash_key(metadata: &core_pb::Metadata) -> Option<Arc<str>> {
+    static IGNORED: OnceLock<bool> = OnceLock::new();
+    // A76 lets a deployment keep the ring it had before keys were read.
+    let ignored = *IGNORED.get_or_init(|| {
+        std::env::var("GRPC_XDS_ENDPOINT_HASH_KEY_BACKWARD_COMPAT")
+            .is_ok_and(|value| value.eq_ignore_ascii_case("true"))
+    });
+    if ignored {
+        return None;
+    }
+    let fields = metadata.filter_metadata().get("envoy.lb")?;
+    let key = fields.fields().get("hash_key")?;
+    let key = text(key.string_value());
+    (!key.is_empty()).then(|| key.into())
+}
+
 fn parse_endpoints(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<Endpoints, Invalid> {
     let mut drops = Vec::new();
     for drop in assignment.policy().drop_overloads() {
@@ -1422,17 +1549,26 @@ fn parse_endpoints(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<En
             for other in host.additional_addresses() {
                 alternates.push(parse(&other.address())?);
             }
-            // Other states must not take traffic (A27).
-            if matches!(
-                endpoint.health_status(),
-                core_pb::HealthStatus::Unknown | core_pb::HealthStatus::Healthy
-            ) {
-                endpoints.push(Endpoint {
-                    address,
-                    alternates,
-                    weight,
-                });
-            }
+            let health = match endpoint.health_status() {
+                core_pb::HealthStatus::Unknown => Health::Unknown,
+                core_pb::HealthStatus::Healthy => Health::Healthy,
+                core_pb::HealthStatus::Draining => Health::Draining,
+                // Other states must not take traffic (A27).
+                _ => continue,
+            };
+            endpoints.push(Endpoint {
+                address,
+                alternates,
+                weight,
+                health,
+                hash_key: hash_key(&endpoint.metadata()),
+                // A name that cannot be an authority is the same as none.
+                hostname: host
+                    .hostname()
+                    .to_str()
+                    .ok()
+                    .and_then(|name| name.parse().ok()),
+            });
         }
         let priority = group.priority();
         let level = levels.entry(priority).or_default();

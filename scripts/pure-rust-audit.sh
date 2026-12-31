@@ -19,7 +19,9 @@ import sys
 PROFILES = [
     ("core", ["-p", "pbrs"]),
     ("grpc", ["-p", "pbrs-grpc"]),
+    # The derive macro is a dependency of protobuf-tonic.
     ("tonic", ["-p", "protobuf-tonic"]),
+    ("tonic-build", ["-p", "protobuf-tonic-build"]),
     # protoc-gen-pbrs ships from the core package; the profile asserts
     # the same closure plus no protoc-wrapper crates (Rust-only codegen).
     ("codegen", ["-p", "pbrs"]),
@@ -109,8 +111,9 @@ def tree_set(args):
         if not line:
             continue
         line = re.sub(r" \(\*\)$", "", line)
-        # Strip "(proc-macro)" / "(/path)" suffixes, keep name + version.
-        line = re.sub(r" \([^()]*\)$", "", line)
+        # Strip "(proc-macro)" / "(/path)" suffixes, keep name + version. A
+        # workspace macro has both.
+        line = re.sub(r"(?: \([^()]*\))+$", "", line)
         name, _, version = line.rpartition(" v")
         if not name or not version:
             print(f"cannot parse tree line: {line!r}", file=sys.stderr)

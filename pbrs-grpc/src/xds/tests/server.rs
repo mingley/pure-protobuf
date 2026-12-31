@@ -5,8 +5,8 @@ use super::super::proto::envoy::config::rbac::v3 as rbac_pb;
 use super::super::proto::envoy::extensions::filters::http::rbac::v3 as rbac_filter_pb;
 use super::super::proto::envoy::extensions::transport_sockets::tls::v3 as tls_pb;
 use super::super::proto::xds as xds_pb;
-use super::super::{ServingMode, XdsServerConfig};
-use super::tls::{Files, instance};
+use super::super::{ServingMode, XdsServerConfig, security};
+use super::tls::{Files, bundles, instance};
 use super::*;
 use crate::authz::{AuditEvent, AuditLogger, AuditLoggerFactory, PolicyError};
 use crate::telemetry::{LifecycleObserver, RejectionEvent};
@@ -82,6 +82,7 @@ impl Server {
             .add_service(GreeterServer::new(Backend {
                 tag: "up",
                 calls: Arc::default(),
+                authority: Arc::default(),
                 fail: AtomicU32::new(0),
                 delay: Duration::ZERO,
             }));
@@ -423,6 +424,64 @@ async fn authenticates_clients() {
         .expect("client tls");
     let channel = Channel::connect_tls(&address, tls).await.expect("rotated");
     assert_eq!(code(&channel).await, Code::Ok);
+}
+
+/// A87: the trust domain of a client decides which certificates vouch for it.
+#[tokio::test]
+async fn authenticates_clients_by_trust_domain() {
+    let files = Files::new("server-spiffe").await;
+    files.write("cert", pki::SERVER_GOOD_CRT).await;
+    files.write("key", pki::SERVER_GOOD_KEY).await;
+    let json = serde_json::json!({
+        "xds_servers": [{"server_uri": "a:1", "channel_creds": [{"type": "insecure"}]}],
+        "certificate_providers": {"files": {"plugin_name": "file_watcher", "config": {
+            "ca_certificate_file": files.path("ca"),
+            "spiffe_trust_bundle_map_file": files.path("bundles"),
+            "certificate_file": files.path("cert"),
+            "private_key_file": files.path("key"),
+            "refresh_interval": "0s",
+        }}},
+    });
+    let bootstrap = XdsBootstrap::from_json(&json.to_string()).expect("bootstrap");
+    let accepts = async |require: bool, client: Option<(&str, &str)>| {
+        let chain = secured(listener_pb::FilterChain::new(), &downstream(require));
+        let security = security::parse_server(&chain.transport_socket()).expect("valid");
+        security.check(&bootstrap).expect("usable");
+        let server = security.server_tls(&bootstrap).expect("server");
+        let client = match client {
+            None => ClientTls::ca("localhost", pki::CA),
+            Some((certificate, key)) => {
+                let identity = Identity::from_pem(certificate, key).expect("identity");
+                ClientTls::ca_mtls("localhost", pki::CA, identity)
+            }
+        }
+        .expect("client");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("address");
+        let connect = async {
+            let tcp = tokio::net::TcpStream::connect(address).await.expect("tcp");
+            client.connect(tcp).await.ok()
+        };
+        let accept = async {
+            let (tcp, _) = listener.accept().await.expect("accept");
+            server.accept(tcp).await.is_ok()
+        };
+        tokio::join!(connect, accept).1
+    };
+    let named = Some((pki::CLIENT_SPIFFE_CRT, pki::CLIENT_SPIFFE_KEY));
+    let unnamed = Some((pki::CLIENT_GOOD_CRT, pki::CLIENT_GOOD_KEY));
+    assert!(!accepts(false, None).await, "no bundles, no handshake");
+    files.write("bundles", &bundles("other.example")).await;
+    assert!(!accepts(true, named).await);
+    files.write("bundles", &bundles("example.org")).await;
+    assert!(accepts(true, named).await);
+    assert!(!accepts(true, unnamed).await);
+    assert!(
+        !accepts(false, unnamed).await,
+        "optional, but still checked"
+    );
+    assert!(!accepts(true, None).await);
+    assert!(accepts(false, None).await);
 }
 
 #[tokio::test]

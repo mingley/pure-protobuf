@@ -77,7 +77,8 @@ You can [share the same bytes](zero-copy.md#things-to-know) across threads.
 
 ### 3.1 Size connections, streams and queues
 
-Measure idle runtime memory first. Add measured TLS and HTTP/2 state per
+Measure idle runtime memory first. A TLS connection whose peer stops reading
+can hold 128 KiB of encrypted output. Add measured TLS and HTTP/2 state per
 connection, stream state and queued bytes per open stream, then handler state,
 messages and replay storage per active RPC. Include application caches and
 allocator retention. Measure kernel socket memory separately from process RSS.
@@ -150,9 +151,19 @@ limit. Set one explicitly if upgrading from a version that inferred it. Allow
 enough charged bytes for whole frames and batches.
 
 The transport caps the per-stream queue at 2,147,483,647 bytes. It tries
-to queue a whole write first. If space runs out, the sender can continue
-with one byte of credit. The peer's window and frame limits can also
+to queue a whole write first. If space runs out, the sender waits until the
+queue can hold the whole write. A write larger than the queue goes out in
+pieces as space appears. The peer's window and frame limits can also
 split an accepted write into multiple DATA frames.
+
+While a peer sends DATA frames of 16 to 256 KiB, a connection keeps up to four
+released read buffers for reuse, about 1 MiB in total at most. It drops them
+once no streams are open and input stops.
+
+On Linux, a plaintext connection that receives in bulk lets up to 128 KiB wait
+in the kernel before it wakes. The last bytes of a long transfer can arrive
+about 2 ms later because of that. Connections with adaptive windows, or with a
+receive window below 1 MiB, never wait.
 
 Native send permits can return as soon as HTTP/2 queues data. Native receive
 buffers are uncharged. `allocated()` and `is_quiescent()` report charged bytes.

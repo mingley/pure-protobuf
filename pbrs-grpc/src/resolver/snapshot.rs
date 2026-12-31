@@ -32,6 +32,7 @@ pub struct EndpointGroup {
 /// reads the next, and so on. `priority` picks its member by group name.
 /// `outlier_detection` splits traffic between groups by weight.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ResolvedEndpoint {
     /// The address to dial first. Load balancers know the endpoint by it.
     pub address: ResolvedAddress,
@@ -43,6 +44,25 @@ pub struct ResolvedEndpoint {
     pub weight: u32,
     /// Groups from the outermost policy inward.
     pub path: Vec<EndpointGroup>,
+    /// What `ring_hash` hashes instead of the address (A76). A backend that
+    /// moves to another address keeps its place on the ring.
+    pub hash_key: Option<Arc<str>>,
+    #[cfg(feature = "xds")]
+    pub(crate) session: SessionRole,
+}
+
+/// What session affinity makes of an endpoint (A55).
+#[cfg(feature = "xds")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SessionRole {
+    /// The control plane configured no sessions.
+    #[default]
+    None,
+    /// Its sessions must move to another endpoint.
+    Closed,
+    Open,
+    /// It takes the calls of its sessions and no others.
+    Draining,
 }
 
 impl ResolvedEndpoint {
@@ -54,6 +74,9 @@ impl ResolvedEndpoint {
             alternates: Vec::new(),
             weight: 1,
             path: Vec::new(),
+            hash_key: None,
+            #[cfg(feature = "xds")]
+            session: SessionRole::None,
         }
     }
 
@@ -68,6 +91,13 @@ impl ResolvedEndpoint {
     #[must_use]
     pub fn with_weight(mut self, weight: u32) -> Self {
         self.weight = weight;
+        self
+    }
+
+    /// Set what `ring_hash` hashes instead of the address.
+    #[must_use]
+    pub fn with_hash_key(mut self, key: impl Into<Arc<str>>) -> Self {
+        self.hash_key = Some(key.into());
         self
     }
 

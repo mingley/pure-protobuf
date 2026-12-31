@@ -11,7 +11,9 @@ use crate::metadata::Metadata;
 use crate::request::UdsConnectInfo;
 use crate::rt::{Runtime, TokioRuntime};
 use crate::status::{Code, Status};
-use crate::telemetry::{CallLabels, CallRole, LifecycleObserver, RejectionEvent, RejectionReason};
+use crate::telemetry::{
+    CallLabels, CallRole, LifecycleObserver, RejectionEvent, RejectionReason, ServerCallDetails,
+};
 use crate::tls::PeerIdentity;
 use crate::transport::h2::{RecvStream, SendResponse};
 use crate::transport::{SendResponse as _, ServerConnection};
@@ -442,7 +444,7 @@ where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    super::coalesced::Coalesced::new(async move {
+    crate::coalesced::Coalesced::new(async move {
         use futures_util::FutureExt;
         let parallel = !dispatch.executor().is_custom()
             && tokio::runtime::Handle::try_current().is_ok_and(|rt| rt.metrics().num_workers() > 1);
@@ -477,7 +479,7 @@ where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    super::coalesced::Coalesced::new(async move {
+    crate::coalesced::Coalesced::new(async move {
         let mut scope = parallel::Scope::new(false);
         serve_io_core_in::<R, D, IO>(dispatch, io, peer, config, goaway, rpc_slots, &mut scope)
             .await
@@ -641,7 +643,13 @@ where
                         let authority = request.uri().authority().map(http::uri::Authority::as_str);
                         let labels = CallLabels::new(path, authority, CallRole::Server);
                         obs.on_server_call_start(&labels);
-                        obs.on_server_call_end(&labels, &Status::cancelled(), Duration::ZERO);
+                        obs.on_server_call_routed(&labels, false);
+                        obs.on_server_call_finished(
+                            &labels,
+                            &Status::cancelled(),
+                            Duration::ZERO,
+                            &ServerCallDetails::default(),
+                        );
                     }
                     note_rejected_call(channelz_server, channelz_socket_id);
                     continue;
@@ -671,12 +679,18 @@ where
                                 }
                             };
                             obs.on_server_call_start(&labels);
+                            obs.on_server_call_routed(&labels, false);
                             obs.on_rejection(&RejectionEvent {
                                 call: labels,
                                 reason: RejectionReason::InvalidRequest,
                                 code: status.code(),
                             });
-                            obs.on_server_call_end(&labels, &status, Duration::ZERO);
+                            obs.on_server_call_finished(
+                                &labels,
+                                &status,
+                                Duration::ZERO,
+                                &ServerCallDetails::default(),
+                            );
                         }
                         note_rejected_call(channelz_server, channelz_socket_id);
                         #[cfg(feature = "grpc-web")]
@@ -721,12 +735,18 @@ where
                         let authority = request.uri().authority().map(http::uri::Authority::as_str);
                         let labels = CallLabels::new(path, authority, CallRole::Server);
                         obs.on_server_call_start(&labels);
+                        obs.on_server_call_routed(&labels, false);
                         obs.on_rejection(&RejectionEvent {
                             call: labels,
                             reason: RejectionReason::Other,
                             code: Code::DeadlineExceeded,
                         });
-                        obs.on_server_call_end(&labels, &status, Duration::ZERO);
+                        obs.on_server_call_finished(
+                            &labels,
+                            &status,
+                            Duration::ZERO,
+                            &ServerCallDetails::default(),
+                        );
                     }
                     note_rejected_call(channelz_server, channelz_socket_id);
                     #[cfg(feature = "grpc-web")]
@@ -755,12 +775,18 @@ where
                                     request.uri().authority().map(http::uri::Authority::as_str);
                                 let labels = CallLabels::new(path, authority, CallRole::Server);
                                 obs.on_server_call_start(&labels);
+                                obs.on_server_call_routed(&labels, false);
                                 obs.on_rejection(&RejectionEvent {
                                     call: labels,
                                     reason: RejectionReason::ConcurrencyLimit,
                                     code: Code::ResourceExhausted,
                                 });
-                                obs.on_server_call_end(&labels, &status, Duration::ZERO);
+                                obs.on_server_call_finished(
+                                    &labels,
+                                    &status,
+                                    Duration::ZERO,
+                                    &ServerCallDetails::default(),
+                                );
                             }
                             note_rejected_call(channelz_server, channelz_socket_id);
                             #[cfg(feature = "grpc-web")]
@@ -820,13 +846,16 @@ where
                         let rpc = prepare();
                         let dispatch = Arc::clone(dispatch);
                         let cancel = super::drain::CancelOnDrop::new(Arc::clone(&rpc.call_cancel));
+                        if workers.is_empty() {
+                            cancel.flag().set_alone();
+                        }
                         let job = async move {
                             let _permit = permit;
                             super::deadline::serve::<R, _>(dispatch.as_ref(), rpc).await;
                         };
                         if let Some(worker) = parallel::Worker::start::<R>(job, cancel, scope).await
                         {
-                            workers.push(worker);
+                            parallel::admit(workers, worker);
                         }
                     }
                 }

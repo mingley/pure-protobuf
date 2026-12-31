@@ -1,0 +1,6 @@
+syntax = "proto3";
+package vendor.v1;
+
+message Stamp {
+  uint64 id = 1;
+}

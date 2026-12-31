@@ -3055,6 +3055,220 @@ async fn test_tonic_service_instantiation() {{
     );
 }
 
+/// Generate with `Config` into `target/<name>` and list the output by name.
+fn config_outputs(
+    name: &str,
+    protos: &[(&str, &str)],
+    inputs: &[&str],
+    configure: &dyn Fn(&mut pbrs::codegen::Config),
+) -> Result<std::collections::BTreeMap<String, String>, pbrs::codegen::CodegenError> {
+    let tmp = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&tmp);
+    let proto_dir = tmp.join("proto");
+    let out = tmp.join("out");
+    for (path, source) in protos {
+        let path = proto_dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    let inputs: Vec<PathBuf> = inputs.iter().map(|input| proto_dir.join(input)).collect();
+    let mut config = pbrs::codegen::Config::new();
+    configure(&mut config);
+    config.out_dir(&out).compile_protos(&inputs, &[proto_dir])?;
+    Ok(std::fs::read_dir(out)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .map(|path| {
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            (name, std::fs::read_to_string(path).unwrap())
+        })
+        .collect())
+}
+
+const LAYOUT_PROTOS: &[(&str, &str)] = &[
+    (
+        "a/v1/a.proto",
+        "syntax = \"proto3\"; package a.v1; import \"a/v1/b.proto\"; import \"common/c.proto\"; \
+         import \"google/protobuf/empty.proto\"; import \"google/protobuf/timestamp.proto\"; \
+         message M { B b = 1; common.type.C c = 2; google.protobuf.Timestamp t = 3; } \
+         service S { rpc Unary(M) returns (google.protobuf.Empty); \
+         rpc Empties(stream google.protobuf.Empty) returns (stream google.protobuf.Empty); }",
+    ),
+    (
+        "a/v1/b.proto",
+        "syntax = \"proto3\"; package a.v1; message B { int32 n = 1; }",
+    ),
+    (
+        "common/c.proto",
+        "syntax = \"proto3\"; package common.type; message C { int32 n = 1; }",
+    ),
+];
+
+#[test]
+fn tonic_prost_layout_writes_one_relative_file_per_package() {
+    let out = config_outputs(
+        "layout-files",
+        LAYOUT_PROTOS,
+        &["a/v1/a.proto"],
+        &|config| {
+            config.tonic_prost_layout(true);
+        },
+    )
+    .unwrap();
+    // Imports are included, as in prost-build. So is its escaped file name.
+    let names: Vec<&str> = out.keys().map(String::as_str).collect();
+    assert_eq!(names, ["a.v1.rs", "common.r#type.rs", "mod.rs"]);
+    let a = &out["a.v1.rs"];
+    assert!(!a.contains("crate::"), "{a}");
+    for expected in [
+        "LazyMsg<super::B>",
+        "LazyMsg<super::super::super::common::r#type::C>",
+        "LazyMsg<::pbrs::wkt::Timestamp>",
+        "pub mod s_client {",
+        "pub mod s_server {",
+        "async fn unary(&self, request: ::tonic::Request<super::M>) -> ::core::result::Result<::tonic::Response<()>, ::tonic::Status>;",
+        // Tonic's streams carry the message, so `Empty` stays there.
+        "::tonic::Request<::tonic::Streaming<::pbrs::wkt::Empty>>",
+    ] {
+        assert!(a.contains(expected), "missing {expected}:\n{a}");
+    }
+    assert!(!a.contains("\npub trait S:") || a.contains("#[::tonic::async_trait]\npub trait S:"));
+    assert_eq!(out["mod.rs"].matches("include!(\"a.v1.rs\")").count(), 1);
+}
+
+#[test]
+fn tonic_prost_layout_follows_the_other_options() {
+    let generate = |name: &str, configure: &dyn Fn(&mut pbrs::codegen::Config)| {
+        config_outputs(name, LAYOUT_PROTOS, &["a/v1/a.proto"], configure)
+    };
+    // An external package has no file.
+    let out = generate("layout-extern", &|config| {
+        config
+            .tonic_prost_layout(true)
+            .extern_path(".common.type", "::common_protos")
+            .extern_path(".google.protobuf", "::my_wkt")
+            .build_transport(false);
+    })
+    .unwrap();
+    assert!(!out.contains_key("common.r#type.rs"));
+    let a = &out["a.v1.rs"];
+    assert!(a.contains("LazyMsg<::common_protos::C>"), "{a}");
+    assert!(a.contains("LazyMsg<::my_wkt::Timestamp>"), "{a}");
+    assert!(a.contains("::tonic::Response<::my_wkt::Empty>"), "{a}");
+    assert!(!a.contains("fn connect<D>"), "{a}");
+
+    // The layout applies to messages alone and to the native transport.
+    let out = generate("layout-messages", &|config| {
+        config.tonic_prost_layout(true).emit_tonic_stubs(false);
+    })
+    .unwrap();
+    assert!(!out["a.v1.rs"].contains("tonic"), "{}", out["a.v1.rs"]);
+    let out = generate("layout-kernel", &|config| {
+        config.tonic_prost_layout(true).emit_kernel_stubs(true);
+    })
+    .unwrap();
+    assert!(!out["a.v1.rs"].contains("crate::"), "{}", out["a.v1.rs"]);
+
+    let error = generate("layout-shared", &|config| {
+        config.tonic_prost_layout(true).shared_descriptor_set(true);
+    })
+    .unwrap_err();
+    assert!(error.to_string().contains("tonic_prost_layout"), "{error}");
+}
+
+/// The default layout gained constructors. Old call sites and build scripts
+/// must not notice.
+#[test]
+fn default_tonic_stubs_gain_tonic_constructors() {
+    let source = "syntax = \"proto3\"; package p; message M {} \
+        service Plain { rpc Do(M) returns (M); } \
+        service Taken { rpc Connect(M) returns (M); rpc WithOrigin(M) returns (M); }";
+    let stubs = |name: &str, configure: &dyn Fn(&mut pbrs::codegen::Config)| {
+        let mut out =
+            config_outputs(name, &[("p.proto", source)], &["p.proto"], configure).unwrap();
+        out.remove("p.rs").unwrap()
+    };
+    let default = stubs("root-default", &|config| {
+        config
+            .emit_tonic_stubs(true)
+            .client_mod_attribute("p.Plain", "#[doc(alias = \"plain\")]");
+    });
+    assert!(!default.contains("async_trait") && !default.contains("pub mod "));
+    assert_eq!(default.matches("pub async fn connect").count(), 2);
+    assert_eq!(default.matches("fn connect<D>").count(), 1);
+    assert_eq!(default.matches("pub fn with_origin(").count(), 1);
+    assert_eq!(default.matches("pub fn from_arc(").count(), 2);
+    assert!(default.contains("#[doc(alias = \"plain\")]\n#[derive("));
+    // Tonic may lack its transport when the codec isn't ours.
+    let custom = stubs("root-codec", &|config| {
+        config.emit_tonic_stubs(true).codec_path("crate::Codec");
+    });
+    assert!(!custom.contains("::tonic::transport"));
+}
+
+/// Compile and run one application against tonic-prost-build and pbrs. Its
+/// service code is the same file for both.
+#[test]
+fn tonic_prost_layout_runs_an_application_written_for_tonic_prost_build() {
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let consumer = tempfile_dir_lints().join("consumer");
+    copy(&root.join("tests/fixtures/tonic-prost-layout"), &consumer);
+    std::fs::write(
+        consumer.join("Cargo.toml"),
+        format!(
+            r#"[package]
+name = "tonic-prost-layout"
+version = "0.0.1"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+pbrs = {{ path = "{root}" }}
+protobuf-tonic = {{ path = "{root}/protobuf-tonic" }}
+prost = "0.14"
+prost-types = "0.14"
+tokio = {{ version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }}
+tokio-stream = {{ version = "0.1", features = ["net"] }}
+tonic = {{ version = "0.14", default-features = false, features = ["transport", "codegen", "router", "gzip"] }}
+tonic-prost = "0.14"
+
+[build-dependencies]
+pbrs = {{ path = "{root}" }}
+tonic-prost-build = "0.14"
+"#,
+            root = root.display()
+        ),
+    )
+    .unwrap();
+    let mut command = shared_consumer_cargo();
+    command
+        .args(["test", "--offline", "--quiet"])
+        .current_dir(&consumer);
+    let output = run_shared_consumer_cargo(&mut command).expect("run cargo test");
+    assert!(
+        output.status.success(),
+        "STDOUT:\n{}\nSTDERR:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 fn hello_via_config(out_name: &str, configure: &dyn Fn(&mut pbrs::codegen::Config)) -> String {
     let tmp = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("target")

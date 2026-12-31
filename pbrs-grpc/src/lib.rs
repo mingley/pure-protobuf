@@ -311,8 +311,11 @@ pub mod authz;
 mod bdp;
 #[forbid(unsafe_code)]
 pub mod binlog;
+mod bulk_read;
 #[forbid(unsafe_code)]
 mod client;
+#[forbid(unsafe_code)]
+mod coalesced;
 
 mod config;
 #[forbid(unsafe_code)]
@@ -330,7 +333,10 @@ pub mod lb;
 #[forbid(unsafe_code)]
 mod limits;
 #[forbid(unsafe_code)]
+mod local_budget;
+#[forbid(unsafe_code)]
 mod metadata;
+mod metrics;
 mod proxy;
 #[forbid(unsafe_code)]
 mod request;
@@ -391,7 +397,7 @@ pub mod codegen_support {
 pub use call_credentials::{
     AccessToken, BearerCredentials, CallContext, CallCredentials, CredentialsFuture,
 };
-pub use client::{Channel, Endpoint, RetryStats, Target};
+pub use client::{Channel, Endpoint, EndpointSet, RetryStats, Target};
 pub use codec::CodecMessage;
 pub use compression::{Codec, CompressionAlgorithm};
 pub use config::{
@@ -401,8 +407,8 @@ pub use config::{
     DEFAULT_MAX_CONCURRENT_STREAMS, DEFAULT_MAX_CONNECTION_AGE_GRACE, DEFAULT_MAX_FRAME_SIZE,
     DEFAULT_MAX_HEADER_LIST_SIZE, DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
     DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS, DEFAULT_MAX_SEND_BUFFER_SIZE,
-    DEFAULT_RESET_STREAM_DURATION, DEFAULT_STREAM_BUFFER, DEFAULT_STREAM_WINDOW_SIZE,
-    DEFAULT_WINDOW_SIZE, ServerConfig,
+    DEFAULT_PERMIT_KEEP_ALIVE_TIME, DEFAULT_RESET_STREAM_DURATION, DEFAULT_STREAM_BUFFER,
+    DEFAULT_STREAM_WINDOW_SIZE, DEFAULT_WINDOW_SIZE, ServerConfig,
 };
 pub use copy_counts::{CopyCounts, copy_counts, reset_copy_counts};
 #[cfg(feature = "copy-counts")]
@@ -419,7 +425,7 @@ pub use futures_core::stream::FusedStream;
 /// Per-RPC typed bag: insert in an interceptor, read in the handler.
 pub use http::Extensions;
 pub use interceptor::{
-    ClientInterceptor, Intercepted, Interceptor, ResponseInterceptor, ServiceExt,
+    ClientInterceptor, Intercepted, Interceptor, ResponseInterceptor, ServiceExt, Traced,
 };
 pub use limits::{ByteBudgetTracker, BytePermit, DEFAULT_MAX_DECODING_MESSAGE_SIZE, MessageLimits};
 pub use metadata::Metadata;
@@ -441,15 +447,17 @@ pub use service_config::{
 pub use status::{Code, ParseCodeError, Pushback, Status};
 pub use stream::{Framed, StreamSender, Streaming};
 pub use telemetry::{
-    AttemptLabels, BoundedMetricObserver, CallLabels, CallRole, CancellationEvent,
-    CancellationReason, LifecycleObserver, MAX_METRIC_LABEL_BYTES, MAX_METRIC_RPCS,
-    MAX_METRIC_TARGETS, MetricAttemptClass, MetricCallLabels, MetricEvent, MetricLabelPolicy,
-    MetricSink, OTHER_METRIC_LABEL, ObserverChain, OwnedCallLabels, ReconnectEvent, RejectionEvent,
-    RejectionReason,
+    AttemptDetails, AttemptLabels, BoundedMetricObserver, CallDetails, CallLabels, CallRole,
+    CancellationEvent, CancellationReason, LifecycleObserver, MAX_METRIC_LABEL_BYTES,
+    MAX_METRIC_RPCS, MAX_METRIC_TARGETS, MetricAttemptClass, MetricCallLabels, MetricEvent,
+    MetricLabelPolicy, MetricSink, OTHER_METRIC_LABEL, ObserverChain, OwnedCallLabels,
+    ReconnectEvent, RejectionEvent, RejectionReason, ServerCallDetails, TelemetryLabel,
 };
 pub use tls::{
-    ClientTls, Identity, PeerIdentity, ServerTls, TcpStats, TlsHandshakeInfo,
-    post_quantum_key_exchange_available,
+    ClientTls, ClientTlsBuilder, Crl, CrlProvider, CrlQuery, DirectoryCrlProvider,
+    DirectoryCrlProviderBuilder, Identity, PeerIdentity, RevocationPolicy, ServerTls,
+    ServerTlsBuilder, SpiffeBundleMap, StaticCrlProvider, TcpStats, TlsHandshakeEvent,
+    TlsHandshakeInfo, TlsHandshakeResult, post_quantum_key_exchange_available,
 };
 
 pub use hello::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest};

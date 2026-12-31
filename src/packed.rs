@@ -43,6 +43,14 @@ pub trait PackedCodec: Sized {
     /// A protobuf bool uses one byte, either zero or one.
     #[doc(hidden)]
     const REUSE_CANONICAL_BOOL: bool = false;
+    /// Decoded values are already the wire payload, so [`Self::wire_bytes`]
+    /// returns them for every slice.
+    #[doc(hidden)]
+    const BORROWS_WIRE: bool = false;
+    #[doc(hidden)]
+    fn wire_bytes(_elems: &[Self::Elem]) -> Option<&[u8]> {
+        None
+    }
     /// Borrow a decoded view of a validated run without a decoded cache.
     #[doc(hidden)]
     fn borrowed_values(_buf: &[u8]) -> Option<&[Self::Elem]> {
@@ -597,6 +605,12 @@ macro_rules! fixed_codec {
         impl PackedCodec for $name {
             type Elem = $elem;
             const MEMCPY_SAFE: bool = true;
+            const BORROWS_WIRE: bool = cfg!(target_endian = "little");
+            #[cfg(target_endian = "little")]
+            #[inline]
+            fn wire_bytes(elems: &[$elem]) -> Option<&[u8]> {
+                Some(Self::le_bytes(elems))
+            }
             // An aligned payload already has the layout of its values.
             #[cfg(target_endian = "little")]
             #[inline]
@@ -679,10 +693,13 @@ macro_rules! fixed_codec {
             pub fn fixed_run_bytes(&self) -> Option<&[u8]> {
                 #[cfg(target_endian = "little")]
                 {
-                    let inner = self.inner.as_deref()?;
-                    let bytes = match inner.run.as_slice() {
-                        Some(wire) => wire,
-                        None => $name::le_bytes(inner.caches.decoded()?),
+                    let bytes = match &self.inner {
+                        Field::Empty => return None,
+                        Field::Values(values) => $name::le_bytes(values),
+                        Field::Boxed(inner) => match inner.run.as_slice() {
+                            Some(wire) => wire,
+                            None => $name::le_bytes(inner.caches.decoded()?),
+                        },
                     };
                     (!bytes.is_empty()).then_some(bytes)
                 }
@@ -701,7 +718,8 @@ macro_rules! fixed_codec {
                 end: usize,
             ) -> Result<(), ParseError> {
                 let payload = &data[start..end];
-                if payload.len() >= crate::wire::SHARED_SEND_THRESHOLD && self.inner.is_none() {
+                if payload.len() >= crate::wire::SHARED_SEND_THRESHOLD && self.inner.is_empty_slot()
+                {
                     if let Some(parent) = wire.filter(|w| w.is_shared()) {
                         let span = parent.window(start, end);
                         // Apply the same root-length bound as a segmented send.
@@ -720,12 +738,15 @@ macro_rules! fixed_codec {
                 if buf.is_empty() {
                     return Ok(());
                 }
-                let Some(inner) = self.inner.as_mut() else {
-                    self.inner = Some(PackedInner::from_fixed(buf)?);
-                    return Ok(());
-                };
+                if self.inner.is_empty_slot() {
+                    return self.inner.start_fixed(buf);
+                }
                 // Retain the offset limit even when we skip building a Wire.
                 u32::try_from(buf.len()).expect("Wire offset exceeds u32");
+                let inner = match &mut self.inner {
+                    Field::Values(values) => return $name::decode(buf, values),
+                    field => field.boxed_mut(),
+                };
                 if inner.caches.decoded().is_some() {
                     inner.run = Run::None;
                     inner.caches.clear_encoded();
@@ -787,9 +808,87 @@ struct PackedInner<C: PackedCodec> {
     caches: Caches<C::Elem>,
 }
 
-/// Packed repeated scalars. Empty is a null pointer (8 bytes, zero-valid).
+/// Packed repeated scalars. All zero bytes are a valid empty field.
 pub struct Packed<C: PackedCodec> {
-    inner: Option<Box<PackedInner<C>>>,
+    inner: Field<C>,
+}
+
+#[repr(usize)]
+enum Field<C: PackedCodec> {
+    Empty = 0,
+    /// Values of a codec that [borrows](PackedCodec::BORROWS_WIRE) its wire
+    /// bytes from them. They need no caches, so the vector sits in the message
+    /// and is the only allocation.
+    Values(Vec<C::Elem>),
+    /// Unread wire bytes, or varints and their caches.
+    Boxed(Box<PackedInner<C>>),
+}
+
+impl<C: PackedCodec> Field<C> {
+    #[inline]
+    fn is_empty_slot(&self) -> bool {
+        matches!(self, Self::Empty)
+    }
+
+    #[cfg(test)]
+    fn boxed(&self) -> Option<&PackedInner<C>> {
+        match self {
+            Self::Boxed(inner) => Some(inner),
+            _ => None,
+        }
+    }
+
+    /// Store values under the layout that their codec uses.
+    #[inline]
+    fn from_values(values: Vec<C::Elem>) -> Self {
+        if C::BORROWS_WIRE {
+            Self::Values(values)
+        } else {
+            Self::Boxed(PackedInner::from_values(values))
+        }
+    }
+
+    /// Copy the first run of a fixed-width field into an empty slot. The run
+    /// is validated.
+    ///
+    /// The values go straight to a vector, which an edit can then reuse. A
+    /// large run stays behind a reference count, so cloning an unedited field
+    /// does not copy it.
+    #[inline]
+    fn start_fixed(&mut self, payload: &[u8]) -> Result<(), ParseError> {
+        const SHARED: usize = 1024;
+        if payload.len() >= SHARED || !C::BORROWS_WIRE {
+            self.fill(Self::Boxed(PackedInner::from_run(Run::detached(payload))));
+            return Ok(());
+        }
+        let mut values = Vec::with_capacity(payload.len() / size_of::<C::Elem>());
+        C::decode(payload, &mut values)?;
+        self.fill(Self::Values(values));
+        Ok(())
+    }
+
+    /// Write to an empty slot, which has nothing to drop.
+    #[inline(always)]
+    fn fill(&mut self, field: Self) {
+        debug_assert!(self.is_empty_slot());
+        core::mem::forget(core::mem::replace(self, field));
+    }
+
+    /// Box the field so that a run can join it.
+    #[inline]
+    #[expect(clippy::unreachable, reason = "the line above filled the slot")]
+    fn boxed_mut(&mut self) -> &mut PackedInner<C> {
+        if !matches!(self, Self::Boxed(_)) {
+            *self = Self::Boxed(match core::mem::replace(self, Self::Empty) {
+                Self::Values(values) => PackedInner::from_values(values),
+                _ => Box::default(),
+            });
+        }
+        match self {
+            Self::Boxed(inner) => inner,
+            _ => unreachable!("just boxed"),
+        }
+    }
 }
 
 impl<C: PackedCodec> Default for Packed<C> {
@@ -802,7 +901,9 @@ impl<C: PackedCodec> Default for Packed<C> {
 impl<C: PackedCodec> Packed<C> {
     #[inline]
     pub fn new() -> Self {
-        Self { inner: None }
+        Self {
+            inner: Field::Empty,
+        }
     }
 
     #[inline]
@@ -819,12 +920,16 @@ impl<C: PackedCodec> Packed<C> {
             return Self::new();
         }
         Self {
-            inner: Some(PackedInner::from_values(values)),
+            inner: Field::from_values(values),
         }
     }
 
     pub fn packed_bytes(&self) -> Option<&[u8]> {
-        let inner = self.inner.as_ref()?;
+        let inner = match &self.inner {
+            Field::Empty => return None,
+            Field::Values(values) => return C::wire_bytes(values).filter(|b| !b.is_empty()),
+            Field::Boxed(inner) => inner,
+        };
         if let Some(bytes) = inner.run.as_slice() {
             if C::MEMCPY_SAFE {
                 return Some(bytes);
@@ -857,8 +962,10 @@ impl<C: PackedCodec> Packed<C> {
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        let Some(i) = self.inner.as_ref() else {
-            return true;
+        let i = match &self.inner {
+            Field::Empty => return true,
+            Field::Values(values) => return values.is_empty(),
+            Field::Boxed(inner) => inner,
         };
         if let Some(v) = i.caches.decoded() {
             v.is_empty()
@@ -882,7 +989,7 @@ impl<C: PackedCodec> Packed<C> {
         if data.len() > u32::MAX as usize {
             return self.append_wire(Wire::ensure(wire, data).window(start, end));
         }
-        if self.inner.is_some()
+        if !self.inner.is_empty_slot()
             || end - start <= Run::INLINE
             || (wire.is_none() && end == data.len())
         {
@@ -907,7 +1014,7 @@ impl<C: PackedCodec> Packed<C> {
             } else {
                 Run::detached(payload)
             };
-            self.inner = Some(PackedInner::from_run(run));
+            self.inner = Field::Boxed(PackedInner::from_run(run));
         }
         Ok(())
     }
@@ -930,12 +1037,15 @@ impl<C: PackedCodec> Packed<C> {
             // Retain Wire's length bound even on a merge with no copy.
             u32::try_from(buf.len()).expect("Wire offset exceeds u32");
         }
-        if !C::MEMCPY_SAFE && self.inner.is_none() && buf.len() > Run::INLINE {
+        if !C::MEMCPY_SAFE && self.inner.is_empty_slot() && buf.len() > Run::INLINE {
             // Copy the payload before making the box, so the box is written once.
-            self.inner = Some(PackedInner::from_run(Run::Wire(Wire::from_slice(buf))));
+            self.inner = Field::Boxed(PackedInner::from_run(Run::Wire(Wire::from_slice(buf))));
             return Ok(());
         }
-        let inner = self.inner.get_or_insert_default();
+        if C::BORROWS_WIRE && !matches!(self.inner, Field::Boxed(_)) {
+            return C::decode(buf, self.force_vec());
+        }
+        let inner = self.inner.boxed_mut();
         if !C::MEMCPY_SAFE && inner.run.is_none() && inner.caches.decoded_mut().is_none() {
             if !inner.run.append_inline(buf) {
                 inner.run = Run::Wire(Wire::from_slice(buf));
@@ -973,24 +1083,23 @@ impl<C: PackedCodec> Packed<C> {
         if w.as_slice().is_empty() {
             return Ok(());
         }
-        match self.inner.as_mut() {
-            None if C::MEMCPY_SAFE => {
+        match &mut self.inner {
+            Field::Empty if C::MEMCPY_SAFE => {
                 let payload = w.as_slice();
-                self.inner = Some(
-                    if payload.len() > Run::WORDS && w.should_window_span(payload.len()) {
-                        PackedInner::from_run(Run::Wire(w))
-                    } else {
-                        PackedInner::from_fixed(payload)?
-                    },
-                );
+                if payload.len() > Run::INLINE && w.should_window_span(payload.len()) {
+                    self.inner = Field::Boxed(PackedInner::from_run(Run::Wire(w)));
+                } else {
+                    return self.inner.start_fixed(payload);
+                }
             }
-            None => {
-                self.inner = Some(PackedInner::from_run(Run::retain(w)));
+            Field::Values(values) => return C::decode(w.as_slice(), values),
+            Field::Empty => {
+                self.inner = Field::Boxed(PackedInner::from_run(Run::retain(w)));
             }
-            Some(i) if i.caches.decoded().is_none() && i.run.is_none() => {
+            Field::Boxed(i) if i.caches.decoded().is_none() && i.run.is_none() => {
                 i.run = Run::retain(w);
             }
-            Some(inner) => return inner.append_validated(w.as_slice()),
+            Field::Boxed(inner) => return inner.append_validated(w.as_slice()),
         }
         Ok(())
     }
@@ -1027,7 +1136,7 @@ impl<C: PackedCodec> Packed<C> {
     }
 
     pub fn clear(&mut self) {
-        self.inner = None;
+        self.inner = Field::Empty;
     }
 
     #[inline]
@@ -1045,8 +1154,10 @@ impl<C: PackedCodec> Packed<C> {
 
     #[inline]
     fn as_slice(&self) -> &[C::Elem] {
-        let Some(i) = self.inner.as_ref() else {
-            return &[];
+        let i = match &self.inner {
+            Field::Empty => return &[],
+            Field::Values(values) => return values,
+            Field::Boxed(inner) => inner,
         };
         if let Some(values) = i.caches.decoded() {
             return values;
@@ -1054,10 +1165,24 @@ impl<C: PackedCodec> Packed<C> {
         i.first_slice()
     }
 
+    /// The vector behind [`Self::as_mut`], for generated accessors.
+    #[doc(hidden)]
     #[inline]
+    pub fn as_mut_vec(&mut self) -> &mut Vec<C::Elem> {
+        self.force_vec()
+    }
+
+    #[inline]
+    #[expect(clippy::unreachable, reason = "the line above filled the slot")]
     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
-        let i = match &mut self.inner {
-            Some(i) => {
+        if self.inner.is_empty_slot() {
+            // A fresh field has no cached encoding or wire data.
+            self.inner.fill(Field::from_values(Vec::new()));
+        }
+        match &mut self.inner {
+            Field::Empty => unreachable!("just filled"),
+            Field::Values(values) => values,
+            Field::Boxed(i) => {
                 // Fixed-width writers often borrow decoded values directly.
                 // Discard any cached bytes without rebuilding an empty cell.
                 i.caches.clear_encoded();
@@ -1067,17 +1192,9 @@ impl<C: PackedCodec> Packed<C> {
                 if !i.run.is_none() || i.caches.decoded_mut().is_none() {
                     i.materialize_for_write();
                 }
-                i
+                i.caches.decoded_mut().expect("packed decoded")
             }
-            // A fresh field has no cached encoding or wire data. Initialize
-            // its empty vector in place, just as for a collected setter.
-            empty @ None => {
-                let inner = empty.insert(Box::default());
-                inner.caches.set_decoded(Vec::new());
-                inner
-            }
-        };
-        i.caches.decoded_mut().expect("packed decoded")
+        }
     }
 }
 
@@ -1119,26 +1236,6 @@ impl<C: PackedCodec> PackedInner<C> {
         let mut inner = Box::<Self>::default();
         inner.caches.set_decoded(values);
         inner
-    }
-
-    /// Copy the first run of a fixed-width field. The run is validated.
-    ///
-    /// The values of a medium run go straight to a vector, which an edit can
-    /// then reuse. A larger one stays behind a reference count, so cloning
-    /// an unedited field does not copy it.
-    fn from_fixed(payload: &[u8]) -> Result<Box<Self>, ParseError> {
-        const SHARED: usize = 1024;
-        if payload.len() <= Run::WORDS {
-            return Ok(Self::from_run(Run::words(payload)));
-        }
-        // Just past the aligned space, saving an allocation is still worth
-        // decoding on the first read.
-        if payload.len() <= Run::INLINE || payload.len() >= SHARED {
-            return Ok(Self::from_run(Run::detached(payload)));
-        }
-        let mut values = Vec::new();
-        C::decode(payload, &mut values)?;
-        Ok(Self::from_values(values))
     }
 
     fn from_run(run: Run) -> Box<Self> {
@@ -1211,7 +1308,11 @@ impl<C: PackedCodec> Clone for Packed<C> {
     #[inline]
     fn clone(&self) -> Self {
         Self {
-            inner: self.inner.as_deref().map(PackedInner::clone_boxed),
+            inner: match &self.inner {
+                Field::Empty => Field::Empty,
+                Field::Values(values) => Field::Values(values.clone()),
+                Field::Boxed(inner) => Field::Boxed(inner.clone_boxed()),
+            },
         }
     }
 }
@@ -1251,7 +1352,7 @@ mod tests {
         fn check<C: PackedCodec>(bytes: &[u8]) {
             let mut field = Packed::<C>::new();
             field.append_wire(Wire::from_slice(bytes)).unwrap();
-            let inner = field.inner.as_ref().unwrap();
+            let inner = field.inner.boxed().unwrap();
             let input = inner.run.as_slice().unwrap();
             let output = field.packed_bytes().unwrap();
             assert_eq!(output, bytes);

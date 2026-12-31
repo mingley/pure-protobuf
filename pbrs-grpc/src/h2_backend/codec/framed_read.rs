@@ -9,8 +9,9 @@ use crate::h2_backend::tracing;
 
 use futures_core::Stream;
 
-use bytes::{Buf, BytesMut};
+use bytes::{Buf, BufMut, BytesMut};
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::io;
 
@@ -32,6 +33,15 @@ pub struct FramedRead<T> {
     // An oversized allocation can later hold many small frames. Keep its
     // history until the exhausted buffer rolls over.
     oversized: bool,
+
+    // Wire length of the last DATA frame. Large ones usually repeat. Zero
+    // after a run of other frames.
+    last_data: usize,
+    other_frames: u8,
+
+    // Read buffers whose frames an application may still hold. Reusing one
+    // avoids faulting in fresh pages for every large message.
+    spares: VecDeque<BytesMut>,
 
     // hpack decoder state
     hpack: hpack::Decoder,
@@ -79,11 +89,24 @@ impl<T> FramedRead<T> {
             buf: BytesMut::with_capacity(INITIAL_READ_BUFFER_CAPACITY),
             terminated: false,
             oversized: false,
+            last_data: 0,
+            other_frames: 0,
+            spares: VecDeque::new(),
             hpack: hpack::Decoder::new(DEFAULT_SETTINGS_HEADER_TABLE_SIZE),
             max_header_list_size,
             max_continuation_frames,
             partial: None,
         }
+    }
+
+    #[inline]
+    pub(super) fn has_spare_buffers(&self) -> bool {
+        !self.spares.is_empty()
+    }
+
+    pub(super) fn release_spare_buffers(&mut self) {
+        self.spares = VecDeque::new();
+        self.last_data = 0;
     }
 
     pub fn get_ref(&self) -> &T {
@@ -479,7 +502,28 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
         loop {
             if let Some(bytes) = self.decoder.decode(&mut self.buf)? {
                 self.oversized |= bytes.len() >= INITIAL_READ_BUFFER_CAPACITY;
+                if bytes.get(HEAD_LEN) == Some(&(Kind::Data as u8)) {
+                    self.last_data = bytes.len();
+                    self.other_frames = 0;
+                } else if self.last_data != 0 {
+                    self.other_frames += 1;
+                    if self.other_frames == MAX_OTHER_FRAMES {
+                        self.last_data = 0;
+                        self.other_frames = 0;
+                    }
+                }
                 return Poll::Ready(Ok(Some(bytes)));
+            }
+            if (LARGE_DATA_FRAME..=MAX_REUSED_FRAME).contains(&self.last_data) {
+                let read = self.poll_large(cx);
+                self.decoder.window = self.decoder.window.max(self.buf.capacity());
+                if read.is_pending() && self.oversized && self.buf.len() < HEAD_LEN {
+                    self.reclaim_idle_buffer();
+                }
+                if ready!(read)? == 0 {
+                    return Poll::Ready(self.decoder.decode_eof(&mut self.buf));
+                }
+                continue;
             }
             // A 64 KiB frame can leave a short tail. Reclaim empty storage
             // before a split read, but keep using the tail if a frame is held.
@@ -499,6 +543,77 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
                 return Poll::Ready(self.decoder.decode_eof(&mut self.buf));
             }
         }
+    }
+
+    /// Move the unread bytes to a buffer of at least `size` bytes, preferring
+    /// one whose frames have all been dropped. The old buffer becomes the last
+    /// spare. Returns whether the new one was a spare.
+    fn replace_buffer(&mut self, size: usize) -> bool {
+        let released = self
+            .spares
+            .iter_mut()
+            .rposition(|spare| spare.try_reclaim(size))
+            .and_then(|at| self.spares.remove(at));
+        let reused = released.is_some();
+        let next = released.unwrap_or_else(|| BytesMut::with_capacity(size));
+        let mut full = std::mem::replace(&mut self.buf, next);
+        self.buf.extend_from_slice(&full);
+        full.clear();
+        let keep = (IDLE_READ_BUFFER_LIMIT / size).clamp(1, MAX_SPARE_BUFFERS);
+        while self.spares.len() >= keep {
+            self.spares.pop_front();
+        }
+        self.spares.push_back(full);
+        self.decoder.window = self.buf.capacity();
+        reused
+    }
+
+    /// No input came for a buffer that replaced one still in use. Go back, so
+    /// that an idle connection does not hold both.
+    fn restore_buffer(&mut self, reused: bool, window: usize) {
+        if let Some(full) = self.spares.pop_back() {
+            // An allocation too large to keep idle goes with its last frame.
+            let full = if window > IDLE_READ_BUFFER_LIMIT {
+                BytesMut::new()
+            } else {
+                full
+            };
+            let empty = std::mem::replace(&mut self.buf, full);
+            if reused {
+                self.spares.push_back(empty);
+            }
+            self.decoder.window = window.min(IDLE_READ_BUFFER_LIMIT);
+        }
+    }
+
+    /// Read up to a frame boundary while a peer sends large DATA frames.
+    ///
+    /// Reading past the boundary leaves the start of the next frame at the
+    /// end of a buffer that cannot hold it, so that start is copied. A read
+    /// that fills its buffer also tells Tokio that more input may be ready,
+    /// while a short read sends the connection back to the poller.
+    fn poll_large(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<usize>> {
+        let len = self.buf.len();
+        let total = match self.decoder.state {
+            ReadState::Data(total) => total,
+            ReadState::Head => self.last_data,
+        };
+        let need = total - len;
+        let window = self.decoder.window;
+        // `decode` stages the growth of a frame larger than any before it.
+        let replaced = (total <= self.last_data.max(INITIAL_READ_BUFFER_CAPACITY)
+            && !self.buf.try_reclaim(need))
+        .then(|| self.replace_buffer(total.max(INITIAL_READ_BUFFER_CAPACITY)));
+        let spare = self.buf.capacity() - len;
+        let limit = need + spare.saturating_sub(need) / self.last_data * self.last_data;
+        let mut buf = (&mut self.buf).limit(limit);
+        let read = poll_read_buf(Pin::new(&mut self.inner), cx, &mut buf);
+        if let Some(reused) = replaced {
+            if len == 0 && !matches!(read, Poll::Ready(Ok(1..))) {
+                self.restore_buffer(reused, window);
+            }
+        }
+        read
     }
 
     #[cold]
@@ -621,6 +736,14 @@ enum ReadState {
 }
 
 const HEAD_LEN: usize = 3;
+// Smaller frames share a buffer well enough without matching their size.
+const LARGE_DATA_FRAME: usize = 16 * 1024;
+// A peer that cuts messages into larger frames ends each with a short one,
+// which would take a whole buffer from the next.
+const MAX_REUSED_FRAME: usize = 256 * 1024;
+// Enough for the frames read between two turns of the readers.
+const MAX_SPARE_BUFFERS: usize = 4;
+const MAX_OTHER_FRAMES: u8 = 8;
 
 impl H2FrameDecoder {
     fn new(max_frame_len: usize) -> Self {
@@ -984,6 +1107,59 @@ mod tests {
     }
 
     #[test]
+    fn large_frames_reuse_released_buffers_and_keep_held_ones() {
+        // A tiny frame between large ones, and reads that stop anywhere,
+        // must not disturb the frame bytes.
+        for size in [16 * 1024 + 9, 64 * 1024 + 9, 300 * 1024 + 9] {
+            for chunk in [usize::MAX, 65_483, 1000] {
+                let mut input = Vec::new();
+                for i in 0..24_u8 {
+                    let mut frame = data_frame(size);
+                    frame[9..].fill(i);
+                    input.extend(frame);
+                    if i % 5 == 0 {
+                        input.extend_from_slice(&settings_ack());
+                    }
+                }
+                let io = tokio_util::io::StreamReader::new(futures_util::stream::iter(
+                    input
+                        .chunks(chunk.min(input.len()))
+                        .map(|part| Ok::<_, std::io::Error>(bytes::Bytes::copy_from_slice(part)))
+                        .collect::<Vec<_>>(),
+                ));
+                let mut reader = FramedRead::new(io);
+                reader.set_max_frame_size(1024 * 1024);
+                let mut cx = Context::from_waker(Waker::noop());
+                let mut held = std::collections::VecDeque::new();
+                let mut buffers = std::collections::HashSet::new();
+                let mut seen = 0_u8;
+                while let Poll::Ready(Ok(Some(frame))) = reader.poll_frame(&mut cx) {
+                    if frame.len() == 9 {
+                        continue;
+                    }
+                    assert_eq!(frame.len(), size);
+                    assert!(frame[9..].iter().all(|&byte| byte == seen));
+                    buffers.insert(frame.as_ptr() as usize);
+                    held.push_back((seen, frame));
+                    seen += 1;
+                    if held.len() > 2 {
+                        let (i, frame) = held.pop_front().unwrap();
+                        assert!(frame[9..].iter().all(|&byte| byte == i));
+                    }
+                }
+                assert_eq!(seen, 24);
+                if size == 64 * 1024 + 9 && chunk == usize::MAX {
+                    assert!(buffers.len() <= 8, "{} buffers", buffers.len());
+                }
+                let reuses = size <= super::MAX_REUSED_FRAME;
+                assert_eq!(reader.has_spare_buffers(), reuses);
+                reader.release_spare_buffers();
+                assert!(!reader.has_spare_buffers());
+            }
+        }
+    }
+
+    #[test]
     fn idle_reader_reclaims_a_short_tail_and_releases_larger_allocations() {
         use tokio::io::{AsyncReadExt, AsyncWrite};
 
@@ -1075,7 +1251,10 @@ mod tests {
 
     #[test]
     fn full_sized_held_frames_do_not_become_the_idle_read_buffer() {
-        for capacity in [super::INITIAL_READ_BUFFER_CAPACITY, 256 * 1024 + 9] {
+        for capacity in [
+            super::IDLE_READ_BUFFER_LIMIT + 1,
+            4 * super::IDLE_READ_BUFFER_LIMIT,
+        ] {
             let bytes = data_frame(capacity);
             let mut framed = FramedRead::new(std::io::Cursor::new(bytes));
             framed.buf = BytesMut::with_capacity(capacity);
@@ -1098,7 +1277,7 @@ mod tests {
 
     #[test]
     fn smaller_frames_cannot_hide_an_oversized_receive_allocation() {
-        const LARGE: usize = 256 * 1024;
+        const LARGE: usize = 2 * 1024 * 1024;
         const SMALL: usize = 16 * 1024;
         let mut input = data_frame(LARGE);
         input.extend(data_frame(SMALL).repeat(LARGE / SMALL));

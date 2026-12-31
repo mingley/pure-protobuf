@@ -326,6 +326,10 @@ pool's load balancer and existing health watches in place.
   `ChannelConfig::default().health_checking(false)`.
   Set `serviceName` to watch one service. Missing, null or empty names
   request server-wide health.
+- `connectionScaling.maxConnectionsPerSubchannel` lets a channel
+  [open more connections](guides/transport-controls.md#open-more-connections-at-the-stream-limit)
+  to a backend at its stream limit. It replaces the channel's own number, up
+  to `ChannelConfig::max_connections_per_subchannel_limit`.
 
 ### Write your own load balancing policy
 

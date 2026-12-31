@@ -14,10 +14,21 @@ gRPC server and client.
 </picture>
 
 The chart is drawn from [raw samples in this repository](docs/benchmarks/README.md).
-Prost still builds many small messages faster, and short ping-pong calls are
-close to Tonic. We have not yet timed current pbrs messages inside a Tonic
-server. The [benchmarks](docs/benchmarks/README.md) show the wins, the losses
-and how to repeat a run.
+
+**On Tonic already?** Keep your Prost messages and change three lines of the
+build, or switch the messages too. [Both ways, step by step](docs/guides/tonic.md).
+
+<!-- charts.py tonic-summary -->
+Replies with 100 records ran at 1.36× the speed of Tonic's own Prost codec when only
+the codec changed, and at 1.86× with pbrs messages. Tiny calls were level,
+because the transport does nearly all of their work.
+<!-- end -->
+[The study](docs/evidence/tonic-codec-20261231/) has every kind of call.
+
+Prost still builds some messages faster, mostly
+[lists of byte strings](docs/evidence/small-builds-20261231/), and streams of
+1 MiB messages are still faster with Tonic. The [benchmarks](docs/benchmarks/README.md)
+show the wins, the losses and how to repeat a run.
 
 <a id="support-matrix"></a>
 
@@ -25,7 +36,8 @@ and how to repeat a run.
 
 | You want to | Use | Start here |
 | --- | --- | --- |
-| Use pbrs messages in a Tonic service | `pbrs` + `protobuf-tonic` | [Use pbrs messages with Tonic](docs/guides/tonic.md) |
+| Speed up a Tonic service and keep its Prost messages | `protobuf-tonic` + `protobuf-tonic-build` | [Change the build](docs/guides/tonic.md#keep-your-prost-messages) |
+| Use pbrs messages in a Tonic service | `pbrs` + `protobuf-tonic` | [Switch the messages](docs/guides/tonic.md#switch-to-pbrs-messages) |
 | Build a gRPC server and client | `pbrs` + `pbrs-grpc` | [Build your first service](docs/guides/first-service.md) |
 | Read and write Protobuf | `pbrs` | [Generate your first message](docs/guides/first-message.md) |
 
@@ -34,9 +46,9 @@ the other. Not sure? [Compare the options](docs/guides/comparison.md).
 
 > [!NOTE]
 > This page describes `main`, which will be released as `pbrs` 0.3 and
-> `pbrs-grpc` and `protobuf-tonic` 0.2. crates.io still has `pbrs` 0.2.4, with
-> [its own documentation](https://docs.rs/pbrs/0.2.4). The guides show how to use
-> `main` until then.
+> `pbrs-grpc`, `protobuf-tonic` and `protobuf-tonic-build` 0.2. crates.io still
+> has `pbrs` 0.2.4, with [its own documentation](https://docs.rs/pbrs/0.2.4). The
+> guides show how to use `main` until then.
 
 ### Messages
 
@@ -109,7 +121,8 @@ cargo run --locked -p pbrs-grpc-example-greeter
 | --- | --- | ---: |
 | [`pbrs`](https://crates.io/crates/pbrs) | Messages, code generation, reflection, JSON and text | 1.85 |
 | [`pbrs-grpc`](pbrs-grpc/README.md) | gRPC server and client, for pbrs or Prost messages | 1.85 |
-| [`protobuf-tonic`](protobuf-tonic/README.md) | pbrs messages on Tonic 0.14 | 1.88 |
+| [`protobuf-tonic`](protobuf-tonic/README.md) | pbrs messages on Tonic 0.14, and a faster codec for Prost's | 1.88 |
+| [`protobuf-tonic-build`](protobuf-tonic-build/README.md) | Replaces `tonic-prost-build` in a build script | 1.88 |
 
 An experimental [kernel for Google's own Rust bindings](docs/upb.md) also lives
 in `pbrs`.

@@ -69,6 +69,10 @@ pub const DEFAULT_DATA_FRAME_BUDGET: usize = 25_600;
 /// reading task.
 pub const DEFAULT_STREAM_BUFFER: usize = 16;
 
+/// Shortest interval at which a server accepts client keepalive PINGs.
+/// Default 5 min, as in gRFC A8.
+pub const DEFAULT_PERMIT_KEEP_ALIVE_TIME: Duration = Duration::from_secs(5 * 60);
+
 /// How long to wait for a keepalive PING acknowledgement. Default 20 s.
 pub const DEFAULT_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -215,6 +219,17 @@ impl Http2Settings {
         })
     }
 
+    /// How much input a peer can always have in flight on one stream. Adaptive
+    /// windows start too small to promise anything.
+    pub(crate) fn steady_receive_window(&self) -> u32 {
+        if self.adaptive_window {
+            0
+        } else {
+            self.initial_stream_window_size
+                .min(self.initial_connection_window_size)
+        }
+    }
+
     pub(crate) fn adaptive_flow_control(&self) -> Option<crate::bdp::Config> {
         self.adaptive_window.then(|| {
             crate::bdp::Config::new(
@@ -249,6 +264,8 @@ pub struct ServerConfig {
     tcp_keepalive_interval: Option<Duration>,
     tcp_keepalive_retries: Option<NonZeroU32>,
     handshake_timeout: Duration,
+    permit_keep_alive_time: Duration,
+    permit_keep_alive_without_calls: bool,
     max_connection_age: Option<Duration>,
     max_connection_idle: Option<Duration>,
     max_connection_age_grace: Duration,
@@ -264,6 +281,46 @@ pub struct ServerConfig {
     grpc_web_cors: crate::web::CorsPolicy,
     #[cfg(feature = "grpc-web")]
     grpc_web_response_cors: bool,
+    /// Per-RPC settings a caller chose, so a mounted service can keep them.
+    chosen: Chosen,
+}
+
+/// Which per-RPC settings were set explicitly.
+///
+/// A router needs this to tell "this service wants 4 MiB" from "nobody asked".
+/// It does not change what a configuration means on its own, so it takes no
+/// part in equality.
+#[derive(Clone, Copy, Default)]
+struct Chosen(u16);
+
+impl Chosen {
+    const MAX_DECODING: Self = Self(1);
+    const MAX_ENCODING: Self = Self(1 << 1);
+    const TIMEOUT: Self = Self(1 << 2);
+    const MAX_CONCURRENT_RPCS: Self = Self(1 << 3);
+    const SEND_COMPRESSED: Self = Self(1 << 4);
+    const ACCEPT_COMPRESSED: Self = Self(1 << 5);
+    const GZIP_LEVEL: Self = Self(1 << 6);
+    const CODING: Self = Self(1 << 7);
+    const FRAME_LIMITS: Self = Self(1 << 8);
+
+    fn has(self, setting: Self) -> bool {
+        self.0 & setting.0 != 0
+    }
+}
+
+impl PartialEq for Chosen {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Chosen {}
+
+impl std::fmt::Debug for Chosen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#011b}", self.0)
+    }
 }
 
 impl Default for ServerConfig {
@@ -276,6 +333,8 @@ impl Default for ServerConfig {
             tcp_keepalive_interval: None,
             tcp_keepalive_retries: None,
             handshake_timeout: DEFAULT_CONNECT_TIMEOUT,
+            permit_keep_alive_time: DEFAULT_PERMIT_KEEP_ALIVE_TIME,
+            permit_keep_alive_without_calls: false,
             max_connection_age: None,
             max_connection_idle: None,
             max_connection_age_grace: DEFAULT_MAX_CONNECTION_AGE_GRACE,
@@ -291,6 +350,7 @@ impl Default for ServerConfig {
             grpc_web_cors: crate::web::CorsPolicy::DenyAll,
             #[cfg(feature = "grpc-web")]
             grpc_web_response_cors: false,
+            chosen: Chosen::default(),
         }
     }
 }
@@ -401,17 +461,47 @@ impl ServerConfig {
     /// postpone [`Self::max_connection_age`] (age is wall-clock from
     /// accept). For `SO_KEEPALIVE`
     /// on TCP sockets, see [`Self::tcp_keepalive`]. Applies to every call
-    /// shape.
-    /// There is no grpc-go `EnforcementPolicy` / `MinTime` setter: inbound
-    /// client PINGs are not GOAWAY'd. Distinct from [`Self::data_frame_budget`],
-    /// which is `ENHANCE_YOUR_CALM` (`too_many_data_frames`) for tiny DATA,
-    /// not PING rate (`too_many_pings`). Distinct from
-    /// [`ChannelConfig::keep_alive_interval`]: that sends client PINGs, with
-    /// idle behavior controlled by [`ChannelConfig::keep_alive_while_idle`].
+    /// shape. [`Self::permit_keep_alive_time`] limits the PINGs that clients
+    /// send.
     #[must_use]
     pub fn keep_alive_interval(mut self, interval: Duration) -> Self {
         self.http2.keep_alive_interval = Some(interval.max(Duration::from_millis(1)));
         self
+    }
+
+    /// Set the shortest interval at which clients may send PINGs. Default 5
+    /// min, as in gRFC A8. Zero permits any rate.
+    ///
+    /// The third PING that arrives too early closes the connection with GOAWAY
+    /// `ENHANCE_YOUR_CALM` and `too_many_pings`, which fails its RPCs. Any
+    /// response headers or messages in between start the count again. Set this
+    /// at or below the interval of clients that send keepalives.
+    #[must_use]
+    pub fn permit_keep_alive_time(mut self, interval: Duration) -> Self {
+        self.permit_keep_alive_time = interval;
+        self
+    }
+
+    /// Permit PINGs at [`Self::permit_keep_alive_time`] while the connection
+    /// has no active RPC. Default `false`, which permits one every two hours.
+    #[must_use]
+    pub fn permit_keep_alive_without_calls(mut self, permit: bool) -> Self {
+        self.permit_keep_alive_without_calls = permit;
+        self
+    }
+
+    /// Shortest permitted interval between client PINGs. See
+    /// [`Self::permit_keep_alive_time`].
+    #[must_use]
+    pub fn permitted_keep_alive_time(self) -> Duration {
+        self.permit_keep_alive_time
+    }
+
+    /// Whether clients may send PINGs without an active RPC. See
+    /// [`Self::permit_keep_alive_without_calls`].
+    #[must_use]
+    pub fn permits_keep_alive_without_calls(self) -> bool {
+        self.permit_keep_alive_without_calls
     }
 
     /// Set the TCP keepalive probe count (`TCP_KEEPCNT`).
@@ -499,6 +589,7 @@ impl ServerConfig {
     #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout.max(Duration::from_millis(1)));
+        self.chosen.0 |= Chosen::TIMEOUT.0;
         self
     }
 
@@ -528,6 +619,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
         self.max_concurrent_rpcs = Some(semaphore_limit(n.max(1)));
+        self.chosen.0 |= Chosen::MAX_CONCURRENT_RPCS.0;
         self
     }
 
@@ -544,6 +636,7 @@ impl ServerConfig {
     #[must_use]
     pub fn send_compressed(mut self, enable: bool) -> Self {
         self.send_compressed = enable;
+        self.chosen.0 |= Chosen::SEND_COMPRESSED.0;
         self
     }
 
@@ -556,6 +649,7 @@ impl ServerConfig {
     pub fn compression_codec(mut self, codec: Codec) -> Self {
         self.compression_codec = codec;
         self.compression_algorithm = codec.into();
+        self.chosen.0 |= Chosen::CODING.0;
         self
     }
 
@@ -577,6 +671,7 @@ impl ServerConfig {
             self.compression_codec = codec;
         }
         self.compression_algorithm = algorithm;
+        self.chosen.0 |= Chosen::CODING.0;
         self
     }
 
@@ -639,8 +734,63 @@ impl ServerConfig {
         )
     }
 
+    /// Whether any per-RPC setting was chosen explicitly.
+    pub(crate) fn has_rpc_settings(&self) -> bool {
+        self.chosen.0 != 0
+    }
+
+    /// `base` with the per-RPC settings chosen on `self`. Connection settings
+    /// always come from `base`, which owns the transport.
+    pub(crate) fn rpc_settings_over(self, base: Self) -> Self {
+        let mut merged = base;
+        let chosen = self.chosen;
+        merged.limits = self.limits.over(
+            base.limits,
+            chosen.has(Chosen::MAX_DECODING),
+            chosen.has(Chosen::MAX_ENCODING),
+            chosen.has(Chosen::FRAME_LIMITS),
+        );
+        if chosen.has(Chosen::TIMEOUT) {
+            merged.timeout = self.timeout;
+        }
+        if chosen.has(Chosen::MAX_CONCURRENT_RPCS) {
+            merged.max_concurrent_rpcs = self.max_concurrent_rpcs;
+        }
+        if chosen.has(Chosen::SEND_COMPRESSED) {
+            merged.send_compressed = self.send_compressed;
+        }
+        if chosen.has(Chosen::ACCEPT_COMPRESSED) {
+            merged.accept_compressed = self.accept_compressed;
+        }
+        if chosen.has(Chosen::GZIP_LEVEL) {
+            merged.gzip_compression_level = self.gzip_compression_level;
+        }
+        if chosen.has(Chosen::CODING) {
+            merged.compression_codec = self.compression_codec;
+            merged.compression_algorithm = self.compression_algorithm;
+        }
+        merged.chosen.0 |= chosen.0;
+        merged
+    }
+
+    /// Settings for one service on a server configured with `self`.
+    ///
+    /// The server admits a request before it knows the service, so its own
+    /// deadline and its refusal of compressed input still apply.
+    pub(crate) fn for_mounted(self, service: Self) -> Self {
+        let mut merged = service.rpc_settings_over(self);
+        merged.timeout = crate::wire::soonest(self.timeout, merged.timeout);
+        merged.accept_compressed &= self.accept_compressed;
+        merged
+    }
+
     pub(crate) fn h2_builder(&self) -> crate::transport::h2::ServerBuilder {
-        crate::transport::h2::ServerBuilder::configured(&self.http2)
+        crate::transport::h2::ServerBuilder::configured(&self.http2).enforce_pings(
+            crate::h2_backend::PingPolicy {
+                min_interval: self.permit_keep_alive_time,
+                without_streams: self.permit_keep_alive_without_calls,
+            },
+        )
     }
 }
 
@@ -685,6 +835,8 @@ pub(crate) fn jitter_age(age: Duration, seed: u64) -> Duration {
 pub struct ChannelConfig {
     limits: MessageLimits,
     connections: usize,
+    connections_per_subchannel: u32,
+    connections_per_subchannel_limit: u32,
     http2: Http2Settings,
     data_frame_budget_explicit: bool,
     stream_buffer: usize,
@@ -717,10 +869,12 @@ impl Default for ChannelConfig {
         Self {
             limits: MessageLimits::default(),
             connections: 1,
+            connections_per_subchannel: 1,
+            connections_per_subchannel_limit: 10,
             http2: Http2Settings::default(),
             data_frame_budget_explicit: false,
             stream_buffer: DEFAULT_STREAM_BUFFER,
-            keep_alive_while_idle: true,
+            keep_alive_while_idle: false,
             tcp_nodelay: true,
             tcp_keepalive: None,
             tcp_keepalive_interval: None,
@@ -763,6 +917,48 @@ impl ChannelConfig {
     pub fn connections(mut self, n: usize) -> Self {
         self.connections = n.max(1);
         self
+    }
+
+    /// Open up to `n` connections to one backend while calls wait for the
+    /// server's `SETTINGS_MAX_CONCURRENT_STREAMS` (gRFC A105). The default is
+    /// one, which never adds a connection. Zero becomes one.
+    ///
+    /// A call uses the oldest connection that has room. If none has, one
+    /// more connection is dialed and the call takes the first place that
+    /// comes free, in order of arrival. A connection added this way closes
+    /// after 30 seconds without a call, or after
+    /// [`Self::max_connection_idle`] if that is set.
+    ///
+    /// This works with every load balancing policy, for each backend. A
+    /// direct target counts all of its [`Self::connections`] towards `n`. A
+    /// service config from a resolver can set
+    /// `connectionScaling.maxConnectionsPerSubchannel`, and an xDS cluster
+    /// `per_host_thresholds.max_connections`. Those replace `n`.
+    /// [`Self::max_connections_per_subchannel_limit`] bounds all of them.
+    #[must_use]
+    pub fn max_connections_per_subchannel(mut self, n: u32) -> Self {
+        self.connections_per_subchannel = n.max(1);
+        self
+    }
+
+    /// The most connections per backend that any
+    /// [`Self::max_connections_per_subchannel`] setting can ask for. The
+    /// default is 10. Zero becomes one.
+    #[must_use]
+    pub fn max_connections_per_subchannel_limit(mut self, n: u32) -> Self {
+        self.connections_per_subchannel_limit = n.max(1);
+        self
+    }
+
+    pub(crate) fn connections_per_subchannel(&self) -> usize {
+        let n = self
+            .connections_per_subchannel
+            .min(self.connections_per_subchannel_limit);
+        usize::try_from(n).unwrap_or(usize::MAX)
+    }
+
+    pub(crate) fn connections_per_subchannel_limit(&self) -> usize {
+        usize::try_from(self.connections_per_subchannel_limit).unwrap_or(usize::MAX)
     }
 
     /// Advertise HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`. Default 256.
@@ -830,7 +1026,9 @@ impl ChannelConfig {
 
     /// Send an HTTP/2 PING every `interval` so a dead peer is noticed before
     /// the next RPC. Disabled by default. Intervals below 1 ms are raised to
-    /// 1 ms. [`Self::keep_alive_while_idle`] controls idle connections.
+    /// 1 ms. gRFC A8 asks clients to stay at 10 s or more, and its servers
+    /// permit one PING every 5 min unless they are set to permit more.
+    /// [`Self::keep_alive_while_idle`] controls idle connections.
     /// PINGs do not reset [`Self::max_connection_idle`] or postpone
     /// [`Self::max_connection_age`] (age is wall-clock from the handshake).
     ///
@@ -850,8 +1048,9 @@ impl ChannelConfig {
 
     /// Permit HTTP/2 keepalive PINGs when no RPC is outstanding.
     ///
-    /// Defaults to `true` to preserve pbrs behavior. Tonic defaults this
-    /// policy to `false`. Setting it does not enable keepalive; configure
+    /// Defaults to `false`, as in gRFC A8. Servers that follow it close idle
+    /// connections that send PINGs unless they are set to permit them. This
+    /// does not enable keepalive; configure
     /// [`Self::keep_alive_interval`] as well. A response stream remains an
     /// outstanding RPC until it finishes or is dropped. Adaptive-window
     /// DATA probes are independent of this keepalive policy.

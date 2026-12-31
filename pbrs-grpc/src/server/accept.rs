@@ -3,9 +3,11 @@
 use super::connection::{ConnectionInfo, serve_io, wait_for_drain};
 use super::dispatch::{Dispatch, Hooks, Service, Single};
 use super::router::Router;
+use super::rpc::Rpc;
 use crate::config::ServerConfig;
 use crate::status::Status;
 use crate::tls::ServerTls;
+use std::any::Any;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -33,6 +35,12 @@ pub type IncomingAccept<Io> = Option<Result<(Io, Option<SocketAddr>), Status>>;
 /// / [`Server::serve_unix_listener`] so TCP_NODELAY, TCP keepalive, and TLS
 /// stay applied. Implement this for a custom acceptor (in-process duplex,
 /// vsock, a TLS stack you drove yourself).
+///
+/// Every [`Stream`](futures_core::Stream) of `Result<Io, E>` is an `Incoming`
+/// already, so `tokio_stream::wrappers::TcpListenerStream` can be served as it
+/// is. When its items are a Tokio TCP or Unix stream, or a Tokio Rustls stream
+/// over TCP, handlers see the same addresses, credentials and certificates as
+/// with the built-in listeners. An error item stops the server and is returned.
 ///
 /// [`IncomingAccept`] stays `(Io, Option<SocketAddr>)`. Override [`Self::peer`]
 /// to return a [`ConnectionInfo`] with a local address, mTLS identity, Unix
@@ -96,6 +104,52 @@ pub trait Incoming: Send {
         let _ = (self, io);
         ConnectionInfo::from_accept(remote)
     }
+}
+
+impl<S, IO, E> Incoming for S
+where
+    S: futures_core::Stream<Item = Result<IO, E>> + Send + Unpin,
+    IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    type Io = IO;
+
+    async fn accept(&mut self) -> IncomingAccept<IO> {
+        let next = std::future::poll_fn(|cx| Pin::new(&mut *self).poll_next(cx)).await?;
+        Some(next.map(|io| (io, None)).map_err(Status::from_error))
+    }
+
+    fn peer(&self, io: &IO, _: Option<SocketAddr>) -> ConnectionInfo {
+        let _ = self;
+        transport_info(io)
+    }
+}
+
+/// What a known Tokio transport says about its peer.
+fn transport_info(io: &dyn Any) -> ConnectionInfo {
+    if let Some(tcp) = io.downcast_ref::<TcpStream>() {
+        if let Ok(remote) = tcp.peer_addr() {
+            return ConnectionInfo::tcp(remote, tcp.local_addr().ok());
+        }
+    }
+    if let Some(tls) = io.downcast_ref::<tokio_rustls::server::TlsStream<TcpStream>>() {
+        let tcp = tls.get_ref().0;
+        if let Ok(remote) = tcp.peer_addr() {
+            let identity = crate::tls::peer_identity_of(tls);
+            let info = ConnectionInfo::tls(remote, tcp.local_addr().ok(), identity);
+            #[cfg(feature = "tonic")]
+            let info = info.with_tonic_tls(tonic::transport::server::Connected::connect_info(tls));
+            return info;
+        }
+    }
+    #[cfg(unix)]
+    if let Some(unix) = io.downcast_ref::<UnixStream>() {
+        let info = ConnectionInfo::unix(peer_cred_of(unix), unix.peer_addr().ok());
+        #[cfg(feature = "tonic")]
+        let info = info.with_tonic_uds(tonic::transport::server::Connected::connect_info(unix));
+        return info;
+    }
+    ConnectionInfo::new()
 }
 
 /// Unix-domain peer credentials from `SO_PEERCRED` (Linux) or
@@ -234,14 +288,39 @@ impl<S: Service> Server<S> {
         self.service
     }
 
+    /// Run every RPC inside the [`tracing::Span`] that `trace` returns.
+    /// See [`crate::ServiceExt::trace_fn`].
+    #[must_use]
+    pub fn trace_fn<F>(self, trace: F) -> Server<crate::Traced<S, F>>
+    where
+        F: Fn(&Rpc) -> tracing::Span + Send + Sync + 'static,
+    {
+        Server {
+            service: Arc::new(crate::Traced::from_arc(self.service, trace)),
+            config: self.config,
+            hooks: self.hooks,
+        }
+    }
+
+    /// The settings of this server, then those of the service it wraps.
+    fn effective_config(&self) -> ServerConfig {
+        match self.service.mount_config() {
+            Some(inner) => self
+                .config
+                .rpc_settings_over(inner.rpc_settings_over(self.config)),
+            None => self.config,
+        }
+    }
+
     pub(super) fn into_dispatch(self) -> (Single<S>, ServerConfig) {
         let channelz = crate::channelz::Registry::global_shared().register_server(S::NAME);
+        let config = self.effective_config();
         let dispatch = Single {
             service: self.service,
             hooks: self.hooks,
             channelz: Some(channelz),
         };
-        (dispatch, self.config)
+        (dispatch, config)
     }
 
     /// Mount a second service and route by service name.
@@ -259,9 +338,40 @@ impl<S: Service> Server<S> {
     /// Mount this service in a [`Router`] with the same configuration and hooks.
     #[must_use]
     pub fn into_router(self) -> Router {
+        let effective = self.effective_config();
         let mut router = Router::new().config(self.config).add_arc(self.service);
+        router.rescope(effective);
         router.hooks = self.hooks;
         router
+    }
+}
+
+/// Mounting a server in a [`Router`] keeps its interceptors, response hooks,
+/// observers, logger and per-RPC settings for that service. The router owns
+/// the connections, so its transport settings, executor and byte budget apply.
+impl<S: Service> Service for Server<S> {
+    const NAME: &'static str = S::NAME;
+    const ALIASES: &'static [&'static str] = S::ALIASES;
+
+    async fn call(&self, mut rpc: Rpc) {
+        match self.hooks.prepare_mounted(&mut rpc) {
+            Ok(()) => self.service.call(rpc).await,
+            Err(status) => rpc.reject(status),
+        }
+    }
+
+    fn call_boxed(&self, mut rpc: Rpc) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        match self.hooks.prepare_mounted(&mut rpc) {
+            Ok(()) => self.service.call_boxed(rpc),
+            Err(status) => {
+                rpc.reject(status);
+                Box::pin(std::future::ready(()))
+            }
+        }
+    }
+
+    fn mount_config(&self) -> Option<ServerConfig> {
+        Some(self.effective_config())
     }
 }
 
@@ -595,7 +705,7 @@ pub(crate) async fn serve_tcp<D: Dispatch>(
             drop(
                 serve_io(
                     dispatch,
-                    tcp,
+                    crate::bulk_read::BulkTcp::new(tcp, config.steady_receive_window()),
                     ConnectionInfo::tcp(peer, local),
                     config,
                     goaway,
@@ -605,7 +715,8 @@ pub(crate) async fn serve_tcp<D: Dispatch>(
             );
         }
         Some(tls) => {
-            let accept = tokio::time::timeout(config.io_handshake_timeout(), tls.accept(tcp));
+            let limit = config.io_handshake_timeout();
+            let accept = tokio::time::timeout(limit, tls.accept_reported(tcp, limit));
             let io = tokio::select! {
                 res = accept => match res {
                     Ok(Ok(io)) => Some(io),
@@ -787,8 +898,8 @@ pub(crate) async fn accept_unix_loop<D: Dispatch>(
 }
 
 /// Accept from a custom [`Incoming`] until it is exhausted or `shutdown`
-/// resolves, then drain. No TLS, no TCP options — the acceptor already
-/// holds a byte stream.
+/// resolves, then drain. No TLS: the acceptor already holds a byte stream.
+/// A plain TCP stream gets the configured TCP options.
 pub(crate) async fn accept_incoming<D: Dispatch, I: Incoming>(
     dispatch: Arc<D>,
     mut incoming: I,
@@ -838,6 +949,9 @@ pub(crate) async fn accept_incoming<D: Dispatch, I: Incoming>(
                 let goaway = goaway_rx.clone();
                 let drain = drain_tx.clone();
                 let rpcs = rpcs.clone();
+                if let Some(tcp) = (&io as &dyn Any).downcast_ref::<TcpStream>() {
+                    crate::tcp::tune_server(tcp, config).ok();
+                }
                 let info = incoming.peer(&io, peer);
                 let config = Arc::new(config);
                 let executor = dispatch.executor().clone();

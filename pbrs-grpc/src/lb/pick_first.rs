@@ -169,6 +169,13 @@ impl PickFirst {
             .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
+    #[cfg(feature = "xds")]
+    pub(super) async fn is_current(&self, addr: &ResolvedAddress) -> bool {
+        let state = self.state.lock().await;
+        let current = state.addresses.get(state.current);
+        current.is_some_and(|weighted| weighted.address == *addr)
+    }
+
     /// Pick the current address, or wait/fail when none is usable.
     pub async fn pick(&self) -> Pick {
         let mut state = self.state.lock().await;
