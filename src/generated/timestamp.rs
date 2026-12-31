@@ -560,9 +560,19 @@ mod __gen_google_protobuf_timestamp_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(reader.read_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(reader.read_i32()?);
                     }
                     _ => {
@@ -582,9 +592,19 @@ mod __gen_google_protobuf_timestamp_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(val.as_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(val.as_i32()?);
                     }
                     _ => {

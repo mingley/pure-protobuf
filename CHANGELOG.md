@@ -38,6 +38,8 @@ The adapters expose `pbrs` types, so they need new versions too.
 - Edition 2024 messages check the contents of their extensions when parsing
   and include them in JSON and text. Small proto2 and Edition 2023 messages
   now use the bracketed name of an extension there instead of its short name.
+- Generated text parsing rejects a second value for a singular field or a
+  oneof, like `DynamicMessage` and Google's parsers.
 - `proto!` takes message types by path, `unsafe` and `const` blocks, and any
   mix of expressions and messages in lists and maps.
 - Each oneof has a `payload()` accessor that returns an enum to match on and

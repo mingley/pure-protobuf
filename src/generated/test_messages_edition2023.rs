@@ -624,6 +624,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "d" => {
+                        if msg.has_d() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_d(reader.read_i32()?);
                     }
                     _ => {
@@ -643,6 +648,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "d" => {
+                        if msg.has_d() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_d(val.as_i32()?);
                     }
                     _ => {
@@ -1001,6 +1011,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -1020,6 +1035,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {
@@ -1381,6 +1401,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -1400,6 +1425,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {
@@ -12946,9 +12976,19 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(reader.read_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(reader.read_u32()?);
                     }
                     _ => {
@@ -12968,9 +13008,19 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(val.as_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(val.as_u32()?);
                     }
                     _ => {

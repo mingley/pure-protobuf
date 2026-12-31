@@ -61,10 +61,10 @@ pub const CRITICAL_CAVEATS: &[CaveatRequirement] = &[
     // ------------------------------------------------------------------------
     CaveatRequirement {
         category: "unsupported_boundaries",
-        title: "edition_2024_unsupported",
+        title: "foreign_extensions_limited",
         doc_path: "docs/status.md",
-        required_all: &["Edition 2024"],
-        description: "Status documentation must explicitly document Edition 2024 as an unsupported/omitted boundary.",
+        required_all: &["Extensions of messages from another crate", "have limits"],
+        description: "Status documentation must state that extensions of messages from another crate have limits.",
     },
     CaveatRequirement {
         category: "unsupported_boundaries",

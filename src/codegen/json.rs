@@ -315,12 +315,9 @@ pub(crate) fn can_typed_json(desc: &MessageDescriptor) -> bool {
         .all(|f| field_supports_typed_json(f, 0))
 }
 
-/// Reject a second JSON member of the same real oneof (official proto3 JSON).
-pub(crate) fn emit_json_oneof_guard(
-    src: &mut String,
-    desc: &MessageDescriptor,
-    f: &FieldDescriptor,
-) {
+/// Reject a second member of the same oneof in JSON or text, as Google's
+/// parsers do.
+pub(crate) fn emit_oneof_guard(src: &mut String, desc: &MessageDescriptor, f: &FieldDescriptor) {
     let runtime = runtime_crate_path();
     if !is_real_oneof(desc, f) {
         return;
@@ -692,7 +689,7 @@ pub(crate) fn emit_from_json_value(src: &mut String, desc: &MessageDescriptor) {
             "                    if !seen.insert({num}u32) {{ return ::core::result::Result::Err({runtime}::ParseError::owned(format!(\"duplicate json field {{key}}\"))); }}"
         );
         let _ = writeln!(src, "                    if val.is_null() {{ continue; }}");
-        emit_json_oneof_guard(src, desc, f);
+        emit_oneof_guard(src, desc, f);
         if f.is_map {
             let kt = map_key_ty(f);
             let vf = map_value_field(f);

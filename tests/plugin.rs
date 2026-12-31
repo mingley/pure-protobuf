@@ -4972,11 +4972,12 @@ mod checks {
         );
         assert_eq!(pbrs::Serialize::serialize(&dynamic)?.as_slice(), wire);
 
-        // Unpacked repeated extensions still parse; dynamic re-emits packed.
+        // Unpacked repeated extensions still parse, and are written packed.
+        let packed: &[u8] = &[0xDA, 0x32, 0x03, 0x01, 0xAC, 0x02];
         let unpacked: &[u8] = &[0xD8, 0x32, 0x01, 0xD8, 0x32, 0xAC, 0x02];
         let typed =
             <third_party_protobuf_rust_test::TestExtensions as pbrs::Parse>::parse(unpacked)?;
-        assert_eq!(pbrs::Serialize::serialize(&typed)?.as_slice(), unpacked);
+        assert_eq!(pbrs::Serialize::serialize(&typed)?.as_slice(), packed);
         let pool = std::sync::Arc::new(pbrs::DescriptorPool::from_file_descriptor_set(
             third_party_protobuf_rust_test::FILE_DESCRIPTOR_SET,
         )?);
@@ -4988,10 +4989,7 @@ mod checks {
             dynamic.get_repeated(811),
             Some([pbrs::Value::Int64(1), pbrs::Value::Int64(300)].as_slice())
         );
-        assert_eq!(
-            pbrs::Serialize::serialize(&dynamic)?.as_slice(),
-            &[0xDA, 0x32, 0x03, 0x01, 0xAC, 0x02]
-        );
+        assert_eq!(pbrs::Serialize::serialize(&dynamic)?.as_slice(), packed);
         Ok(())
     }
 }

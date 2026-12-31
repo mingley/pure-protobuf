@@ -380,11 +380,9 @@ fn main() {{
     let n = OneofHole::from_text("b: 0x2a").unwrap();
     assert_eq!(n.b(), 42);
 
-    // Text last-wins (same as DynamicMessage).
-    let m = OneofHole::from_text("a: \"x\" b: 1").unwrap();
-    assert!(!m.has_a());
-    assert!(m.has_b());
-    assert_eq!(m.b(), 1);
+    // Two members are an error, as in DynamicMessage and Google's parsers.
+    assert!(OneofHole::from_text("a: \"x\" b: 1").is_err());
+    assert!(OneofHole::from_text("b: 1 b: 1").is_err());
 
     assert!(OneofHole::from_text("nope: 1").is_err());
     assert!(OneofHole::from_text("a: \"x\" leftover").is_err());

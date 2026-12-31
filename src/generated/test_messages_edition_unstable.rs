@@ -535,6 +535,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "d" => {
+                        if msg.has_d() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_d(reader.read_i32()?);
                     }
                     _ => {
@@ -554,6 +559,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "d" => {
+                        if msg.has_d() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_d(val.as_i32()?);
                     }
                     _ => {
@@ -911,6 +921,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -930,6 +945,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {

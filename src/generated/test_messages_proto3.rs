@@ -1311,6 +1311,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_bool()?);
                     }
                     _ => {
@@ -1330,6 +1335,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_bool()?);
                     }
                     _ => {
@@ -1659,6 +1669,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_bytes()?);
                     }
                     _ => {
@@ -1678,6 +1693,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_bytes()?);
                     }
                     _ => {
@@ -2005,6 +2025,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_f64()?);
                     }
                     _ => {
@@ -2024,6 +2049,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_f64()?);
                     }
                     _ => {
@@ -2457,9 +2487,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(reader.read_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(reader.read_i32()?);
                     }
                     _ => {
@@ -2479,9 +2519,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(val.as_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(val.as_i32()?);
                     }
                     _ => {
@@ -3639,6 +3689,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_f32()?);
                     }
                     _ => {
@@ -3658,6 +3713,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_f32()?);
                     }
                     _ => {
@@ -3988,6 +4048,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_i32()?);
                     }
                     _ => {
@@ -4007,6 +4072,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_i32()?);
                     }
                     _ => {
@@ -4337,6 +4407,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_i64()?);
                     }
                     _ => {
@@ -4356,6 +4431,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_i64()?);
                     }
                     _ => {
@@ -5076,6 +5156,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_string()?);
                     }
                     _ => {
@@ -5095,6 +5180,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_str()?);
                     }
                     _ => {
@@ -6003,9 +6093,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(reader.read_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(reader.read_i32()?);
                     }
                     _ => {
@@ -6025,9 +6125,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(val.as_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(val.as_i32()?);
                     }
                     _ => {
@@ -6362,6 +6472,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_u32()?);
                     }
                     _ => {
@@ -6381,6 +6496,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_u32()?);
                     }
                     _ => {
@@ -6711,6 +6831,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_u64()?);
                     }
                     _ => {
@@ -6730,6 +6855,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_u64()?);
                     }
                     _ => {
@@ -8379,6 +8509,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.c() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -8398,6 +8533,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.c() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {

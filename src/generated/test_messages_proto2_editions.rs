@@ -1106,6 +1106,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -1125,6 +1130,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {
@@ -1560,9 +1570,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(reader.read_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(reader.read_u32()?);
                     }
                     _ => {
@@ -1582,9 +1602,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(val.as_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(val.as_u32()?);
                     }
                     _ => {
@@ -2240,6 +2270,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "data" => {
+                        if msg.has_data() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_data(reader.read_string()?);
                     }
                     _ => {
@@ -2259,6 +2294,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "data" => {
+                        if msg.has_data() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_data(val.as_str()?);
                     }
                     _ => {
@@ -2831,9 +2871,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "inline" => {
+                        if msg.has_inline() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_inline(reader.read_i32()?);
                     }
                     "concept" => {
+                        if msg.has_concept() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_concept(reader.read_string()?);
                     }
                     "requires" => {
@@ -2865,9 +2915,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "inline" => {
+                        if msg.has_inline() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_inline(val.as_i32()?);
                     }
                     "concept" => {
+                        if msg.has_concept() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_concept(val.as_str()?);
                     }
                     "requires" => {
@@ -6360,9 +6420,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(reader.read_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(reader.read_u32()?);
                     }
                     _ => {
@@ -6382,9 +6452,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(val.as_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(val.as_u32()?);
                     }
                     _ => {
@@ -7013,12 +7093,14 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                 "[protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension]" => {
+                    if msg.has_message_set_extension() { return ::core::result::Result::Err(::pbrs::ParseError::new("duplicate text field")); }
                     let close = reader.enter_message()?;
                     let sub = MessageSetCorrectExtension1::from_text_reader(reader)?;
                     reader.exit_message(close)?;
                     msg.message_set_extension_mut().merge_from(sub);
                 }
                 "[protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension]" => {
+                    if msg.has_message_set_extension_4135312() { return ::core::result::Result::Err(::pbrs::ParseError::new("duplicate text field")); }
                     let close = reader.enter_message()?;
                     let sub = MessageSetCorrectExtension2::from_text_reader(reader)?;
                     reader.exit_message(close)?;
@@ -7036,9 +7118,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                 "[protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension]" => {
+                    if msg.has_message_set_extension() { return ::core::result::Result::Err(::pbrs::ParseError::new("duplicate text field")); }
                     msg.message_set_extension_mut().merge_from(MessageSetCorrectExtension1::from_text_value(val.as_message()?)?);
                 }
                 "[protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension]" => {
+                    if msg.has_message_set_extension_4135312() { return ::core::result::Result::Err(::pbrs::ParseError::new("duplicate text field")); }
                     msg.message_set_extension_4135312_mut().merge_from(MessageSetCorrectExtension2::from_text_value(val.as_message()?)?);
                 }
                 _ => return ::core::result::Result::Err(::pbrs::ParseError::owned(format!("unknown field {key}"))),
@@ -7417,6 +7501,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "str" => {
+                        if msg.has_str() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_str(reader.read_string()?);
                     }
                     _ => {
@@ -7436,6 +7525,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "str" => {
+                        if msg.has_str() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_str(val.as_str()?);
                     }
                     _ => {
@@ -7779,6 +7873,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "i" => {
+                        if msg.has_i() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_i(reader.read_i32()?);
                     }
                     _ => {
@@ -7798,6 +7897,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "i" => {
+                        if msg.has_i() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_i(val.as_i32()?);
                     }
                     _ => {
@@ -22470,9 +22574,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(reader.read_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(reader.read_u32()?);
                     }
                     _ => {
@@ -22492,9 +22606,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(val.as_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(val.as_u32()?);
                     }
                     _ => {
@@ -22983,9 +23107,29 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "a" => {
+                        if msg.has_a() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_b() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.set_a(reader.read_i32()?);
                     }
                     "b" => {
+                        if msg.has_b() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.set_b(reader.read_i32()?);
                     }
                     _ => {
@@ -23005,9 +23149,29 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "a" => {
+                        if msg.has_a() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_b() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.set_a(val.as_i32()?);
                     }
                     "b" => {
+                        if msg.has_b() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.set_b(val.as_i32()?);
                     }
                     _ => {
@@ -24286,6 +24450,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "str" => {
+                        if msg.has_str() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_str(reader.read_string()?);
                     }
                     _ => {
@@ -24305,6 +24474,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "str" => {
+                        if msg.has_str() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_str(val.as_str()?);
                     }
                     _ => {
@@ -25235,9 +25409,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(reader.read_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(reader.read_u32()?);
                     }
                     _ => {
@@ -25257,9 +25441,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(val.as_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(val.as_u32()?);
                     }
                     _ => {
@@ -26936,30 +27130,155 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "a1" => {
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         let close = reader.enter_message()?;
                         let sub = A1::from_text_reader(reader)?;
                         reader.exit_message(close)?;
                         msg.a1_mut().merge_from(sub);
                     }
                     "a2" => {
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         let close = reader.enter_message()?;
                         let sub = A2::from_text_reader(reader)?;
                         reader.exit_message(close)?;
                         msg.a2_mut().merge_from(sub);
                     }
                     "a3" => {
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         let close = reader.enter_message()?;
                         let sub = A3::from_text_reader(reader)?;
                         reader.exit_message(close)?;
                         msg.a3_mut().merge_from(sub);
                     }
                     "a4" => {
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         let close = reader.enter_message()?;
                         let sub = A4::from_text_reader(reader)?;
                         reader.exit_message(close)?;
                         msg.a4_mut().merge_from(sub);
                     }
                     "a5" => {
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         let close = reader.enter_message()?;
                         let sub = A5::from_text_reader(reader)?;
                         reader.exit_message(close)?;
@@ -26982,22 +27301,147 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "a1" => {
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.a1_mut()
                             .merge_from(A1::from_text_value(val.as_message()?)?);
                     }
                     "a2" => {
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.a2_mut()
                             .merge_from(A2::from_text_value(val.as_message()?)?);
                     }
                     "a3" => {
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.a3_mut()
                             .merge_from(A3::from_text_value(val.as_message()?)?);
                     }
                     "a4" => {
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.a4_mut()
                             .merge_from(A4::from_text_value(val.as_message()?)?);
                     }
                     "a5" => {
+                        if msg.has_a5() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
+                        if msg.has_a1() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a2() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a3() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
+                        if msg.has_a4() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate oneof member",
+                            ));
+                        }
                         msg.a5_mut()
                             .merge_from(A5::from_text_value(val.as_message()?)?);
                     }
@@ -29452,24 +29896,49 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "optional_int32" => {
+                        if msg.has_optional_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_optional_int32(reader.read_i32()?);
                     }
                     "optional_string" => {
+                        if msg.has_optional_string() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_optional_string(reader.read_string()?);
                     }
                     "nested_message" => {
+                        if msg.has_nested_message() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         let close = reader.enter_message()?;
                         let sub = ForeignMessageProto2::from_text_reader(reader)?;
                         reader.exit_message(close)?;
                         msg.nested_message_mut().merge_from(sub);
                     }
                     "optionalgroup" => {
+                        if msg.has_optionalgroup() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         let close = reader.enter_message()?;
                         let sub = OptionalGroup::from_text_reader(reader)?;
                         reader.exit_message(close)?;
                         msg.optionalgroup_mut().merge_from(sub);
                     }
                     "optional_bool" => {
+                        if msg.has_optional_bool() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_optional_bool(reader.read_bool()?);
                     }
                     "repeated_int32" => {
@@ -29501,20 +29970,45 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "optional_int32" => {
+                        if msg.has_optional_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_optional_int32(val.as_i32()?);
                     }
                     "optional_string" => {
+                        if msg.has_optional_string() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_optional_string(val.as_str()?);
                     }
                     "nested_message" => {
+                        if msg.has_nested_message() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.nested_message_mut()
                             .merge_from(ForeignMessageProto2::from_text_value(val.as_message()?)?);
                     }
                     "optionalgroup" => {
+                        if msg.has_optionalgroup() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.optionalgroup_mut()
                             .merge_from(OptionalGroup::from_text_value(val.as_message()?)?);
                     }
                     "optional_bool" => {
+                        if msg.has_optional_bool() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_optional_bool(val.as_bool()?);
                     }
                     "repeated_int32" => {
@@ -29927,6 +30421,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "a" => {
+                        if msg.has_a() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_a(reader.read_i32()?);
                     }
                     _ => {
@@ -29946,6 +30445,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "a" => {
+                        if msg.has_a() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_a(val.as_i32()?);
                     }
                     _ => {
