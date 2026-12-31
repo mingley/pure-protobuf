@@ -547,3 +547,77 @@ async fn otel_retry_counts_and_delay() {
         );
     }
 }
+
+/// A118: both counters, with failures and the optional labels.
+#[tokio::test]
+async fn otel_counts_tls_handshakes() {
+    use pbrs_grpc::{Channel, ClientTls, Identity, ServerTls};
+    const CA: &str = include_str!("tls_data/ca.crt");
+    let (provider, exporter) = provider();
+    let metrics = Metrics::with_meter(provider.meter("test"))
+        .with_optional_labels([label::TLS_RESUMED, label::BACKEND_SERVICE]);
+    let plain = Metrics::with_meter(provider.meter("test"));
+    let identity = Identity::from_pem(
+        include_str!("tls_data/server.crt"),
+        include_str!("tls_data/server.key"),
+    );
+    let tls = ServerTls::new(identity.expect("identity")).expect("server");
+    let tls = plain.count_server_handshakes(tls);
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let target = listener.local_addr().expect("address").to_string();
+    let _guard = ServerGuard(tokio::spawn(async move {
+        Router::new()
+            .add_service(GreeterServer::new(FailBoom))
+            .serve_tls_with_shutdown(listener, std::future::pending(), tls)
+            .await
+            .ok();
+    }));
+    let good = metrics.count_client_handshakes(ClientTls::ca("localhost", CA).expect("client"));
+    for _ in 0..2 {
+        let channel = Channel::connect_tls(target.as_str(), good.clone()).await;
+        let client = GreeterClient::new(channel.expect("connect"));
+        client
+            .say_hello(Request::new(req("x")))
+            .await
+            .expect("call");
+    }
+    let bad = ClientTls::ca("other.example", CA).expect("client");
+    Channel::connect_tls(target.as_str(), metrics.count_client_handshakes(bad))
+        .await
+        .expect_err("wrong name");
+
+    let mut snap = snapshot(&provider, &exporter);
+    // The server hears about the failure a moment later.
+    for _ in 0..500 {
+        if snap.counts.get(instrument::SERVER_TLS_HANDSHAKES) == Some(&3) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        exporter.reset();
+        snap = snapshot(&provider, &exporter);
+    }
+    assert_eq!(snap.counts.get(instrument::SERVER_TLS_HANDSHAKES), Some(&3));
+    assert_eq!(snap.counts.get(instrument::CLIENT_TLS_HANDSHAKES), Some(&3));
+    let mut seen: Vec<_> = attr_sets(&snap, instrument::CLIENT_TLS_HANDSHAKES)
+        .iter()
+        .map(|set| {
+            assert!(has_attr(set, label::TARGET, &target));
+            assert!(has_attr(set, label::BACKEND_SERVICE, ""));
+            let value = |key| &set.iter().find(|(name, _)| name == key).expect("label").1;
+            (
+                value(label::TLS_RESULT).as_str(),
+                value(label::TLS_RESUMED).as_str(),
+            )
+        })
+        .collect();
+    seen.sort_unstable();
+    let want = [
+        ("CERTIFICATE_HOSTNAME_MISMATCH", ""),
+        ("SUCCESS", "FULL_HANDSHAKE"),
+        ("SUCCESS", "RESUMED_HANDSHAKE"),
+    ];
+    assert_eq!(seen, want);
+    for set in attr_sets(&snap, instrument::SERVER_TLS_HANDSHAKES) {
+        assert_eq!(set.len(), 1, "optional labels are off by default: {set:?}");
+    }
+}

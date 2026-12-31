@@ -144,7 +144,7 @@ the [implementation contract](../xds-contract.md).
 | **Hedging** | **Opt-in unary**: `hedgingPolicy` caps attempts; no streaming hedging. | Ordinary initial response headers commit the race and cancel competing attempts. See the [retry contract](../retry-contract.md). |
 | **xDS Protocol** | Planned; no native xDS implementation. | Use an external control plane or proxy until the XD qualification work completes. |
 | **Channelz & Binary Logging** | **Opt-in**: mount `ChannelzService` or attach `BinaryLogger`; optional OTel observers require the `otel` feature. | Binary log caps are optional; full payloads may be logged. Attempt logging is partial; see [gRFC coverage](../grfc.md). |
-| **Dynamic Config Reload** | Resolver endpoints and service config can update; authorization has a reloadable provider. | Listener/TLS builder configuration is replaced by constructing new instances. |
+| **Dynamic Config Reload** | Resolver endpoints and service config can update; authorization has a reloadable provider. | [TLS certificates, trust and revocation lists](tls.md) can follow files. Other listener settings are replaced by constructing new instances. |
 
 ## 6. Benchmark fairness (SB-01)
 

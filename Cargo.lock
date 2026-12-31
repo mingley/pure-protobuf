@@ -649,6 +649,7 @@ dependencies = [
  "rustls-graviola",
  "rustls-native-certs",
  "rustls-pemfile",
+ "rustls-webpki",
  "ruzstd",
  "serde_json",
  "slab",

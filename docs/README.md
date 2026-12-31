@@ -20,7 +20,7 @@ You can change the message types and the transport separately.
 | --- | --- |
 | Build a client and server | [Native gRPC](grpc.md) · [Unary and streaming examples](guides/rpc-shapes.md) |
 | Integrate an existing stack | [Tonic transport](../protobuf-tonic/README.md) · [Prost messages](../examples/tonic-ports/README.md) · [Axum and Tower](../examples/axum-cohost/README.md) |
-| Deploy a service | [TLS, overload and shutdown](guides/production-service.md) · [Interceptors](guides/interceptors.md) · [Health and diagnostics](guides/operations.md) |
+| Deploy a service | [TLS, overload and shutdown](guides/production-service.md) · [Certificates, SPIFFE and revocation](guides/tls.md) · [Interceptors](guides/interceptors.md) · [Health and diagnostics](guides/operations.md) |
 | Tune calls | [Connections](guides/transport-controls.md) · [Retries](retry-contract.md) · [Resource limits](resource-budgets.md) |
 | Check interoperability | [Feature comparison](parity.md) · [gRFC coverage](grfc.md) · [Peer tests](../tests/interop/README.md) |
 

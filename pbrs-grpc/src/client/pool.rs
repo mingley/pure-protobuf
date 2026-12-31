@@ -468,6 +468,7 @@ pub(crate) async fn connect_inner_with_executor(
 ) -> Result<Channel, Status> {
     let endpoint = Endpoint::Tcp(target.authority().to_owned());
     let authority = target.parse()?;
+    let tls = tls.map(|tls| tls.for_target(target.authority()));
     let n = config.connection_count();
     let config = DialConfig::from(config);
     let mut sends = Vec::with_capacity(n);
@@ -511,6 +512,7 @@ pub(crate) fn connect_lazy_inner_with_executor(
 ) -> Result<Channel, Status> {
     let endpoint = Endpoint::Tcp(target.authority().to_owned());
     let authority = target.parse()?;
+    let tls = tls.map(|tls| tls.for_target(target.authority()));
     let channelz = register_channel_for(&endpoint);
     Ok(finish_channel_with_executor(
         endpoint,
@@ -629,6 +631,7 @@ pub(crate) async fn connect_uri_inner(
     tls: Option<ClientTls>,
     resolver: ResolverConfig,
 ) -> Result<Channel, Status> {
+    let tls = tls.map(|tls| tls.for_target(uri));
     #[cfg(feature = "xds")]
     if let Some(target) = crate::xds::Target::parse(uri) {
         return connect_xds(uri, target?, config, tls, resolver).await;

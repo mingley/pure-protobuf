@@ -31,6 +31,12 @@
 //! | `grpc.client.call.retry_delay` (A96) | Histogram | `s` | method, target |
 //! | `grpc.subchannel.connection_attempts_succeeded` (A94) | Counter | `{attempt}` | target |
 //! | `grpc.subchannel.connection_attempts_failed` (A94) | Counter | `{attempt}` | target |
+//! | `grpc.client.tls.handshakes` (A118) | Counter | `{handshake}` | target, result |
+//! | `grpc.server.tls.handshakes` (A118) | Counter | `{handshake}` | result |
+//!
+//! The TLS counters need [`Metrics::count_client_handshakes`] and
+//! [`Metrics::count_server_handshakes`], because a channel can connect before
+//! it has an observer. [`Metrics::with_optional_labels`] adds more labels.
 //!
 //! `grpc.method` is the full `service/Method` path; `grpc.target` is
 //! the channel authority or dial target; `grpc.status` is the
@@ -57,10 +63,10 @@
 //! - Server `grpc.method` collapsing unregistered methods to
 //!   `other`: needs dispatch registration knowledge at the hook.
 
-use crate::Status;
 use crate::telemetry::{
     AttemptLabels, CallLabels, CallRetries, LifecycleObserver, MessageBytes, ReconnectEvent,
 };
+use crate::{ClientTls, ServerTls, Status, TlsHandshakeEvent};
 use opentelemetry::metrics::{Counter, Histogram, Meter};
 use opentelemetry::{KeyValue, global};
 use std::sync::Arc;
@@ -80,6 +86,12 @@ pub mod label {
     pub const TARGET: &str = "grpc.target";
     /// Canonical status code name.
     pub const STATUS: &str = "grpc.status";
+    /// How a TLS handshake ended (A118).
+    pub const TLS_RESULT: &str = "grpc.tls.handshake.result";
+    /// `FULL_HANDSHAKE` or `RESUMED_HANDSHAKE` (A118, optional).
+    pub const TLS_RESUMED: &str = "grpc.tls.handshake.resumed";
+    /// xDS cluster that the traffic is for (A89, optional).
+    pub const BACKEND_SERVICE: &str = "grpc.lb.backend_service";
 }
 
 /// gRFC instrument names (A66/A94).
@@ -117,6 +129,10 @@ pub mod instrument {
     pub const SUBCHANNEL_CONN_SUCCEEDED: &str = "grpc.subchannel.connection_attempts_succeeded";
     /// Failed subchannel connection attempts (A94 Counter).
     pub const SUBCHANNEL_CONN_FAILED: &str = "grpc.subchannel.connection_attempts_failed";
+    /// TLS handshakes of clients, successful or not (A118 Counter).
+    pub const CLIENT_TLS_HANDSHAKES: &str = "grpc.client.tls.handshakes";
+    /// TLS handshakes of servers, successful or not (A118 Counter).
+    pub const SERVER_TLS_HANDSHAKES: &str = "grpc.server.tls.handshakes";
 }
 
 /// Latency boundaries from A66, in seconds.
@@ -185,6 +201,8 @@ struct Instruments {
     transparent_retries: Histogram<u64>,
     hedges: Histogram<u64>,
     retry_delay: Histogram<f64>,
+    client_handshakes: Counter<u64>,
+    server_handshakes: Counter<u64>,
 }
 
 impl Instruments {
@@ -275,6 +293,16 @@ impl Instruments {
                 .with_boundaries(LATENCY_BOUNDS.to_vec())
                 .with_description("Time with no active attempt during a client call (A96).")
                 .build(),
+            client_handshakes: meter
+                .u64_counter(instrument::CLIENT_TLS_HANDSHAKES)
+                .with_unit("{handshake}")
+                .with_description("TLS handshakes performed on the client side (A118).")
+                .build(),
+            server_handshakes: meter
+                .u64_counter(instrument::SERVER_TLS_HANDSHAKES)
+                .with_unit("{handshake}")
+                .with_description("TLS handshakes performed on the server side (A118).")
+                .build(),
         }
     }
 }
@@ -292,6 +320,8 @@ struct Inner {
     /// Static custom attributes (A108, channel level) attached to
     /// every per-call measurement.
     custom: Vec<KeyValue>,
+    /// Labels that the gRFCs call optional (A79).
+    optional: Vec<&'static str>,
 }
 
 impl Metrics {
@@ -308,6 +338,7 @@ impl Metrics {
             inner: Arc::new(Inner {
                 instruments: Instruments::new(meter),
                 custom: Vec::new(),
+                optional: Vec::new(),
             }),
         }
     }
@@ -324,6 +355,60 @@ impl Metrics {
         }
     }
 
+    /// Also record these labels, which the gRFCs leave out by default (A79):
+    /// [`label::TLS_RESUMED`] and [`label::BACKEND_SERVICE`], both for the TLS
+    /// counters only. A label whose value is unknown is empty.
+    #[must_use]
+    pub fn with_optional_labels(self, labels: impl IntoIterator<Item = &'static str>) -> Self {
+        let mut inner = Arc::unwrap_or_clone(self.inner);
+        inner.optional = labels.into_iter().collect();
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+
+    /// Count the handshakes of `tls` in `grpc.client.tls.handshakes` (A118).
+    /// Do this before connecting with it.
+    ///
+    /// ```
+    /// # fn example(tls: pbrs_grpc::ClientTls) -> Result<(), pbrs_grpc::Status> {
+    /// use pbrs_grpc::{Channel, otel::Metrics};
+    ///
+    /// let metrics = Metrics::new();
+    /// let tls = metrics.count_client_handshakes(tls);
+    /// let channel = Channel::connect_tls_lazy("example.org:443", tls)?.observer(metrics);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn count_client_handshakes(&self, tls: ClientTls) -> ClientTls {
+        let inner = Arc::clone(&self.inner);
+        tls.observe_handshakes(move |event| {
+            let mut attrs = inner.handshake_attrs(event);
+            attrs.push(KeyValue::new(
+                label::TARGET,
+                event.target.clone().unwrap_or_default(),
+            ));
+            if inner.optional.contains(&label::BACKEND_SERVICE) {
+                attrs.push(KeyValue::new(
+                    label::BACKEND_SERVICE,
+                    event.backend_service.clone().unwrap_or_default(),
+                ));
+            }
+            inner.instruments.client_handshakes.add(1, &attrs);
+        })
+    }
+
+    /// Count the handshakes of `tls` in `grpc.server.tls.handshakes` (A118).
+    #[must_use]
+    pub fn count_server_handshakes(&self, tls: ServerTls) -> ServerTls {
+        let inner = Arc::clone(&self.inner);
+        tls.observe_handshakes(move |event| {
+            let attrs = inner.handshake_attrs(event);
+            inner.instruments.server_handshakes.add(1, &attrs);
+        })
+    }
+
     fn method_of(call: &CallLabels<'_>) -> KeyValue {
         KeyValue::new(
             label::METHOD,
@@ -338,6 +423,22 @@ impl Metrics {
 
     fn status_of(status: &Status) -> KeyValue {
         KeyValue::new(label::STATUS, status.code().name())
+    }
+}
+
+impl Inner {
+    fn handshake_attrs(&self, event: &TlsHandshakeEvent) -> Vec<KeyValue> {
+        let mut attrs = Vec::with_capacity(4);
+        attrs.push(KeyValue::new(label::TLS_RESULT, event.result.as_str()));
+        if self.optional.contains(&label::TLS_RESUMED) {
+            let kind = match event.resumed {
+                Some(true) => "RESUMED_HANDSHAKE",
+                Some(false) => "FULL_HANDSHAKE",
+                None => "",
+            };
+            attrs.push(KeyValue::new(label::TLS_RESUMED, kind));
+        }
+        attrs
     }
 }
 

@@ -103,7 +103,8 @@ use rustls, Graviola and WebPKI certificate verification. For
 [application-owned configs](decisions/caller-rustls-config.md), use
 `ClientTls::from_rustls` and `ServerTls::from_rustls`. Callers manage
 verification, rotation and session policy in custom configs. Disabling
-verification is unsupported. [Authorize mTLS callers](guides/production-service.md#tls)
+verification is unsupported. The [TLS guide](guides/tls.md) covers
+certificates that change, SPIFFE and revocation. [Authorize mTLS callers](guides/production-service.md#tls)
 using the verified `Request::peer_identity`.
 
 For local processes, see [Unix sockets](guides/production-service.md#unix-sockets).

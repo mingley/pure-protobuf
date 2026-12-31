@@ -363,7 +363,11 @@ credential values into messages.
 <a id="credential-refresh"></a>
 ## 6. Certificate and Trust Replacement
 
-The built-in PEM-based TLS constructors do not watch or reload files. Editing a
+[`ServerTls::builder` and `ClientTls::builder`](tls.md#files-that-change)
+follow certificate, key and trust files as they change, without a restart. The
+rest of this section is for TLS settings that cannot do that.
+
+The constructors that take PEM text do not watch or reload files. Editing a
 PEM file later does not change the configuration, and a `Channel` created with
 it keeps that configuration across reconnects. An already negotiated TLS
 connection is not reverified. Use the bounded replacement procedure below.

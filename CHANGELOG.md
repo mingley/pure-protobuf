@@ -136,6 +136,20 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 - **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
   wildcard arm where you match on them.
+- `ServerTls::builder` and `ClientTls::builder` read certificates, keys and
+  trusted CAs from files, and pick up new ones without a restart. If a file is
+  damaged, the last good version stays in use. [Guide](docs/guides/tls.md)
+- `SpiffeBundleMap` trusts peers by the trust domain of their SPIFFE ID.
+  xDS certificate providers read one from `spiffe_trust_bundle_map_file`. A
+  bootstrap document with that field was an error before.
+- `CrlProvider` supplies certificate revocation lists. `DirectoryCrlProvider`
+  follows a directory, and `StaticCrlProvider` takes lists you already have.
+- `observe_handshakes` on `ServerTls` and `ClientTls` also reports failed TLS
+  handshakes, and why they failed. `otel::Metrics` can count them as
+  `grpc.client.tls.handshakes` and `grpc.server.tls.handshakes`.
+- `ClientTls::key_log_file` and `with_handshake_observer` on
+  `XdsServerConfig::fallback_tls` now also apply where xDS supplies the TLS
+  settings.
 - Servers can take TLS settings, routes and RBAC access rules from an xDS
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)

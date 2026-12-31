@@ -93,8 +93,8 @@ Production trust is separate from this sample:
   reviewed trust policy for that client.
 - Restrict access to private keys.
 - Define issuance, renewal, and connection-restart procedures.
-- The built-in PEM constructors do not rotate credentials. See
-  [certificate replacement and caller-owned resolvers](operations.md#credential-refresh).
+- To renew certificates without a restart, give the
+  [TLS builders](tls.md#files-that-change) files instead of PEM text.
 - Provision secrets separately.
 - Use `ServerTls::key_log_file()` / `ClientTls::key_log_file()` only for local
   packet-decryption diagnostics with `SSLKEYLOGFILE`; key logs expose traffic

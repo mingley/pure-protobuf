@@ -4,7 +4,7 @@ use super::super::proto::envoy::extensions::transport_sockets::tls::v3 as tls_pb
 use super::super::security;
 use super::*;
 use crate::tls::fixtures as pki;
-use crate::{Identity, ServerTls};
+use crate::{ClientTls, Identity, ServerTls};
 use std::path::PathBuf;
 
 /// Certificate files that a test can replace. Deleted at the end.
@@ -68,6 +68,13 @@ impl Drop for Files {
         #[allow(clippy::disallowed_methods, reason = "drop cannot await")]
         std::fs::remove_dir_all(&self.directory).ok();
     }
+}
+
+/// A SPIFFE trust bundle map in which `domain` has the CA of these tests.
+pub(super) fn bundles(domain: &str) -> String {
+    let der: String = pki::CA.lines().filter(|l| !l.starts_with('-')).collect();
+    let key = serde_json::json!({"kty": "EC", "use": "x509-svid", "x5c": [der]});
+    serde_json::json!({"trust_domains": {domain: {"keys": [key]}}}).to_string()
 }
 
 /// Requires a client certificate, and presents `SERVER_SPIFFE_CRT`.
@@ -235,6 +242,71 @@ async fn reads_rotated_certificates() {
     dial().await.expect("good files");
     files.write("key", "").await;
     dial().await.expect("previous files");
+}
+
+#[tokio::test]
+async fn trusts_a_spiffe_bundle_map_over_the_ca_file() {
+    let files = Files::new("bundles").await;
+    let secure = secure_backend("secure").await;
+    let config = |ca: Option<String>| {
+        let json = serde_json::json!({
+            "xds_servers": [{"server_uri": "a:1", "channel_creds": [{"type": "insecure"}]}],
+            "certificate_providers": {"files": {"plugin_name": "file_watcher", "config": {
+                "ca_certificate_file": ca,
+                "spiffe_trust_bundle_map_file": files.path("bundles"),
+                "certificate_file": files.path("cert"),
+                "private_key_file": files.path("key"),
+                "refresh_interval": "0s",
+            }}},
+        });
+        let bootstrap = XdsBootstrap::from_json(&json.to_string()).expect("bootstrap");
+        let security = security::parse(&socket(&context(pki::SERVER_SPIFFE_ID)), None);
+        let security = Arc::new(security.expect("valid"));
+        security.check(&bootstrap).expect("usable");
+        security.client_tls(&bootstrap).expect("tls")
+    };
+    let dial = async |tls: &ClientTls| {
+        let tcp = tokio::net::TcpStream::connect(secure.address).await;
+        tls.connect(tcp.expect("tcp")).await.map(|_| ())
+    };
+    let tls = config(Some(files.path("ca")));
+    // The CA file would do, but it is not a fallback.
+    dial(&tls).await.expect_err("no bundle file");
+    files.write("bundles", &bundles("other.example")).await;
+    dial(&tls).await.expect_err("another trust domain");
+    files.write("bundles", &bundles("example.org")).await;
+    dial(&tls).await.expect("its own trust domain");
+    dial(&config(None)).await.expect("without a CA file");
+    files.write("bundles", "damaged").await;
+    dial(&tls).await.expect("the last good map");
+    files.write("bundles", &bundles("other.example")).await;
+    dial(&tls).await.expect_err("another trust domain again");
+}
+
+/// The connection to the control plane reads the same kinds of files (A65).
+#[tokio::test]
+async fn reaches_the_control_plane_with_a_spiffe_bundle_map() {
+    let files = Files::new("ads-bundles").await;
+    files.write("bundles", "damaged").await;
+    let secure = secure_backend("plane").await;
+    let json = serde_json::json!({"xds_servers": [{
+        "server_uri": format!("localhost:{}", secure.address.port()),
+        "channel_creds": [{"type": "tls", "config": {
+            "ca_certificate_file": files.path("ca"),
+            "spiffe_trust_bundle_map_file": files.path("bundles"),
+            "certificate_file": files.path("cert"),
+            "private_key_file": files.path("key"),
+        }}],
+    }]});
+    let bootstrap = XdsBootstrap::from_json(&json.to_string()).expect("bootstrap");
+    let server = &bootstrap.servers_for("anything").expect("servers")[0];
+    server.connect().await.expect_err("no usable bundles yet");
+    files.write("bundles", &bundles("other.example")).await;
+    server.connect().await.expect_err("another trust domain");
+    files.write("bundles", &bundles("example.org")).await;
+    server.connect().await.expect("its own trust domain");
+    files.write("bundles", "damaged").await;
+    server.connect().await.expect("the last good map");
 }
 
 #[test]

@@ -39,10 +39,11 @@ pub(super) async fn dial_tcp(
     tls: Option<&ClientTls>,
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
+    let begun = tokio::time::Instant::now();
     let tcp = crate::tcp::connect(host, config.base.bound_local_address())
         .await
         .map_err(|e| Status::unavailable(format!("connect {host}: {e}")))?;
-    finish_tcp(tcp, config, tls, executor).await
+    finish_tcp(tcp, begun, config, tls, executor).await
 }
 
 async fn handshake_io(
@@ -86,9 +87,11 @@ async fn handshake_io(
 }
 
 /// Tune a connected TCP stream, then run TLS (when configured) and the
-/// HTTP/2 handshake. Shared by plain and resolver-managed dials.
+/// HTTP/2 handshake. Shared by plain and resolver-managed dials. `begun` is
+/// when the dial started.
 async fn finish_tcp(
     tcp: tokio::net::TcpStream,
+    begun: tokio::time::Instant,
     config: &DialConfig,
     tls: Option<&ClientTls>,
     executor: &crate::executor::TaskExecutor,
@@ -104,7 +107,8 @@ async fn finish_tcp(
     let mut dialed = match tls {
         None => finish_h2_with_executor(config, tcp, executor).await?,
         Some(tls) => {
-            let tls_stream = tls.connect(tcp).await?;
+            let limit = config.base.handshake_timeout();
+            let tls_stream = tls.connect_reported(tcp, begun, limit).await?;
             finish_h2_with_executor(config, tls_stream, executor)
                 .await
                 .map_err(|e| {
@@ -151,10 +155,11 @@ async fn dial_resolved_with_executor(
 ) -> Result<Dialed, Status> {
     match addr {
         ResolvedAddress::Tcp(sock) => {
+            let begun = tokio::time::Instant::now();
             let tcp = crate::tcp::connect_addr(sock, config.base.bound_local_address())
                 .await
                 .map_err(|e| Status::unavailable(format!("connect {display} [{sock}]: {e}")))?;
-            finish_tcp(tcp, config, tls, executor).await
+            finish_tcp(tcp, begun, config, tls, executor).await
         }
         ResolvedAddress::Unix(path) => {
             #[cfg(unix)]
