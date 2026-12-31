@@ -744,9 +744,7 @@ impl crate::map::MapQuery<LazyStr> for LazyStr {
     fn into_owned_key(self) -> LazyStr {
         self
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    crate::map::string_query_bytes!();
 }
 impl crate::map::MapQuery<LazyStr> for &LazyStr {
     fn eq_key(&self, k: &LazyStr) -> bool {
@@ -755,9 +753,7 @@ impl crate::map::MapQuery<LazyStr> for &LazyStr {
     fn to_owned_key(&self) -> LazyStr {
         (*self).clone()
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    crate::map::string_query_bytes!();
 }
 impl crate::map::MapQuery<LazyStr> for &str {
     fn eq_key(&self, k: &LazyStr) -> bool {
@@ -766,9 +762,7 @@ impl crate::map::MapQuery<LazyStr> for &str {
     fn to_owned_key(&self) -> LazyStr {
         LazyStr::from(*self)
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    crate::map::string_query_bytes!();
 }
 impl crate::map::MapQuery<LazyStr> for crate::string::ProtoString {
     fn eq_key(&self, k: &LazyStr) -> bool {
@@ -780,9 +774,7 @@ impl crate::map::MapQuery<LazyStr> for crate::string::ProtoString {
     fn into_owned_key(self) -> LazyStr {
         self.into()
     }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
+    crate::map::string_query_bytes!();
 }
 
 /// Singular `bytes`. Same cow as [`LazyStr`].

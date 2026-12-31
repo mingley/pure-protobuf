@@ -96,11 +96,12 @@ rejected by prost. Missing required-field handling also differs. These are
 measured policy differences, not evidence that pbrs should abandon protobuf
 conformance to imitate prost.
 
-Default `Map` removal preserves unrelated entries' relative order and duplicate-key
-winners. It still removes only the target key's last stored occurrence;
-an earlier parsed duplicate can reappear, unlike Prost/HashMap deletion.
-The [removal record](evidence/map-removal-20261106/README.md) includes all three
-backends and measured small-map costs alongside indexed update gains.
+Default `Map` removal deletes the key completely, including earlier parsed
+duplicates, as Google's runtimes do. Maps with 16 or more entries use a hash
+index for lookup, insertion and removal. Removing from one moves the last entry
+into the gap, so the order of the remaining entries is unspecified.
+The [earlier removal record](evidence/map-removal-20261106/README.md) measures
+the previous duplicate-preserving storage.
 Selected `TreeMap` fields store one value per key and remove that key completely;
 see the [ordered-map guide](guides/maps.md) for generation and wire boundaries.
 

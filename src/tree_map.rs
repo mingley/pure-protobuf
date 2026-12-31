@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn empty_default_needs_no_key_or_value_default() {
-        #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+        #[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
         struct Key(u8);
         impl MapKey for Key {}
         #[derive(Clone)]

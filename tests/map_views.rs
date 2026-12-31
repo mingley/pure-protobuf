@@ -258,7 +258,7 @@ fn borrowed_lookup_stays_correct_across_index_activation_and_invalidation() {
     assert_eq!(map.as_view().get(key.as_str()), Some(88));
     assert_eq!(map.remove(&ProtoString::from(key.as_str())), Some(88));
     assert_eq!(
-        allocations(|| assert_eq!(map.as_view().get(key.as_str()), Some(77))),
+        allocations(|| assert_eq!(map.as_view().get(key.as_str()), None)),
         0
     );
 }
@@ -288,7 +288,7 @@ fn supported_typed_iterators_keep_send_and_sync() {
     );
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 struct CountedKey(i32);
 
 impl PartialEq for CountedKey {
