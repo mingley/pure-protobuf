@@ -138,8 +138,8 @@ The adapters expose `pbrs` types, so they need new versions too.
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)
 - Clients that tonic generates work on `xds:` channels with the `tonic` and
-  `xds` features. Routes, timeouts, faults, circuit breakers and load reports
-  apply to them. Retry policies do not.
+  `xds` features. Routes, timeouts, retries, faults, circuit breakers and
+  load reports apply to them.
 - Backend metrics in trailers now reach weighted round robin and custom
   policies for tonic clients.
 - An endpoint can have several addresses, such as IPv6 and IPv4. Use

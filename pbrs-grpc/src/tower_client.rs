@@ -26,9 +26,9 @@
 //! these policies on the tonic-generated client or its Tower layers. Native
 //! per-call telemetry/retry accounting is not emitted by this HTTP adapter.
 //!
-//! On an `xds:` channel the control plane's routes, timeouts, faults, limits
-//! and load balancing apply to each request. Its retry policies do not,
-//! because tonic owns the request body.
+//! On an `xds:` channel the control plane's routes, timeouts, retries, faults,
+//! limits and load balancing apply to each request. A request can be retried
+//! while its body so far is at most 4 MiB and no response has started.
 
 use crate::codec::CodecMessage;
 use crate::{Call, Channel, Request, Response, Status, Streaming};
@@ -290,6 +290,9 @@ where
 
 #[cfg(feature = "tonic")]
 mod tonic_transport {
+    #[cfg(feature = "xds")]
+    mod retry;
+
     use super::Channel;
     use crate::client::call::RpcPermit;
     use crate::client::channel::RequestRouting;
@@ -349,13 +352,62 @@ mod tonic_transport {
         request: Request<tonic::body::Body>,
         routed: Option<crate::Metadata>,
     ) -> Result<Response<tonic::body::Body>, Status> {
+        let attempts = async {
+            let mut permit = channel.take_rpc_slot().map_err(status)?;
+            #[cfg(feature = "xds")]
+            if let Some(policy) = channel
+                .method_config_for(request.uri().path())
+                .and_then(|method| method.retry_policy)
+            {
+                let routed = routed.as_ref();
+                return retry::call(channel, request, deadline, routed, permit, &policy).await;
+            }
+            let answer = call(&channel, request, deadline, routed.as_ref(), &mut permit).await;
+            answer.map(Answer::into_response).map_err(Status::from)
+        };
         match deadline {
             Some(at) => tokio::select! {
                 biased;
                 () = tokio::time::sleep_until(at) => Err(Status::deadline_exceeded("deadline exceeded")),
-                result = call(channel, request, deadline, routed) => result,
+                result = attempts => result,
             },
-            None => call(channel, request, deadline, routed).await,
+            None => attempts.await,
+        }
+    }
+
+    /// Why an attempt got no response headers.
+    enum Failure {
+        /// The request did not reach a backend, or the caller's body failed.
+        Local(Status),
+        /// The connection or the backend ended the stream.
+        #[cfg_attr(not(feature = "xds"), expect(dead_code, reason = "read by retries"))]
+        Stream(crate::Status, crate::client::pool::ConnectionRoute),
+    }
+
+    impl From<Status> for Failure {
+        fn from(status: Status) -> Self {
+            Self::Local(status)
+        }
+    }
+
+    impl From<Failure> for Status {
+        fn from(failure: Failure) -> Self {
+            match failure {
+                Failure::Local(status) => status,
+                Failure::Stream(error, _) => status(error),
+            }
+        }
+    }
+
+    /// Response headers, and the body they announce.
+    struct Answer {
+        parts: http::response::Parts,
+        body: ResponseBody,
+    }
+
+    impl Answer {
+        fn into_response(self) -> Response<tonic::body::Body> {
+            Response::from_parts(self.parts, self.body.into_tonic_body())
         }
     }
 
@@ -414,21 +466,22 @@ mod tonic_transport {
         Ok(())
     }
 
+    /// Send one attempt. An answer takes the permit; a failure leaves it.
     async fn call(
-        channel: Channel,
+        channel: &Channel,
         request: Request<tonic::body::Body>,
         deadline: Option<Instant>,
-        routed: Option<crate::Metadata>,
-    ) -> Result<Response<tonic::body::Body>, Status> {
+        routed: Option<&crate::Metadata>,
+        permit: &mut Option<RpcPermit>,
+    ) -> Result<Answer, Failure> {
         let (mut parts, mut body) = request.into_parts();
         channel.local.request_scheme().map_err(status)?;
-        let rpc_permit = channel.take_rpc_slot().map_err(status)?;
         let headers = crate::client::pool::RequestMetadata::Headers {
             path: parts.uri.path(),
             headers: &parts.headers,
         };
         #[cfg(feature = "xds")]
-        let headers = match (&routed, &channel.local.xds) {
+        let headers = match (routed, &channel.local.xds) {
             (Some(metadata), Some(routed)) => crate::client::pool::RequestMetadata::Routed {
                 path: parts.uri.path(),
                 metadata,
@@ -493,7 +546,8 @@ mod tonic_transport {
             Ok(stream) => stream,
             Err(error) => {
                 channel.inner.discard_conn(&live.route).await;
-                return Err(status(crate::Status::from_h2_pre_headers(error)));
+                let error = crate::Status::from_h2_pre_headers(error);
+                return Err(Failure::Stream(error, live.route));
             }
         };
         let send_buffer = channel.local.config.send_buffer_size();
@@ -509,9 +563,9 @@ mod tonic_transport {
         if !ended {
             if send_buffer == 0 {
                 send.send_reset(Reason::CANCEL);
-                return Err(Status::invalid_argument(
-                    "HTTP/2 send buffer size must be nonzero",
-                ));
+                return Err(
+                    Status::invalid_argument("HTTP/2 send buffer size must be nonzero").into(),
+                );
             }
             let first = poll_fn(|cx| Poll::Ready(Pin::new(&mut body).poll_frame(cx))).await;
             match first {
@@ -573,7 +627,7 @@ mod tonic_transport {
                 },
                 Poll::Ready(Some(Err(err))) => {
                     send.send_reset(Reason::CANCEL);
-                    return Err(err);
+                    return Err(err.into());
                 }
                 Poll::Ready(None) => match send.send_data(Bytes::new(), true) {
                     Ok(()) => ended = true,
@@ -589,9 +643,13 @@ mod tonic_transport {
 
         if ended && early_upload_error.is_none() && deadline.is_none() {
             let mut idle_send = SendResetOnDrop(Some(send));
-            let response = response
-                .await
-                .map_err(|error| status(crate::Status::from_h2_post_dispatch(error)))?;
+            let response = match response.await {
+                Ok(response) => response,
+                Err(error) => {
+                    let error = crate::Status::from_h2_post_dispatch(error);
+                    return Err(Failure::Stream(error, live.route));
+                }
+            };
             let (parts, recv) = response.into_parts();
             let idle_send = if recv.is_end_stream() {
                 idle_send.disarm();
@@ -603,9 +661,9 @@ mod tonic_transport {
                 .headers
                 .contains_key("grpc-status")
                 .then(|| crate::wire::status_from(&parts.headers, None));
-            return Ok(Response::from_parts(
+            return Ok(Answer {
                 parts,
-                ResponseBody {
+                body: ResponseBody {
                     recv,
                     deadline: None,
                     upload_error: None,
@@ -614,49 +672,50 @@ mod tonic_transport {
                     done: false,
                     guard: None,
                     idle_send,
-                    _channel: channel,
+                    _channel: channel.clone(),
                     initial_status,
                     reported: false,
                     live: Some(live),
-                    rpc_permit,
-                }
-                .into_tonic_body(),
-            ));
+                    rpc_permit: permit.take(),
+                },
+            });
         }
 
         if let Some(error) = early_upload_error {
-            if !error.transport {
-                send.send_reset(Reason::CANCEL);
-                return Err(error.status);
-            }
+            let error = match error {
+                UploadError::Transport(error) => error,
+                UploadError::Local(error) => {
+                    send.send_reset(Reason::CANCEL);
+                    return Err(error.into());
+                }
+            };
             let response = match response.await {
                 Ok(response) => response,
-                Err(_) => return Err(error.status),
+                Err(_) => return Err(Failure::Stream(error, live.route)),
             };
             let (parts, recv) = response.into_parts();
             let initial_status = parts
                 .headers
                 .contains_key("grpc-status")
                 .then(|| crate::wire::status_from(&parts.headers, None));
-            return Ok(Response::from_parts(
+            return Ok(Answer {
                 parts,
-                ResponseBody {
+                body: ResponseBody {
                     recv,
                     deadline: deadline.map(|at| Box::pin(tokio::time::sleep_until(at))),
                     upload_error: None,
-                    transport_upload_error: Some(error.status),
+                    transport_upload_error: Some(error),
                     data_done: false,
                     done: false,
                     guard: None,
                     idle_send: Some(SendResetOnDrop(Some(send))),
-                    _channel: channel,
+                    _channel: channel.clone(),
                     initial_status,
                     reported: false,
                     live: Some(live),
-                    rpc_permit,
-                }
-                .into_tonic_body(),
-            ));
+                    rpc_permit: permit.take(),
+                },
+            });
         }
 
         let (cancel, cancelled) = watch::channel(false);
@@ -685,30 +744,31 @@ mod tonic_transport {
                 Err(error) => {
                     // A reset caused by a local tonic encoder failure must
                     // retain that failure's status (e.g. message-size limits).
-                    if let Ok(error) = upload_error.try_recv() {
-                        return Err(error.status);
-                    }
-                    return Err(status(crate::Status::from_h2_post_dispatch(error)));
+                    let error = match upload_error.try_recv() {
+                        Ok(UploadError::Local(error)) => return Err(error.into()),
+                        Ok(UploadError::Transport(error)) => error,
+                        Err(_) => crate::Status::from_h2_post_dispatch(error),
+                    };
+                    return Err(Failure::Stream(error, live.route));
                 }
             },
             error = &mut upload_error => {
                 upload_pending = false;
-                if let Ok(error) = error {
-                    if !error.transport {
-                        return Err(error.status);
+                // A peer can close the upload half after either a
+                // trailers-only rejection or normal headers followed by
+                // terminal trailers. Retain that response for tonic.
+                transport_upload_error = match error {
+                    Ok(UploadError::Local(error)) => return Err(error.into()),
+                    Ok(UploadError::Transport(error)) => Some(error),
+                    Err(_) => None,
+                };
+                match response.await {
+                    Ok(response) => response,
+                    Err(error) => {
+                        let error = transport_upload_error
+                            .unwrap_or_else(|| crate::Status::from_h2_post_dispatch(error));
+                        return Err(Failure::Stream(error, live.route));
                     }
-                    // A peer can close the upload half after either a
-                    // trailers-only rejection or normal headers followed by
-                    // terminal trailers. Retain that response for tonic.
-                    match response.await {
-                        Ok(response) => {
-                            transport_upload_error = Some(error.status);
-                            response
-                        }
-                        Err(_) => return Err(error.status),
-                    }
-                } else {
-                    response.await.map_err(|error| status(crate::Status::from_h2_post_dispatch(error)))?
                 }
             }
         };
@@ -717,9 +777,9 @@ mod tonic_transport {
             .headers
             .contains_key("grpc-status")
             .then(|| crate::wire::status_from(&parts.headers, None));
-        Ok(Response::from_parts(
+        Ok(Answer {
             parts,
-            ResponseBody {
+            body: ResponseBody {
                 recv,
                 deadline: deadline.map(|at| Box::pin(tokio::time::sleep_until(at))),
                 upload_error: upload_pending.then_some(upload_error),
@@ -728,14 +788,13 @@ mod tonic_transport {
                 done: false,
                 guard: Some(guard),
                 idle_send: None,
-                _channel: channel,
+                _channel: channel.clone(),
                 initial_status,
                 reported: false,
                 live: Some(live),
-                rpc_permit,
-            }
-            .into_tonic_body(),
-        ))
+                rpc_permit: permit.take(),
+            },
+        })
     }
 
     fn status(status: crate::Status) -> Status {
@@ -769,26 +828,21 @@ mod tonic_transport {
         }
     }
 
-    struct UploadError {
-        status: Status,
-        transport: bool,
+    enum UploadError {
+        /// The caller's body or this side's configuration.
+        Local(Status),
+        Transport(crate::Status),
     }
 
     impl UploadError {
-        fn local(status: Status) -> Self {
-            Self {
-                status,
-                transport: false,
-            }
-        }
-
         fn native(error: crate::Status) -> Self {
-            Self {
-                // Send/reset/window errors are transport failures even when
-                // their native public status is INTERNAL. A zero send budget
-                // is the local configuration error from send_bytes instead.
-                transport: error.code() != crate::Code::InvalidArgument,
-                status: status(error),
+            // Send/reset/window errors are transport failures even when
+            // their native public status is INTERNAL. A zero send budget
+            // is the local configuration error from send_bytes instead.
+            if error.code() == crate::Code::InvalidArgument {
+                Self::Local(status(error))
+            } else {
+                Self::Transport(error)
             }
         }
     }
@@ -826,7 +880,7 @@ mod tonic_transport {
                         None => poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await,
                     };
                     let Some(frame) = next else { break };
-                    let frame = frame.map_err(UploadError::local)?;
+                    let frame = frame.map_err(UploadError::Local)?;
                     match frame.into_data() {
                         Ok(bytes) => {
                             let end_now = body.is_end_stream();
@@ -858,12 +912,12 @@ mod tonic_transport {
         };
         let result = tokio::select! {
             biased;
-            _ = cancelled.wait_for(|cancel| *cancel) => Err(UploadError::local(Status::cancelled("RPC cancelled"))),
-            () = until_deadline(deadline) => Err(UploadError::local(Status::deadline_exceeded("deadline exceeded"))),
+            _ = cancelled.wait_for(|cancel| *cancel) => Err(UploadError::Local(Status::cancelled("RPC cancelled"))),
+            () = until_deadline(deadline) => Err(UploadError::Local(Status::deadline_exceeded("deadline exceeded"))),
             result = forward => result,
         };
         if let Err(error) = result {
-            if !error.transport {
+            if matches!(error, UploadError::Local(_)) {
                 send.send_reset(Reason::CANCEL);
             }
             upload_error.send(error).ok();
@@ -876,7 +930,7 @@ mod tonic_transport {
             _ = cancelled.wait_for(|cancel| *cancel) => send.send_reset(Reason::CANCEL),
             () = until_deadline(deadline) => {
                 send.send_reset(Reason::CANCEL);
-                upload_error.send(UploadError::local(Status::deadline_exceeded("deadline exceeded"))).ok();
+                upload_error.send(UploadError::Local(Status::deadline_exceeded("deadline exceeded"))).ok();
                 return;
             },
             _ = poll_fn(|cx| send.poll_reset(cx)) => {},
@@ -895,7 +949,7 @@ mod tonic_transport {
         recv: h2::RecvStream,
         deadline: Option<Pin<Box<Sleep>>>,
         upload_error: Option<oneshot::Receiver<UploadError>>,
-        transport_upload_error: Option<Status>,
+        transport_upload_error: Option<crate::Status>,
         data_done: bool,
         done: bool,
         guard: Option<CancelOnDrop>,
@@ -955,12 +1009,9 @@ mod tonic_transport {
         fn upload_failure(&mut self) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
             match self.transport_upload_error.take() {
                 Some(error) => {
-                    self.report(&crate::Status::new(
-                        crate::Code::from_i32(error.code() as i32),
-                        error.message().to_owned(),
-                    ));
+                    self.report(&error);
                     self.finish();
-                    Poll::Ready(Some(Err(error)))
+                    Poll::Ready(Some(Err(status(error))))
                 }
                 None => Poll::Pending,
             }
@@ -991,15 +1042,18 @@ mod tonic_transport {
                 match Pin::new(error).poll(cx) {
                     Poll::Ready(Ok(error)) => {
                         self.upload_error = None;
-                        if error.transport {
-                            self.transport_upload_error = Some(error.status);
-                        } else {
-                            self.report(&crate::Status::new(
-                                crate::Code::from_i32(error.status.code() as i32),
-                                error.status.message().to_owned(),
-                            ));
-                            self.finish();
-                            return Poll::Ready(Some(Err(error.status)));
+                        match error {
+                            UploadError::Transport(error) => {
+                                self.transport_upload_error = Some(error);
+                            }
+                            UploadError::Local(error) => {
+                                self.report(&crate::Status::new(
+                                    crate::Code::from_i32(error.code() as i32),
+                                    error.message().to_owned(),
+                                ));
+                                self.finish();
+                                return Poll::Ready(Some(Err(error)));
+                            }
                         }
                     }
                     Poll::Ready(Err(_)) => self.upload_error = None,

@@ -102,7 +102,6 @@ async fn routes_every_call_type() {
         (CLIENT, "client"),
         (BIDI, "bidi"),
     ];
-    // A retry policy must not stop a client that cannot use it.
     let mut retry = route_pb::RetryPolicy::new();
     retry.set_retry_on("unavailable");
     let list = names.map(|(path, name)| {
@@ -141,6 +140,166 @@ async fn routes_every_call_type() {
     let hooked = channel.intercept(|_: &mut crate::Outgoing<'_>| Ok(()));
     let status = call(&hooked, request(&[])).await.expect_err("policy");
     assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+}
+
+fn named(name: &str) -> HelloRequest {
+    let mut message = HelloRequest::new();
+    message.set_name(name);
+    message
+}
+
+#[tokio::test]
+async fn retries_as_the_route_says() {
+    let plane = ControlPlane::start().await;
+    let mut retry = route_pb::RetryPolicy::new();
+    retry.set_retry_on("unavailable");
+    retry.set_num_retries(u32_value(2));
+    let mut action = to_cluster("flaky");
+    action.set_retry_policy(retry);
+    let flaky = backend_with("flaky", 2, Duration::ZERO).await;
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", action)]),
+        cluster("flaky"),
+        endpoints("flaky", &[flaky.address]),
+    ]);
+    let channel = connect(&plane).await;
+    let reply = call(&channel, request(&[])).await;
+    assert_eq!(reply.expect("retried"), "flaky");
+    assert_eq!(flaky.calls.load(Ordering::SeqCst), 3);
+
+    // The last error arrives when every attempt fails.
+    let down = backend_with("down", u32::MAX, Duration::ZERO).await;
+    plane.set([endpoints("flaky", &[down.address])]);
+    let limited = async {
+        while call(&channel, request(&[])).await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), limited)
+        .await
+        .expect("moves");
+    down.calls.store(0, Ordering::SeqCst);
+    let status = call(&channel, request(&[])).await.expect_err("down");
+    assert_eq!(status.code(), tonic::Code::Unavailable);
+    assert_eq!(status.message(), "try again");
+    assert_eq!(down.calls.load(Ordering::SeqCst), 3);
+
+    // The deadline covers every attempt.
+    let slow = backend_with("slow", u32::MAX, Duration::from_millis(150)).await;
+    plane.set([endpoints("flaky", &[slow.address])]);
+    let start = tokio::time::Instant::now();
+    while slow.calls.load(Ordering::SeqCst) == 0 {
+        assert!(start.elapsed() < Duration::from_secs(10), "moves");
+        let _failed = call(&channel, request(&[])).await;
+    }
+    let mut short = request(&[]);
+    short.set_timeout(Duration::from_millis(200));
+    let start = tokio::time::Instant::now();
+    let status = call(&channel, short).await.expect_err("too slow");
+    assert_eq!(status.code(), tonic::Code::DeadlineExceeded);
+    assert!(start.elapsed() < Duration::from_millis(400));
+}
+
+/// Refuses one stream, rejects the next and answers the rest. Counts the
+/// attempts that each request says came before it.
+async fn refusing(seen: Arc<Mutex<Vec<Option<String>>>>) -> (SocketAddr, Abort) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    let task = tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let seen = Arc::clone(&seen);
+            tokio::spawn(async move {
+                let mut conn = h2::server::handshake(socket).await.expect("handshake");
+                while let Some(Ok((request, mut respond))) = conn.accept().await {
+                    let before = request.headers().get("grpc-previous-rpc-attempts");
+                    let before = before.map(|value| value.to_str().expect("text").to_string());
+                    let mut seen = seen.lock().await;
+                    seen.push(before);
+                    let reply =
+                        http::Response::builder().header("content-type", "application/grpc");
+                    match seen.len() {
+                        1 => respond.send_reset(h2::Reason::REFUSED_STREAM),
+                        2 => {
+                            let reply = reply.header("grpc-status", "14").body(()).expect("reply");
+                            respond.send_response(reply, true).expect("reject");
+                        }
+                        _ => {
+                            let reply = reply.body(()).expect("reply");
+                            let mut body = respond.send_response(reply, false).expect("answer");
+                            body.send_data(bytes::Bytes::from_static(&[0; 5]), false)
+                                .expect("message");
+                            let mut trailers = http::HeaderMap::new();
+                            trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+                            body.send_trailers(trailers).expect("trailers");
+                        }
+                    }
+                }
+            });
+        }
+    });
+    (address, Abort(task))
+}
+
+#[tokio::test]
+async fn a_refused_stream_is_not_an_attempt() {
+    let seen = Arc::default();
+    let (address, _server) = refusing(Arc::clone(&seen)).await;
+    let plane = ControlPlane::start().await;
+    let mut retry = route_pb::RetryPolicy::new();
+    retry.set_retry_on("unavailable");
+    retry.set_num_retries(u32_value(1));
+    let mut action = to_cluster("refusing");
+    action.set_retry_policy(retry);
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", action)]),
+        cluster("refusing"),
+        endpoints("refusing", &[address]),
+    ]);
+    let channel = connect(&plane).await;
+    assert_eq!(call(&channel, request(&[])).await.expect("answered"), "");
+    assert_eq!(*seen.lock().await, [None, None, Some("1".to_string())]);
+}
+
+#[tokio::test]
+async fn retries_an_open_upload() {
+    let flaky = backend_with("flaky", 1, Duration::from_millis(50)).await;
+    let plane = ControlPlane::start().await;
+    let mut retry = route_pb::RetryPolicy::new();
+    retry.set_retry_on("unavailable");
+    let mut action = to_cluster("flaky");
+    action.set_retry_policy(retry);
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", action)]),
+        cluster("flaky"),
+        endpoints("flaky", &[flaky.address]),
+    ]);
+    let channel = connect(&plane).await;
+    let (tx, input) = tokio::sync::mpsc::channel(4);
+    let input = tokio_stream::wrappers::ReceiverStream::new(input);
+    let mut client = client(&channel).await;
+    let reply = client.client_streaming(
+        tonic::Request::new(input),
+        PathAndQuery::from_static(CLIENT),
+        Pbrs::<HelloReply>::default(),
+    );
+    let upload = async {
+        tx.send(named("-a")).await.expect("open");
+        // The second attempt is under way when the rest arrives.
+        while flaky.calls.load(Ordering::SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tx.send(named("-b")).await.expect("open");
+        drop(tx);
+    };
+    let both = async { tokio::join!(reply, upload) };
+    let (reply, ()) = tokio::time::timeout(Duration::from_secs(10), both)
+        .await
+        .expect("the call ends");
+    let reply = reply.expect("retried");
+    assert_eq!(reply.get_ref().message().to_string(), "flaky-a-b");
 }
 
 #[tokio::test]

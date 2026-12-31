@@ -67,7 +67,7 @@ connects these feature rows to SDK parity and production tests.
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
 | A6 hedging | Hedging (part of A6) | partial | Opt-in unary `hedgingPolicy` is bounded by `maxAttempts`. Initial response headers select one winner and cancel competing attempts. A qualifying failure debits its own attempt. At or below half the budget the native client stops new hedges and waits for outstanding attempts. Streaming hedging remains open. [Native and official-client observations](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-hedge-throttle-20261207/README.md) |
-| A44 | xDS retry | shipped | Virtual-host and route retry policies run on the native retry engine, capped at five attempts. |
+| A44 | xDS retry | shipped | Virtual-host and route retry policies run on the native retry engine, capped at five attempts. Calls from tonic clients follow the same policy and replay at most 4 MiB of the request. [Tonic replay](../pbrs-grpc/src/tower_client/tonic_transport/retry.rs) |
 | A45 | Retry stats | shipped | `LifecycleObserver::on_call_retries` reports retries, transparent retries, hedges and backoff for each call. |
 | A96 | Retry OTel stats | shipped | `otel::Metrics` records `grpc.client.call.retries`, `transparent_retries`, `hedges` and `retry_delay`. Calls without another attempt record nothing. A resend inside one hedged attempt appears only in `Channel::retry_stats`. |
 
