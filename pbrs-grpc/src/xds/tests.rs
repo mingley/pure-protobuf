@@ -1158,6 +1158,8 @@ async fn runs_interceptors_once_before_routing() {
 }
 
 mod lrs;
+#[cfg(feature = "otel")]
+mod metrics;
 mod server;
 mod status;
 mod tls;

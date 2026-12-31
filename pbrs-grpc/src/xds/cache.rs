@@ -6,6 +6,7 @@
 
 use super::ads::{Ads, Command, Event, Source};
 use super::bootstrap::{Server, XdsBootstrap, authority_of};
+use super::metrics;
 use super::proto::envoy::admin::v3::{ClientResourceStatus, UpdateFailureState};
 use super::proto::envoy::service::status::v3::ClientConfig;
 use super::proto::envoy::service::status::v3::client_config::GenericXdsConfig;
@@ -50,6 +51,17 @@ struct Refused {
 }
 
 impl Entry {
+    /// The cache state that metrics report (A78).
+    fn state(&self) -> &'static str {
+        match (&self.refused, &self.value) {
+            (Some(_), Some(_)) => "nacked_but_cached",
+            (Some(_), None) => "nacked",
+            (None, Some(_)) => "acked",
+            (None, None) if self.absent => "does_not_exist",
+            (None, None) => "requested",
+        }
+    }
+
     /// The server does not have it, or no longer.
     fn remove(&mut self, status: Status) {
         *self = Self {
@@ -71,9 +83,21 @@ struct Authority {
     servers: Arc<[Server]>,
     /// `streams[i]` talks to `servers[i]`. All but the last have failed and
     /// keep retrying, and the first one to recover closes the rest (A71).
-    streams: Vec<Ads>,
+    streams: Vec<Stream>,
     connected: bool,
     sent: HashMap<Kind, BTreeSet<String>>,
+}
+
+struct Stream {
+    ads: Ads,
+    /// False from a failure until the next response (A57).
+    works: bool,
+}
+
+impl Stream {
+    fn new(ads: Ads) -> Self {
+        Self { ads, works: true }
+    }
 }
 
 type Key = (Kind, String);
@@ -94,6 +118,7 @@ pub(super) struct Cache {
     /// Questions from the status service.
     questions: mpsc::Receiver<status::Question>,
     scope: String,
+    metrics: metrics::Client,
 }
 
 impl Cache {
@@ -101,6 +126,7 @@ impl Cache {
     pub(super) fn new(bootstrap: XdsBootstrap, scope: String) -> Self {
         Self {
             questions: status::register(),
+            metrics: metrics::Client::new(&scope),
             scope,
             bootstrap,
             entries: BTreeMap::new(),
@@ -225,6 +251,13 @@ impl Cache {
                 if newest {
                     authority.connected = false;
                 }
+                let failed = authority
+                    .streams
+                    .get_mut(source.server)
+                    .is_some_and(|stream| !heard && std::mem::take(&mut stream.works));
+                if let Some(server) = authority.servers.get(source.server).filter(|_| failed) {
+                    self.metrics.failed(&server.uri);
+                }
                 let mut starved = false;
                 let fallback = authority
                     .servers
@@ -260,7 +293,7 @@ impl Cache {
                             names: names.clone(),
                         });
                     }
-                    authority.streams.push(ads);
+                    authority.streams.push(Stream::new(ads));
                 }
             }
             Event::Response {
@@ -271,17 +304,20 @@ impl Cache {
             } => {
                 authority.streams.truncate(source.server + 1);
                 authority.connected = true;
+                if let Some(stream) = authority.streams.last_mut() {
+                    stream.works = true;
+                }
                 let ignore_deletion = authority
                     .servers
                     .get(source.server)
                     .is_some_and(|server| server.ignore_deletion);
                 let error = self.accept(kind, &version, &resources, source, ignore_deletion);
-                if let Some(ads) = self
+                if let Some(stream) = self
                     .authorities
                     .get(&source.authority)
                     .and_then(|authority| authority.streams.get(source.server))
                 {
-                    ads.send(Command::Answer {
+                    stream.ads.send(Command::Answer {
                         kind,
                         version,
                         nonce,
@@ -305,6 +341,7 @@ impl Cache {
         let version: Arc<str> = version.into();
         let at = SystemTime::now();
         let mut errors = Vec::new();
+        let mut valid = 0;
         let mut seen = HashSet::new();
         for any in resources {
             let (name, mut parsed) = resource::parse(kind, any);
@@ -328,6 +365,7 @@ impl Cache {
                 .and_then(|name| self.entries.get_mut(&(kind, name.clone())));
             match parsed {
                 Ok(value) => {
+                    valid += 1;
                     if let Some(entry) = entry {
                         *entry = Entry {
                             value: Some(value),
@@ -360,6 +398,10 @@ impl Cache {
                 }
             }
             seen.extend(name);
+        }
+        if let Some(server) = self.server(source) {
+            let refused = errors.len() as u64;
+            self.metrics.received(&server.uri, kind, valid, refused);
         }
         if kind.absence_deletes() && !ignore_deletion {
             for ((entry_kind, name), entry) in &mut self.entries {
@@ -441,7 +483,7 @@ impl Cache {
                     );
                     entry.insert(Authority {
                         servers,
-                        streams: vec![ads],
+                        streams: vec![Stream::new(ads)],
                         connected: false,
                         sent: HashMap::new(),
                     })
@@ -456,14 +498,30 @@ impl Cache {
                 {
                     continue;
                 }
-                for ads in &authority.streams {
-                    ads.send(Command::Subscribe {
+                for stream in &authority.streams {
+                    stream.ads.send(Command::Subscribe {
                         kind,
                         names: names.clone(),
                     });
                 }
                 authority.sent.insert(kind, names);
             }
+        }
+        self.metrics.publish(|| self.measure());
+    }
+
+    fn measure(&self) -> metrics::State {
+        let streams = self.authorities.values().flat_map(|authority| {
+            let servers = authority.servers.iter().zip(&authority.streams);
+            servers.map(|(server, stream)| (server.uri.clone(), stream.works))
+        });
+        let resources = self.entries.iter().map(|((kind, name), entry)| {
+            let authority = authority_of(name).map(str::to_owned);
+            (authority, entry.state(), *kind)
+        });
+        metrics::State {
+            servers: streams.collect(),
+            resources: resources.collect(),
         }
     }
 }

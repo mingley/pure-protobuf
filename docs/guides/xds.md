@@ -170,6 +170,15 @@ the last rejection. It covers `xds:` channels and xDS servers.
 These services show the configuration and connections of the whole process.
 Serve them on an address that only operators can reach.
 
+## Metrics
+
+With the `otel` feature, `otel::xds::observe(&meter)` records the
+`grpc.xds_client.*` instruments of
+[gRFC A78](https://github.com/grpc/proposal/blob/master/A78-grpc-metrics-wrr-pf-xds.md):
+whether each control plane is connected, how often one failed, and how many
+resources were accepted, refused or are in use. Call it once per meter
+provider. It covers every `xds:` channel and xDS server in the process.
+
 ## Limits
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
