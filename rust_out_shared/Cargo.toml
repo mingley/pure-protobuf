@@ -12,6 +12,10 @@ description = "Official rust/test/shared against protoc --rust_out (kernel=upb),
 pbrs = { path = ".." }
 paste = "1.0"
 
+[features]
+# Runs the suites on the kernel with fixed offsets.
+fixed-kernel = ["pbrs/fixed-kernel"]
+
 [dev-dependencies]
 googletest = "0.14.2"
 paste = "1.0"

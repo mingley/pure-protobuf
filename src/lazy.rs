@@ -120,7 +120,10 @@ impl Wire {
     /// Whether this keeps a buffer, whose owner may run code when it goes.
     #[cfg(pbrs_std)]
     #[inline(always)]
-    #[cfg_attr(feature = "fixed-kernel", allow(dead_code))]
+    #[cfg_attr(
+        feature = "fixed-kernel",
+        allow(dead_code, reason = "only the default kernel asks")
+    )]
     fn is_foreign(&self) -> bool {
         !matches!(self.inner, WireInner::Inline { .. })
     }
@@ -499,7 +502,10 @@ impl ProtoString {
     /// Whether dropping this may run code of a buffer's owner.
     #[cfg(pbrs_std)]
     #[inline(always)]
-    #[cfg_attr(feature = "fixed-kernel", allow(dead_code))]
+    #[cfg_attr(
+        feature = "fixed-kernel",
+        allow(dead_code, reason = "only the default kernel asks")
+    )]
     pub(crate) fn is_foreign(&self) -> bool {
         matches!(&self.0, StrRepr::Wire(wire) if wire.is_foreign())
     }
@@ -868,7 +874,10 @@ impl ProtoBytes {
     /// Whether dropping this may run code of a buffer's owner.
     #[cfg(pbrs_std)]
     #[inline(always)]
-    #[cfg_attr(feature = "fixed-kernel", allow(dead_code))]
+    #[cfg_attr(
+        feature = "fixed-kernel",
+        allow(dead_code, reason = "only the default kernel asks")
+    )]
     pub(crate) fn is_foreign(&self) -> bool {
         match &self.0 {
             BytesRepr::Empty => false,

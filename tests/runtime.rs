@@ -1,5 +1,7 @@
 //! MessageSet, generated WKT accessors, and view reads.
 
+// These are the internals of the default kernel.
+#![cfg(not(feature = "fixed-kernel"))]
 #![allow(
     unsafe_code,
     clippy::disallowed_methods,

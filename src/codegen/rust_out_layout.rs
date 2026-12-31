@@ -286,7 +286,7 @@ fn from92(c: u8) -> Option<u32> {
     if !(b' '..=b'~').contains(&c) || matches!(c, b'"' | b'\'' | b'\\') {
         return None;
     }
-    let below = [b'"', b'\'', b'\\'].iter().filter(|&&x| x < c).count();
+    let below = b"\"'\\".iter().filter(|&&x| x < c).count();
     Some(u32::from(c - b' ') - below as u32)
 }
 /// A number whose digits run from `low` to `high`, the lowest one first.

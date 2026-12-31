@@ -4,6 +4,8 @@
 //! UK cards add their kernel tests to the matching file so areas stay
 //! disjoint, mirroring the `src/runtime/` split (MX-04).
 
+// These are the internals of the default kernel.
+#![cfg(not(feature = "fixed-kernel"))]
 #![allow(
     unsafe_code,
     clippy::unwrap_used,

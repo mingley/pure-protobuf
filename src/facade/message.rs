@@ -487,11 +487,14 @@ pub(super) unsafe fn input<'a>(m: *const Node) -> Option<&'a [u8]> {
     }
 }
 
+/// Names a type without a promise about its lifetimes or threads.
+type Unbound<T> = fn() -> T;
+
 /// Exclusive access to a message, which another one may contain.
 pub struct MessageMutInner<'msg, T> {
     pub(super) ptr: MessagePtr<T>,
     pub(super) arena: Arena,
-    borrow: PhantomData<(&'msg mut (), fn() -> T)>,
+    borrow: PhantomData<(&'msg mut (), Unbound<T>)>,
 }
 impl<T> Debug for MessageMutInner<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -584,7 +587,7 @@ impl<'msg, T> MessageMutInner<'msg, T> {
 /// Shared access to a message.
 pub struct MessageViewInner<'msg, T> {
     node: *const Node,
-    of: PhantomData<(&'msg (), fn() -> T)>,
+    of: PhantomData<(&'msg (), Unbound<T>)>,
 }
 impl<T> Copy for MessageViewInner<'_, T> {}
 impl<T> Clone for MessageViewInner<'_, T> {

@@ -14,7 +14,10 @@ pub struct MiniTableEnum(());
 /// Stands for a message type. The children are in the order of the fields.
 #[derive(Debug, Default)]
 pub struct MiniTable {
-    #[cfg_attr(not(feature = "rust-out-extensions"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "rust-out-extensions"),
+        allow(dead_code, reason = "only the check of string extensions reads it")
+    )]
     extensions: &'static [u32],
     children: OnceLock<Box<[MiniTablePtr]>>,
 }
