@@ -2,7 +2,7 @@
 //! `prost-derive` 0.14 gives them.
 
 use proc_macro2::{Span, TokenStream};
-use quote::quote;
+use quote::{ToTokens, quote};
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{
@@ -29,7 +29,7 @@ pub(crate) struct Scalar {
     /// Wire type of one unpacked value.
     pub(crate) wire: u32,
     /// Set for enumerations, whose default can differ from 0.
-    pub(crate) enumeration: Option<Path>,
+    pub(crate) enumeration: Option<TokenString>,
 }
 
 impl Scalar {
@@ -47,7 +47,7 @@ impl Scalar {
 
     fn enumeration(path: Path) -> Self {
         Self {
-            enumeration: Some(path),
+            enumeration: Some(TokenString::new(&path)),
             ..Self::new("Int32", 0)
         }
     }
@@ -116,13 +116,26 @@ pub(crate) enum Kind {
         value: Option<Scalar>,
     },
     Oneof {
-        ty: Path,
+        ty: TokenString,
     },
 }
 
-/// Tokens that compare by their text.
+/// Tokens that compare by their text. The syntax types of `syn` compare
+/// only with its `extra-traits` feature.
 #[derive(Clone, Debug)]
 pub(crate) struct TokenString(pub(crate) TokenStream);
+
+impl TokenString {
+    pub(crate) fn new(tokens: &impl ToTokens) -> Self {
+        Self(tokens.to_token_stream())
+    }
+}
+
+impl ToTokens for TokenString {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        self.0.to_tokens(tokens);
+    }
+}
 
 impl PartialEq for TokenString {
     fn eq(&self, other: &Self) -> bool {
@@ -353,7 +366,9 @@ impl Field {
         } else if let Some((map, (key, value))) = maps {
             Kind::Map { map, key, value }
         } else if let Some(ty) = oneof {
-            Kind::Oneof { ty }
+            Kind::Oneof {
+                ty: TokenString::new(&ty),
+            }
         } else {
             return Err(Error::new(
                 Span::call_site(),
