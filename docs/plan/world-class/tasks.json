@@ -17703,6 +17703,52 @@
    ]
   },
   {
+   "id": "UK-07az",
+   "title": "Read parts of an edited message without building the rest",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "bench/kernel/",
+    "docs/evidence/kernel-children-20261231/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Read parts of an edited message without building the rest.",
+   "accept": [
+    "Match full-tree reads and edits. Report a case that changes every part next to partial reads."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ay"
+   ],
+   "status": "done",
+   "implementer": "Claude / kernel edits",
+   "evidence": [
+    "89549979 · python3 bench/tables.py kernel docs/evidence/kernel-children-20261231/kernel.csv.gz --cases. pbrs led FASTTABLE in 271 of 310 cases. Eight of ten single-field edits won and all ten full edits lost.",
+    "20,000 random sequences match a full tree. Strict Miri passed the runtime unit and integration tests at e6d197de. 555,501 fuzz inputs agreed at ed97bdcb.",
+    "docs/evidence/kernel-children-20261231/README.md"
+   ]
+  },
+  {
    "id": "UK-08",
    "title": "Implement extensions for the official path",
    "lane": "UK",

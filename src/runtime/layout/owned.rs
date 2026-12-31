@@ -1,7 +1,7 @@
 //! Generated owners, mutable proxies and borrowed views.
 //!
 //! A fresh parse may keep a verified frame. The first operation that needs
-//! slots publishes one arena through OnceLock. Readers may still borrow
+//! slots publishes one arena through `Root`. Readers may still borrow
 //! slices from the frame at that point, so only exclusive access drops it.
 //! Once published, the arena is authoritative for subsequent operations.
 

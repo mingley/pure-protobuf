@@ -5,10 +5,11 @@ the [benchmarks](docs/benchmarks/README.md) for measured gaps.
 
 ## Current priorities
 
-1. Build the full editable tree of a [Google message](src/runtime/decode/verified.rs)
-   faster. Small edits [avoid it](src/runtime/layout/deferred.rs), but reading
-   a child after an edit still needs it. Small messages and repeated byte
-   edits also trail C upb. Test edits, clears and arena fusion.
+1. Speed up changing [every part of a Google message](docs/evidence/kernel-children-20261231/).
+   C upb wins all ten of those cases. Checking the input first and
+   [building slots](src/runtime/decode/verified.rs) afterwards reads it
+   twice. Edits inside small messages and repeated byte edits also trail.
+   Test edits, clears and arena fusion.
 2. Reduce the cost of short [server streams](pbrs-grpc/src/server/rpc.rs).
    Hold the client fixed and compare first reply and completion latency.
 3. Repeat the [client stream limit comparison](docs/evidence/slot-order-20261231/)

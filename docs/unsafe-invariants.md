@@ -38,7 +38,8 @@ Only `MessageMutInner` pairs the pointer with a borrowed arena. A view
 can refer to a tree, an owner or a verified child slice.
 
 `OwnedMessageInner` can retain a [verified frame](../src/runtime/canonical.rs).
-`OnceLock` publishes the complete tree and arena together. Keep the frame
+[`Root`](../src/runtime/arena/root.rs) publishes a finished message and its
+arena as one pointer. It relies on `Arena` being one nullable `Rc`. Keep the frame
 alive while shared views can still borrow it. Before granting mutable
 access, materialize the tree and retire the owner's wire view.
 
@@ -89,16 +90,16 @@ and explicit defaults, and clear siblings when selecting a oneof case.
 control across threads. Moving a generated owner transfers that control.
 Shared readers must never touch non-atomic borrow or reference counts.
 
-- The root and the first child (message, array or map) occupy separate
-  cells at fixed addresses in the `Rc`. Derive message pointers from
-  `UnsafeCell` and collection pointers from fresh shared borrows after
-  initialization.
+- The root and the first child, array and map occupy separate
+  [places](../src/runtime/arena/place.rs) at fixed addresses in the `Rc`.
+  A value is built there, never moved in. Fill an empty place completely
+  and derive message pointers from its `UnsafeCell`.
 - An owned replacement parse can discard the whole tree. Invalidate
   every raw handle to the old arena first. A mutable proxy clears its own
   message in place because its siblings still need the arena.
 - A thread may cache one empty root. With a sole strong owner, drop the
   internal weak link and overflow storage first. Require `Rc::get_mut`
-  to succeed before caching. Clear both cells to release all payloads.
+  to succeed before caching. Empty every place to release all payloads.
   [Reuse tests](../src/runtime/arena/reuse_tests.rs) check that external
   observers prevent recycling. Unused storage is not scrubbed.
 - Later messages, arrays and maps are nodes in the arena's
@@ -170,10 +171,20 @@ Children opened for edits are parts of the same frame. Follow these rules:
 
 - Reach slots, strings and unknown fields through `resolved`, `resolve`,
   `data` or `data_mut`. A deferred message has none of its own.
-- Building in place needs exclusive access and the owning arena. A shared
-  reader publishes a private arena through `OnceLock` instead. It must never
+- Building in place needs exclusive access and the owning arena, or a frame
+  with nothing but singular scalars and strings. A shared reader publishes
+  a private arena through `Root` instead. It must never
   allocate in the message's arena, whose counts are not atomic. The private
   tree stays authoritative and lives as long as the message.
+- The first child or collection that a reader asks for gets its own private
+  arena. It is a copy of the unchanged frame, so nobody may write to it.
+  Look for an edit or a tree first. `settle_for` replaces it for edits.
+- A child of more than 32 bytes stays deferred as a part of the frame, with
+  one level less than its parent. Its range must come from a verified
+  message inside that same frame.
+- A frame of up to 26 bytes lives inside its owner as a
+  [`Short`](../src/runtime/short.rs). Moving the owner moves the bytes, so
+  bind every view of them to a borrow of the owner.
 - Views into the frame or an edit stay valid while readers build the tree.
   Only exclusive access changes the list or drops the frame.
 - Encode from the frame only with at least as many levels left as its

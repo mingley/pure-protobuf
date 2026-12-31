@@ -69,9 +69,10 @@ The adapters expose `pbrs` types, so they need new versions too.
   the field boundaries from parsing.
 - A parsed Google message can be edited without decoding all of its fields.
   Up to eight changed fields, including children and collections, are kept
-  next to the parsed input and merged into it when serializing. Reading a
-  child or collection after an edit, or setting a oneof, still decodes the
-  whole message. Its fields share arena chunks instead of many small
+  next to the parsed input and merged into it when serializing. Reading
+  one child or collection decodes only that part. A second one, more
+  edits or setting a oneof still decode the message, but larger children
+  wait until they are used. Its fields share arena chunks instead of many small
   allocations. `FieldSlots` has new variants for raw kernel users.
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after

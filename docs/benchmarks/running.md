@@ -78,9 +78,12 @@ serialization before timing. `scan` visits every payload byte on a reused
 message. For mixed records, `read` visits one selected field, `eq` compares
 materialized messages, `view` compares fresh messages and `forward` parses
 and serializes in one iteration. `tree` requests mutable access and then
-reads a nested field, which needs every field in memory. `edit` parses,
+reads a nested field. pbrs decodes only that part, while upb has decoded
+everything by then. `edit` parses,
 changes one field and serializes. `edit_child` does the same inside a child,
-or appends to the repeated group of GoogleMessage2.
+or appends to the repeated group of GoogleMessage2. `edit_all` sets up to
+nine fields and changes every child and list except the maps of the gRPC
+request, so little of the message can stay in its original bytes.
 
 For [repeated byte edits](README.md#repeated-byte-edits), use the
 [promotion](../evidence/kernel-short-owners/sparse/promotion/) and
