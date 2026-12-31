@@ -15,6 +15,8 @@ fn main() {
         .expect("pbrs codegen");
     tonic_prost_build::configure()
         .out_dir(out.join("prost"))
+        // Adds trait impls beside Prost's and leaves the structs as they are.
+        .type_attribute(".", "#[derive(::protobuf_tonic::FastMessage)]")
         .compile_protos(&["proto/shapes.proto"], &["proto"])
         .expect("prost codegen");
 }

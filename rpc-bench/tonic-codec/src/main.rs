@@ -38,7 +38,7 @@ use std::{
     time::Duration,
 };
 
-const CODECS: [&str; 4] = ["prost", "pbrs", "before", "raw"];
+const CODECS: [&str; 6] = ["prost", "control", "fast", "pbrs", "before", "raw"];
 const SHAPES: [&str; 5] = ["tiny", "typical", "list", "packed", "stream"];
 
 fn kept(filters: &[String], kind: &[&str], value: &str) -> bool {
@@ -173,17 +173,21 @@ fn client_runtime() -> tokio::runtime::Runtime {
         .expect("runtime")
 }
 
-/// Closed loop: 64 calls in flight on four connections, one server CPU.
+fn setting(name: &str, default: usize) -> usize {
+    std::env::var(name).map_or(default, |v| v.parse().expect("a number"))
+}
+
+/// Closed loop: IN_FLIGHT calls on CONNECTIONS connections, one server CPU.
 fn timed(blocks: usize, seconds: f64, filters: &[String]) {
     // SAFETY: no other thread exists yet.
     unsafe { std::env::set_var("SERVER_CPUS", "0") };
     let server = ServerProcess::start(&[]);
     os::pin("1,2,3");
     client_runtime().block_on(async {
-        let channels = rpc::connect(&server.address, 4).await;
+        let channels = rpc::connect(&server.address, setting("CONNECTIONS", 16)).await;
         let mut load = rpc::Load {
             channels,
-            in_flight: 64,
+            in_flight: setting("IN_FLIGHT", 256),
             time: Duration::from_millis(300),
             calls: None,
         };
@@ -196,7 +200,9 @@ fn timed(blocks: usize, seconds: f64, filters: &[String]) {
         }
         load.time = Duration::from_secs_f64(seconds);
         println!("block,shape,codec,rps,server_us,client_us,p50_us,p99_us,server_busy");
-        for block in 0..blocks {
+        // Lets several short runs continue one rotation of the codecs.
+        let first = setting("FIRST_BLOCK", 0);
+        for block in first..first + blocks {
             for shape in SHAPES {
                 let mut order: Vec<_> = cells.iter().filter(|c| c.shape == shape).collect();
                 if order.is_empty() {

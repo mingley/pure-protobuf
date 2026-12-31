@@ -61,9 +61,13 @@ macro_rules! methods {
 }
 
 use crate::before::BeforeCodec;
-use protobuf_tonic::ProtobufCodec;
+use protobuf_tonic::{FastProstCodec, ProtobufCodec};
 use tonic_prost::ProstCodec;
 methods!(prost_arm, "prost", prost_m, ProstCodec);
+// Prost again, to show how far two equal arms drift apart.
+methods!(control_arm, "control", prost_m, ProstCodec);
+// The same structs as `prost_arm`.
+methods!(fast_arm, "fast", prost_m, FastProstCodec);
 methods!(pbrs_arm, "pbrs", pbrs_m, ProtobufCodec);
 methods!(before_arm, "before", pbrs_m, BeforeCodec);
 
@@ -136,7 +140,7 @@ pub mod raw_arm {
 #[macro_export]
 macro_rules! for_each_method {
     ($go:ident $args:tt) => {
-        $crate::for_each_method!(@arms $go $args; prost_arm pbrs_arm before_arm raw_arm)
+        $crate::for_each_method!(@arms $go $args; prost_arm control_arm fast_arm pbrs_arm before_arm raw_arm)
     };
     (@arms $go:ident $args:tt; $($arm:ident)+) => {$(
         $crate::for_each_method!(@one $go $args; $arm; Tiny Typical List Packed Stream);
