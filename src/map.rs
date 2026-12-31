@@ -1302,9 +1302,8 @@ impl<K: MapKey + fmt::Debug, V: MapValue + fmt::Debug> fmt::Debug for MapMut<'_,
         match self.inner.as_ref() {
             Some(v) => f.debug_list().entries(v.iter()).finish(),
             #[cfg(pbrs_std)]
-            None => f.debug_struct("MapMut").field("raw", &self.raw).finish(),
-            #[cfg(not(pbrs_std))]
-            None => f.debug_struct("MapMut").finish(),
+            None if self.raw.is_some() => f.debug_struct("MapMut").field("raw", &self.raw).finish(),
+            None => f.debug_list().finish(),
         }
     }
 }
