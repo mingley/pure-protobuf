@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from a pure-protobuf checkout with submodules, the pinned Rust, protoc and CMake.
+# Run from a pure-protobuf checkout with third_party/protobuf, the pinned Rust, protoc and CMake.
 set -euo pipefail
 before=7926ba6b
 current=c67513d3

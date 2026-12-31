@@ -102,7 +102,8 @@ CORE="$core" bash docs/evidence/packed-windows-20261231/replay.sh
 ```
 
 Compare strings, bytes, nesting, records and large fixed-width fields with
-Prost and two builds of C upb. This also needs CMake and the submodules.
+Prost and two builds of C upb. This also needs CMake and the
+protobuf checkout from `scripts/fetch-protobuf.sh`.
 
 ```sh
 bash docs/evidence/native-records-20261231/replay.sh
