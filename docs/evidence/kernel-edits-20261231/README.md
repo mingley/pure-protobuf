@@ -84,6 +84,9 @@ deep copies of small gRPC responses at 85.7 against 56.4 ns.
 - Strict Miri passed the runtime's unit tests, 60 of those sequences and
   the kernel integration tests at cede8b12. The final revision changes
   only how an untouched message is cloned.
-- That run found a mistake in step 1. A read-ahead pointer was derived from
+- [Shared edits](../../../fuzz/kernel/fuzz_targets/kernel.rs) of Google's
+  bindings and the native ones agreed on 483,000 fuzz inputs with the
+  address sanitizer, after merging e6cf9f4c with main.
+- The Miri run found a mistake in step 1. A read-ahead pointer was derived from
   a child's payload, although it may read past it. The bytes were in
   bounds. Commit 77705960 has the mistake and cede8b12 fixes it.
