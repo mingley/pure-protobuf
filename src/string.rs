@@ -515,7 +515,7 @@ impl AsRef<[u8]> for ProtoBytes {
 impl From<&[u8]> for ProtoBytes {
     #[inline]
     fn from(v: &[u8]) -> Self {
-        Self::from_bytes(v)
+        Self::from_borrowed(v)
     }
 }
 impl From<Vec<u8>> for ProtoBytes {
@@ -535,7 +535,7 @@ impl From<bytes::Bytes> for ProtoBytes {
 impl<const N: usize> From<&[u8; N]> for ProtoBytes {
     #[inline]
     fn from(v: &[u8; N]) -> Self {
-        Self::from_bytes(v)
+        Self::from_borrowed(v)
     }
 }
 

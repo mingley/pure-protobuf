@@ -15,8 +15,8 @@
 //! through [`resolve`] goes to it.
 
 use super::{
-    Arena, FieldKind, FieldSlots, MessagePtr, MiniField, MiniTable, MiniTablePtr, MsgData, Root,
-    StringOwners, clone_field_kind, retains_frame,
+    Arena, DENSE_FIELDS, FieldKind, FieldSlots, MessagePtr, MiniField, MiniTable, MiniTablePtr,
+    MsgData, Root, StringOwners, clone_field_kind, retains_frame,
 };
 use crate::error::SerializeError;
 use crate::runtime::encode::ROOT_BUDGET;
@@ -732,7 +732,12 @@ impl<T> MessagePtr<T> {
     fn settle_frame(self, arena: &Arena) {
         // SAFETY: the linked table outlives its messages.
         let fields = unsafe { self.local().mt.0.as_ref() }.map_or(0, |t| t.fields.len());
-        self.settle_into(FieldSlots::new(fields), arena);
+        let mut slots = FieldSlots::new(fields);
+        if fields <= DENSE_FIELDS {
+            // A setter has no arena to grow in.
+            arena.reserve_slots(&mut slots, fields);
+        }
+        self.settle_into(slots, arena);
     }
 
     /// Build a small open message in place for an exclusive user without its

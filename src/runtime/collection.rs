@@ -1,5 +1,6 @@
 //! Capture the generated type at raw collection construction. Reading a
 //! message uses the generated From impl and never assumes its Rust layout.
+use super::layout::InlineBytes;
 use super::{
     Arena, ArenaInner, FieldKind, MessageMutInner, MessagePtr, MessageViewInner, MsgData,
     UpbGetArena, UpbGetMessagePtrMut,
@@ -18,24 +19,46 @@ pub(super) fn take<T: 'static>(slot: &mut dyn Any) -> Option<T> {
     slot.downcast_mut::<Option<T>>()?.take()
 }
 
+/// The bytes of a string or bytes element, before its container keeps them.
+pub(super) enum Payload {
+    Short(InlineBytes),
+    Long(Vec<u8>),
+}
+
+impl Payload {
+    #[inline]
+    fn new(short: Option<InlineBytes>, long: impl FnOnce() -> Vec<u8>) -> Self {
+        short.map_or_else(|| Self::Long(long()), Self::Short)
+    }
+
+    pub(super) fn into_vec(self) -> Vec<u8> {
+        match self {
+            Self::Short(bytes) => bytes.as_slice().to_vec(),
+            Self::Long(bytes) => bytes,
+        }
+    }
+}
+
 #[inline]
 pub(super) fn store<V: 'static>(
     value: V,
     codec: Option<KernelCodec<'_, V>>,
     arena: Option<&Arena>,
     owner: impl FnOnce() -> Option<Rc<ArenaInner>>,
-    bytes: impl FnOnce(Vec<u8>) -> FieldKind,
+    bytes: impl FnOnce(Payload) -> FieldKind,
 ) -> FieldKind {
     if let Some(codec) = codec {
         return codec.store(value, arena, owner);
     }
     let value: &mut dyn Any = &mut Some(value);
     if let Some(v) = take::<ProtoString>(value) {
-        bytes(v.into_vec())
+        let short = InlineBytes::try_new(v.as_bytes());
+        bytes(Payload::new(short, || v.into_vec()))
     } else if let Some(v) = take::<ProtoBytes>(value) {
         // Dropping an external Bytes owner can invoke user code. Finish
         // the conversion before replacing any existing array entry.
-        bytes(v.into_vec())
+        let short = InlineBytes::try_new(v.as_bytes());
+        bytes(Payload::new(short, || v.into_vec()))
     } else if let Some(v) = take(value) {
         FieldKind::I32(v)
     } else if let Some(v) = take(value) {

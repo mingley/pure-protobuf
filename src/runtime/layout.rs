@@ -101,6 +101,10 @@ impl InlineBytes {
         assert!(value.len() <= INLINE_BYTES);
         Self::from_block(super::short::block(value), value.len())
     }
+    #[inline(always)]
+    pub(super) fn try_new(value: &[u8]) -> Option<Self> {
+        (value.len() <= INLINE_BYTES).then(|| Self::new(value))
+    }
     /// The first `len` bytes of a block, at most [`INLINE_BYTES`].
     #[inline(always)]
     pub(super) fn from_block(block: u128, len: usize) -> Self {
@@ -257,6 +261,8 @@ impl Debug for RawMapInner {
 // The first four slots can live in the message. Unallocated trailing
 // slots have the same meaning as explicit empty slots.
 const INLINE_FIELDS: usize = 4;
+/// Schemas of up to this size get room for all of their fields at once.
+pub(super) const DENSE_FIELDS: usize = 64;
 // Reserve a whole schema at once up to this many fields (6 KiB of slots).
 const ARENA_FIELDS: usize = 256;
 

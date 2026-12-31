@@ -1,5 +1,6 @@
 //! Compare fields without imposing an order on map storage or writing a wire buffer.
 
+use super::array::slot_bytes;
 use super::byte_run::ArrayItems;
 use super::{FieldKind, MsgData, RawArrayInner, RawMapInner, UpbGetMessagePtr};
 use crate::internal::{MatcherEq, Private, SealedInternal};
@@ -133,12 +134,11 @@ fn item(items: &ArrayItems, index: usize) -> Option<Item<'_>> {
     if let Some(run) = items.untouched() {
         return run.get(index).map(Item::Bytes);
     }
-    let slot = *items.borrow().get(index)?;
-    Some(match slot {
-        FieldKind::ByteIndex { owner, index } => Item::Bytes(items.indexed(owner, index)?),
-        // SAFETY: the array's arena retains this byte header.
-        FieldKind::Bytes(p) => Item::Bytes(unsafe { p.as_ref()? }),
-        other => Item::Slot(other),
+    let slots = items.borrow();
+    let slot = slots.get(index)?;
+    Some(match slot_bytes(items, slot) {
+        Some(bytes) => Item::Bytes(bytes),
+        None => Item::Slot(*slot),
     })
 }
 

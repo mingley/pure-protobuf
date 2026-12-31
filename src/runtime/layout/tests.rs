@@ -493,14 +493,22 @@ fn compact_clone_survives_fusion_and_individual_replacement() {
     assert!(Rc::ptr_eq(&array.owner().unwrap(), &parent.storage()));
     // SAFETY: parent owns the array. No view spans either write.
     unsafe {
-        for value in ["one", "two"] {
+        for value in [
+            "one",
+            "a longer value",
+            "too long for a slot",
+            "and one more like it",
+        ] {
             kernel_repeated_set(copy, 128, ProtoString::from(value), None);
+            let owned = usize::from(value.len() > INLINE_BYTES);
+            assert_eq!(array.strs.borrow().len(), owned);
             let get = |i| kernel_repeated_get::<ProtoString>(copy, i, None).unwrap();
             assert_eq!(get(128).as_bytes(), value.as_bytes());
             assert_eq!(get(129).as_bytes(), b"same");
         }
+        kernel_repeated_set(copy, 128, ProtoString::from("short"), None);
     }
-    assert_eq!(array.strs.borrow().len(), 1);
+    assert!(array.strs.borrow().is_empty());
 }
 
 #[test]

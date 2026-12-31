@@ -7,9 +7,11 @@
 
 use std::fmt::Debug;
 
+use super::byte_run::ArrayItems;
+use super::collection::Payload;
 use super::{
-    Arena, FieldKind, RawRepeatedField, kernel_collection_value_to_view, release_bytes,
-    retain_bytes,
+    Arena, FieldKind, RawArrayInner, RawRepeatedField, kernel_collection_value_to_view,
+    release_bytes, retain_bytes,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +28,31 @@ impl<'msg> InnerRepeatedMut<'msg> {
 
 pub fn empty_array<T>() -> crate::repeated::RepeatedView<'static, T> {
     crate::repeated::RepeatedView::from_slice(&[])
+}
+
+/// Short values stay in their slot.
+#[inline]
+pub(super) fn store_bytes(array: &RawArrayInner, bytes: Payload) -> FieldKind {
+    match bytes {
+        Payload::Short(bytes) => FieldKind::Inline(bytes),
+        Payload::Long(bytes) => FieldKind::Bytes(retain_bytes(&array.strs, bytes)),
+    }
+}
+
+/// A string or bytes element of an array that has slots.
+#[inline]
+pub(super) fn slot_bytes<'a>(items: &'a ArrayItems, slot: &FieldKind) -> Option<&'a [u8]> {
+    match *slot {
+        FieldKind::ByteIndex { owner, index } => items.indexed(owner, index),
+        // SAFETY: the array's arena retains this byte header.
+        FieldKind::Bytes(p) => unsafe { p.as_ref() }.map(Vec::as_slice),
+        FieldKind::Inline(ref value) => {
+            // SAFETY: the slot belongs to `items`. Changing it or its vector
+            // needs exclusive access, which the borrow for 'a rules out.
+            Some(unsafe { &*std::ptr::from_ref(value.as_slice()) })
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn kernel_array_push<T: 'static>(
@@ -62,7 +89,7 @@ fn write_array_value<T: 'static>(
                 if let Some(old) = slot.as_deref_mut() {
                     release_bytes(&arr.strs, std::mem::replace(old, FieldKind::Empty));
                 }
-                FieldKind::Bytes(retain_bytes(&arr.strs, bytes))
+                store_bytes(arr, bytes)
             },
         );
         if let Some(slot) = slot {
@@ -85,11 +112,12 @@ pub(crate) unsafe fn kernel_repeated_get<'msg, T: crate::proxied::Proxied + 'sta
     if let Some(run) = array.items.untouched() {
         return super::reflect::bytes_to_view::<T>(run.get(index)?);
     }
-    let fk = *array.items.borrow().get(index)?;
-    if let FieldKind::ByteIndex { owner, index } = fk {
-        return super::reflect::bytes_to_view::<T>(array.items.indexed(owner, index)?);
+    let items = array.items.borrow();
+    let slot = items.get(index)?;
+    if let Some(bytes) = slot_bytes(&array.items, slot) {
+        return super::reflect::bytes_to_view::<T>(bytes);
     }
-    unsafe { kernel_collection_value_to_view::<T>(fk, kernel_codec) }
+    unsafe { kernel_collection_value_to_view::<T>(*slot, kernel_codec) }
 }
 
 pub(crate) unsafe fn kernel_repeated_set<T: 'static>(

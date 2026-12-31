@@ -320,7 +320,7 @@ pub(crate) fn kernel_map_insert<K: 'static, V: 'static>(
         kernel_codec,
         arena,
         || map.owner(),
-        |bytes| FieldKind::Bytes(retain_bytes(&map.strs, bytes)),
+        |bytes| FieldKind::Bytes(retain_bytes(&map.strs, bytes.into_vec())),
     );
     {
         let mut entries = map.entries.borrow_mut();

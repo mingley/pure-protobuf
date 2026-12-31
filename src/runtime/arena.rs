@@ -187,6 +187,16 @@ struct Overflow {
     bytes: Vec<Box<Vec<u8>>>,
 }
 
+impl Overflow {
+    fn is_empty(&self) -> bool {
+        self.roots.is_empty()
+            && self.msgs.head.is_none()
+            && self.arrays.head.is_none()
+            && self.maps.head.is_none()
+            && self.bytes.is_empty()
+    }
+}
+
 // The Rc pins the root and its first child of each sort, which handles a
 // common message without allocating the overflow list. Their addresses are
 // stable even after fusion.
@@ -217,7 +227,11 @@ impl ArenaInner {
         self.child.is_full()
             || self.array.is_full()
             || self.map.is_full()
-            || self.overflow.borrow().is_some()
+            || self
+                .overflow
+                .borrow()
+                .as_ref()
+                .is_some_and(|more| !more.is_empty())
     }
 
     /// Point the collections stored here at the arena that now owns them.
@@ -262,7 +276,10 @@ impl Drop for Arena {
             owner.bind(&std::rc::Weak::new());
             // Retire transferred roots and their private weak links before
             // checking whether anyone can still observe the empty arena.
-            drop(owner.overflow.borrow_mut().take());
+            // The next user keeps the empty lists.
+            if let Some(more) = owner.overflow.borrow_mut().as_deref_mut() {
+                *more = Overflow::default();
+            }
         }
         let Some(spare) = Rc::get_mut(&mut owner) else {
             return;
@@ -451,7 +468,7 @@ impl Arena {
     /// is large enough that most of them could stay unused.
     pub(super) fn alloc_msg_with_slots(&self, mt: MiniTablePtr) -> *mut MsgData {
         self.place_msg(mt, |bump, n, to| {
-            let slots = if n <= 64 {
+            let slots = if n <= super::layout::DENSE_FIELDS {
                 FieldSlots::in_arena(n, |n| bump.array(n))
             } else {
                 FieldSlots::new(n)

@@ -341,12 +341,13 @@ impl ArrayItems {
             return None;
         }
         let values = source.iter().map(|slot| {
-            let FieldKind::Bytes(p) = slot else {
-                return None;
-            };
-            // SAFETY: the borrowed source array retains every non-null
-            // header until cloning has completed.
-            unsafe { p.as_ref() }
+            match slot {
+                // SAFETY: the borrowed source array retains every non-null
+                // header until cloning has completed.
+                FieldKind::Bytes(p) => unsafe { p.as_ref() }.map(Vec::as_slice),
+                FieldKind::Inline(value) => Some(value.as_slice()),
+                _ => None,
+            }
         });
         let total = values
             .clone()
@@ -465,12 +466,12 @@ impl ArrayItems {
                 let owner = Self::identity(&slots);
                 // Each entry consumes at least one byte. The entire run
                 // was checked to fit in u32 before constructing the index.
-                let items: Vec<_> = (0..run.len())
-                    .map(|index| FieldKind::ByteIndex {
-                        owner,
-                        index: index as u32,
-                    })
-                    .collect();
+                // Most edits of a short run add to it.
+                let mut items = Vec::with_capacity(run.len().next_multiple_of(4) + 4);
+                items.extend((0..run.len()).map(|index| FieldKind::ByteIndex {
+                    owner,
+                    index: index as u32,
+                }));
                 *slots.borrow_mut() = items;
                 slots
             }),

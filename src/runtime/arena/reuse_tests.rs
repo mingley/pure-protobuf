@@ -79,7 +79,9 @@ fn spare_releases_overflow_before_reusing_the_root() {
 
     let (arena, fresh) = Arena::with_message(MiniTablePtr::dangling());
     assert_eq!(fresh.addr(), address);
-    assert!(arena.storage().overflow.borrow().is_none());
-    assert!(!arena.storage().has_children());
+    // Only the empty lists are left.
+    let owner = arena.storage();
+    assert!(owner.overflow.borrow().as_ref().unwrap().is_empty());
+    assert!(!owner.has_children());
     assert!(ptr(fresh).data().strs.is_empty());
 }

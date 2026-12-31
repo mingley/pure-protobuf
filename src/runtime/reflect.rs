@@ -409,7 +409,7 @@ pub unsafe fn message_set_repeated_field<
                 codec,
                 Some(parent.arena),
                 || None,
-                |bytes| FieldKind::Bytes(retain_bytes(&array.strs, bytes)),
+                |bytes| super::array::store_bytes(array, bytes),
             )
         }));
     unsafe {
@@ -443,7 +443,7 @@ pub unsafe fn message_set_map_field<
                 codec,
                 Some(parent.arena),
                 || None,
-                |bytes| FieldKind::Bytes(retain_bytes(&map.strs, bytes)),
+                |bytes| FieldKind::Bytes(retain_bytes(&map.strs, bytes.into_vec())),
             );
             (kernel_key_bytes(key), kind)
         }));

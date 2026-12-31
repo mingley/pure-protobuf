@@ -149,6 +149,15 @@ pub(super) fn build_checked(table: MiniTablePtr, bytes: &[u8]) -> Option<Arena> 
         if bytes.len() > super::layout::EAGER_CHILD {
             arena.expect(bytes.len().saturating_mul(4));
         }
+        // SAFETY: the linked table outlives its messages, and nothing else
+        // uses this one yet.
+        unsafe {
+            let fields = table.0.as_ref()?.fields.len();
+            // Most fields will be set. A setter has no arena to grow in.
+            if fields <= super::layout::DENSE_FIELDS {
+                arena.reserve_slots(&mut (*data).slots, fields);
+            }
+        }
         let bytes = frame.as_deref().unwrap_or(bytes);
         verified::check(data, Input::from(bytes), &mut context)?;
     }
