@@ -28,7 +28,7 @@ pub fn query_native(depth: usize, variant: usize) -> native::Query {
     let seed = (depth - 3) * 8 + variant;
     fn chain(depth: usize, seed: usize) -> native::Query {
         let mut m = native::Query::new();
-        m.set_operator((1 + seed % 3) as i32);
+        m.set_operator(((1 + seed % 3) as i32).into());
         if depth > 1 {
             m.set_children([chain(depth - 1, seed + 1)]);
         }
@@ -44,7 +44,7 @@ pub fn query_native(depth: usize, variant: usize) -> native::Query {
     prefix.set_value(value);
     m.predicates_mut().push(prefix);
     let mut subquery = native::Query::new();
-    subquery.set_operator(3);
+    subquery.set_operator(3.into());
     subquery.set_predicates([predicate(seed + 3)]);
     m.set_subqueries([subquery]);
     let mut traversal = native::EdgeTraversal::new();

@@ -40,6 +40,9 @@ enum Kind {
 
     /// An `io::Error` occurred while trying to read or write.
     Io(io::Error),
+
+    /// The connection failed before any frame of this stream was encoded.
+    Unsent(String),
 }
 
 // ===== impl Error =====
@@ -83,6 +86,11 @@ impl Error {
         Error {
             kind: Kind::Io(err),
         }
+    }
+
+    /// Returns true if the connection failed before this stream sent anything.
+    pub(crate) fn is_unsent(&self) -> bool {
+        matches!(self.kind, Kind::Unsent(_))
     }
 
     /// Returns true if the error is from a `GOAWAY`.
@@ -129,6 +137,7 @@ impl From<proto::Error> for Error {
                 Io(kind, inner) => {
                     Kind::Io(inner.map_or_else(|| kind.into(), |inner| io::Error::new(kind, inner)))
                 }
+                Unsent(cause) => Kind::Unsent(cause),
             },
         }
     }
@@ -186,6 +195,9 @@ impl fmt::Display for Error {
             Kind::Reason(reason) => return write!(fmt, "protocol error: {}", reason),
             Kind::User(ref e) => return write!(fmt, "user error: {}", e),
             Kind::Io(ref e) => return e.fmt(fmt),
+            Kind::Unsent(ref cause) => {
+                return write!(fmt, "connection lost before the request was sent: {}", cause)
+            }
         };
 
         if !debug_data.is_empty() {

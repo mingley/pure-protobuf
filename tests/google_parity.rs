@@ -320,3 +320,28 @@ fn repeated_merges_do_not_accumulate_map_entries() {
         assert!(state.serialized_len() <= 4 * update.serialized_len() + 64);
     }
 }
+
+/// Google copies messages in memory, so the parse limit does not apply.
+#[test]
+fn merging_into_an_empty_message_keeps_deep_trees() {
+    let depth = |message: &TestAllTypesProto3| {
+        let mut levels = 0;
+        let mut message = message.as_view();
+        while message.has_recursive_message() {
+            message = message.recursive_message();
+            levels += 1;
+        }
+        levels
+    };
+    let mut deep = TestAllTypesProto3::new();
+    for _ in 0..150 {
+        let mut parent = TestAllTypesProto3::new();
+        parent.set_recursive_message(deep);
+        parent.set_oneof_uint32(1);
+        deep = parent;
+    }
+    let mut merged = TestAllTypesProto3::new();
+    merged.merge_from(&deep);
+    assert_eq!(depth(&merged), 150);
+    assert_eq!(merged.oneof_uint32(), 1);
+}

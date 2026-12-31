@@ -294,7 +294,7 @@ pub fn blob_work(cell: &str, case: &BlobCase, i: usize) -> u64 {
             let m = BlobMixed::parse(black_box(case.wire.as_slice())).expect("parse");
             let mut acc = 0u64;
             for part in m.parts() {
-                acc = acc.wrapping_add(sum_bytes(part.as_bytes()));
+                acc = acc.wrapping_add(sum_bytes(part));
             }
             acc
         }

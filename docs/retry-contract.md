@@ -444,6 +444,7 @@ is guaranteed.
 |---|---|:---:|---|
 | `Queued` / Connect | `ECONNREFUSED` / connection-attempt timeout | **YES** | Server never saw request |
 | `Queued` (Idle Slot) | Server closed idle connection | **YES** | Request never written to socket |
+| `Queued` (awaiting a stream slot) | Connection lost before HEADERS were encoded | **YES** | Request never written to socket |
 | `HeadersSent` / `BodyStarted` | `REFUSED_STREAM` | **YES** | RFC 7540 §8.1.4 non-processing guarantee |
 | `HeadersSent` / `BodyStarted` | `GOAWAY (last < stream_id)` | **YES** | RFC 7540 §6.8 non-processing guarantee |
 | `BodyStarted` | IO Error / Broken Pipe / TCP Reset | **NO** | Ambiguous: server may have executed |

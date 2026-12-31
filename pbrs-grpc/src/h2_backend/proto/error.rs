@@ -11,6 +11,9 @@ pub enum Error {
     Reset(StreamId, Reason, Initiator),
     GoAway(Bytes, Reason, Initiator),
     Io(io::ErrorKind, Option<String>),
+    /// The connection failed while the stream was still queued to open. No
+    /// frame for it was encoded, so the peer cannot have seen the request.
+    Unsent(String),
 }
 
 pub struct GoAway {
@@ -29,7 +32,7 @@ impl Error {
     pub(crate) fn is_local(&self) -> bool {
         match *self {
             Self::Reset(_, _, initiator) | Self::GoAway(_, _, initiator) => initiator.is_local(),
-            Self::Io(..) => true,
+            Self::Io(..) | Self::Unsent(_) => true,
         }
     }
 
@@ -77,6 +80,7 @@ impl fmt::Display for Error {
             Self::Reset(_, reason, _) | Self::GoAway(_, reason, _) => reason.fmt(fmt),
             Self::Io(_, Some(ref inner)) => inner.fmt(fmt),
             Self::Io(kind, None) => io::Error::from(kind).fmt(fmt),
+            Self::Unsent(ref cause) => cause.fmt(fmt),
         }
     }
 }

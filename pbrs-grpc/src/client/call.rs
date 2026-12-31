@@ -445,6 +445,8 @@ fn finish_request_send<R: Runtime>(
     result
 }
 
+/// [`open_in`] for a request whose encoded frame the caller retains. It can
+/// be replayed, so it may queue on the connection ahead of a free slot.
 #[allow(
     clippy::too_many_arguments,
     reason = "one HTTP/2 stream open plus headers, timeout, encoding, and scheme"
@@ -475,6 +477,7 @@ pub(crate) fn open(
         accept_gzip,
         user_agent,
         previous_attempts,
+        true,
     )
 }
 
@@ -495,6 +498,7 @@ pub(crate) async fn open_in<R: Runtime>(
     accept_gzip: bool,
     user_agent: &HeaderValue,
     previous_attempts: u32,
+    replayable: bool,
 ) -> Result<(backend::ResponseFuture, backend::SendStream), Status> {
     let scheme = routing.request_scheme()?;
     if timeout.is_some_and(|d| d.is_zero()) {
@@ -524,6 +528,9 @@ pub(crate) async fn open_in<R: Runtime>(
         Some(post) => send_req.send_stock_when_ready(post),
         None => send_req.send_request_when_ready(headers.into_request()?, false),
     };
+    if replayable {
+        admission.queue_ahead();
+    }
     // Stock admission has no deadline and no grpc-timeout, and cancel was
     // checked above. A ready stream does not need the poll wrapper.
     if standard.is_some() {
@@ -1125,6 +1132,8 @@ impl super::Channel {
                 self.local.config.accepts_compressed(),
                 user_agent,
                 previous_attempts,
+                // The caller streams its messages. Once open, they are gone.
+                false,
             )
             .await
             {

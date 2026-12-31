@@ -174,6 +174,7 @@ impl<'a> Driver<'a> {
                         }
                         Error::GoAway(_, reason, initiator) => Failure::GoAway(reason, initiator),
                         Error::Io(kind, _) => Failure::Io(kind),
+                        Error::Unsent(_) => Failure::Io(std::io::ErrorKind::BrokenPipe),
                     });
                 }
             }

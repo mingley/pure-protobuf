@@ -656,6 +656,11 @@ where
                 }
                 Ok(())
             }
+            // Only streams carry this error. If one ever got here, the
+            // connection is already lost.
+            Err(Error::Unsent(cause)) => {
+                self.handle_poll2_result(Err(Error::Io(io::ErrorKind::BrokenPipe, Some(cause))))
+            }
             // Attempting to read a frame resulted in an I/O error. All
             // active streams must be reset.
             //

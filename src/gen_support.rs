@@ -1313,6 +1313,12 @@ macro_rules! impl_typed_message {
                         return;
                     }
                 )?
+                // A copy is cheaper than the wire round trip and, unlike it,
+                // keeps trees nested deeper than the parse limit.
+                if self.compute_size() == 0 {
+                    *self = ::core::clone::Clone::clone(source);
+                    return;
+                }
                 let b = $crate::Serialize::serialize(source).unwrap_or_default();
                 let _ = self.merge_bytes(&b, 0);
             }

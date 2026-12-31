@@ -126,7 +126,8 @@ The adapters expose `pbrs` types, so they need new versions too.
 - At the peer's stream limit, client calls open streams in arrival order.
   Later calls no longer take a freed slot first, which cuts tail latency
   and raises the median. A call that is not polled gives up its turn
-  within 20 ms.
+  within 20 ms. If the connection drops, calls that had sent nothing are
+  retried on a new one.
 - TCP and Unix servers keep listening when `accept` fails for one
   connection or for lack of file descriptors. They used to stop serving
   and return the error. A custom `Incoming` still decides for itself.

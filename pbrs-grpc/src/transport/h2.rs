@@ -238,6 +238,11 @@ impl Error {
         self.0.is_io()
     }
 
+    /// True when the connection failed before this stream sent any frame.
+    pub(crate) fn is_unsent(&self) -> bool {
+        self.0.is_unsent()
+    }
+
     /// True when the error reports a GOAWAY frame.
     pub(crate) fn is_go_away(&self) -> bool {
         self.0.is_go_away()
@@ -659,6 +664,11 @@ pub(crate) struct Admission<'a> {
 }
 
 impl Admission<'_> {
+    /// See [`crate::h2_backend::client::SendRequestWhenReady::queue_ahead`].
+    pub(crate) fn queue_ahead(&mut self) {
+        self.inner.queue_ahead();
+    }
+
     /// Refresh headers outside the backend stream lock, before each poll.
     pub(crate) fn request_mut(&mut self) -> Option<&mut Request<()>> {
         self.inner.request_mut()

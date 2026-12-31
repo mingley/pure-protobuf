@@ -702,14 +702,27 @@ where
         Ok((send, is_full))
     }
 
-    /// Check peer capacity and enqueue the original request under one lock.
-    #[inline(always)]
+    #[cfg(test)]
     pub fn poll_send_request(
         &mut self,
         request: &mut client::PendingRequest<'_>,
         end_of_stream: bool,
         cx: &Context<'_>,
         waiter: &mut Option<proto::Admission>,
+    ) -> Poll<Result<(StreamRef<B>, OpaqueStreamRef, bool), crate::h2_backend::Error>> {
+        self.poll_open_request(request, end_of_stream, cx, waiter, false)
+    }
+
+    /// Check peer capacity and enqueue the original request under one lock.
+    /// With `ahead`, it may also queue shortly before a slot frees.
+    #[inline(always)]
+    pub fn poll_open_request(
+        &mut self,
+        request: &mut client::PendingRequest<'_>,
+        end_of_stream: bool,
+        cx: &Context<'_>,
+        waiter: &mut Option<proto::Admission>,
+        ahead: bool,
     ) -> Poll<Result<(StreamRef<B>, OpaqueStreamRef, bool), crate::h2_backend::Error>> {
         use super::stream::ContentLength;
         use http::Method;
@@ -730,11 +743,11 @@ where
             let mut inner = self.inner.lock().unwrap();
             inner.actions.ensure_no_conn_error()?;
             let id = inner.actions.send.ensure_next_stream_id()?;
-            if inner.counts.try_admit(waiter) {
+            if inner.counts.try_admit(waiter, ahead) {
                 break (inner, id);
             }
             if let Some(task) = replacement.take() {
-                let old = inner.counts.wait_send_capacity(task, waiter);
+                let old = inner.counts.wait_send_capacity(task, waiter, ahead);
                 drop(inner);
                 drop(old);
                 return Poll::Pending;
