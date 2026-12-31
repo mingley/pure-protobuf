@@ -110,7 +110,9 @@ fn equality_keeps_the_serializers_depth_and_initialization_rules() {
         required.serialize().is_ok()
     );
     let mut chain = TestRecursiveMessage::new();
-    for _ in 1..pbrs::RECURSION_LIMIT {
+    // The kernel with fixed offsets writes what it reads, one level more.
+    let fixed = cfg!(feature = "fixed-kernel");
+    for _ in 1..pbrs::RECURSION_LIMIT + u32::from(fixed) {
         let mut parent = TestRecursiveMessage::new();
         parent.set_a(chain);
         chain = parent;
@@ -120,7 +122,9 @@ fn equality_keeps_the_serializers_depth_and_initialization_rules() {
     let mut parent = TestRecursiveMessage::new();
     parent.set_a(chain);
     assert!(parent.serialize().is_err());
-    assert!(!message_eq(&parent, &parent));
+    // It also sees that two references are one message.
+    assert_eq!(message_eq(&parent, &parent), fixed);
+    assert!(!message_eq(&parent, &parent.as_view().to_owned()));
 }
 
 #[test]

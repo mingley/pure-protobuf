@@ -348,6 +348,8 @@ fn cloned_repeated_bytes_and_strings_keep_edits_local() {
     }
 }
 
+// Joins arenas by hand, which only the default kernel offers.
+#[cfg(not(feature = "fixed-kernel"))]
 #[test]
 fn empty_slots_in_long_runs_survive_fusion_and_edits() {
     use crate::unittest_rust_proto::{TestRepeatedString, TestRepeatedStringMut};
@@ -402,12 +404,15 @@ fn empty_slots_in_long_runs_survive_fusion_and_edits() {
     }
 }
 
+// Joins arenas by hand, which only the default kernel offers.
+#[cfg(not(feature = "fixed-kernel"))]
 #[test]
 fn distinct_and_paired_bytes_share_immutable_backing_until_edited() {
     check_cloned_buffers(false);
     check_cloned_buffers(true);
 }
 
+#[cfg(not(feature = "fixed-kernel"))]
 fn check_cloned_buffers(paired: bool) {
     use crate::unittest_rust_proto::{TestRepeatedString, TestRepeatedStringMut};
     use pbrs::__internal::Private;
