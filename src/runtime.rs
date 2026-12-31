@@ -7,6 +7,7 @@ mod byte_run;
 mod canonical;
 mod collection;
 mod compare;
+mod cursor;
 mod decode;
 mod encode;
 mod extension;

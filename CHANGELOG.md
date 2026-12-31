@@ -16,6 +16,9 @@
   repeated bytes and strings. Interleaved fields reuse the pending runs
   between short tags. Editing a verified single-field message can reuse
   the field boundaries from parsing.
+- The first mutable access to a parsed Google message builds its fields in
+  shared arena chunks instead of many small allocations. Short repeated
+  strings can share the parsed input until they are edited.
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation

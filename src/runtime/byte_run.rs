@@ -30,8 +30,21 @@ enum Run {
         ranges: [Range<u8>; 3],
         canonical: bool,
     },
+    // The same layout as a short run, inside a frame that its message
+    // already holds. One pointer keeps every run at 24 bytes, because a
+    // parsed message carries a run inline.
+    Window {
+        frame: SharedFrame,
+        start: u32,
+        ranges: [Range<u8>; 3],
+    },
     Variable(Arc<Variable>),
 }
+
+/// A verified frame shared by all short runs of one message tree.
+pub(super) type SharedFrame = Arc<Arc<[u8]>>;
+
+const _: () = assert!(std::mem::size_of::<ByteRun>() == 24);
 
 #[derive(Debug)]
 struct Variable {
@@ -131,6 +144,21 @@ impl ByteRun {
             canonical,
         })
     }
+
+    /// One to three canonical records inside a verified frame. The caller
+    /// checks that this run may keep the whole frame.
+    #[inline(always)]
+    pub(super) fn window(wire: &[u8], ranges: [Range<u8>; 3], frame: &SharedFrame) -> Self {
+        // A mistake here can only name other bytes of the same frame, or
+        // none at all. The frame's length fits in u32.
+        let start = wire.as_ptr().addr().wrapping_sub(frame.as_ptr().addr());
+        Self(Run::Window {
+            frame: Arc::clone(frame),
+            start: start as u32,
+            ranges,
+        })
+    }
+
     pub(super) fn variable(
         wire: &[u8],
         ranges: Vec<Range<u32>>,
@@ -161,7 +189,7 @@ impl ByteRun {
                 prefix,
                 ..
             } => Some((wire, *width, *prefix)),
-            Run::Short { .. } | Run::Variable(_) => None,
+            Run::Short { .. } | Run::Window { .. } | Run::Variable(_) => None,
         }
     }
 
@@ -177,7 +205,9 @@ impl ByteRun {
         match &self.0 {
             Run::Inline { len, width, .. } => usize::from(len / width),
             Run::Fixed { count, .. } => *count as usize,
-            Run::Short { ranges, .. } => ranges.iter().filter(|range| range.start != 0).count(),
+            Run::Short { ranges, .. } | Run::Window { ranges, .. } => {
+                ranges.iter().filter(|range| range.start != 0).count()
+            }
             Run::Variable(values) => values.ranges.len(),
         }
     }
@@ -215,6 +245,16 @@ impl ByteRun {
                 let range = ranges.get(index).filter(|range| range.start != 0)?;
                 wire.get(range.start as usize..range.end as usize)
             }
+            Run::Window {
+                frame,
+                start,
+                ranges,
+            } => {
+                let range = ranges.get(index).filter(|range| range.start != 0)?;
+                frame
+                    .get(*start as usize..)?
+                    .get(range.start as usize..range.end as usize)
+            }
             Run::Variable(values) => {
                 let range = values.ranges.get(index)?;
                 values.wire.get(range.start as usize..range.end as usize)
@@ -229,6 +269,14 @@ impl ByteRun {
         match &self.0 {
             Run::Variable(v) => &v.wire,
             Run::Fixed { wire, .. } | Run::Short { wire, .. } => wire,
+            Run::Window {
+                frame,
+                start,
+                ranges,
+            } => {
+                let end = ranges.iter().map(|range| range.end).max().unwrap_or(0);
+                &frame[*start as usize..][..usize::from(end)]
+            }
             Run::Inline { wire, len, .. } => &wire[..usize::from(*len)],
         }
     }
@@ -257,6 +305,7 @@ impl ByteRun {
         match &self.0 {
             Run::Inline { wire, .. } => wire.as_ptr().addr(),
             Run::Fixed { wire, .. } | Run::Short { wire, .. } => wire.as_ptr().addr(),
+            Run::Window { frame, start, .. } => frame.as_ptr().addr() + *start as usize,
             Run::Variable(values) => values.wire.as_ptr().addr(),
         }
     }
@@ -322,6 +371,7 @@ impl ArrayItems {
         })))))
     }
 
+    #[inline(always)]
     pub(super) fn parsed(run: ByteRun) -> Self {
         Self(Storage::Parsed {
             run,
@@ -476,6 +526,29 @@ mod replay_tests {
                 assert_eq!(run.canonical(2), None);
             }
         }
+    }
+
+    #[test]
+    fn windows_match_owned_runs_and_keep_only_their_frame() {
+        let bytes = [8, 1, 10, 1, 1, 10, 0, 10, 2, 2, 3, 16, 1];
+        let frame: SharedFrame = Arc::new(Arc::from(&bytes[..]));
+        let owner = Arc::downgrade(&frame);
+        let ranges = [2..3, 5..5, 7..9];
+        let wire = &frame[2..11];
+        let run = ByteRun::window(wire, ranges.clone(), &frame);
+        let owned = ByteRun::short(wire, ranges, 3, true);
+        drop(frame);
+        let copy = run.clone();
+        drop(run);
+        assert_eq!(copy.len(), 3);
+        for i in 0..4 {
+            assert_eq!(copy.get(i), owned.get(i));
+        }
+        assert_eq!(copy.storage(), &bytes[2..11]);
+        assert_eq!(copy.canonical(1), owned.canonical(1));
+        assert_eq!(copy.canonical(2), None);
+        drop(copy);
+        assert_eq!(owner.strong_count(), 0);
     }
 
     #[test]

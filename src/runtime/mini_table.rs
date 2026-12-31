@@ -44,6 +44,7 @@ impl MiniTablePtr {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum FieldType {
     Double,
     Float,
@@ -120,6 +121,7 @@ struct DecodePlan {
 // A small entry also carries the scalar operation. A missing field
 // or a different wire kind reuses the normal parser, including unknowns.
 #[derive(Clone, Copy, Debug)]
+#[repr(u8)]
 pub(super) enum Kind {
     Invalid,
     Bool,
@@ -135,25 +137,43 @@ pub(super) enum Kind {
     Packed,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Slot {
-    index: u16,
-    flags: u8,
-    ty: FieldType,
-    pub(super) kind: Kind,
+// One word, so that a loaded entry stays in a register. Copying a struct of
+// small fields goes through memory in pieces, and reading it back waits for
+// every pending store. Bits 0 to 7 hold the wire type and flags, 8 to 15
+// the kind, 16 to 23 the type and 32 to 47 the field index plus one.
+#[derive(Clone, Copy)]
+pub(super) struct Slot(u64);
+
+impl Debug for Slot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Slot")
+            .field("position", &self.position())
+            .field("kind", &self.kind())
+            .field("ty", &self.ty())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Slot {
-    const EMPTY: Self = Self {
-        index: 0,
-        flags: 7,
-        ty: FieldType::Group,
-        kind: Kind::Invalid,
-    };
+    const EMPTY: Self = Self::pack(0, 7, FieldType::Group, Kind::Invalid);
     const IMPLICIT: u8 = 8;
     const REPEATED: u8 = 16;
     const REQUIRED: u8 = 32;
     const SCALAR: u8 = 64;
+
+    const fn pack(position: u16, flags: u8, ty: FieldType, kind: Kind) -> Self {
+        Self(flags as u64 | (kind as u64) << 8 | (ty as u64) << 16 | (position as u64) << 32)
+    }
+    // The field index plus one. Zero marks an absent field.
+    #[inline(always)]
+    fn position(self) -> u16 {
+        (self.0 >> 32) as u16
+    }
+    #[inline(always)]
+    pub(super) fn kind(self) -> Kind {
+        // SAFETY: `pack` stored a valid discriminant in this byte.
+        unsafe { std::mem::transmute::<u8, Kind>((self.0 >> 8) as u8) }
+    }
 
     fn new(i: usize, table: &MiniTable, f: &MiniField) -> Self {
         use FieldType::*;
@@ -188,28 +208,35 @@ impl Slot {
         if !f.repeated && matches!(wire, 0 | 1 | 5) && f.ty != Enum {
             flags |= Self::SCALAR;
         }
-        Self {
-            index: u16::try_from(i + 1).unwrap_or_default(),
-            ty: f.ty,
-            flags,
-            kind,
-        }
+        Self::pack(u16::try_from(i + 1).unwrap_or_default(), flags, f.ty, kind)
     }
     #[inline(always)]
     pub(super) fn implicit(self) -> bool {
-        self.flags & Self::IMPLICIT != 0
+        self.0 & u64::from(Self::IMPLICIT) != 0
+    }
+    /// Whether a tag has the wire type of this entry. An absent field has
+    /// wire type seven, which is invalid in a tag as well.
+    #[inline(always)]
+    pub(super) fn accepts(self, tag: u32) -> bool {
+        (self.0 as u32 ^ tag) & 7 == 0
+    }
+    /// One if the field is required.
+    #[inline(always)]
+    pub(super) fn required_unit(self) -> usize {
+        usize::from(self.0 & u64::from(Self::REQUIRED) != 0)
     }
     #[inline(always)]
-    pub(super) fn required(self) -> bool {
-        self.flags & Self::REQUIRED != 0
+    pub(super) fn ty(self) -> FieldType {
+        // SAFETY: `pack` stored a valid discriminant in this byte.
+        unsafe { std::mem::transmute::<u8, FieldType>((self.0 >> 16) as u8) }
     }
     #[inline(always)]
     pub(super) fn repeats(self) -> bool {
-        self.flags & Self::REPEATED != 0
+        self.0 & u64::from(Self::REPEATED) != 0
     }
     #[inline(always)]
     pub(super) fn index(self) -> usize {
-        usize::from(self.index) - 1
+        usize::from(self.position()) - 1
     }
 }
 impl MiniTable {
@@ -235,12 +262,16 @@ impl MiniTable {
         self.plan.as_ref().map(|p| p.required)
     }
     #[inline(always)]
+    pub(super) fn slots(&self) -> Option<&[Slot]> {
+        self.plan.as_ref().map(|plan| &*plan.slots)
+    }
+    #[inline(always)]
     pub(super) fn scalar_slot(&self, number: u32, wire: u32) -> Option<(usize, FieldType, bool)> {
         let slot = self.plan.as_ref()?.slots.get(number as usize)?;
-        if slot.flags & (7 | Slot::SCALAR) != wire as u8 | Slot::SCALAR {
+        if slot.0 as u8 & (7 | Slot::SCALAR) != wire as u8 | Slot::SCALAR {
             return None;
         }
-        Some((slot.index(), slot.ty, slot.implicit()))
+        Some((slot.index(), slot.ty(), slot.implicit()))
     }
     #[inline(always)]
     pub(super) fn check(&self, number: u32, wire: u32) -> Option<Slot> {
@@ -253,7 +284,7 @@ impl MiniTable {
             }
             Slot::new(i, self, f)
         };
-        if slot.flags & 7 != wire as u8 || wire == 7 {
+        if !slot.accepts(wire) || wire == 7 {
             return None;
         }
         Some(slot)
@@ -279,7 +310,7 @@ impl DecodePlan {
         for (i, f) in fields.iter().enumerate() {
             if f.number != 0 {
                 if let Some(slot) = slots.get_mut(f.number as usize) {
-                    if slot.index == 0 {
+                    if slot.position() == 0 {
                         *slot = Slot::new(i, table, f);
                     }
                 }
@@ -650,7 +681,7 @@ impl MiniTable {
     ) -> Option<(usize, &MiniField)> {
         if let Some(plan) = &self.plan {
             if let Some(&slot) = plan.slots.get(number as usize) {
-                let i = slot.index.checked_sub(1)? as usize;
+                let i = slot.position().checked_sub(1)? as usize;
                 return Some((i, &self.fields[i]));
             }
             return self.field_by_number(number);

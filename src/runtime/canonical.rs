@@ -77,9 +77,9 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
         if tag & 0x87 == 2 {
             let number = u32::from(tag >> 3);
             let slot = table.check(number, 2)?;
-            if matches!(slot.kind, Kind::Data | Kind::Text) {
+            if matches!(slot.kind(), Kind::Data | Kind::Text) {
                 let field = slot.index() as u16;
-                let text = matches!(slot.kind, Kind::Text);
+                let text = matches!(slot.kind(), Kind::Text);
                 if slot.repeats() {
                     if let [_, size @ 0..=127, value @ ..] = bytes {
                         if usize::from(*size) == value.len() {
@@ -270,10 +270,10 @@ fn message<'a>(table: &MiniTable, mut buf: &'a [u8], group: u32, budget: u32) ->
         }
         let slot = table.check(num, wire)?;
         minimum = num + u32::from(!slot.repeats());
-        required = required.checked_sub(usize::from(slot.required()))?;
-        buf = match slot.kind {
+        required = required.checked_sub(slot.required_unit())?;
+        buf = match slot.kind() {
             Kind::Bool | Kind::I32 | Kind::U32 | Kind::Wide => {
-                let n = integer(input, slot.kind)?;
+                let n = integer(input, slot.kind())?;
                 if slot.implicit() && input[0] == 0 {
                     return None;
                 }
@@ -298,7 +298,7 @@ fn message<'a>(table: &MiniTable, mut buf: &'a [u8], group: u32, budget: u32) ->
                 if slot.implicit() && value.is_empty() {
                     return None;
                 }
-                if matches!(slot.kind, Kind::Text)
+                if matches!(slot.kind(), Kind::Text)
                     && !value.is_ascii()
                     && simdutf8::basic::from_utf8(value).is_err()
                 {
@@ -318,7 +318,7 @@ fn message<'a>(table: &MiniTable, mut buf: &'a [u8], group: u32, budget: u32) ->
                 let child = budget.checked_sub(1)?;
                 if f.is_map {
                     maps(sub, num, input, child)?
-                } else if matches!(slot.kind, Kind::Group) {
+                } else if matches!(slot.kind(), Kind::Group) {
                     message(sub, input, num, child)?
                 } else {
                     let (value, rest) = length(input)?;

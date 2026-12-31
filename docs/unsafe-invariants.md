@@ -101,11 +101,18 @@ Shared readers must never touch non-atomic borrow or reference counts.
   to succeed before caching. Clear both cells to release all payloads.
   [Reuse tests](../src/runtime/arena/reuse_tests.rs) check that external
   observers prevent recycling. Unused storage is not scrubbed.
-- Additional allocations live in a separate overflow list. `MessageList`
-  takes ownership with `Box::into_raw` before projecting `data`. Splice
-  disjoint lists through the tail link. Reclaim each node once with
-  `Box::from_raw`. Keep extra arrays and maps in pinned nodes and byte
-  headers in stable boxes. Relink only private links and drop iteratively.
+- Later messages, arrays and maps are nodes in the arena's
+  [chunks](../src/runtime/arena/bump.rs). Chunks never move or run
+  destructors. Lists own the node contents, so `bump` must stay the last
+  field of `ArenaInner`. Initialize a node completely before linking it and
+  drop each one once. Relink only private links and drop iteratively. Extra
+  byte headers stay in stable boxes.
+- Field slots may also live in chunks. `FieldSlots::Arena` owns the values,
+  not their memory. A copy moves to the heap or to its own arena's chunks.
+  A pointer to a slot is invalid once the slots grow.
+- Fusion moves the donor's chunks to the target, even when the donor's root
+  cell stays behind. A recycled root keeps at most one 16 KiB chunk, after
+  its lists are empty.
 - Unsafe `Arena::fuse` requires control of both arenas and all donor handles.
   Exclude concurrent access, retire the donor message and bind surviving
   pointers to the destination's lifetime and mutation rules. Retain the
@@ -140,8 +147,16 @@ for canonical records of the matching field. Variable ranges must fit
 `u32` and stay inside the owned bytes. Gathering disjoint spans must
 exclude unrelated fields.
 
-[Materialization](../src/runtime/decode.rs) may reuse verified UTF-8 and
-required-field checks only for the original schema and a fresh target.
+A windowed run holds the shared frame and up to three ranges within the
+first 255 bytes of its records. Check that the records lie inside that frame.
+
+[Materialization](../src/runtime/decode/verified.rs) may reuse verified UTF-8
+and required-field checks only for the original schema and a fresh target.
+It writes values straight into slots. Refresh the slot pointers after
+anything that can grow or borrow the message. The
+[cursor](../src/runtime/cursor.rs) reads up to 16 bytes at once, so test
+`has_window` first. It may read past the current message, but never past
+the input. Compare the final position with the message's end.
 Verified repeated records are contiguous. Ordinary merges must still
 [handle interleaving](../src/runtime/decode/strings.rs) and retain
 complete fields before a parse error.

@@ -84,7 +84,7 @@ impl From<&ProtoStr> for StringView {
 
 // The discriminant and byte count leave this much room in the slot
 // already required by a pointer and 32-bit index.
-const INLINE_BYTES: usize = std::mem::size_of::<(usize, u32, u8)>() - 2;
+pub(super) const INLINE_BYTES: usize = std::mem::size_of::<(usize, u32, u8)>() - 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct InlineBytes {
@@ -93,11 +93,22 @@ pub struct InlineBytes {
 }
 
 impl InlineBytes {
-    fn new(value: &[u8]) -> Self {
+    pub(super) fn new(value: &[u8]) -> Self {
         let mut bytes = [0; INLINE_BYTES];
         bytes[..value.len()].copy_from_slice(value);
         Self {
             len: value.len() as u8,
+            bytes,
+        }
+    }
+    /// The first `len` bytes of a block, at most fourteen.
+    #[inline(always)]
+    pub(super) fn from_block(block: u128, len: usize) -> Self {
+        let len = len.min(INLINE_BYTES);
+        let block = (block & ((1 << (8 * len)) - 1)).to_le_bytes();
+        let [bytes @ .., _, _] = block;
+        Self {
+            len: len as u8,
             bytes,
         }
     }
@@ -245,14 +256,38 @@ impl Debug for RawMapInner {
 // The first four slots can live in the message. Unallocated trailing
 // slots have the same meaning as explicit empty slots.
 const INLINE_FIELDS: usize = 4;
+// Reserve a whole schema at once up to this many fields (6 KiB of slots).
+const ARENA_FIELDS: usize = 256;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum FieldSlots {
     Inline {
         values: [FieldKind; INLINE_FIELDS],
         len: usize,
     },
+    Arena(ArenaSlots),
     Heap(Vec<FieldKind>),
+}
+
+/// Initialized slots in the chunks of the message's own arena. Fusion moves
+/// the chunks along with the message, so the address never changes.
+#[derive(Debug)]
+pub struct ArenaSlots {
+    ptr: NonNull<FieldKind>,
+    len: usize,
+}
+
+impl Clone for FieldSlots {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Inline { values, len } => Self::Inline {
+                values: *values,
+                len: *len,
+            },
+            // A copy can outlive the source's arena.
+            other => Self::Heap(other.to_vec()),
+        }
+    }
 }
 
 impl From<Vec<FieldKind>> for FieldSlots {
@@ -271,6 +306,12 @@ impl FieldSlots {
         }
     }
 
+    // Small and medium messages grow once. Bound speculative
+    // initialization for schemas with thousands of fields.
+    pub(super) fn grow(&mut self, index: usize, fields: usize) {
+        self.resize((index + 1).max(fields.min(64)));
+    }
+
     fn resize(&mut self, size: usize) {
         match self {
             Self::Heap(values) => values.resize(size, FieldKind::Empty),
@@ -280,13 +321,57 @@ impl FieldSlots {
                 }
                 *len = size;
             }
-            Self::Inline { .. } => {
+            Self::Arena(slots) if size <= slots.len => slots.len = size,
+            Self::Inline { .. } | Self::Arena(_) => {
                 let mut values = Vec::with_capacity(size);
                 values.extend_from_slice(self);
                 values.resize(size, FieldKind::Empty);
                 *self = Self::Heap(values);
             }
         }
+    }
+}
+
+impl FieldSlots {
+    /// Empty slots for a fresh message. `alloc` is as for `reserve_in`.
+    #[inline]
+    pub(super) fn in_arena(fields: usize, alloc: impl FnOnce(usize) -> NonNull<FieldKind>) -> Self {
+        if fields <= INLINE_FIELDS {
+            return Self::new(fields);
+        }
+        let ptr = alloc(fields);
+        for i in 0..fields {
+            // SAFETY: the fresh allocation has room for every slot.
+            unsafe { ptr.add(i).write(FieldKind::Empty) };
+        }
+        Self::Arena(ArenaSlots { ptr, len: fields })
+    }
+
+    /// Move the inline slots into arena storage with room for every field.
+    /// Leave small and very wide schemas alone. `alloc` returns
+    /// uninitialized room for the given number of slots.
+    #[inline]
+    pub(super) fn reserve_in(
+        &mut self,
+        fields: usize,
+        alloc: impl FnOnce(usize) -> NonNull<FieldKind>,
+    ) {
+        if !(INLINE_FIELDS + 1..=ARENA_FIELDS).contains(&fields) {
+            return;
+        }
+        let Self::Inline { values, len } = self else {
+            return;
+        };
+        let ptr = alloc(fields);
+        // SAFETY: the fresh allocation has room for `fields` slots. The
+        // inline prefix is shorter. Initialize every slot exactly once.
+        unsafe {
+            ptr.copy_from_nonoverlapping(NonNull::from(&*values).cast(), *len);
+            for i in *len..fields {
+                ptr.add(i).write(FieldKind::Empty);
+            }
+        }
+        *self = Self::Arena(ArenaSlots { ptr, len: fields });
     }
 }
 
@@ -297,6 +382,9 @@ impl Deref for FieldSlots {
     fn deref(&self) -> &[FieldKind] {
         match self {
             Self::Inline { values, len } => &values[..*len],
+            // SAFETY: all of these slots are initialized. The arena owns
+            // both the slots and the message holding this borrow.
+            Self::Arena(slots) => unsafe { slice::from_raw_parts(slots.ptr.as_ptr(), slots.len) },
             Self::Heap(values) => values,
         }
     }
@@ -306,6 +394,11 @@ impl DerefMut for FieldSlots {
     fn deref_mut(&mut self) -> &mut [FieldKind] {
         match self {
             Self::Inline { values, len } => &mut values[..*len],
+            // SAFETY: as for a shared borrow. Only this message refers to
+            // its slots, and it is borrowed exclusively.
+            Self::Arena(slots) => unsafe {
+                slice::from_raw_parts_mut(slots.ptr.as_ptr(), slots.len)
+            },
             Self::Heap(values) => values,
         }
     }
@@ -327,6 +420,13 @@ pub enum StringOwners {
         live: u32,
         writes: Option<Box<Self>>,
     },
+}
+
+// Values keep at most a 1 KiB frame or a frame for which they occupy at
+// least a quarter.
+#[inline]
+pub(super) fn retains_frame(frame: usize, used: usize) -> bool {
+    frame <= 1024 || used.saturating_mul(4) >= frame
 }
 
 impl StringOwners {
@@ -358,9 +458,8 @@ impl StringOwners {
         encoded: &[u8],
         len: usize,
     ) -> Option<FieldKind> {
-        // Inline values need no owner. Larger values keep at most a 1 KiB
-        // frame or a frame for which they occupy at least a quarter.
-        if len <= INLINE_BYTES || (bytes.len() > 1024 && len.saturating_mul(4) < bytes.len()) {
+        // Inline values need no owner.
+        if len <= INLINE_BYTES || !retains_frame(bytes.len(), len) {
             return None;
         }
         let owner = bytes.as_ptr().addr();
@@ -378,19 +477,24 @@ impl StringOwners {
                 }
                 *live += 1;
             }
-            _ => {
-                let writes = (!self.is_empty()).then(|| Box::new(std::mem::take(self)));
-                *self = Self::Shared {
-                    bytes: Arc::clone(bytes),
-                    live: 1,
-                    writes,
-                };
-            }
+            _ => self.share(bytes, 1),
         }
         Some(FieldKind::ByteIndex { owner, index })
     }
 
-    fn insert(&mut self, index: u32, value: Arc<[u8]>) -> FieldKind {
+    /// Hold a frame for `live` new windows into it. The owner must not have
+    /// a frame yet. Values that were stored before keep their own storage.
+    pub(super) fn share(&mut self, bytes: &Arc<[u8]>, live: u32) {
+        debug_assert!(!matches!(self, Self::Shared { .. }));
+        let writes = (!self.is_empty()).then(|| Box::new(std::mem::take(self)));
+        *self = Self::Shared {
+            bytes: Arc::clone(bytes),
+            live,
+            writes,
+        };
+    }
+
+    pub(super) fn insert(&mut self, index: u32, value: Arc<[u8]>) -> FieldKind {
         let owner = value.as_ptr().addr();
         const SMALL: usize = 6;
         *self = match std::mem::take(self) {
@@ -853,9 +957,7 @@ impl<T> MessagePtr<T> {
         // SAFETY: the associated table lives at least as long as the message.
         let fields: &[MiniField] = unsafe { data.mt.0.as_ref() }.map_or(&[], |t| &t.fields);
         if i >= data.slots.len() {
-            // Small and medium messages grow once. Bound speculative
-            // initialization for schemas with thousands of fields.
-            data.slots.resize((i + 1).max(fields.len().min(64)));
+            data.slots.grow(i, fields.len());
         }
         if let Some(field) = fields.get(i) {
             if field.oneof_group == 0 {
@@ -948,14 +1050,16 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
         // Keep source pointers private until their owners have been cloned.
         // Reuse the destination's slot buffer and retain its string owners
         // throughout the copy, including recursive copies.
-        let mut slots = match (&mut d.slots, &s.slots) {
-            (FieldSlots::Heap(dst), FieldSlots::Heap(src)) => {
-                let mut values = std::mem::take(dst);
-                values.clone_from(src);
-                FieldSlots::Heap(values)
-            }
-            _ => s.slots.clone(),
-        };
+        let mut slots =
+            if let (FieldSlots::Inline { .. }, FieldSlots::Inline { .. }) = (&d.slots, &s.slots) {
+                s.slots.clone()
+            } else {
+                arena.reserve_slots(&mut d.slots, s.slots.len());
+                let mut slots = std::mem::replace(&mut d.slots, FieldSlots::new(0));
+                slots.resize(s.slots.len());
+                slots.copy_from_slice(&s.slots);
+                slots
+            };
         let mut strings = s.strs.clone();
         for (i, slot) in slots.iter_mut().enumerate() {
             match *slot {

@@ -19,6 +19,7 @@ use std::marker::PhantomData;
 use super::arena::EMPTY_BYTES;
 #[cfg(test)]
 use super::arena::MIN_BYTE_RUN;
+use super::cursor::Input;
 use super::{
     Arena, AssociatedMiniTable, FieldKind, FieldType, MessagePtr, MiniField, MiniTablePtr, MsgData,
     RawMap, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
@@ -28,6 +29,7 @@ mod maps;
 mod packed;
 mod required;
 pub(super) mod strings;
+mod verified;
 
 use packed::{append_fixed, append_packed_varints, reserve_packed};
 use required::check_initialized;
@@ -77,10 +79,14 @@ pub(super) fn materialize(
     let mut context = DecodeContext::new(arena, false);
     if let super::canonical::Frame::Shared { buf, .. } = frame {
         context.frame = Some(buf);
+        // Slots and nodes usually need about four times the wire size.
+        // Reserve them together instead of growing through small chunks.
+        arena.expect(buf.len().saturating_mul(4));
     }
     // The fresh target cannot contain a map from a previous merge.
     // Verification already established unique, contiguous map entries.
-    decode_fields::<true>(data, frame.bytes(), &mut 0, None, &mut context, 0)?;
+    verified::build(data, Input::from(frame.bytes()), &mut context)
+        .ok_or_else(|| ParseError::new("unverified frame"))?;
     debug_assert!(context.maps.is_empty());
     Ok(())
 }
@@ -121,6 +127,8 @@ fn parse_into(
 
 struct DecodeContext<'a> {
     frame: Option<&'a std::sync::Arc<[u8]>>,
+    // The same frame behind one pointer, once a repeated field needs it.
+    shared: Option<super::byte_run::SharedFrame>,
     enforce_required: bool,
     arena: &'a Arena,
     maps: Vec<RawMap>,
@@ -131,6 +139,7 @@ impl<'a> DecodeContext<'a> {
     fn new(arena: &'a Arena, enforce_required: bool) -> Self {
         Self {
             frame: None,
+            shared: None,
             arena,
             enforce_required,
             maps: Vec::new(),
