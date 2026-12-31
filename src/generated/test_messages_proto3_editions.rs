@@ -5382,8 +5382,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, Value>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.fields = v.into_proxied(::pbrs::__internal::Private);
+            self.fields = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -7324,6 +7325,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `struct_value`, marking it unset.
         pub fn clear_struct_value(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().struct_value.clear();
         }
@@ -7375,6 +7379,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `list_value`, marking it unset.
         pub fn clear_list_value(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().list_value.clear();
         }
@@ -9646,6 +9653,10 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         fn cold_mut(&mut self) -> &mut TestAllTypesProto3Cold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestAllTypesProto3Cold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -10011,6 +10022,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_int32`.
         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
@@ -10034,6 +10050,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_int64`.
         pub fn repeated_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
@@ -10057,6 +10078,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_uint32`.
         pub fn repeated_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint32.as_mut()
         }
         /// Sets the value of `repeated_uint32`.
@@ -10080,6 +10106,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_uint64`.
         pub fn repeated_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
@@ -10103,6 +10134,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_sint32`.
         pub fn repeated_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint32.as_mut()
         }
         /// Sets the value of `repeated_sint32`.
@@ -10126,6 +10162,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_sint64`.
         pub fn repeated_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint64.as_mut()
         }
         /// Sets the value of `repeated_sint64`.
@@ -10257,6 +10298,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_bool`.
         pub fn repeated_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_bool.as_mut()
         }
         /// Sets the value of `repeated_bool`.
@@ -10360,6 +10406,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_nested_enum`.
         pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_nested_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_nested_enum.as_mut()
         }
         /// Sets the value of `repeated_nested_enum`.
@@ -10386,6 +10437,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `repeated_foreign_enum`.
         pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_foreign_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
@@ -10457,8 +10513,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `map_int32_int32`.
         pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_int32 = v;
         }
         /// Field `map_int64_int64` (number 57).
         ///
@@ -10473,8 +10530,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `map_int64_int64`.
         pub fn set_map_int64_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int64_int64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int64_int64 = v;
         }
         /// Field `map_uint32_uint32` (number 58).
         ///
@@ -10492,8 +10550,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint32_uint32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint32_uint32 = v;
         }
         /// Field `map_uint64_uint64` (number 59).
         ///
@@ -10511,8 +10570,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint64_uint64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint64_uint64 = v;
         }
         /// Field `map_sint32_sint32` (number 60).
         ///
@@ -10530,8 +10590,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint32_sint32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint32_sint32 = v;
         }
         /// Field `map_sint64_sint64` (number 61).
         ///
@@ -10549,8 +10610,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint64_sint64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint64_sint64 = v;
         }
         /// Field `map_fixed32_fixed32` (number 62).
         ///
@@ -10568,8 +10630,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed32_fixed32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed32_fixed32 = v;
         }
         /// Field `map_fixed64_fixed64` (number 63).
         ///
@@ -10587,8 +10650,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed64_fixed64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed64_fixed64 = v;
         }
         /// Field `map_sfixed32_sfixed32` (number 64).
         ///
@@ -10606,8 +10670,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed32_sfixed32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed32_sfixed32 = v;
         }
         /// Field `map_sfixed64_sfixed64` (number 65).
         ///
@@ -10625,8 +10690,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed64_sfixed64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed64_sfixed64 = v;
         }
         /// Field `map_int32_float` (number 66).
         ///
@@ -10641,8 +10707,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `map_int32_float`.
         pub fn set_map_int32_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_float = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_float = v;
         }
         /// Field `map_int32_double` (number 67).
         ///
@@ -10657,8 +10724,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `map_int32_double`.
         pub fn set_map_int32_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_double = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_double = v;
         }
         /// Field `map_bool_bool` (number 68).
         ///
@@ -10673,8 +10741,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `map_bool_bool`.
         pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
+            self.map_bool_bool = v;
         }
         /// Field `map_string_string` (number 69).
         ///
@@ -10696,8 +10765,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_string = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_string = v;
         }
         /// Field `map_string_bytes` (number 70).
         ///
@@ -10719,8 +10789,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_bytes = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_bytes = v;
         }
         /// Field `map_string_nested_message` (number 71).
         ///
@@ -10742,8 +10813,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, NestedMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_nested_message = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_nested_message = v;
         }
         /// Field `map_string_foreign_message` (number 72).
         ///
@@ -10765,8 +10837,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_foreign_message = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_foreign_message = v;
         }
         /// Field `map_string_nested_enum` (number 73).
         ///
@@ -10788,8 +10861,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, NestedEnum>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_nested_enum = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_nested_enum = v;
         }
         /// Field `map_string_foreign_enum` (number 74).
         ///
@@ -10811,8 +10885,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnum>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_foreign_enum = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_foreign_enum = v;
         }
         /// Packed
         ///
@@ -10828,6 +10903,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_int32`.
         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int32.as_mut()
         }
         /// Sets the value of `packed_int32`.
@@ -10851,6 +10931,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_int64`.
         pub fn packed_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int64.as_mut()
         }
         /// Sets the value of `packed_int64`.
@@ -10874,6 +10959,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_uint32`.
         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint32.as_mut()
         }
         /// Sets the value of `packed_uint32`.
@@ -10897,6 +10987,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_uint64`.
         pub fn packed_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint64.as_mut()
         }
         /// Sets the value of `packed_uint64`.
@@ -10920,6 +11015,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_sint32`.
         pub fn packed_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint32.as_mut()
         }
         /// Sets the value of `packed_sint32`.
@@ -10943,6 +11043,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_sint64`.
         pub fn packed_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint64.as_mut()
         }
         /// Sets the value of `packed_sint64`.
@@ -11068,6 +11173,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_bool`.
         pub fn packed_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_bool.as_mut()
         }
         /// Sets the value of `packed_bool`.
@@ -11091,6 +11201,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `packed_nested_enum`.
         pub fn packed_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_nested_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_nested_enum.as_mut()
         }
         /// Sets the value of `packed_nested_enum`.
@@ -11119,6 +11234,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_int32`.
         pub fn unpacked_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_int32.as_mut()
         }
         /// Sets the value of `unpacked_int32`.
@@ -11142,6 +11262,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_int64`.
         pub fn unpacked_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_int64.as_mut()
         }
         /// Sets the value of `unpacked_int64`.
@@ -11165,6 +11290,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_uint32`.
         pub fn unpacked_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_uint32.as_mut()
         }
         /// Sets the value of `unpacked_uint32`.
@@ -11188,6 +11318,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_uint64`.
         pub fn unpacked_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_uint64.as_mut()
         }
         /// Sets the value of `unpacked_uint64`.
@@ -11211,6 +11346,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_sint32`.
         pub fn unpacked_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sint32.as_mut()
         }
         /// Sets the value of `unpacked_sint32`.
@@ -11234,6 +11374,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_sint64`.
         pub fn unpacked_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sint64.as_mut()
         }
         /// Sets the value of `unpacked_sint64`.
@@ -11257,6 +11402,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_fixed32`.
         pub fn unpacked_fixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_fixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_fixed32.as_mut()
         }
         /// Sets the value of `unpacked_fixed32`.
@@ -11280,6 +11430,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_fixed64`.
         pub fn unpacked_fixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_fixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_fixed64.as_mut()
         }
         /// Sets the value of `unpacked_fixed64`.
@@ -11303,6 +11458,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_sfixed32`.
         pub fn unpacked_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sfixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sfixed32.as_mut()
         }
         /// Sets the value of `unpacked_sfixed32`.
@@ -11329,6 +11489,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_sfixed64`.
         pub fn unpacked_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sfixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sfixed64.as_mut()
         }
         /// Sets the value of `unpacked_sfixed64`.
@@ -11355,6 +11520,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_float`.
         pub fn unpacked_float_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_float.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_float.as_mut()
         }
         /// Sets the value of `unpacked_float`.
@@ -11378,6 +11548,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_double`.
         pub fn unpacked_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_double.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_double.as_mut()
         }
         /// Sets the value of `unpacked_double`.
@@ -11401,6 +11576,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_bool`.
         pub fn unpacked_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_bool.as_mut()
         }
         /// Sets the value of `unpacked_bool`.
@@ -11424,6 +11604,11 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Returns a mutable view of field `unpacked_nested_enum`.
         pub fn unpacked_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_nested_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_nested_enum.as_mut()
         }
         /// Sets the value of `unpacked_nested_enum`.
@@ -11855,6 +12040,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_bool_wrapper`, marking it unset.
         pub fn clear_optional_bool_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_bool_wrapper.clear();
         }
@@ -11894,6 +12082,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_int32_wrapper`, marking it unset.
         pub fn clear_optional_int32_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_int32_wrapper.clear();
         }
@@ -11933,6 +12124,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_int64_wrapper`, marking it unset.
         pub fn clear_optional_int64_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_int64_wrapper.clear();
         }
@@ -11972,6 +12166,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_uint32_wrapper`, marking it unset.
         pub fn clear_optional_uint32_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_uint32_wrapper.clear();
         }
@@ -12011,6 +12208,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_uint64_wrapper`, marking it unset.
         pub fn clear_optional_uint64_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_uint64_wrapper.clear();
         }
@@ -12050,6 +12250,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_float_wrapper`, marking it unset.
         pub fn clear_optional_float_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_float_wrapper.clear();
         }
@@ -12089,6 +12292,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_double_wrapper`, marking it unset.
         pub fn clear_optional_double_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_double_wrapper.clear();
         }
@@ -12128,6 +12334,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_string_wrapper`, marking it unset.
         pub fn clear_optional_string_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_string_wrapper.clear();
         }
@@ -12167,6 +12376,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_bytes_wrapper`, marking it unset.
         pub fn clear_optional_bytes_wrapper(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_bytes_wrapper.clear();
         }
@@ -12386,6 +12598,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_duration`, marking it unset.
         pub fn clear_optional_duration(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_duration.clear();
         }
@@ -12425,6 +12640,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_timestamp`, marking it unset.
         pub fn clear_optional_timestamp(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_timestamp.clear();
         }
@@ -12464,6 +12682,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_field_mask`, marking it unset.
         pub fn clear_optional_field_mask(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_field_mask.clear();
         }
@@ -12503,6 +12724,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_struct`, marking it unset.
         pub fn clear_optional_struct(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_struct.clear();
         }
@@ -12540,6 +12764,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_any`, marking it unset.
         pub fn clear_optional_any(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_any.clear();
         }
@@ -12579,6 +12806,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_value`, marking it unset.
         pub fn clear_optional_value(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_value.clear();
         }
@@ -12629,6 +12859,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Clears field `optional_empty`, marking it unset.
         pub fn clear_optional_empty(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_empty.clear();
         }

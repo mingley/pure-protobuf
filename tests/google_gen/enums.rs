@@ -524,8 +524,9 @@ mod __gen_rust_test_enums_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, NestedEnum>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.string_map = v.into_proxied(::pbrs::__internal::Private);
+            self.string_map = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {

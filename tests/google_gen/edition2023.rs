@@ -853,6 +853,10 @@ mod __gen_rust_test_edition2023_proto {
         fn cold_mut(&mut self) -> &mut EditionsMessageCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut EditionsMessageCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -940,6 +944,11 @@ mod __gen_rust_test_edition2023_proto {
         /// Returns a mutable view of field `repeated_str_view`.
         pub fn repeated_str_view_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_str_view.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_str_view.as_mut()
         }
         /// Sets the value of `repeated_str_view`.
@@ -966,6 +975,11 @@ mod __gen_rust_test_edition2023_proto {
         /// Returns a mutable view of field `repeated_str`.
         pub fn repeated_str_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_str.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_str.as_mut()
         }
         /// Sets the value of `repeated_str`.

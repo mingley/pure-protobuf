@@ -1,4 +1,5 @@
 //! Map field storage and views.
+use crate::deferred::{ColdSlot, Deferred};
 use crate::internal::SealedInternal;
 use crate::proxied::{AsMut, AsView, IntoMut, IntoProxied, IntoView, MutProxied, Proxied};
 use crate::rt::MemoCell as OnceLock;
@@ -650,6 +651,7 @@ impl<K: MapKey, V: MapValue> Map<K, V> {
         MapMut {
             inner: Some(&mut inner.entries),
             index: Some(&mut inner.index),
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
@@ -1014,6 +1016,8 @@ impl<K: MapKey + fmt::Debug, V: MapValue + fmt::Debug> fmt::Debug for MapView<'_
 pub struct MapMut<'msg, K: MapKey, V: MapValue> {
     inner: Option<&'msg mut Vec<(K, V)>>,
     index: Option<&'msg mut LastWins>,
+    /// An absent field that the first write will create.
+    deferred: Option<Deferred<'msg, Map<K, V>>>,
     #[cfg(pbrs_std)]
     raw: Option<crate::runtime::RawMap>,
     #[cfg(pbrs_std)]
@@ -1023,10 +1027,38 @@ pub struct MapMut<'msg, K: MapKey, V: MapValue> {
 }
 
 impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
+    /// Edit an absent field. `open` runs before the first write.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn deferred(slot: &'msg mut ColdSlot, open: fn(&mut ColdSlot) -> &mut Map<K, V>) -> Self {
+        Self {
+            inner: None,
+            index: None,
+            deferred: Some(Deferred::new(slot, open)),
+            #[cfg(pbrs_std)]
+            raw: None,
+            #[cfg(pbrs_std)]
+            kernel_codec: None,
+            #[cfg(pbrs_std)]
+            arena: None,
+        }
+    }
+
+    /// Create a deferred field before writing to it.
+    #[inline(always)]
+    fn open(&mut self) {
+        if let Some(field) = self.deferred.take() {
+            let inner = field.open().ensure();
+            self.inner = Some(&mut inner.entries);
+            self.index = Some(&mut inner.index);
+        }
+    }
+
     pub fn from_vec(inner: &'msg mut Vec<(K, V)>) -> Self {
         Self {
             inner: Some(inner),
             index: None,
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
@@ -1052,6 +1084,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
         Self {
             inner: None,
             index: None,
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: Some(inner.raw),
             #[cfg(pbrs_std)]
@@ -1075,6 +1108,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
         Self {
             inner: None,
             index: None,
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: Some(raw),
             #[cfg(pbrs_std)]
@@ -1108,6 +1142,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
     where
         V: 'static,
     {
+        self.open();
         if let Some(entries) = self.inner.as_mut() {
             return insert_entry(entries, self.index.as_deref_mut(), key, value);
         }
@@ -1334,9 +1369,11 @@ impl<K: MapKey, V: MapValue> AsView for MapMut<'_, K, V> {
 impl<K: MapKey, V: MapValue> AsMut for MapMut<'_, K, V> {
     type MutProxied = Map<K, V>;
     fn as_mut(&mut self) -> MapMut<'_, K, V> {
+        self.open();
         MapMut {
             inner: self.inner.as_deref_mut(),
             index: self.index.as_deref_mut(),
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
@@ -1369,6 +1406,7 @@ impl<'msg, K: MapKey, V: MapValue> IntoMut<'msg> for MapMut<'msg, K, V> {
         MapMut {
             inner: self.inner,
             index: self.index,
+            deferred: self.deferred,
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]

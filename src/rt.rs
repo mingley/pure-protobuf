@@ -17,6 +17,8 @@ pub use crate::alloc_cell::PublicationCell as MemoCell;
 #[doc(hidden)]
 pub use std::sync::OnceLock as MemoCell;
 
+#[doc(hidden)]
+pub use crate::deferred::{ColdSlot, open_cold};
 pub use crate::enums::{PackedEnum, VarintEnum, enum_run_is_known};
 pub use crate::error::{ParseError, SerializeError};
 #[doc(hidden)]

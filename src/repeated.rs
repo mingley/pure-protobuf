@@ -3,19 +3,26 @@
     clippy::expect_used,
     reason = "get_mut after push is an internal invariant"
 )]
+use crate::deferred::{ColdSlot, Deferred};
 use crate::internal::SealedInternal;
 use crate::proxied::{AsMut, AsView, IntoMut, IntoProxied, IntoView, MutProxied, Proxied};
 #[cfg(not(pbrs_std))]
-use alloc::{boxed::Box, vec::Vec};
+use alloc::vec::Vec;
 use core::fmt;
+use core::mem::size_of;
 use core::ops::{Deref, DerefMut};
 
-/// A repeated field occupies one pointer until its first insertion.
-#[expect(
-    clippy::box_collection,
-    reason = "keep an empty repeated field the size of one pointer"
-)]
-pub struct Repeated<T>(Option<Box<Vec<T>>>);
+/// A repeated field.
+pub struct Repeated<T>(Slot<T>);
+
+/// The vector sits in the message, so a list costs one allocation. An empty
+/// field has a zero tag, because generated defaults are zeroed. A tag of a
+/// whole word lets a new field move without a partial-word stall.
+#[repr(usize)]
+enum Slot<T> {
+    Empty = 0,
+    Values(Vec<T>),
+}
 
 impl<T: Clone> Clone for Repeated<T> {
     fn clone(&self) -> Self {
@@ -41,7 +48,7 @@ impl<T: Clone> crate::rt::MergeStorage for Repeated<T> {
 impl<T> Default for Repeated<T> {
     #[inline]
     fn default() -> Self {
-        Self(None)
+        Self(Slot::Empty)
     }
 }
 
@@ -55,7 +62,7 @@ impl<T: Eq> Eq for Repeated<T> {}
 impl<T> Repeated<T> {
     #[inline]
     pub fn new() -> Self {
-        Self(None)
+        Self(Slot::Empty)
     }
 
     pub fn as_view(&self) -> RepeatedView<'_, T> {
@@ -65,6 +72,7 @@ impl<T> Repeated<T> {
     pub fn as_mut(&mut self) -> RepeatedMut<'_, T> {
         RepeatedMut {
             inner: Some(self.ensure()),
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
@@ -74,40 +82,58 @@ impl<T> Repeated<T> {
         }
     }
 
+    /// The vector behind [`Self::as_mut`], for generated accessors.
+    #[doc(hidden)]
+    #[inline]
+    pub fn as_mut_vec(&mut self) -> &mut Vec<T> {
+        self.ensure()
+    }
+
     pub fn from_vec(values: Vec<T>) -> Self {
         if values.is_empty() {
-            Self(None)
+            Self(Slot::Empty)
         } else {
-            Self(Some(Box::new(values)))
+            Self(Slot::Values(values))
         }
     }
 
     #[inline]
+    #[expect(clippy::unreachable, reason = "the line above filled the slot")]
     fn ensure(&mut self) -> &mut Vec<T> {
-        self.0.get_or_insert_with(|| Box::new(Vec::new()))
+        if let Slot::Empty = self.0 {
+            self.0 = Slot::Values(Vec::new());
+        }
+        match &mut self.0 {
+            Slot::Values(values) => values,
+            Slot::Empty => unreachable!("just filled"),
+        }
+    }
+
+    #[inline]
+    fn values(&self) -> Option<&Vec<T>> {
+        match &self.0 {
+            Slot::Values(values) => Some(values),
+            Slot::Empty => None,
+        }
     }
 
     /// A parser with a known run length can build the first buffer at its
     /// final capacity and hold one borrow for the entire append.
     #[inline]
     pub(crate) fn reserve_run(&mut self, count: usize) -> &mut Vec<T> {
-        match self.0 {
-            Some(ref mut values) => {
-                values.reserve(count);
-                values
-            }
-            None => {
-                // Preserve the scalar path's allocation order and its four
-                // initial slots for small runs.
-                let values = self.0.insert(Box::default());
-                **values = Vec::with_capacity(count.max(4));
-                values
-            }
+        // Preserve the four initial slots of the scalar path for small runs.
+        let empty = matches!(self.0, Slot::Empty);
+        let values = self.ensure();
+        if empty {
+            *values = Vec::with_capacity(count.max(4));
+        } else {
+            values.reserve(count);
         }
+        values
     }
 
     pub fn push(&mut self, value: T) {
-        self.ensure().push(value);
+        push_value(self.ensure(), value);
     }
 
     pub fn reserve(&mut self, additional: usize) {
@@ -119,20 +145,20 @@ impl<T> Repeated<T> {
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.0.as_ref().map_or(0, |v| v.len())
+        self.values().map_or(0, Vec::len)
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.0.as_ref().is_none_or(|v| v.is_empty())
+        self.values().is_none_or(Vec::is_empty)
     }
 
     pub fn get(&self, index: usize) -> Option<&T> {
-        self.0.as_ref().and_then(|v| v.get(index))
+        self.as_slice().get(index)
     }
 
     pub fn get_mut(&mut self, index: usize) -> Option<&mut T> {
-        self.0.as_mut().and_then(|v| v.get_mut(index))
+        self.as_mut_slice().get_mut(index)
     }
 
     pub fn clear(&mut self) {
@@ -145,18 +171,20 @@ impl<T> Repeated<T> {
 
     #[inline]
     pub fn as_slice(&self) -> &[T] {
-        self.0.as_deref().map_or(&[], |v| v.as_slice())
+        self.values().map_or(&[], Vec::as_slice)
     }
 
     pub fn as_mut_slice(&mut self) -> &mut [T] {
-        match self.0.as_deref_mut() {
-            Some(values) => values.as_mut_slice(),
-            None => &mut [],
+        match &mut self.0 {
+            Slot::Values(values) => values.as_mut_slice(),
+            Slot::Empty => &mut [],
         }
     }
 
     pub fn into_vec(mut self) -> Vec<T> {
-        let mut values = self.0.take().map(|b| *b).unwrap_or_default();
+        let Slot::Values(mut values) = core::mem::replace(&mut self.0, Slot::Empty) else {
+            return Vec::new();
+        };
         crate::lazy::detach_values(&mut values);
         values
     }
@@ -165,8 +193,8 @@ impl<T> Repeated<T> {
 impl<T> Drop for Repeated<T> {
     #[inline]
     fn drop(&mut self) {
-        if let Some(values) = self.0.take() {
-            crate::lazy::drop_values(*values);
+        if let Slot::Values(values) = core::mem::replace(&mut self.0, Slot::Empty) {
+            crate::lazy::drop_values(values);
         }
     }
 }
@@ -203,6 +231,46 @@ impl<T: 'static, U: IntoProxied<T>> FromIterator<U> for Repeated<T> {
                 .map(|v| v.into_proxied(crate::internal::Private))
                 .collect(),
         )
+    }
+}
+
+/// `Vec::push`, with a plain allocation for the first buffer. Growing an
+/// empty vector goes through the general path for a reallocation.
+#[inline(always)]
+pub(crate) fn push_value<T>(values: &mut Vec<T>, value: T) {
+    first_buffer(values);
+    values.push(value);
+}
+
+#[inline(always)]
+fn first_buffer<T>(values: &mut Vec<T>) {
+    if values.capacity() == 0 {
+        // The capacity that `Vec` starts with.
+        *values = Vec::with_capacity(match size_of::<T>() {
+            0..=1 => 8,
+            2..=1024 => 4,
+            _ => 1,
+        });
+    }
+}
+
+/// Push a value that `write` builds in place. A value that passes through
+/// the stack is written in parts and read back whole, which stalls.
+#[inline(always)]
+pub(crate) fn push_in_place<T>(
+    values: &mut Vec<T>,
+    write: impl FnOnce(&mut core::mem::MaybeUninit<T>) -> &mut T,
+) {
+    first_buffer(values);
+    if values.len() == values.capacity() {
+        values.reserve(1);
+    }
+    if let Some(slot) = values.spare_capacity_mut().first_mut() {
+        write(slot);
+        let len = values.len() + 1;
+        // SAFETY: the slot after the last value exists, and `write` returned
+        // a reference to the value that it initialized there.
+        unsafe { values.set_len(len) };
     }
 }
 
@@ -399,6 +467,8 @@ impl<T: fmt::Debug> fmt::Debug for RepeatedView<'_, T> {
 /// Mutable proxy of a repeated field.
 pub struct RepeatedMut<'msg, T> {
     inner: Option<&'msg mut Vec<T>>,
+    /// An absent field that the first write will create.
+    deferred: Option<Deferred<'msg, Vec<T>>>,
     #[cfg(pbrs_std)]
     raw: Option<*const crate::runtime::RawArrayInner>,
     #[cfg(pbrs_std)]
@@ -408,9 +478,41 @@ pub struct RepeatedMut<'msg, T> {
 }
 
 impl<'msg, T> RepeatedMut<'msg, T> {
+    /// Edit an absent field. `open` runs before the first write.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn deferred(slot: &'msg mut ColdSlot, open: fn(&mut ColdSlot) -> &mut Vec<T>) -> Self {
+        Self {
+            inner: None,
+            deferred: Some(Deferred::new(slot, open)),
+            #[cfg(pbrs_std)]
+            raw: None,
+            #[cfg(pbrs_std)]
+            kernel_codec: None,
+            #[cfg(pbrs_std)]
+            arena: None,
+        }
+    }
+
+    /// The vector to write to, unless the kernel stores this field.
+    #[inline(always)]
+    fn vec(&mut self) -> Option<&mut Vec<T>> {
+        self.open();
+        self.inner.as_deref_mut()
+    }
+
+    /// Create a deferred field before writing to it.
+    #[inline(always)]
+    fn open(&mut self) {
+        if let Some(field) = self.deferred.take() {
+            self.inner = Some(field.open());
+        }
+    }
+
     pub fn from_vec(inner: &'msg mut Vec<T>) -> Self {
         Self {
             inner: Some(inner),
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
@@ -432,6 +534,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     {
         Self {
             inner: None,
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: Some(raw),
             #[cfg(pbrs_std)]
@@ -456,6 +559,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     {
         Self {
             inner: None,
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: Some(inner.raw),
             #[cfg(pbrs_std)]
@@ -466,14 +570,26 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     }
 
     #[cfg(pbrs_std)]
+    #[inline]
     pub fn push(&mut self, value: impl crate::proxied::IntoProxied<T>)
     where
         T: 'static,
     {
-        let value = crate::proxied::IntoProxied::into_proxied(value, crate::internal::Private);
-        if let Some(v) = self.inner.as_mut() {
-            v.push(value);
-        } else if let Some(raw) = self.raw {
+        if let Some(v) = self.vec() {
+            value.push_proxied(crate::internal::Private, v);
+        } else {
+            self.push_kernel(value.into_proxied(crate::internal::Private));
+        }
+    }
+
+    // Keep the kernel out of the loop that fills a native field.
+    #[cfg(pbrs_std)]
+    #[inline(never)]
+    fn push_kernel(&mut self, value: T)
+    where
+        T: 'static,
+    {
+        if let Some(raw) = self.raw {
             crate::runtime::kernel_array_push(raw, value, self.arena, self.kernel_codec);
         }
     }
@@ -483,9 +599,8 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     where
         T: 'static,
     {
-        let value = crate::proxied::IntoProxied::into_proxied(value, crate::internal::Private);
-        if let Some(values) = self.inner.as_mut() {
-            values.push(value);
+        if let Some(values) = self.vec() {
+            value.push_proxied(crate::internal::Private, values);
         }
     }
 
@@ -614,7 +729,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         T: 'static,
     {
         let value = crate::proxied::IntoProxied::into_proxied(value, crate::internal::Private);
-        if let Some(v) = self.inner.as_mut() {
+        if let Some(v) = self.vec() {
             v[index] = value;
         } else if let Some(raw) = self.raw {
             unsafe { crate::runtime::kernel_repeated_set(raw, index, value, self.kernel_codec) };
@@ -627,7 +742,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         T: 'static,
     {
         let value = crate::proxied::IntoProxied::into_proxied(value, crate::internal::Private);
-        if let Some(values) = self.inner.as_mut() {
+        if let Some(values) = self.vec() {
             values[index] = value;
         }
     }
@@ -638,8 +753,25 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         T: 'static,
     {
         let private = crate::internal::Private;
+        let mut iter = iter.into_iter();
+        if self.deferred.is_some() {
+            // Extending by nothing leaves the field absent.
+            let Some(first) = iter.next() else { return };
+            if let Some(values) = self.vec() {
+                values.reserve(iter.size_hint().0.saturating_add(1));
+                values.push(first.into_proxied(private));
+            }
+        }
         if let Some(values) = self.inner.as_deref_mut() {
-            values.extend(iter.into_iter().map(|v| v.into_proxied(private)));
+            if values.capacity() == 0 {
+                *values = Vec::with_capacity(iter.size_hint().0);
+            }
+            if core::mem::needs_drop::<T>() {
+                values.reserve(iter.size_hint().0);
+                iter.for_each(|value| value.push_proxied(private, values));
+            } else {
+                values.extend(iter.map(|v| v.into_proxied(private)));
+            }
             return;
         }
         for item in iter {
@@ -672,7 +804,10 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             #[cfg(pbrs_std)]
             _ => return self.copy_from_indexed(src),
         };
-        if let Some(values) = self.inner.as_deref_mut() {
+        if self.deferred.is_some() && source.is_empty() {
+            return;
+        }
+        if let Some(values) = self.vec() {
             values.clear();
             let owned = |v: &T| -> T { AsView::as_view(v).into_proxied(crate::internal::Private) };
             match source {
@@ -1096,8 +1231,10 @@ impl<T: 'static> AsView for RepeatedMut<'_, T> {
 impl<T: 'static> AsMut for RepeatedMut<'_, T> {
     type MutProxied = Repeated<T>;
     fn as_mut(&mut self) -> RepeatedMut<'_, T> {
+        self.open();
         RepeatedMut {
             inner: self.inner.as_deref_mut(),
+            deferred: None,
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
@@ -1126,6 +1263,7 @@ impl<'msg, T: 'static> IntoMut<'msg> for RepeatedMut<'msg, T> {
     {
         RepeatedMut {
             inner: self.inner,
+            deferred: self.deferred,
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]

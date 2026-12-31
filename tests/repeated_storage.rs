@@ -89,6 +89,109 @@ fn measure_storage<R>(action: impl FnOnce() -> R) -> (R, usize, usize) {
 
 #[cfg(feature = "conformance")]
 #[test]
+fn borrowing_an_absent_list_creates_it_on_the_first_write() -> Result<(), Box<dyn std::error::Error>>
+{
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::prelude::*;
+
+    let mut msg = TestAllTypesProto3::new();
+    let ((), calls) = measure(|| {
+        let mut ids = msg.repeated_int32_mut();
+        assert!(ids.is_empty());
+        assert_eq!(ids.iter().len(), 0);
+        ids.extend(core::iter::empty::<i32>());
+        ids.clear();
+        msg.set_repeated_int32(Repeated::<i32>::new());
+        assert!(msg.repeated_int32().is_empty());
+    });
+    assert_eq!(calls, 0);
+    assert_eq!(msg, TestAllTypesProto3::new());
+    assert!(msg.serialize()?.is_empty());
+
+    // Each way to write to an absent list.
+    type Ids<'a> = pbrs::RepeatedMut<'a, i32>;
+    let writes: [fn(Ids<'_>); 6] = [
+        |mut ids| {
+            ids.push(1);
+            ids.push(2);
+        },
+        |mut ids| ids.extend([1, 2]),
+        |mut ids| {
+            let mut again = ids.as_mut();
+            again.push(1);
+            ids.push(2);
+        },
+        |ids| ids.into_mut().extend([1, 2]),
+        |mut ids| ids.copy_from(Repeated::from_vec(vec![1, 2]).as_view()),
+        |mut ids| {
+            ids.extend([3, 2]);
+            ids.set(0, 1);
+        },
+    ];
+    for (i, write) in writes.into_iter().enumerate() {
+        let mut msg = TestAllTypesProto3::new();
+        write(msg.repeated_int32_mut());
+        assert!(msg.repeated_int32().iter().eq([1, 2]), "write {i}");
+        // The list exists now, so a second borrow must keep it.
+        msg.repeated_int32_mut().push(3);
+        assert!(msg.repeated_int32().iter().eq([1, 2, 3]), "write {i}");
+        assert_eq!(TestAllTypesProto3::parse(&msg.serialize()?)?, msg);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "conformance")]
+#[test]
+fn borrowing_an_absent_map_creates_it_on_the_first_write() -> Result<(), Box<dyn std::error::Error>>
+{
+    use pbrs::gencode::TestAllTypesEditionUnstable;
+    use pbrs::prelude::*;
+
+    let mut msg = TestAllTypesEditionUnstable::new();
+    let ((), calls) = measure(|| {
+        let mut map = msg.map_int32_int32_mut();
+        assert!(map.is_empty());
+        assert_eq!(map.get(1), None);
+        assert!(!map.remove(1));
+        map.clear();
+        msg.set_map_int32_int32(pbrs::Map::<i32, i32>::new());
+        assert!(msg.map_int32_int32().is_empty());
+    });
+    assert_eq!(calls, 0);
+    assert!(msg.serialize()?.is_empty());
+
+    type Pairs<'a> = pbrs::MapMut<'a, i32, i32>;
+    let writes: [fn(Pairs<'_>); 4] = [
+        |mut map| assert!(map.insert(1, 2)),
+        |mut map| map.extend([(1, 2)]),
+        |mut map| assert!(map.as_mut().insert(1, 2)),
+        |map| assert!(map.into_mut().insert(1, 2)),
+    ];
+    for (i, write) in writes.into_iter().enumerate() {
+        let mut msg = TestAllTypesEditionUnstable::new();
+        write(msg.map_int32_int32_mut());
+        assert_eq!(msg.map_int32_int32().get(1), Some(2), "write {i}");
+        assert!(msg.map_int32_int32_mut().insert(3, 4));
+        assert_eq!(msg.map_int32_int32().len(), 2, "write {i}");
+        assert_eq!(TestAllTypesEditionUnstable::parse(&msg.serialize()?)?, msg);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_short_list_costs_one_allocation() {
+    let (list, calls) = measure(|| {
+        let mut list = Repeated::new();
+        for value in 0..4 {
+            list.push(black_box(value));
+        }
+        list
+    });
+    assert_eq!((list.len(), calls), (4, 1));
+}
+
+#[cfg(feature = "conformance")]
+#[test]
 fn generated_small_payloads_avoid_backing_allocations() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::{BytesValue, NestedMessage, StringValue};
     use pbrs::prelude::*;
@@ -1060,7 +1163,11 @@ fn small_packed_runs_need_only_the_field_allocation() -> Result<(), pbrs::ParseE
             let mut fixed = PackedFx32::new();
             let (parsed, calls) = measure(|| fixed.append_fixed_run(black_box(&input)));
             parsed?;
-            assert_eq!(calls, 1 + usize::from(n > inline), "fixed length {n}");
+            // On a little-endian target the values are also the wire bytes, so
+            // they need only their own buffer.
+            if cfg!(target_endian = "little") {
+                assert_eq!(calls, 1, "fixed length {n}");
+            }
             assert_eq!(fixed.fixed_run_bytes().unwrap(), input);
         }
     }

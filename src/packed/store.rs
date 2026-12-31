@@ -13,11 +13,6 @@ pub(super) enum Run {
         len: u8,
         buf: [u8; Run::INLINE],
     },
-    /// A short fixed-width payload, aligned so its values can be borrowed.
-    Words {
-        len: u8,
-        buf: [u64; Run::WORDS / 8],
-    },
     Wire(Wire),
 }
 
@@ -25,34 +20,6 @@ impl Run {
     /// Fills the space that a [`Wire`] and the tag take anyway. Holds eight
     /// `uint64` values of mixed widths, or sixteen `uint32` values.
     pub(super) const INLINE: usize = size_of::<Wire>() + 6;
-
-    /// The part of the inline space that starts at an aligned address.
-    pub(super) const WORDS: usize = Self::INLINE / 8 * 8;
-
-    /// Copy a fixed-width payload of at most [`Self::WORDS`] bytes.
-    #[inline]
-    pub(super) fn words(payload: &[u8]) -> Self {
-        let mut buf = [0; Self::WORDS / 8];
-        // Writing each word in memory order keeps the wire bytes as they are.
-        assert!(payload.len() <= Self::WORDS);
-        let mut words = payload.chunks_exact(8);
-        for (slot, word) in buf.iter_mut().zip(&mut words) {
-            *slot = u64::from_ne_bytes([
-                word[0], word[1], word[2], word[3], word[4], word[5], word[6], word[7],
-            ]);
-        }
-        if let ([first, ..], Some(slot)) = (words.remainder(), buf.get_mut(payload.len() / 8)) {
-            let mut last = [*first; 8];
-            for (to, from) in last.iter_mut().zip(words.remainder()) {
-                *to = *from;
-            }
-            *slot = u64::from_ne_bytes(last);
-        }
-        Self::Words {
-            len: payload.len() as u8,
-            buf,
-        }
-    }
 
     /// Copy a nonempty payload out of its frame.
     pub(super) fn detached(payload: &[u8]) -> Self {
@@ -115,12 +82,6 @@ impl Run {
         match self {
             Self::None => None,
             Self::Inline { len, buf } => Some(&buf[..usize::from(*len)]),
-            Self::Words { len, buf } => {
-                let bytes = usize::from(*len).min(size_of_val(buf));
-                // SAFETY: every byte of the initialized words is a valid u8
-                // and `bytes` stays inside the borrowed array.
-                Some(unsafe { core::slice::from_raw_parts(buf.as_ptr().cast(), bytes) })
-            }
             Self::Wire(wire) => Some(wire.as_slice()),
         }
     }
