@@ -342,6 +342,23 @@ fn write_bytes(out: &mut Vec<u8>, number: u32, payload: &[u8]) {
     crate::wire::WireOut::put_slice(out, payload);
 }
 
+/// Copy a span of a frame. Most are too short for a call to pay off.
+#[inline(always)]
+fn put_part(out: &mut Vec<u8>, bytes: &[u8]) {
+    const BLOCK: usize = 16;
+    let len = out.len();
+    if bytes.len() > BLOCK || out.capacity() - len < BLOCK {
+        return out.extend_from_slice(bytes);
+    }
+    let block = super::short::block(bytes).to_le_bytes();
+    // SAFETY: the vector has room for a whole block after its contents, and
+    // the first bytes of the block are the span.
+    unsafe {
+        out.as_mut_ptr().add(len).cast::<[u8; BLOCK]>().write(block);
+        out.set_len(len + bytes.len());
+    }
+}
+
 pub(super) fn encode_msg(
     data: *const MsgData,
     out: &mut Vec<u8>,
@@ -648,6 +665,7 @@ impl<'a> Encoder<'a> {
         unsafe {
             let d = &*data;
             if let Some(frame) = d.deferred().filter(|frame| frame.fits(remaining)) {
+                self.out.reserve(frame.len_hint());
                 return self.frame(frame, remaining);
             }
             let d = d.resolved();
@@ -688,12 +706,12 @@ impl<'a> Encoder<'a> {
         Ok(())
     }
 
+    /// The caller reserves room.
     #[inline(never)]
     fn frame(&mut self, frame: &Deferred, remaining: u32) -> Result<(), SerializeError> {
-        self.out.reserve(frame.len_hint());
         frame.parts(
             self,
-            |encoder, bytes| encoder.out.extend_from_slice(bytes),
+            |encoder, bytes| put_part(encoder.out, bytes),
             |encoder, field, edit| {
                 match edit {
                     Edit::Slot(value) => encoder.slot(field, value, remaining)?,
@@ -905,8 +923,16 @@ fn initial_capacity(slots: &[FieldKind]) -> usize {
 #[inline(never)]
 fn serialize_message(raw: *const MsgData) -> Result<Vec<u8>, SerializeError> {
     // SAFETY: the caller borrows the message.
-    let hint = unsafe { &*raw }.deferred().map_or(0, Deferred::len_hint);
-    let mut out = Vec::with_capacity(hint);
+    if let Some(frame) = unsafe { &*raw }.deferred() {
+        if frame.fits(ROOT_BUDGET) {
+            let mut out = Vec::with_capacity(frame.len_hint());
+            let mut encoder = Encoder::new(&mut out);
+            encoder.frame(frame, ROOT_BUDGET)?;
+            encoder.finish();
+            return Ok(out);
+        }
+    }
+    let mut out = Vec::new();
     encode_msg(raw, &mut out, ROOT_BUDGET)?;
     Ok(out)
 }

@@ -140,7 +140,8 @@ enum Op {
     Text(u32, Vec<u8>),
     Clear(u32),
     ClearAll,
-    Child(u32, Box<Op>),
+    // Through `child_mut` first, or through the general path.
+    Child(u32, bool, Box<Op>),
     PushText(Vec<u8>),
     PushInt(u32, i32),
     Insert(u8, i32),
@@ -155,7 +156,11 @@ impl Op {
             1 => Self::PushInt(NUMBERS[rng.below(2) as usize], rng.below(1 << 20) as i32),
             2 => {
                 let field = [CHILD, GROUP][rng.below(2) as usize];
-                Self::Child(field, Box::new(Self::random(rng, fields)))
+                Self::Child(
+                    field,
+                    rng.below(2) == 0,
+                    Box::new(Self::random(rng, fields)),
+                )
             }
             12 => Self::Insert(b'a' + rng.below(4) as u8, rng.below(300) as i32),
             3 | 4 => Self::Clear(rng.below(fields.len() as u32)),
@@ -193,8 +198,15 @@ impl Op {
                 }
                 Self::Clear(i) => to.clear_field_at_index(*i),
                 Self::ClearAll => to.clear(),
-                Self::Child(i, op) => {
+                Self::Child(i, direct, op) => {
                     let mt = MiniTablePtr((*to.raw).mt.0);
+                    if let FieldSlots::Deferred(frame) = &mut to.local_mut().slots {
+                        if let Some(child) =
+                            direct.then(|| frame.child_mut(*i, mt, arena)).flatten()
+                        {
+                            return op.apply(at(child), arena, fields);
+                        }
+                    }
                     to.settle_for(*i, arena);
                     let child = to.get_message_at_index::<()>(*i).unwrap_or_else(|| {
                         let child = at(arena.alloc_msg(mt));
@@ -493,6 +505,92 @@ fn readers_of_one_child_share_it_and_edits_replace_it() {
     ]
     .concat();
     assert_eq!(encoded(message), expected);
+}
+
+#[test]
+fn a_child_opens_at_its_place_in_the_frame() {
+    let schema = Schema::new();
+    let table = MiniTablePtr(schema.table);
+    let arena = Arena::new();
+    let child_mut = |message: MessagePtr<()>, index| {
+        let FieldSlots::Deferred(frame) = &mut message.local_mut().slots else {
+            panic!("the message has slots");
+        };
+        frame.child_mut(index, table, &arena).map(at)
+    };
+    // Fields 1, 5 (a message), 9 (a group) and 10, with each child both
+    // present and absent.
+    for (child, group) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut wire = vec![8, 1];
+        let mut expected = wire.clone();
+        if child {
+            wire.extend([42, 2, 8, 3]);
+        }
+        expected.extend([42, 2, 8, 7]);
+        if group {
+            wire.extend([75, 8, 4, 76]);
+        }
+        expected.extend([75, 8, 6, 76]);
+        wire.extend([80, 2]);
+        expected.extend([80, 2]);
+        let message = open(&schema, &arena, &wire);
+        // SAFETY: the test owns this live message and its arena.
+        unsafe {
+            // Out of field order, so that both positions are remembered.
+            let opened = child_mut(message, GROUP).unwrap();
+            assert_eq!(opened.get_i32_at_index(0, 0), if group { 4 } else { 0 });
+            opened.set_base_field_i32_at_index(0, 6);
+            let opened = child_mut(message, CHILD).unwrap();
+            assert_eq!(opened.get_i32_at_index(0, 0), if child { 3 } else { 0 });
+            opened.set_base_field_i32_at_index(0, 7);
+            assert_eq!(child_mut(message, CHILD).unwrap().raw, opened.raw);
+            assert_eq!(encoded(message), expected);
+
+            // A copy keeps the positions but not the children.
+            let copy = schema.message(&arena);
+            copy_msg(copy.raw, message.raw, &arena);
+            assert_ne!(child_mut(copy, CHILD).unwrap().raw, opened.raw);
+            assert_eq!(encoded(copy), expected);
+
+            // A cleared child starts empty.
+            message.clear_field_at_index(CHILD);
+            message.clear_field_at_index(GROUP);
+            assert_eq!(encoded(message), [8, 1, 80, 2]);
+            let opened = child_mut(message, CHILD).unwrap();
+            assert!(encoded(opened).is_empty());
+            assert_eq!(encoded(message), [8, 1, 42, 0, 80, 2]);
+        }
+        // Collections, oneofs and other types take the general path.
+        for index in [TEXTS, 5, 6, ENTRIES] {
+            assert!(child_mut(message, index).is_none());
+        }
+    }
+    // So does an edit that no longer fits in the list.
+    let message = open(&schema, &arena, &[8, 1]);
+    for index in 13..16 {
+        // SAFETY: the test owns this live message.
+        unsafe { message.set_base_field_u32_at_index(index, 7) };
+    }
+    assert!(child_mut(message, CHILD).is_none());
+}
+
+#[test]
+fn records_of_a_field_are_found_in_one_walk() {
+    let schema = Schema::new();
+    let wire: &[u8] = &[8, 1, 34, 1, b'a', 34, 0, 80, 2];
+    let frame = Deferred::new(MiniTablePtr(schema.table), wire.into());
+    for (start, number, expected) in [
+        (0, 1, 0..2),
+        (0, 2, 2..2),
+        (0, 4, 2..7),
+        (2, 4, 2..7),
+        (2, 5, 7..7),
+        (0, 10, 7..9),
+        (0, 11, 9..9),
+        (9, 11, 9..9),
+    ] {
+        assert_eq!(frame.records(start, number), Some(expected));
+    }
 }
 
 #[test]

@@ -580,3 +580,18 @@ fn nested_group_map_bytes_and_unknown_lengths_match_wire_output() {
         encoded.len() as u64
     );
 }
+
+#[test]
+fn spans_of_a_frame_are_copied_exactly() {
+    let bytes: Vec<u8> = (1..=40).collect();
+    for len in (0..=18).chain([40]) {
+        // With just enough room, and with room for a whole block.
+        for room in [len, len + 15, 64] {
+            let mut out = Vec::with_capacity(1 + room);
+            out.push(0);
+            put_part(&mut out, &bytes[..len]);
+            put_part(&mut out, &bytes[..1]);
+            assert_eq!(out, [&[0], &bytes[..len], &[1]].concat());
+        }
+    }
+}

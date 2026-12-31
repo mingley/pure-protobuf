@@ -48,13 +48,26 @@ impl Edit {
     }
 }
 
+/// The new value of one field of the frame.
+#[derive(Clone, Debug)]
+struct Item {
+    index: u32,
+    /// Where the field's records start in the message, or would, if an
+    /// earlier access had to find out. Otherwise `UNKNOWN`.
+    at: u32,
+    edit: Edit,
+}
+
+/// No record starts here, because frames have at most `u32::MAX` bytes.
+const UNKNOWN: u32 = u32::MAX;
+
 /// Most messages get one edit, which needs no allocation.
 #[derive(Clone, Debug, Default)]
 enum Edits {
     #[default]
     None,
-    One((u32, Edit)),
-    More(Vec<(u32, Edit)>),
+    One(Item),
+    More(Vec<Item>),
 }
 
 #[allow(
@@ -64,7 +77,7 @@ enum Edits {
 )]
 impl Edits {
     #[inline(always)]
-    fn as_slice(&self) -> &[(u32, Edit)] {
+    fn as_slice(&self) -> &[Item] {
         match self {
             Self::None => &[],
             Self::One(edit) => std::slice::from_ref(edit),
@@ -73,7 +86,7 @@ impl Edits {
     }
 
     #[inline(always)]
-    fn as_mut_slice(&mut self) -> &mut [(u32, Edit)] {
+    fn as_mut_slice(&mut self) -> &mut [Item] {
         match self {
             Self::None => &mut [],
             Self::One(edit) => std::slice::from_mut(edit),
@@ -83,10 +96,11 @@ impl Edits {
 
     /// Add an edit that clears the field, for the caller to replace.
     #[inline]
-    fn push(&mut self, index: u32, table: MiniTablePtr) -> &mut Edit {
-        const EMPTY: Edit = Edit::Slot(FieldKind::Empty);
+    fn push(&mut self, index: u32, at: u32, table: MiniTablePtr) -> &mut Edit {
+        let edit = Edit::Slot(FieldKind::Empty);
+        let item = Item { index, at, edit };
         if matches!(self, Self::None) {
-            *self = Self::One((index, EMPTY));
+            *self = Self::One(item);
         } else {
             if let Self::One(_) = self {
                 let mut edits = Vec::with_capacity(4);
@@ -96,15 +110,15 @@ impl Edits {
                 *self = Self::More(edits);
             }
             if let Self::More(edits) = self {
-                edits.push((index, EMPTY));
+                edits.push(item);
                 if edits.len() == SEVERAL {
                     usage::needed_slots(table);
                 }
             }
         }
         match self {
-            Self::One((_, edit)) => edit,
-            Self::More(edits) => &mut edits.last_mut().expect("just added").1,
+            Self::One(item) => &mut item.edit,
+            Self::More(edits) => &mut edits.last_mut().expect("just added").edit,
             Self::None => unreachable!("just added"),
         }
     }
@@ -272,8 +286,8 @@ impl Deferred {
     }
 
     fn edit(&self, index: u32) -> Option<&Edit> {
-        let (_, edit) = self.edits.as_slice().iter().find(|(i, _)| *i == index)?;
-        Some(edit)
+        let mut edits = self.edits.as_slice().iter();
+        Some(&edits.find(|item| item.index == index)?.edit)
     }
 
     /// The value of a field, if it is known without the tree. Strings are
@@ -428,14 +442,14 @@ impl Deferred {
         let field = self.field(index).filter(|f| f.oneof_group == 0)?;
         let implicit = field.proto3_singular;
         let edits = self.edits.as_slice();
-        let at = edits.iter().position(|(i, _)| *i == index);
+        let at = edits.iter().position(|item| item.index == index);
         let edit = match at {
             Some(at) => {
-                let edit = &mut self.edits.as_mut_slice().get_mut(at)?.1;
+                let edit = &mut self.edits.as_mut_slice().get_mut(at)?.edit;
                 *edit = Edit::Slot(FieldKind::Empty);
                 edit
             }
-            None if edits.len() < self.max_edits() => self.edits.push(index, self.table),
+            None if edits.len() < self.max_edits() => self.edits.push(index, UNKNOWN, self.table),
             None => return None,
         };
         Some((edit, implicit))
@@ -452,12 +466,62 @@ impl Deferred {
         if self.edits.as_slice().len() >= self.max_edits() {
             return None;
         }
-        let value = match self.seek(0, field.number)? {
-            (at, true) => self.build_field(index, at, arena)?,
-            _ => FieldKind::Empty,
+        let (at, found) = self.seek(0, field.number)?;
+        let value = if found {
+            self.build_field(index, at, arena)?
+        } else {
+            FieldKind::Empty
         };
-        *self.edits.push(index, self.table) = Edit::Slot(value);
+        let edit = self.edits.push(index, at as u32, self.table);
+        edit.fill(Edit::Slot(value));
         Some(())
+    }
+
+    /// The child in a singular message field for an exclusive user, after
+    /// creating it if necessary. `None` leaves this to the general path.
+    pub(super) fn child_mut(
+        &mut self,
+        index: u32,
+        table: MiniTablePtr,
+        arena: &Arena,
+    ) -> Option<*mut MsgData> {
+        if !self.is_open() {
+            return None;
+        }
+        let known = self.edits.as_slice();
+        if let Some(place) = known.iter().position(|item| item.index == index) {
+            return match &mut self.edits.as_mut_slice().get_mut(place)?.edit {
+                Edit::Slot(FieldKind::Msg(child)) => Some(*child),
+                edit @ Edit::Slot(FieldKind::Empty) => {
+                    let child = arena.alloc_msg(table);
+                    edit.fill(Edit::Slot(FieldKind::Msg(child)));
+                    Some(child)
+                }
+                _ => None,
+            };
+        }
+        let field = self.field(index).filter(|f| f.oneof_group == 0)?;
+        if field.repeated || field.is_map || known.len() >= self.max_edits() {
+            return None;
+        }
+        let (at, found) = self.seek(0, field.number)?;
+        let child = if !found {
+            arena.alloc_msg(table)
+        } else if field.ty == FieldType::Message {
+            let (_, _, value) = canonical::next(self.wire().get(at..)?)?;
+            let bytes = read_len_bytes(value, &mut 0).ok()?;
+            let source = self.source().as_ptr().addr();
+            let start = bytes.as_ptr().addr().checked_sub(source)?;
+            self.build_child(field.sub, start..start + bytes.len(), arena)?
+        } else {
+            match self.build_field(index, at, arena)? {
+                FieldKind::Msg(child) => child,
+                _ => return None,
+            }
+        };
+        let edit = self.edits.push(index, at as u32, self.table);
+        edit.fill(Edit::Slot(FieldKind::Msg(child)));
+        Some(child)
     }
 
     /// The value of the field whose first record is at `at`.
@@ -557,6 +621,26 @@ impl Deferred {
         Some(wire.len() - rest.len())
     }
 
+    /// The records of a field, or the empty place where they belong.
+    #[inline]
+    fn records(&self, start: usize, number: u32) -> Option<Range<usize>> {
+        let wire = self.wire();
+        let mut rest = wire.get(start..)?;
+        let mut first = None;
+        while !rest.is_empty() {
+            let (found, kind, value) = canonical::next(rest)?;
+            if found >= number {
+                first.get_or_insert(rest.len());
+                if found != number {
+                    break;
+                }
+            }
+            rest = canonical::skip(value, kind)?;
+        }
+        let end = wire.len() - rest.len();
+        Some(first.map_or(end, |left| wire.len() - left)..end)
+    }
+
     fn tree(&self) -> *mut MsgData {
         let build = || {
             let (arena, raw) = Arena::with_message(self.table);
@@ -585,12 +669,12 @@ impl Deferred {
         #[allow(clippy::expect_used, reason = "the frame was verified for this table")]
         decode::materialize(to.raw, self.wire(), self.shared(), self.budget, arena)
             .expect("verified message");
-        for (index, edit) in self.edits.as_slice() {
-            let value = match edit {
+        for item in self.edits.as_slice() {
+            let value = match &item.edit {
                 Edit::Slot(value) => *value,
-                Edit::Long(bytes) => to.local_mut().strs.insert(*index, Arc::clone(bytes)),
+                Edit::Long(bytes) => to.local_mut().strs.insert(item.index, Arc::clone(bytes)),
             };
-            to.set_slot(*index, value);
+            to.set_slot(item.index, value);
         }
     }
 
@@ -613,8 +697,8 @@ impl Deferred {
             return copy;
         }
         copy.edits = self.edits.clone();
-        for (_, edit) in copy.edits.as_mut_slice() {
-            if let Edit::Slot(value) = edit {
+        for item in copy.edits.as_mut_slice() {
+            if let Edit::Slot(value) = &mut item.edit {
                 *value = clone_field_kind(*value, arena);
             }
         }
@@ -624,8 +708,8 @@ impl Deferred {
     /// Room for the frame, the edits and their tags.
     pub(in crate::runtime) fn len_hint(&self) -> usize {
         let mut len = self.wire().len();
-        for (_, edit) in self.edits.as_slice() {
-            len += match edit {
+        for item in self.edits.as_slice() {
+            len += match &item.edit {
                 Edit::Slot(_) => 24,
                 Edit::Long(bytes) => bytes.len() + 8,
             };
@@ -641,35 +725,40 @@ impl Deferred {
         mut copy: impl FnMut(&mut S, &[u8]),
         mut put: impl FnMut(&mut S, &MiniField, &Edit) -> Result<(), SerializeError>,
     ) -> Result<(), SerializeError> {
+        let wire = self.wire();
         let mut start = 0;
-        let mut step = |state: &mut S, number: u32, index: u32, edit: &Edit| {
+        let mut step = |state: &mut S, item: &Item| {
+            let field = self.field(item.index);
+            let number = field.map_or(0, |f| f.number);
+            // A known position is never before the previous field's records.
+            let from = if item.at == UNKNOWN {
+                start
+            } else {
+                item.at as usize
+            };
             let records = self
-                .seek(start, number)
-                .and_then(|(at, _)| Some(at..self.run_end(at, number)?))
+                .records(from, number)
                 .ok_or_else(|| SerializeError::new("invalid verified frame"))?;
-            copy(state, &self.wire()[start..records.start]);
+            copy(state, &wire[start..records.start]);
             start = records.end;
-            self.field(index)
-                .map_or(Ok(()), |field| put(state, field, edit))
+            field.map_or(Ok(()), |field| put(state, field, &item.edit))
         };
-        let number = |index| self.field(index).map_or(0, |f| f.number);
         match &self.edits {
             Edits::None => {}
-            Edits::One((index, edit)) => step(state, number(*index), *index, edit)?,
+            Edits::One(item) => step(state, item)?,
             Edits::More(edits) => {
                 let mut order = [(0, 0); MAX_EDITS];
                 let order = &mut order[..edits.len()];
-                for (i, (index, _)) in edits.iter().enumerate() {
-                    order[i] = (number(*index), i);
+                for (i, item) in edits.iter().enumerate() {
+                    order[i] = (self.field(item.index).map_or(0, |f| f.number), i);
                 }
                 order.sort_unstable();
-                for &(number, i) in &*order {
-                    let (index, edit) = &edits[i];
-                    step(state, number, *index, edit)?;
+                for &(_, i) in &*order {
+                    step(state, &edits[i])?;
                 }
             }
         }
-        copy(state, &self.wire()[start..]);
+        copy(state, &wire[start..]);
         Ok(())
     }
 }
