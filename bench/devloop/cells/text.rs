@@ -27,10 +27,10 @@ impl TextCase {
         span.set_trace_id((0u8..16).collect::<Vec<_>>());
         span.set_span_id((16u8..24).collect::<Vec<_>>());
         span.set_name("GET /v1/widgets");
-        span.set_kind(2);
+        span.set_kind(2.into());
         span.set_start_time_unix_nano(1_725_000_000_000_000_000);
         span.set_end_time_unix_nano(1_725_000_000_000_250_000);
-        span.status_mut().set_code(1);
+        span.status_mut().set_code(1.into());
         let mut scope = ScopeSpans::new();
         scope.spans_mut().push(span);
         scope.set_schema_url("https://opentelemetry.io/schemas/1.26.0");

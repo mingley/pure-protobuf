@@ -919,7 +919,7 @@ fn v4_node(depth: i32) -> v4_cases::Node {
 
 fn touch_node_pbrs(n: &pbrs_cases::Node) -> usize {
     let mut count = n.n() as usize;
-    let mut cur = n;
+    let mut cur = n.as_view();
     while cur.has_child() {
         cur = cur.child();
         count += cur.n() as usize;
@@ -1735,7 +1735,7 @@ fn main() {
         m.set_id(7);
         m.set_seq(3);
         m.set_ok(true);
-        m.set_status(1);
+        m.set_status(1.into());
         m.set_ts(1_700_000_000);
         m.set_lat(1.5);
         m

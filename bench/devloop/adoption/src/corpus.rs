@@ -233,7 +233,7 @@ fn touch_predicate_native(m: &native::Predicate) -> u64 {
     let mut h = Digest::new();
     h.bytes(m.field().as_bytes());
     h.word(u64::from(m.comparison()));
-    h.optional(m.value_opt().map(touch_typed_native));
+    h.optional(m.value_opt().as_deref().map(touch_typed_native));
     h.finish()
 }
 
@@ -282,7 +282,7 @@ pub fn touch_query_native(m: &native::Query) -> u64 {
     for traversal in m.traversals().iter() {
         h.bytes(traversal.label().as_bytes());
         h.word(u64::from(traversal.reverse()));
-        h.optional(traversal.target_opt().map(touch_query_native));
+        h.optional(traversal.target_opt().as_deref().map(touch_query_native));
     }
     h.finish()
 }

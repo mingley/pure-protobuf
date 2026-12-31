@@ -386,6 +386,11 @@ jobs:
         run: ./scripts/regen-generated.sh --check
       - name: Check adapter descriptor drift and codegen parity at pinned protoc
         run: cargo test -p pbrs --test onboarding adapter_descriptor_sets_match_pinned_protoc_and_generated_output -- --exact --ignored
+      # Outside the workspace, and it needs the pinned compiler and schemas.
+      - name: Dev-loop benchmark correctness (no performance gate)
+        run: |
+          export PATH="$PWD/target/conformance-build:$PATH" PROTOC="$PWD/target/conformance-build/protoc"
+          cargo test --locked --manifest-path bench/devloop/Cargo.toml --bin devloop --test comparison_diagnostics
       - name: Upload conformance artifacts
         if: always()
         uses: actions/upload-artifact@v4
