@@ -4481,29 +4481,43 @@ fn renamed_runtime_typed_extensions_round_trip() {
 
 #[test]
 fn edition2024_selected_extensions_reject_hidden_descriptor_collisions() {
-    for fds in [
-        scalar_extension_test_fds(1001, 99, None, false),
-        scalar_extension_test_fds(1001, 101, Some(("ordinary", 101)), false),
-        scalar_fds_with_second_extension("other"),
-        scalar_fds_with_second_extension("value"),
-    ] {
-        // Characterize the existing pool's overwrite behavior, without changing
-        // no-option parsing/generation for these malformed synthetic schemas.
-        pbrs::codegen::generate_from_file_descriptor_set(&fds, &["scalar.proto".into()]).unwrap();
-        let error = typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value")
-            .unwrap_err();
-        assert!(
-            matches!(error, pbrs::codegen::CodegenError::InvalidParameter { key, .. } if key == "typed_extension")
-        );
-    }
-    let fds = scalar_fds_with_second_extension("other");
+    // The number is outside the host's range. The schema still loads without
+    // the option, but its extension cannot be selected.
+    let fds = scalar_extension_test_fds(1001, 99, None, false);
+    pbrs::codegen::generate_from_file_descriptor_set(&fds, &["scalar.proto".into()]).unwrap();
     let error =
-        typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.other").unwrap_err();
+        typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap_err();
     assert!(
-        matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, detail }
-        if key == "typed_extension" && detail.contains("collides")),
+        matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, .. } if key == "typed_extension"),
         "{error}"
     );
+
+    // Two fields share a number or a name. As in protoc, the schema itself is
+    // invalid, so it must fail whether or not an extension is selected.
+    for (fds, selected) in [
+        (
+            scalar_extension_test_fds(1001, 101, Some(("ordinary", 101)), false),
+            "value",
+        ),
+        (scalar_fds_with_second_extension("other"), "value"),
+        (scalar_fds_with_second_extension("other"), "other"),
+        (scalar_fds_with_second_extension("value"), "value"),
+    ] {
+        for parameter in [String::new(), format!("typed_extension=test.{selected}")] {
+            let error = typed_extension_result(&["scalar.proto"], &fds, &parameter).unwrap_err();
+            assert!(
+                matches!(
+                    &error,
+                    pbrs::codegen::CodegenError::MalformedDescriptor { .. }
+                ),
+                "{parameter}: {error}"
+            );
+        }
+        assert!(
+            pbrs::codegen::generate_from_file_descriptor_set(&fds, &["scalar.proto".into()])
+                .is_err()
+        );
+    }
 }
 
 #[test]

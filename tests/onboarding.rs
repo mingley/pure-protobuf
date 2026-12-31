@@ -1500,7 +1500,8 @@ fn main() {
         .current_dir(&consumer)
         .env("CARGO_TARGET_DIR", &cold_target)
         .env("CARGO_TERM_COLOR", "never")
-        .env("PATH", &no_protoc);
+        .env("PATH", &no_protoc)
+        .env_remove("PROTOC");
     apply_cargo_home(&mut cargo);
     let run = cargo_output(&mut cargo, "run cold packed consumer");
     assert!(
