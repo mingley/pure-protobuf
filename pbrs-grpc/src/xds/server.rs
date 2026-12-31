@@ -59,7 +59,8 @@ type ModeObserver = Arc<dyn Fn(SocketAddr, &ServingMode) + Send + Sync>;
 /// let listener = tokio::net::TcpListener::bind("0.0.0.0:50051").await?;
 /// let xds = XdsServerConfig::new().on_mode_change(|address, mode| match mode {
 ///     ServingMode::Serving => println!("serving on {address}"),
-///     other => println!("not serving on {address}: {other:?}"),
+///     ServingMode::NotServing(why) => println!("not serving: {}", why.message()),
+///     _ => {}
 /// });
 /// // Replace this with your shutdown signal.
 /// let stop = std::future::pending();
@@ -362,7 +363,7 @@ pub(crate) async fn serve<D: Dispatch>(
     // Reject an authority that the document does not have.
     bootstrap.servers_for(&name)?;
     let mut follower = Follower {
-        cache: Cache::new(bootstrap.clone()),
+        cache: Cache::new(bootstrap.clone(), "#server".to_owned()),
         bootstrap,
         name,
         address,

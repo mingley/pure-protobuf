@@ -6,11 +6,15 @@
 
 use super::ads::{Ads, Command, Event, Source};
 use super::bootstrap::{Server, XdsBootstrap, authority_of};
+use super::proto::envoy::admin::v3::{ClientResourceStatus, UpdateFailureState};
+use super::proto::envoy::service::status::v3::ClientConfig;
+use super::proto::envoy::service::status::v3::client_config::GenericXdsConfig;
 use super::resource::{self, Kind, Resource};
+use super::status;
 use crate::status::{Code, Status};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -25,6 +29,35 @@ struct Entry {
     deadline: Option<Instant>,
     /// The server that sent the value.
     source: Option<Source>,
+    /// The value as the server sent it, for the status service.
+    received: Option<Received>,
+    /// The server does not have the resource.
+    absent: bool,
+    /// The last update that was refused, if none was accepted since.
+    refused: Option<Refused>,
+}
+
+struct Received {
+    version: Arc<str>,
+    at: SystemTime,
+    config: pbrs::wkt::Any,
+}
+
+struct Refused {
+    version: Arc<str>,
+    at: SystemTime,
+    reason: String,
+}
+
+impl Entry {
+    /// The server does not have it, or no longer.
+    fn remove(&mut self, status: Status) {
+        *self = Self {
+            error: Some(status),
+            absent: true,
+            ..Self::default()
+        };
+    }
 }
 
 pub(super) enum Lookup {
@@ -58,11 +91,17 @@ pub(super) struct Cache {
     visited: BTreeSet<Key>,
     authorities: HashMap<Option<String>, Authority>,
     events: (mpsc::Sender<News>, mpsc::Receiver<News>),
+    /// Questions from the status service.
+    questions: mpsc::Receiver<status::Question>,
+    scope: String,
 }
 
 impl Cache {
-    pub(super) fn new(bootstrap: XdsBootstrap) -> Self {
+    /// `scope` tells the caches of a process apart in the status service.
+    pub(super) fn new(bootstrap: XdsBootstrap, scope: String) -> Self {
         Self {
+            questions: status::register(),
+            scope,
             bootstrap,
             entries: BTreeMap::new(),
             visited: BTreeSet::new(),
@@ -84,10 +123,54 @@ impl Cache {
                 None => std::future::pending().await,
             }
         };
-        tokio::select! {
-            Some((source, event)) = self.events.1.recv() => Change::Ads(source, event),
-            () = expired => Change::Expired,
+        let mut expired = std::pin::pin!(expired);
+        loop {
+            tokio::select! {
+                Some((source, event)) = self.events.1.recv() => return Change::Ads(source, event),
+                () = &mut expired => return Change::Expired,
+                Some(question) = self.questions.recv() => {
+                    let config = self.describe(question.contents);
+                    question.answer(config);
+                }
+            }
         }
+    }
+
+    /// What the status service says about this cache (A40).
+    fn describe(&self, contents: bool) -> ClientConfig {
+        let mut out = ClientConfig::new();
+        out.set_node(self.bootstrap.node().clone());
+        out.set_client_scope(self.scope.as_str());
+        for ((kind, name), entry) in &self.entries {
+            let mut item = GenericXdsConfig::new();
+            item.set_type_url(kind.type_url());
+            item.set_name(name.as_str());
+            item.set_client_status(if entry.refused.is_some() {
+                ClientResourceStatus::Nacked
+            } else if entry.value.is_some() {
+                ClientResourceStatus::Acked
+            } else if entry.absent {
+                ClientResourceStatus::DoesNotExist
+            } else {
+                ClientResourceStatus::Requested
+            });
+            if let Some(received) = &entry.received {
+                item.set_version_info(&*received.version);
+                item.set_last_updated(status::timestamp(received.at));
+                if contents {
+                    item.set_xds_config(received.config.clone());
+                }
+            }
+            if let Some(refused) = &entry.refused {
+                let mut failure = UpdateFailureState::new();
+                failure.set_version_info(&*refused.version);
+                failure.set_last_update_attempt(status::timestamp(refused.at));
+                failure.set_details(refused.reason.as_str());
+                item.set_error_state(failure);
+            }
+            out.generic_xds_configs_mut().push(item);
+        }
+        out
     }
 
     pub(super) fn apply(&mut self, change: Change) {
@@ -97,8 +180,7 @@ impl Cache {
                 let now = Instant::now();
                 for ((kind, name), entry) in &mut self.entries {
                     if entry.deadline.is_some_and(|at| at <= now) {
-                        entry.deadline = None;
-                        entry.error = Some(missing(*kind, name));
+                        entry.remove(missing(*kind, name));
                     }
                 }
             }
@@ -193,7 +275,7 @@ impl Cache {
                     .servers
                     .get(source.server)
                     .is_some_and(|server| server.ignore_deletion);
-                let error = self.accept(kind, &resources, source, ignore_deletion);
+                let error = self.accept(kind, &version, &resources, source, ignore_deletion);
                 if let Some(ads) = self
                     .authorities
                     .get(&source.authority)
@@ -215,10 +297,13 @@ impl Cache {
     fn accept(
         &mut self,
         kind: Kind,
+        version: &str,
         resources: &[pbrs::wkt::Any],
         source: &Source,
         ignore_deletion: bool,
     ) -> Option<String> {
+        let version: Arc<str> = version.into();
+        let at = SystemTime::now();
         let mut errors = Vec::new();
         let mut seen = HashSet::new();
         for any in resources {
@@ -247,6 +332,11 @@ impl Cache {
                         *entry = Entry {
                             value: Some(value),
                             source: Some(source.clone()),
+                            received: Some(Received {
+                                version: Arc::clone(&version),
+                                at,
+                                config: any.clone(),
+                            }),
                             ..Entry::default()
                         };
                     }
@@ -260,6 +350,11 @@ impl Cache {
                             "invalid xDS {}: {error}",
                             kind.label()
                         )));
+                        entry.refused = Some(Refused {
+                            version: Arc::clone(&version),
+                            at,
+                            reason: error.clone(),
+                        });
                     }
                     errors.push(error);
                 }
@@ -273,8 +368,7 @@ impl Cache {
                     && !seen.contains(name)
                     && authority_of(name) == source.authority.as_deref()
                 {
-                    entry.value = None;
-                    entry.error = Some(missing(kind, name));
+                    entry.remove(missing(kind, name));
                 }
             }
         }
@@ -292,10 +386,9 @@ impl Cache {
                 .is_some_and(|authority| authority.connected);
             let error = self.bootstrap.servers_for(name).err();
             let entry = Entry {
-                value: None,
                 deadline: (connected && error.is_none()).then(|| Instant::now() + RESOURCE_TIMEOUT),
                 error,
-                source: None,
+                ..Entry::default()
             };
             let lookup = entry.error.clone().map_or(Lookup::Pending, Lookup::Failed);
             self.entries.insert(key.clone(), entry);

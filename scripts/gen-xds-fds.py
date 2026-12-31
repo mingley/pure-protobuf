@@ -27,6 +27,7 @@ from google.protobuf import descriptor_pb2 as d
 SOURCES = """
 envoy/service/discovery/v3/ads.proto
 envoy/service/load_stats/v3/lrs.proto
+envoy/service/status/v3/csds.proto
 envoy/config/listener/v3/listener.proto
 envoy/config/route/v3/route.proto
 envoy/config/cluster/v3/cluster.proto
@@ -61,6 +62,14 @@ envoy.service.load_stats.v3:
   LoadStatsRequest node cluster_stats
   LoadStatsResponse clusters send_all_clusters load_reporting_interval
   LoadReportingService StreamLoadStats
+envoy.service.status.v3:
+  ClientStatusRequest node_matchers node exclude_resource_contents
+  ClientConfig node generic_xds_configs client_scope
+  ClientConfig.GenericXdsConfig type_url name version_info xds_config last_updated client_status error_state
+  ClientStatusResponse config
+  ClientStatusDiscoveryService StreamClientStatus FetchClientStatus
+envoy.admin.v3:
+  UpdateFailureState last_update_attempt details version_info
 envoy.config.core.v3:
   Node id cluster metadata locality user_agent_name user_agent_version client_features
   Locality region zone sub_zone
@@ -87,6 +96,7 @@ envoy.type.matcher.v3:
   RegexMatchAndSubstitute pattern substitution
   PathMatcher path
   MetadataMatcher invert
+  NodeMatcher
 envoy.config.route.v3:
   RouteConfiguration name virtual_hosts
   VirtualHost name domains routes retry_policy typed_per_filter_config

@@ -7,7 +7,7 @@
 //!   cargo run -p pbrs-grpc --features xds --example xds_server -- 0.0.0.0:50051
 //! ```
 
-use pbrs_grpc::xds::XdsServerConfig;
+use pbrs_grpc::xds::{ServingMode, XdsServerConfig};
 use pbrs_grpc::{
     Greeter, GreeterServer, HelloReply, HelloRequest, Request, Response, Router, Status,
 };
@@ -32,8 +32,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .unwrap_or_else(|| "0.0.0.0:50051".to_owned());
     let listener = TcpListener::bind(address).await?;
-    let xds =
-        XdsServerConfig::new().on_mode_change(|address, mode| println!("{address}: {mode:?}"));
+    let xds = XdsServerConfig::new().on_mode_change(|address, mode| match mode {
+        ServingMode::Serving => println!("{address}: serving"),
+        ServingMode::NotServing(why) => println!("{address}: not serving, {}", why.message()),
+        _ => {}
+    });
     // Replace this with your shutdown signal.
     let stop = std::future::pending();
     Router::new()

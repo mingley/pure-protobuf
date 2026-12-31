@@ -233,6 +233,13 @@ pub(crate) struct Target {
     name: String,
 }
 
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let authority = self.authority.as_deref().unwrap_or_default();
+        write!(f, "xds://{authority}/{}", self.name)
+    }
+}
+
 impl Target {
     /// `None` when `uri` has another scheme.
     pub(crate) fn parse(uri: &str) -> Option<Result<Self, Status>> {
