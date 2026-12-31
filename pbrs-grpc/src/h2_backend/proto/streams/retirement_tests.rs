@@ -597,7 +597,7 @@ fn rejected_remaining_panic_case(try_send: bool) {
     }));
     #[cfg(not(target_os = "linux"))]
     {
-        streams.inner.clear_poison();
+        streams.inner.state.clear_poison();
         streams.send_buffer.inner.clear_poison();
     }
     assert!(result.is_err());
@@ -1651,7 +1651,7 @@ fn staging_panic_releases_previously_retired_owner_after_both_guards() {
     }));
     #[cfg(not(target_os = "linux"))]
     {
-        streams.inner.clear_poison();
+        streams.inner.state.clear_poison();
         streams.send_buffer.inner.clear_poison();
     }
     assert!(

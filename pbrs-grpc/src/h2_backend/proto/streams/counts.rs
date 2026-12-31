@@ -482,20 +482,21 @@ impl Counts {
     ) -> Option<Waker> {
         let queue = self.send_capacity_waiters.get_or_insert_with(Arc::default);
         let mut entries = queue.lock().unwrap();
-        if let Some(slot) = waiter.as_mut()
-            && Arc::ptr_eq(queue, &slot.queue)
-        {
-            if slot.round == entries.round {
-                return Some(std::mem::replace(&mut entries.slots[slot.index], task));
+        match waiter.as_mut() {
+            Some(slot) if Arc::ptr_eq(queue, &slot.queue) => {
+                if slot.round == entries.round {
+                    return Some(std::mem::replace(&mut entries.slots[slot.index], task));
+                }
+                slot.index = entries.slots.insert(task);
+                slot.round = entries.round;
             }
-            slot.index = entries.slots.insert(task);
-            slot.round = entries.round;
-        } else {
-            *waiter = Some(Admission {
-                queue: queue.clone(),
-                round: entries.round,
-                index: entries.slots.insert(task),
-            });
+            _ => {
+                *waiter = Some(Admission {
+                    queue: queue.clone(),
+                    round: entries.round,
+                    index: entries.slots.insert(task),
+                });
+            }
         }
         self.has_admissions = true;
         None
