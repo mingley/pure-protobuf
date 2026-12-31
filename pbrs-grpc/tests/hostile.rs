@@ -29,6 +29,8 @@
 mod common;
 #[path = "hostile/control_frames.rs"]
 mod control_frames;
+#[path = "hostile/unread_socket.rs"]
+mod unread_socket;
 
 use bytes::{BufMut, Bytes, BytesMut};
 use common::{serve, spawn_greeter_server};
