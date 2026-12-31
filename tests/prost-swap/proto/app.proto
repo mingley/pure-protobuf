@@ -1,0 +1,61 @@
+syntax = "proto3";
+package app.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+service Orders {
+  rpc Place(Order) returns (Receipt);
+  rpc Watch(WatchRequest) returns (stream Receipt);
+  rpc Import(stream Order) returns (ImportSummary);
+  rpc Negotiate(stream Order) returns (stream Receipt);
+  rpc Uptime(google.protobuf.Empty) returns (google.protobuf.Duration);
+}
+
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  PRIORITY_HIGH = 1;
+}
+
+message Order {
+  string id = 1;
+  repeated Item items = 2;
+  Priority priority = 3;
+  map<string, string> notes = 4;
+  optional string coupon = 5;
+  bytes signature = 6;
+  google.protobuf.Timestamp placed = 7;
+  oneof payment {
+    string card = 8;
+    Transfer transfer = 9;
+  }
+}
+
+message Item {
+  string sku = 1;
+  uint32 count = 2;
+  double price = 3;
+  repeated int64 serials = 4;
+}
+
+message Transfer {
+  string bank = 1;
+  uint64 account = 2;
+}
+
+message Receipt {
+  string order_id = 1;
+  double total = 2;
+  Order order = 3;
+}
+
+message WatchRequest {
+  string id = 1;
+  uint32 updates = 2;
+}
+
+message ImportSummary {
+  uint32 orders = 1;
+  uint64 items = 2;
+}

@@ -1,0 +1,24 @@
+[package]
+name = "app-fast"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "The app, built with protobuf-tonic-build"
+
+[lib]
+path = "../app/src/lib.rs"
+
+[dependencies]
+prost = "0.14"
+prost-types = "0.14"
+protobuf-tonic = { path = "../../../protobuf-tonic" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router", "gzip"] }
+tonic-health = "0.14"
+tonic-reflection = "0.14"
+
+[build-dependencies]
+protobuf-tonic-build = { path = "../../../protobuf-tonic-build" }
