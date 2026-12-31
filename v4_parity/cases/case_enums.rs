@@ -66,3 +66,14 @@ fn unnamed_closed_values_become_unknown_fields() {
     let m = keeps_unnamed(&[0x32, 0x01, b'a', 0x28, 0x2a]);
     assert_that!(m.choice_case(), eq(parity_rust_proto::enums::ChoiceCase::Text));
 }
+
+#[gtest]
+fn unnamed_repeated_values_move_out_of_the_field_unchanged() {
+    // Packed -5, 1. The field keeps 1, and -5 follows as an unknown field.
+    let negative = [0xfb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1];
+    let bytes = [&[0x12, 11][..], &negative, &[1]].concat();
+    let m = Enums::parse(&bytes).unwrap();
+    assert_that!(m.packed().iter().collect::<Vec<_>>(), elements_are![eq(&Closed::One)]);
+    let expected = [&[0x12, 1, 1, 0x10][..], &negative].concat();
+    assert_that!(m.serialize().unwrap(), eq(&expected));
+}

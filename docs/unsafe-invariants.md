@@ -577,9 +577,9 @@ operations stay in registers. The NEON weight constant and vector have the
 same size and all bit patterns are valid. Other architectures use scalar
 code. Bit `i` always records byte `i`'s continuation flag.
 
-- Begin at a value boundary. A varint overflows only if nine continuations
-  precede a tenth byte above one. Each 64-byte window marks every such
-  tenth byte and carries its last runs of one, two, four and eight
+- Begin at a value boundary. A varint is too long only if its first ten
+  bytes all continue. Each 64-byte window marks the end of every such
+  run and carries its last runs of one, two, four and eight
   continuations into the next. A nonempty input must end with a terminator.
 - Decode only values whose terminator is in the 64-byte window. Check every
   possible tenth byte in the window before appending any of its values. On

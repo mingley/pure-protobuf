@@ -1726,9 +1726,9 @@ fn packed_wide_reservation_preserves_prefix_on_error() {
         assert_eq!(supplied[1..], ids[..valid]);
     };
 
-    // Keep the same continuation bits, but make a tenth byte overflow.
+    // Make a value continue past its tenth byte.
     for valid in 0..16 {
-        wire[valid * 10 + 9] = 2;
+        wire[valid * 10 + 9] = 0x80;
         check(&wire, valid);
         wire[valid * 10 + 9] = 1;
     }
@@ -1762,7 +1762,7 @@ fn packed_wide_growth_uses_only_the_valid_prefix() {
 
     for index in (0..ids.len()).rev() {
         let end = 10 * index + 9;
-        wire[end] = 2;
+        wire[end] = 0x80;
         check(&wire, index);
         wire[end] = 1;
     }
@@ -1788,10 +1788,10 @@ fn packed_wide_decode_preserves_caller_storage_on_overflow() {
     assert_eq!(out, [99, -1, -1, -1, -1, 7, 7, 7, 7, 7, 7, 7, 7]);
     assert_eq!(calls, 0);
 
-    // A tenth byte of 2 overflows without changing any continuation bit.
+    // A value that continues past its tenth byte is invalid.
     // Keep both the caller's value and the valid part of the incoming run.
     out.truncate(1);
-    wire[29] = 2;
+    wire[29] = 0x80;
     let (status, calls) = measure(|| VarintI64::decode(black_box(&wire), &mut out));
     assert!(status.is_err());
     assert_eq!(out, [99, -1, -1]);
@@ -1800,7 +1800,7 @@ fn packed_wide_decode_preserves_caller_storage_on_overflow() {
     // On this same short input, reject an invalid first value before
     // allocating a new output buffer.
     wire[29] = 1;
-    wire[9] = 2;
+    wire[9] = 0x80;
     let mut empty = Vec::new();
     let (status, calls, bytes) =
         measure_storage(|| VarintI64::decode(black_box(&wire), &mut empty));

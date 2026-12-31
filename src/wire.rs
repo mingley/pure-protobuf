@@ -501,8 +501,9 @@ fn cont_mask16(chunk: &[u8; 16]) -> u16 {
 
 /// Packed-varint well-formedness without materializing values.
 ///
-/// An overflow needs ten bytes. Check full windows first, then
-/// shorten the tail at known value boundaries.
+/// Only a value longer than ten bytes is too long. Like Google's decoders,
+/// accept payload bits above 64 in the tenth byte and drop them. Check full
+/// windows first, then shorten the tail at known value boundaries.
 #[inline]
 pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
     if buf.len() >= 16 {
@@ -510,8 +511,8 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
     }
     let mut tail = buf;
     while let Some((ten, rest)) = tail.split_first_chunk::<10>() {
-        if ten[9] <= 1 {
-            // Whether this is one value or several, all ten bytes fit.
+        if ten[9] < 0x80 {
+            // This is one value or several, and the last one ends here.
             tail = rest;
         } else if let Some(end) = ten[..9].iter().rposition(|&byte| byte < 0x80) {
             tail = &tail[end + 1..];
@@ -519,43 +520,36 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
             return Err(ParseError::new("varint overflow"));
         }
     }
-    // No remaining value can overflow. The last one must terminate.
+    // No remaining value can be too long. The last one must terminate.
     if tail.last().is_some_and(|&byte| byte >= 0x80) {
         return Err(ParseError::new("truncated varint"));
     }
     Ok(())
 }
 
+/// Check that no run of continuations in `mask` reaches ten bytes.
 #[inline]
-fn validate_tenths(chunk: &[u8], mask: u64) -> Result<(), ParseError> {
-    // Bit i of each mask marks a run ending at byte i. A tenth byte
-    // after nine continuations must terminate with payload 0 or 1.
+fn validate_tenths(mask: u64) -> Result<(), ParseError> {
+    // Bit i of each mask marks a run of that many bytes ending at byte i.
     let pairs = mask & (mask << 1);
     let fours = pairs & (pairs << 2);
     let eights = fours & (fours << 4);
-    check_tenths(chunk, (eights << 1) & (mask << 9))
+    check_runs(eights & (pairs << 8))
 }
 
-/// Each marked byte must end its varint with payload zero or one.
+/// `tens` marks every tenth byte that continues its varint.
 #[inline(always)]
-fn check_tenths(chunk: &[u8], mut tenths: u64) -> Result<(), ParseError> {
-    while tenths != 0 {
-        if chunk
-            .get(tenths.trailing_zeros() as usize)
-            .is_some_and(|&b| b > 1)
-        {
-            return Err(ParseError::new("varint overflow"));
-        }
-        tenths &= tenths - 1;
+fn check_runs(tens: u64) -> Result<(), ParseError> {
+    if tens != 0 {
+        return Err(ParseError::new("varint overflow"));
     }
-
     Ok(())
 }
 
 /// Check 16 or more bytes that begin at a value boundary.
 ///
-/// A varint overflows only if nine continuations precede a tenth byte above
-/// one. Find every such tenth byte with a few shifts per 64-byte window, and
+/// A varint is too long only if its first ten bytes all continue. Find every
+/// such run with a few shifts per 64-byte window, and
 /// carry the shifted-out bits into the next window. Unlike a scan from value
 /// to value, no step waits for the position where the last one ended.
 ///
@@ -575,19 +569,19 @@ fn validate_long(buf: &[u8]) -> Result<(), ParseError> {
         } else {
             cont_mask_short(buf)
         };
-        validate_tenths(buf, mask)?;
+        validate_tenths(mask)?;
         return truncated();
     }
     let mut runs = Runs::default();
     let mut rest = buf;
     while let Some((window, tail)) = rest.split_first_chunk::<WINDOW>() {
-        check_tenths(window, runs.tenths(cont_mask64(window)))?;
+        check_runs(runs.tens(cont_mask64(window)))?;
         rest = tail;
     }
     if !rest.is_empty() {
         let last = buf.last_chunk::<WINDOW>().unwrap();
         let mask = cont_mask64(last) >> (WINDOW - rest.len());
-        check_tenths(rest, runs.tenths(mask))?;
+        check_runs(runs.tens(mask))?;
     }
     truncated()
 }
@@ -603,6 +597,12 @@ struct Runs {
 }
 
 impl Runs {
+    /// Mark each byte that ends a run of ten continuations.
+    #[inline(always)]
+    fn tens(&mut self, one: u64) -> u64 {
+        self.tenths(one) & one
+    }
+
     /// Mark each byte that follows nine continuations.
     #[inline(always)]
     fn tenths(&mut self, one: u64) -> u64 {
@@ -619,6 +619,42 @@ impl Runs {
         };
         tenths
     }
+}
+
+/// The first byte that shows a validated run of 64-bit varints is not the
+/// encoding of its own values: a redundant zero group, or a tenth byte with
+/// bits above 64, which readers drop.
+#[inline(never)]
+pub(crate) fn first_inexact_byte(buf: &[u8]) -> Option<usize> {
+    let check = |runs: &mut Runs, window: &[u8; WINDOW]| {
+        let mask = cont_mask64(window);
+        let follows = (mask << 1) | (runs.one >> 63);
+        let tenths = runs.tenths(mask);
+        let mut inexact = follows & cont_mask64(&window.map(|byte| u8::from(byte == 0) << 7));
+        if tenths != 0 {
+            // The sum reaches the top bit for two and above.
+            inexact |= tenths & cont_mask64(&window.map(|byte| byte.saturating_add(126)));
+        }
+        inexact
+    };
+    let mut runs = Runs::default();
+    let mut rest = buf;
+    while !rest.is_empty() {
+        let inexact = match rest.first_chunk::<WINDOW>() {
+            Some(window) => check(&mut runs, window),
+            None => {
+                // The run ends with a terminator, so padding changes nothing.
+                let mut window = [0; WINDOW];
+                window[..rest.len()].copy_from_slice(rest);
+                check(&mut runs, &window)
+            }
+        };
+        if inexact != 0 {
+            return Some(buf.len() - rest.len() + inexact.trailing_zeros() as usize);
+        }
+        rest = &rest[WINDOW.min(rest.len())..];
+    }
+    None
 }
 
 /// Continuations for 16 to 32 bytes. Both loads stay in the slice.
@@ -977,7 +1013,7 @@ fn extend_uniform<T>(
     while let Some(window) = buf[len..].first_chunk::<WINDOW>() {
         let mask = cont_mask64(window);
         if (mask ^ UNIFORM[width]) << (WINDOW - whole) != 0
-            || (width == 10 && validate_tenths(window, mask).is_err())
+            || (width == 10 && validate_tenths(mask).is_err())
         {
             break;
         }
@@ -1131,7 +1167,7 @@ fn bulk_decode<const NARROW: bool, T>(
             None => last,
         };
         let mask = cont_mask64(window) >> skip;
-        if validate_tenths(&window[skip..], mask).is_err() {
+        if validate_tenths(mask).is_err() {
             return i;
         }
         // The check above bounds every run of continuations, so the first
@@ -1214,7 +1250,7 @@ fn decode_short_run<const NARROW: bool, T>(
         out.extend(buf.iter().map(|&b| conv(u64::from(b))));
         return buf.len();
     }
-    if validate_tenths(buf, mask).is_err() {
+    if validate_tenths(mask).is_err() {
         return 0;
     }
     let (starts, _, used) = value_starts(mask, buf.len());
@@ -1278,10 +1314,12 @@ fn decode_varint_slow(buf: &[u8], pos: &mut usize) -> Result<u64, ParseError> {
         let mut result = u64::from(lo & 0x7f) | (u64::from(hi & 0x7f) << 7);
         for i in 2..10 {
             let Some(&byte) = rest.get(i) else { break };
-            if i == 9 && byte > 1 {
+            if i == 9 && byte >= 0x80 {
                 *pos += 10;
                 return Err(ParseError::new("varint overflow"));
             }
+            // The tenth byte holds bit 63. Drop the bits above it, as
+            // Google's decoders do.
             result |= u64::from(byte & 0x7f) << (7 * i);
             if byte < 0x80 {
                 *pos += i + 1;
@@ -1638,7 +1676,11 @@ pub fn read_len_bytes<'a>(buf: &'a [u8], pos: &mut usize) -> Result<&'a [u8], Pa
 /// would overflow `usize` arithmetic — are errors, never panics.
 #[inline]
 fn decode_len(buf: &[u8], pos: &mut usize) -> Result<usize, ParseError> {
+    let start = *pos;
     let raw = decode_varint(buf, pos)?;
+    if *pos - start > 5 {
+        return Err(ParseError::new("overlong length varint"));
+    }
     let Ok(len) = usize::try_from(raw) else {
         return Err(ParseError::new("length exceeds addressable memory"));
     };
@@ -1859,9 +1901,6 @@ mod tests {
                 i += 1;
                 cnt += 1;
                 if byte < 0x80 {
-                    if cnt == 10 && byte > 1 {
-                        return Err(ParseError::new("varint overflow"));
-                    }
                     break;
                 }
                 if cnt >= 10 {
@@ -1874,8 +1913,7 @@ mod tests {
 
     #[test]
     fn short_varint_validation_matches_scalar_for_every_length_and_mask() {
-        // The tenth byte can overflow. A 2 at that offset is also legal
-        // when an earlier terminator started another value.
+        // A tenth byte must end its value, whatever its payload is.
         for len in 0..=15 {
             let step = if cfg!(miri) && len > 9 { 257 } else { 1 };
             for mask in (0..(1_u16 << len)).step_by(step) {
@@ -1899,7 +1937,7 @@ mod tests {
 
     #[test]
     fn varint_validation_matches_scalar_for_every_continuation_mask() {
-        // 1 is a legal tenth byte. 2 overflows at that position. Appending
+        // Payload bits above 64 do not make a value invalid. Appending
         // either byte also exercises values that cross the chunk boundary.
         let step = if cfg!(miri) { 257 } else { 1 };
         for mask in (0..=u16::MAX).step_by(step) {
@@ -1963,7 +2001,7 @@ mod tests {
         bytes[10..19].fill(0xff);
         bytes[19] = 1;
         assert!(validate_varints(&bytes).is_ok());
-        bytes[19] = 2;
+        bytes[19] = 0x80;
         assert!(validate_varints(&bytes).is_err());
     }
 
@@ -1972,13 +2010,15 @@ mod tests {
         let mut bytes = [0xff; 30];
         bytes[9] = 1;
         bytes[19] = 0;
-        // The last group has two values. Its final 2 is a valid
-        // one-byte value, but cannot terminate a ten-byte value.
-        bytes[28] = 0x7f;
+        // A final 2 ends a one-byte or a ten-byte value.
         bytes[29] = 2;
-        assert!(validate_varints(&bytes).is_ok());
-        bytes[28] = 0xff;
+        for ninth in [0x7f, 0xff] {
+            bytes[28] = ninth;
+            assert!(validate_varints(&bytes).is_ok());
+        }
+        bytes[19] = 0x80;
         assert!(validate_varints(&bytes).is_err());
+        bytes[19] = 0;
         assert!(validate_varints(&bytes[..29]).is_err());
     }
 
@@ -2194,15 +2234,12 @@ mod tests {
     fn ref_decode_varint(buf: &[u8], pos: &mut usize) -> Result<u64, &'static str> {
         let mut result = 0u64;
         let mut shift = 0;
-        for i in 0..10 {
+        for _ in 0..10 {
             if *pos >= buf.len() {
                 return Err("truncated");
             }
             let byte = buf[*pos];
             *pos += 1;
-            if i == 9 && byte > 1 {
-                return Err("overflow");
-            }
             result |= u64::from(byte & 0x7f) << shift;
             if byte < 0x80 {
                 return Ok(result);
@@ -2549,7 +2586,7 @@ mod tests {
         assert_eq!(values.capacity(), before);
 
         // Later terminators in a malformed medium list do not justify
-        // growing caller storage or accepting an overflowing first value.
+        // growing caller storage or accepting an overlong first value.
         let mut invalid = [0; 160];
         invalid[..10].fill(0xff);
         check_one_varint_input(&invalid);
@@ -2564,7 +2601,7 @@ mod tests {
         for offset in 0..16 {
             for width in 1..=10 {
                 // Distinct groups expose transposed shifts. A zero terminator
-                // can be non-minimal. A full group overflows only at byte ten.
+                // can be non-minimal. A full tenth group loses its upper bits.
                 for last in [0, 1, 0x7f] {
                     let mut bytes = [7; 31];
                     for (group, byte) in bytes[offset..offset + width - 1].iter_mut().enumerate() {
@@ -2865,7 +2902,7 @@ mod tests {
         use crate::packed::{PackedCodec, VarintU64};
         let mut malformed = vec![0x80, 1];
         malformed.extend([0; 13]);
-        malformed.extend([0x80; 9]);
+        malformed.extend([0x80; 10]);
         malformed.push(2);
         let mut prefix = vec![42];
         assert!(VarintU64::decode(&malformed, &mut prefix).is_err());

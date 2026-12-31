@@ -438,8 +438,10 @@ fn first_varint_check<C: PackedCodec>(buf: &[u8]) -> Option<usize> {
     if C::REUSE_CANONICAL_UINT32 && buf.len() >= 20 {
         return first_u32_exception(buf);
     }
+    if C::REUSE_CANONICAL_VARINTS {
+        return crate::wire::first_inexact_byte(buf);
+    }
     let limit = if C::REUSE_CANONICAL_INT32 { 8u8 } else { 16 };
-    let narrow = C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32;
     const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
     const LOW_BITS: u64 = 0x7f7f_7f7f_7f7f_7f7f;
     let mut previous = 0u64;
@@ -451,13 +453,10 @@ fn first_varint_check<C: PackedCodec>(buf: &[u8]) -> Option<usize> {
         // Adding 128 - limit to the low seven bits sets each high
         // bit at the limit, without carrying between lanes.
         let zero = !(word | ((word & LOW_BITS) + LOW_BITS));
-        let mut invalid = zero & prior(1);
-        if narrow {
-            let fours = prior(1) & prior(2) & prior(3) & prior(4);
-            let bias = u64::from_le_bytes([128 - limit; 8]);
-            invalid |= (word | ((word & LOW_BITS) + bias)) & fours;
-        }
-        invalid &= HIGH_BITS;
+        let fours = prior(1) & prior(2) & prior(3) & prior(4);
+        let bias = u64::from_le_bytes([128 - limit; 8]);
+        let narrows = (word | ((word & LOW_BITS) + bias)) & fours;
+        let invalid = ((zero & prior(1)) | narrows) & HIGH_BITS;
         if invalid != 0 {
             return Some(index * 8 + invalid.trailing_zeros() as usize / 8);
         }
@@ -467,7 +466,7 @@ fn first_varint_check<C: PackedCodec>(buf: &[u8]) -> Option<usize> {
     let tail = chunks.remainder();
     for (index, &byte) in tail.iter().enumerate() {
         if (previous & 0x8000_0000 != 0 && byte == 0)
-            || (narrow && previous & 0x8080_8080 == 0x8080_8080 && byte >= limit)
+            || (previous & 0x8080_8080 == 0x8080_8080 && byte >= limit)
         {
             return Some(buf.len() - tail.len() + index);
         }
@@ -1264,6 +1263,33 @@ mod tests {
             bytes.extend([0xff, 0xff, 0xff, 0xff, 0x0f, 0]);
             check::<VarintU32>(&bytes);
             check::<ZigZag32>(&bytes);
+        }
+    }
+
+    #[test]
+    fn wide_runs_are_reused_only_when_reencoding_changes_nothing() {
+        let step = if cfg!(miri) { 37 } else { 1 };
+        for prefix in (0..140).step_by(step) {
+            for tenth in [0, 1, 2, 64, 127] {
+                for suffix in [&[][..], &[0], &[0x80, 0], &[1; 70]] {
+                    let mut bytes = vec![0; prefix];
+                    bytes.extend([0xff; 9]);
+                    bytes.push(tenth);
+                    bytes.extend_from_slice(suffix);
+                    let expected = if tenth != 1 {
+                        Some(prefix + 9)
+                    } else {
+                        (suffix == [0x80, 0]).then_some(prefix + 11)
+                    };
+                    assert_eq!(first_varint_check::<VarintU64>(&bytes), expected);
+                    assert_eq!(first_varint_check::<ZigZag64>(&bytes), expected);
+                    let mut packed = Packed::<VarintU64>::new();
+                    packed.append_bytes(&bytes).unwrap();
+                    let mut canonical = Vec::new();
+                    VarintU64::encode(packed.as_slice(), &mut canonical);
+                    assert_eq!(packed.packed_bytes().unwrap().to_vec(), canonical);
+                }
+            }
         }
     }
 
