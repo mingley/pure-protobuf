@@ -146,7 +146,7 @@ Before in 174, and 21 fell below 0.95×:
   builds they ran 2 to 5% faster, and with 32 bytes between 3% faster and
   2% slower.
 - Parsing any list of byte strings costs about 4 ns more, which is 12% for
-  a list of one. The other small messages parse about 8 ns faster.
+  a list of one. The other small messages parse 5 to 8 ns faster.
 - One-field edits of small GoogleMessage1 cost 6 ns more. With aligned
   functions the proto2 one was between 5% faster and level.
 - Serializing small messages costs up to 0.9 ns more, and comparing clones
