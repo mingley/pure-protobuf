@@ -44,7 +44,7 @@ struct DeadlineState {
     /// Counts request bytes. A detached reader can outlive this call, so
     /// the count cannot live in the reused allocation.
     received: Option<Arc<ByteMeter>>,
-    end_hooks: Option<crate::interceptor::EndHooks>,
+    end_hooks: Option<crate::interceptor::CallHooks>,
 }
 
 impl CallDeadline {
@@ -87,7 +87,7 @@ impl CallDeadline {
     }
 
     /// Take the hooks for the terminal owner. Calls without any skip the lock.
-    pub(crate) fn take_end_hooks(&self) -> Option<crate::interceptor::EndHooks> {
+    pub(crate) fn take_end_hooks(&self) -> Option<crate::interceptor::CallHooks> {
         if self.flags.load(Ordering::Acquire) & Self::HOOKED == 0 {
             return None;
         }

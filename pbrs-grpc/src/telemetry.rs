@@ -1083,7 +1083,7 @@ pub(crate) struct CallGuard {
     channelz: Arc<crate::channelz::ChannelEntry>,
     /// Allocated only once an observed call sends another attempt.
     retries: Option<Box<CallRetries>>,
-    end_hooks: Option<crate::interceptor::EndHooks>,
+    end_hooks: Option<crate::interceptor::CallHooks>,
 }
 
 impl CallGuard {
@@ -1107,8 +1107,39 @@ impl CallGuard {
     }
 
     /// Hooks to run with the final status of this call.
-    pub(crate) fn on_end(&mut self, hooks: Option<crate::interceptor::EndHooks>) {
+    pub(crate) fn on_end(&mut self, hooks: Option<crate::interceptor::CallHooks>) {
         self.end_hooks = hooks;
+    }
+
+    pub(crate) fn hooks(&self) -> Option<&crate::interceptor::CallHooks> {
+        self.end_hooks.as_ref()
+    }
+
+    /// Announce attempt number `index`, counted from 1, and follow it to its
+    /// end. `None` when nobody watches.
+    pub(crate) fn start_attempt(
+        &self,
+        index: u32,
+        start: &crate::interceptor::AttemptStart,
+        metadata: &Metadata,
+    ) -> Option<AttemptGuard> {
+        if let (Some(observer), Some(labels)) = (&self.observer, &self.labels) {
+            observer.on_attempt_start(&AttemptLabels::new(labels.as_borrowed(), index));
+        }
+        let trace = self
+            .hooks()
+            .and_then(|hooks| hooks.start_attempt(start, metadata));
+        // Without either the guard has no effects, so it and its start clock
+        // only exist with one.
+        (self.observer.is_some() || trace.is_some()).then(|| {
+            AttemptGuard::new(
+                self.observer.clone(),
+                self.labels.clone(),
+                index,
+                std::time::Instant::now(),
+            )
+            .traced(trace)
+        })
     }
 
     /// Record another attempt for [`LifecycleObserver::on_call_retries`].
@@ -1175,6 +1206,7 @@ pub(crate) struct AttemptGuard {
     completed: bool,
     cancelled: bool,
     meter: Option<Arc<ByteMeter>>,
+    trace: Option<Box<crate::interceptor::AttemptTrace>>,
 }
 
 impl AttemptGuard {
@@ -1196,7 +1228,18 @@ impl AttemptGuard {
             completed: false,
             cancelled: false,
             meter,
+            trace: None,
         }
+    }
+
+    pub(crate) fn traced(mut self, trace: Option<Box<crate::interceptor::AttemptTrace>>) -> Self {
+        self.trace = trace;
+        self
+    }
+
+    /// The metadata to send, if it differs from the call's.
+    pub(crate) fn metadata(&self) -> Option<&Metadata> {
+        self.trace.as_ref().map(|trace| &trace.metadata)
     }
 
     /// Count the single request of a unary or server-streaming attempt.
@@ -1249,6 +1292,9 @@ impl AttemptGuard {
                     obs.on_attempt_message_bytes(&attempt_labels, status, &meter.totals());
                 }
                 obs.on_attempt_end(&attempt_labels, status, self.start.elapsed());
+            }
+            if let Some(trace) = self.trace.take() {
+                trace.finish(status);
             }
         }
     }

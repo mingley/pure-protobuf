@@ -777,6 +777,14 @@ pub(crate) fn meter_attempt(
     }
 }
 
+/// The metadata that an attempt sends, given the call's.
+pub(crate) fn attempt_metadata<'a>(
+    guard: Option<&'a crate::telemetry::AttemptGuard>,
+    call: &'a crate::Metadata,
+) -> &'a crate::Metadata {
+    guard.and_then(|guard| guard.metadata()).unwrap_or(call)
+}
+
 /// Cancel an optional attempt guard; see [`finish_attempt`].
 pub(crate) fn cancel_attempt(
     guard: &mut Option<crate::telemetry::AttemptGuard>,

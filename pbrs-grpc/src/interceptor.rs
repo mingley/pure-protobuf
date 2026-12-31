@@ -676,27 +676,100 @@ mod tests {
 /// Runs once with the final status of a call.
 type EndHook = Box<dyn FnOnce(&Status) + Send>;
 
-/// End hooks of one client call, carried in its request extensions until the
+/// Runs before each attempt of a client call. It can edit the metadata of
+/// that attempt, and returns what to do with the attempt's final status.
+type AttemptHook = Arc<dyn Fn(&AttemptStart, &mut crate::Metadata) -> AttemptEnd + Send + Sync>;
+
+/// Runs once with the final status of an attempt. A response stream holds
+/// it, and streams are `Sync`.
+type AttemptEnd = Box<dyn FnOnce(&Status) + Send + Sync>;
+
+/// What an [`AttemptHook`] knows about the attempt.
+#[cfg_attr(not(feature = "otel"), expect(dead_code, reason = "read by tracing"))]
+pub(crate) struct AttemptStart {
+    /// Attempts before this one, without transparent resends.
+    pub(crate) previous: u32,
+    /// The last attempt never reached the server's application.
+    pub(crate) transparent: bool,
+}
+
+impl AttemptStart {
+    pub(crate) const FIRST: Self = Self {
+        previous: 0,
+        transparent: false,
+    };
+}
+
+/// Hooks of one client call, carried in its request extensions until the
 /// call starts. Extensions need `Clone`; every clone shares the same hooks.
 #[derive(Clone, Default)]
 #[allow(
     clippy::disallowed_types,
-    reason = "brief pushes and one take; hooks run after unlocking"
+    reason = "brief pushes and takes; hooks run after unlocking"
 )]
-pub(crate) struct EndHooks(Arc<std::sync::Mutex<Vec<EndHook>>>);
+pub(crate) struct CallHooks(Arc<std::sync::Mutex<Hooks>>);
 
-impl EndHooks {
+#[derive(Default)]
+struct Hooks {
+    end: Vec<EndHook>,
+    attempt: Vec<AttemptHook>,
+}
+
+/// An attempt that hooks follow.
+pub(crate) struct AttemptTrace {
+    /// What the attempt sends in place of the call's metadata.
+    pub(crate) metadata: crate::Metadata,
+    end: Vec<AttemptEnd>,
+}
+
+impl AttemptTrace {
+    pub(crate) fn finish(self, status: &Status) {
+        for hook in self.end.into_iter().rev() {
+            hook(status);
+        }
+    }
+}
+
+impl CallHooks {
     pub(crate) fn push(&self, hook: impl FnOnce(&Status) + Send + 'static) {
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .push(Box::new(hook));
+        self.with(|hooks| hooks.end.push(Box::new(hook)));
+    }
+
+    #[cfg(feature = "otel")]
+    pub(crate) fn push_attempt<E: FnOnce(&Status) + Send + Sync + 'static>(
+        &self,
+        hook: impl Fn(&AttemptStart, &mut crate::Metadata) -> E + Send + Sync + 'static,
+    ) {
+        let hook: AttemptHook = Arc::new(move |start, metadata| Box::new(hook(start, metadata)));
+        self.with(|hooks| hooks.attempt.push(hook));
+    }
+
+    fn with<R>(&self, work: impl FnOnce(&mut Hooks) -> R) -> R {
+        work(&mut self.0.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    /// Run the hooks for a new attempt of a call with `metadata`.
+    pub(crate) fn start_attempt(
+        &self,
+        start: &AttemptStart,
+        metadata: &crate::Metadata,
+    ) -> Option<Box<AttemptTrace>> {
+        let hooks = self.with(|hooks| hooks.attempt.clone());
+        if hooks.is_empty() {
+            return None;
+        }
+        let mut metadata = metadata.clone();
+        let end = hooks
+            .iter()
+            .map(|hook| hook(start, &mut metadata))
+            .collect();
+        Some(Box::new(AttemptTrace { metadata, end }))
     }
 
     /// Run the hooks, last added first, so that wrappers nest.
     pub(crate) fn run(&self, status: &Status) {
-        let hooks = std::mem::take(&mut *self.0.lock().unwrap_or_else(|p| p.into_inner()));
-        for hook in hooks.into_iter().rev() {
+        let hooks = self.with(std::mem::take);
+        for hook in hooks.end.into_iter().rev() {
             hook(status);
         }
     }

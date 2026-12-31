@@ -188,6 +188,8 @@ provider. It covers every `xds:` channel and xDS server in the process.
 - Clusters under one aggregate cluster must have the same TLS settings.
 - `auto_host_sni` works for LOGICAL_DNS clusters. EDS endpoints use `sni`.
 - `spiffe_trust_bundle_map_file` is not supported.
+- Stateful session affinity and ring hash keys for endpoints are not
+  supported. See [known xDS gaps](../grfc.md#known-xds-gaps).
 - Circuit breaking and drops do not apply to aggregate clusters.
 - `lrs_server` can only be `self`. A cluster with another value is rejected.
 - LOGICAL_DNS clusters need DNS bounds from `ResolverConfig::with_dns`.

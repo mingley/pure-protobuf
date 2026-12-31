@@ -7490,7 +7490,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             enforce: bool,
             until: ::core::option::Option<u32>,
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
-            self.__pbrs_merge_mode(data, wire, pos, depth, enforce, until, false)
+            self.__pbrs_merge_mode::<false>(data, wire, pos, depth, enforce, until)
         }
         #[doc(hidden)]
         pub fn __pbrs_merge_prevalidated(
@@ -7502,9 +7502,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             enforce: bool,
             until: ::core::option::Option<u32>,
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
-            self.__pbrs_merge_mode(data, wire, pos, depth, enforce, until, true)
+            self.__pbrs_merge_mode::<true>(data, wire, pos, depth, enforce, until)
         }
-        fn __pbrs_merge_mode(
+        fn __pbrs_merge_mode<const PREVALIDATED: bool>(
             &mut self,
             data: &[u8],
             wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -7512,8 +7512,8 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             depth: u32,
             enforce: bool,
             until: ::core::option::Option<u32>,
-            prevalidated: bool,
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
+            let prevalidated = PREVALIDATED;
             if depth > ::pbrs::RECURSION_LIMIT {
                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                     "recursion limit exceeded",
@@ -25718,7 +25718,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             enforce: bool,
             until: ::core::option::Option<u32>,
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
-            self.__pbrs_merge_mode(data, wire, pos, depth, enforce, until, false)
+            self.__pbrs_merge_mode::<false>(data, wire, pos, depth, enforce, until)
         }
         #[doc(hidden)]
         pub fn __pbrs_merge_prevalidated(
@@ -25730,9 +25730,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             enforce: bool,
             until: ::core::option::Option<u32>,
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
-            self.__pbrs_merge_mode(data, wire, pos, depth, enforce, until, true)
+            self.__pbrs_merge_mode::<true>(data, wire, pos, depth, enforce, until)
         }
-        fn __pbrs_merge_mode(
+        fn __pbrs_merge_mode<const PREVALIDATED: bool>(
             &mut self,
             data: &[u8],
             wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -25740,8 +25740,8 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             depth: u32,
             enforce: bool,
             until: ::core::option::Option<u32>,
-            prevalidated: bool,
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
+            let prevalidated = PREVALIDATED;
             if depth > ::pbrs::RECURSION_LIMIT {
                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                     "recursion limit exceeded",

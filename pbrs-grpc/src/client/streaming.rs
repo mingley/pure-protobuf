@@ -3,10 +3,10 @@
 mod upload_retry;
 
 use super::call::{
-    AttemptCommitment, CallSignals, UploadHead, cancel_attempt, finish_attempt, first_of,
-    is_direct_cancellation, meter_attempt, open, peer_rejection_with_metadata_from_head, poll_now,
-    prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt, reset_send_on_cancel,
-    response_commits, send_request_frame,
+    AttemptCommitment, CallSignals, UploadHead, attempt_metadata, cancel_attempt, finish_attempt,
+    first_of, is_direct_cancellation, meter_attempt, open, peer_rejection_with_metadata_from_head,
+    poll_now, prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt,
+    reset_send_on_cancel, response_commits, send_request_frame,
 };
 use super::pool;
 use super::retry::{
@@ -16,13 +16,14 @@ use super::retry::{
 use crate::binlog::CallLogger;
 use crate::codec::CodecMessage;
 use crate::config::Wire;
+use crate::interceptor::AttemptStart;
 use crate::limits::{ByteBudgetTracker, BytePermit};
 use crate::request::{Call, Request, Response};
 use crate::status::{Code, Status};
 use crate::stream::{StreamSender, Streaming};
 use crate::telemetry::{
-    AttemptGuard, AttemptLabels, CallGuard, CallLabels, CallRole, CancellationReason,
-    LifecycleObserver, RejectionReason,
+    AttemptGuard, CallGuard, CallLabels, CallRole, CancellationReason, LifecycleObserver,
+    RejectionReason,
 };
 use crate::timeout::{deadline_from, remaining_timeout};
 use crate::transport::{Error as TransportError, Reason, SendStream, h2 as backend};
@@ -1737,6 +1738,7 @@ impl super::Channel {
                 let mut policy_dispatch =
                     retry_policy.map(|_| PolicyRetryDispatch::new(&channel.local.retry_stats));
                 let mut retried = false;
+                let mut resend = false;
                 loop {
                     let _ = match remaining_timeout(deadline) {
                         Ok(t) => t,
@@ -1746,19 +1748,11 @@ impl super::Channel {
                             return Err(status);
                         }
                     };
-                    if let Some(obs) = &observer {
-                        obs.on_attempt_start(&AttemptLabels::new(labels(), attempt_idx));
-                    }
-                    // The attempt guard has no effects without an observer,
-                    // so it (and its start clock) only exists then.
-                    let mut attempt_guard = observer.as_ref().map(|_| {
-                        AttemptGuard::new(
-                            observer.clone(),
-                            owned_labels.clone(),
-                            attempt_idx,
-                            std::time::Instant::now(),
-                        )
-                    });
+                    let start = AttemptStart {
+                        previous: policy_attempts - 1,
+                        transparent: std::mem::take(&mut resend),
+                    };
+                    let mut attempt_guard = call_guard.start_attempt(attempt_idx, &start, &md);
                     let queue_start = observer.as_ref().map(|_| tokio::time::Instant::now());
                     let live = match channel
                         .grab(&cancel_rx, deadline, wait, path, Some(&md))
@@ -1836,7 +1830,7 @@ impl super::Channel {
                         send,
                         &routing,
                         path,
-                        &md,
+                        attempt_metadata(attempt_guard.as_ref(), &md),
                         req_timeout,
                         attempt_deadline,
                         compress,
@@ -1913,6 +1907,7 @@ impl super::Channel {
                             finish_attempt(&mut attempt_guard, &status);
                             // The peer proved non-processing; replay the retained frame.
                             retried = true;
+                            resend = true;
                             channel.local.retry_stats.record_transparent_retry();
                             call_guard.note_retry(|r| r.transparent_retries += 1);
                             channel.inner.discard_conn(&route).await;
@@ -2261,19 +2256,8 @@ impl super::Channel {
                     .await;
                 }
                 drop(state);
-                if let Some(obs) = &observer {
-                    obs.on_attempt_start(&AttemptLabels::new(labels(), 1));
-                }
-                // The attempt guard has no effects without an observer,
-                // so it (and its start clock) only exists then.
-                let mut attempt_guard = observer.as_ref().map(|_| {
-                    AttemptGuard::new(
-                        observer.clone(),
-                        owned_labels.clone(),
-                        1,
-                        std::time::Instant::now(),
-                    )
-                });
+                let mut attempt_guard = call_guard.start_attempt(1, &AttemptStart::FIRST, &md);
+                let attempt_md = attempt_metadata(attempt_guard.as_ref(), &md);
                 let queue_start = observer.as_ref().map(|_| tokio::time::Instant::now());
                 let tap = channel
                     .local
@@ -2291,7 +2275,7 @@ impl super::Channel {
                         deadline,
                         wait,
                         path,
-                        &md,
+                        attempt_md,
                         compress,
                         &user_agent,
                         tap.as_ref(),
@@ -2675,19 +2659,8 @@ impl super::Channel {
                     });
                 }
                 drop(state);
-                if let Some(obs) = &observer {
-                    obs.on_attempt_start(&AttemptLabels::new(labels(), 1));
-                }
-                // The attempt guard has no effects without an observer,
-                // so it (and its start clock) only exists then.
-                let mut attempt_guard = observer.as_ref().map(|_| {
-                    AttemptGuard::new(
-                        observer.clone(),
-                        owned_labels.clone(),
-                        1,
-                        std::time::Instant::now(),
-                    )
-                });
+                let mut attempt_guard = call_guard.start_attempt(1, &AttemptStart::FIRST, &md);
+                let attempt_md = attempt_metadata(attempt_guard.as_ref(), &md);
                 let queue_start = observer.as_ref().map(|_| tokio::time::Instant::now());
                 let tap = channel
                     .local
@@ -2705,7 +2678,7 @@ impl super::Channel {
                         deadline,
                         wait,
                         path,
-                        &md,
+                        attempt_md,
                         compress,
                         &user_agent,
                         tap.as_ref(),

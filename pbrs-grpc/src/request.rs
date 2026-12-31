@@ -840,7 +840,7 @@ impl<T> Request<T> {
     }
 
     /// Hooks from [`Outgoing::on_end`]. Costs one check without extensions.
-    pub(crate) fn take_end_hooks(&mut self) -> Option<crate::interceptor::EndHooks> {
+    pub(crate) fn take_end_hooks(&mut self) -> Option<crate::interceptor::CallHooks> {
         self.extensions.initialized_mut()?.remove()
     }
 
@@ -1169,8 +1169,19 @@ impl<'a> Outgoing<'a> {
     /// it runs on the task that finished the call.
     pub fn on_end(&mut self, hook: impl FnOnce(&Status) + Send + 'static) {
         self.extensions
-            .get_or_insert_default::<crate::interceptor::EndHooks>()
+            .get_or_insert_default::<crate::interceptor::CallHooks>()
             .push(hook);
+    }
+
+    /// Run `hook` before each attempt of this call.
+    #[cfg(feature = "otel")]
+    pub(crate) fn on_attempt<E: FnOnce(&Status) + Send + Sync + 'static>(
+        &mut self,
+        hook: impl Fn(&crate::interceptor::AttemptStart, &mut Metadata) -> E + Send + Sync + 'static,
+    ) {
+        self.extensions
+            .get_or_insert_default::<crate::interceptor::CallHooks>()
+            .push_attempt(hook);
     }
 
     /// Edit the local extensions shared with later interceptors.
