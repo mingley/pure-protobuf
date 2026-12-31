@@ -600,12 +600,13 @@ fn a_moved_buffer_restarts_the_decode() {
     .encode_to_vec();
     let mut promote = || Bytes::copy_from_slice(&input);
     let mut cx = read::Cx {
+        in_group: false,
         backing: read::Backing::Lazy {
             base: input.as_ptr(),
             promote: &mut promote,
         },
     };
-    assert_eq!(super::read::<Shared>(&input, &mut cx), None);
+    assert!(!super::read(&mut Shared::default(), &input, &mut cx));
     assert!(matches!(cx.backing, read::Backing::Moved(_)));
 }
 
@@ -690,9 +691,65 @@ fn empty_input_is_the_default() {
 struct WrongLength<const ERROR: isize> {
     #[prost(string, tag = "1")]
     text: String,
+    /// More than a few elements select the back-to-front encoder.
+    #[prost(string, repeated, tag = "2")]
+    more: Vec<String>,
 }
 
 impl<const ERROR: isize> Message for WrongLength<ERROR> {
+    fn encode_raw(&self, buf: &mut impl BufMut) {
+        prost::encoding::string::encode(1, &self.text, buf);
+        prost::encoding::string::encode_repeated(2, &self.more, buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: u32,
+        wire_type: prost::encoding::WireType,
+        buf: &mut impl Buf,
+        ctx: prost::encoding::DecodeContext,
+    ) -> Result<(), prost::DecodeError> {
+        match tag {
+            1 => prost::encoding::string::merge(wire_type, &mut self.text, buf, ctx),
+            _ => prost::encoding::string::merge_repeated(wire_type, &mut self.more, buf, ctx),
+        }
+    }
+    fn encoded_len(&self) -> usize {
+        let len = prost::encoding::string::encoded_len(1, &self.text)
+            + prost::encoding::string::encoded_len_repeated(2, &self.more);
+        len.saturating_add_signed(ERROR)
+    }
+    fn clear(&mut self) {}
+}
+
+#[test]
+fn a_wrong_encoded_len_stays_in_bounds() {
+    fn check<const ERROR: isize>(size: usize) {
+        for more in [0, 9] {
+            let message = WrongLength::<ERROR> {
+                text: "w".repeat(size),
+                more: vec!["more".into(); more],
+            };
+            // Prost trusts the length only for its first allocation.
+            let mut wire = Vec::new();
+            message.encode_raw(&mut wire);
+            assert_eq!(message.fast_encode_to_vec(), wire);
+        }
+    }
+    check::<-3>(40);
+    check::<3>(40);
+    check::<3>(10_000);
+    let short = std::panic::catch_unwind(|| check::<-3>(10_000));
+    assert!(short.is_err(), "the region was too small");
+}
+
+/// Prost's code only, with a length that is off by `error`.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct WrongOutside {
+    text: String,
+    error: isize,
+}
+
+impl Message for WrongOutside {
     fn encode_raw(&self, buf: &mut impl BufMut) {
         prost::encoding::string::encode(1, &self.text, buf);
     }
@@ -706,22 +763,144 @@ impl<const ERROR: isize> Message for WrongLength<ERROR> {
         prost::encoding::string::merge(wire_type, &mut self.text, buf, ctx)
     }
     fn encoded_len(&self) -> usize {
-        prost::encoding::string::encoded_len(1, &self.text).saturating_add_signed(ERROR)
+        prost::encoding::string::encoded_len(1, &self.text).saturating_add_signed(self.error)
     }
     fn clear(&mut self) {}
 }
 
+#[derive(Clone, PartialEq, prost::Message, FastMessage)]
+struct HasOutside {
+    #[prost(message, optional, tag = "1")]
+    one: Option<WrongOutside>,
+    #[prost(int32, tag = "2")]
+    n: i32,
+}
+
+#[derive(Clone, PartialEq, prost::Message, FastMessage)]
+struct HasOutsides {
+    #[prost(message, repeated, tag = "1")]
+    many: Vec<WrongOutside>,
+}
+
 #[test]
-fn a_wrong_encoded_len_stays_in_bounds() {
-    fn check<const ERROR: isize>(size: usize) {
-        let message = WrongLength::<ERROR> {
-            text: "w".repeat(size),
-        };
-        assert_eq!(message.fast_encode_to_vec(), message.encode_to_vec());
+fn a_wrong_nested_length_matches_prost() {
+    for error in [-3, 0, 3] {
+        for size in [5, 200] {
+            let outside = WrongOutside {
+                text: "w".repeat(size),
+                error,
+            };
+            let one = HasOutside {
+                one: Some(outside.clone()),
+                n: 7,
+            };
+            let many = HasOutsides {
+                many: vec![outside; 6],
+            };
+            let mut wire = Vec::new();
+            one.encode_raw(&mut wire);
+            assert_eq!(one.fast_encode_to_vec(), wire, "{error} {size}");
+            wire.clear();
+            many.encode_raw(&mut wire);
+            assert_eq!(many.fast_encode_to_vec(), wire, "{error} {size}");
+        }
     }
-    check::<-3>(40);
-    check::<3>(40);
-    check::<3>(10_000);
-    let short = std::panic::catch_unwind(|| check::<-3>(10_000));
-    assert!(short.is_err(), "the region was too small");
+}
+
+#[derive(Clone, PartialEq, prost::Message, FastMessage)]
+struct Shallow {
+    #[prost(message, optional, tag = "1")]
+    leaf: Option<Leaf>,
+    #[prost(message, optional, tag = "2")]
+    outside: Option<Outside>,
+    #[prost(uint64, tag = "3")]
+    n: u64,
+}
+
+#[test]
+fn nested_lengths_of_every_width_match_prost() {
+    // The in-place encoder leaves one byte for a nested length.
+    for size in (0..300).chain(16_300..16_400).step_by(3) {
+        let message = Shallow {
+            leaf: Some(Leaf {
+                a: -5,
+                b: "n".repeat(size),
+            }),
+            outside: Some(Outside {
+                s: "o".repeat(size),
+                ..Outside::default()
+            }),
+            n: u64::MAX >> (size % 64),
+        };
+        let wire = message.encode_to_vec();
+        assert_eq!(message.fast_encode_to_vec(), wire, "{size}");
+        let mut buf = BytesMut::from(&b"head"[..]);
+        message.fast_encode(&mut buf);
+        assert_eq!(buf[4..], wire, "{size}");
+    }
+}
+
+#[derive(Clone, PartialEq, prost::Message, FastMessage)]
+struct LastBytes {
+    #[prost(string, tag = "1")]
+    a: String,
+    #[prost(int32, tag = "2")]
+    b: i32,
+    #[prost(group, optional, tag = "3")]
+    group: Option<Shared>,
+    #[prost(bytes = "bytes", tag = "4")]
+    last: Bytes,
+}
+
+/// Decode as from a receive buffer that becomes shared on demand. Returns
+/// what is left of the buffer.
+fn decode_lazily<'a>(
+    input: &'a Bytes,
+    promote: &'a mut dyn FnMut() -> Bytes,
+) -> (Option<LastBytes>, read::Backing<'a>) {
+    let mut cx = read::Cx {
+        in_group: false,
+        backing: read::Backing::Lazy {
+            base: input.as_ptr(),
+            promote,
+        },
+    };
+    let mut message = LastBytes::default();
+    let accepted = super::read(&mut message, input, &mut cx);
+    (accepted.then_some(message), cx.backing)
+}
+
+#[test]
+fn the_last_field_takes_the_buffer() {
+    let message = LastBytes {
+        a: "first".into(),
+        last: vec![7; 100].into(),
+        ..LastBytes::default()
+    };
+    let once = message.encode_to_vec();
+    // A second value replaces the first, which dies during the decode.
+    for input in [once.clone(), once.repeat(2)] {
+        let input = Bytes::from(input);
+        let mut promote = || input.clone();
+        let (decoded, backing) = decode_lazily(&input, &mut promote);
+        let decoded = decoded.unwrap();
+        assert!(matches!(backing, read::Backing::Taken));
+        assert_eq!(decoded, message);
+        assert_eq!(decoded.last.as_ptr_range().end, input.as_ptr_range().end);
+    }
+}
+
+#[test]
+fn a_group_cut_off_after_bytes_keeps_its_input() {
+    let mut input = vec![3 << 3 | 3, 1 << 3 | 2, 100];
+    input.extend([1; 100]);
+    let input = Bytes::from(input);
+    let mut promote = || input.clone();
+    let (decoded, backing) = decode_lazily(&input, &mut promote);
+    assert_eq!(decoded, None);
+    // Prost describes the error from this.
+    assert!(matches!(backing, read::Backing::Shared(bytes) if bytes == input));
+    let expected = LastBytes::decode(input.clone()).unwrap_err();
+    let actual = LastBytes::fast_decode(input).unwrap_err();
+    assert_eq!(actual.to_string(), expected.to_string());
 }

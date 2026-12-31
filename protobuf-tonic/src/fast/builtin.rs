@@ -10,18 +10,27 @@ use tonic::codec::{DecodeBuf, EncodeBuf};
 macro_rules! native {
     ($($t:ty),* $(,)?) => {$(
         impl FastMessage for $t {
+            #[inline]
             fn fast_decode(bytes: Bytes) -> Result<Self, DecodeError> {
                 __private::decode(bytes)
             }
+            #[inline]
             fn fast_encode_to_vec(&self) -> Vec<u8> {
                 __private::encode_to_vec(self)
             }
+            #[inline]
             fn fast_encode<B: BufMut>(&self, buf: &mut B) {
                 __private::encode(self, buf);
             }
+            #[inline]
             fn __decode_frame(buf: &mut DecodeBuf<'_>) -> Result<Self, DecodeError> {
                 __private::decode_frame(buf)
             }
+            #[inline]
+            fn __encode_tiny_frame(&self, buf: &mut EncodeBuf<'_>) -> bool {
+                __private::encode_tiny_frame(self, buf)
+            }
+            #[inline]
             fn __encode_frame(&self, buf: &mut EncodeBuf<'_>) {
                 __private::encode_frame(self, buf);
             }
@@ -46,6 +55,10 @@ impl Wire for () {
         }
     }
     fn write(&self, _: &mut Writer<'_>) {}
+    #[inline(always)]
+    fn tiny(&self) -> bool {
+        true
+    }
 }
 native!(());
 
@@ -78,6 +91,13 @@ macro_rules! wrapper {
                 }
             }
             const FLAT: bool = true;
+            #[inline(always)]
+            fn tiny(&self) -> bool {
+                true
+            }
+            const IN_PLACE: bool = <ty::$ty as Ty>::WIRE == 2;
+            const NUMBERS: bool = !Self::IN_PLACE;
+            #[inline(always)]
             fn write_flat(&self, w: &mut Flat<'_>) {
                 if *self != Self::default() {
                     ty::$ty.put_flat(self, 8 | <ty::$ty as Ty>::WIRE, w);

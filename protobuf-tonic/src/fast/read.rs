@@ -4,7 +4,7 @@
 //! abandons the whole decode: the caller then runs prost on the same input,
 //! so this module never has to describe an error.
 
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
@@ -262,12 +262,14 @@ pub fn skip(tag: u32, cur: Cur<'_>, depth: u32, known: bool) -> Option<Cur<'_>> 
 /// State shared by one decode.
 pub struct Cx<'a> {
     pub(super) backing: Backing<'a>,
+    /// Set for good by the first group.
+    pub(super) in_group: bool,
 }
 
 /// Fields up to this size are copied instead of making a receive buffer
 /// shared. A copy costs no more, does not keep the whole buffer alive, and
 /// leaves the buffer free for the next message.
-const SMALL: usize = 64;
+pub(super) const SMALL: usize = 64;
 
 /// Where `bytes::Bytes` fields come from.
 pub(super) enum Backing<'a> {
@@ -275,6 +277,8 @@ pub(super) enum Backing<'a> {
     Input(&'a Bytes),
     /// The input as a shared buffer.
     Shared(Bytes),
+    /// The shared buffer went to the field at the end of the input.
+    Taken,
     /// The input is borrowed from a buffer that can turn it into a shared
     /// one. Nothing is shared until a field needs it.
     Lazy {
@@ -307,19 +311,30 @@ impl<'a> Cx<'a> {
             }
             let base = *base;
             let bytes = promote();
-            if bytes.as_ptr() == base {
-                self.backing = Backing::Shared(bytes);
-            } else {
+            if bytes.as_ptr() != base {
                 // The borrowed input may be gone. Returning `None` unwinds
                 // the decode without another read from it.
                 self.backing = Backing::Moved(bytes);
                 return None;
             }
+            self.backing = Backing::Shared(bytes);
         }
-        match &self.backing {
-            Backing::Input(bytes) => Some(bytes.slice_ref(field)),
-            Backing::Shared(bytes) => Some(bytes.slice_ref(field)),
-            _ => Some(Bytes::copy_from_slice(field)),
+        let bytes = match &mut self.backing {
+            Backing::Shared(bytes) => bytes,
+            Backing::Input(bytes) => return Some(bytes.slice_ref(field)),
+            _ => return Some(Bytes::copy_from_slice(field)),
+        };
+        let start = field.as_ptr() as usize - bytes.as_ptr() as usize;
+        if start + field.len() == bytes.len() && !self.in_group {
+            // No byte is left to read, so nothing needs the buffer after
+            // this field, and moving it saves two atomic operations. In a
+            // group the end of the input is an error, which prost explains
+            // from the whole input.
+            let mut bytes = std::mem::take(bytes);
+            self.backing = Backing::Taken;
+            bytes.advance(start);
+            return Some(bytes);
         }
+        Some(bytes.slice_ref(field))
     }
 }
