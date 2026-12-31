@@ -2,6 +2,7 @@
 members = [
     ".",
     "protobuf-tonic",
+    "protobuf-tonic-derive",
     "pbrs-grpc",
     "examples/greeter",
     "examples/axum-cohost",
