@@ -893,11 +893,7 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         }
         let config: aggregate_pb::ClusterConfig =
             decode(&custom.typed_config(), "aggregate cluster")?;
-        let names: Vec<_> = config
-            .clusters()
-            .into_iter()
-            .map(text)
-            .collect();
+        let names: Vec<_> = config.clusters().into_iter().map(text).collect();
         if names.is_empty() {
             return Err("aggregate cluster lists no clusters".to_owned());
         }
