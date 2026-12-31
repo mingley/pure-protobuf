@@ -139,6 +139,9 @@ The adapters expose `pbrs` types, so they need new versions too.
   `ResolvedEndpoint::with_alternate` in a resolver, or
   `additional_addresses` in xDS endpoints. A new connection tries them in
   order, and load balancers count the endpoint once.
+- `Router::add_admin_services` mounts channelz and, with the `xds` feature,
+  the client status service (CSDS). It shows the xDS resources of the process
+  and why an update was rejected.
 - Applications can supply their own load balancing policies. Implement
   `lb::LoadBalancer`, return it from `LbPolicyFactory::build` and name it in
   `loadBalancingConfig`. A policy sees each call's path and metadata and

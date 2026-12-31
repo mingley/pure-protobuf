@@ -111,7 +111,11 @@ access rules from the control plane:
 
 ```rust,ignore
 let listener = TcpListener::bind("0.0.0.0:50051").await?;
-let xds = XdsServerConfig::new().on_mode_change(|address, mode| println!("{address}: {mode:?}"));
+let xds = XdsServerConfig::new().on_mode_change(|address, mode| match mode {
+    ServingMode::Serving => println!("{address}: serving"),
+    ServingMode::NotServing(why) => println!("{address}: {}", why.message()),
+    _ => {}
+});
 router.serve_xds(listener, shutdown, xds).await?;
 ```
 
@@ -154,6 +158,17 @@ Server limits:
 - RBAC rules cannot use CEL conditions, `matcher`, or the headers `:scheme`,
   `grpc-*` and `*-bin`. A listener with such a rule is rejected.
 - Only TCP listeners work. Per-core listeners and Unix sockets do not.
+
+## See the current configuration
+
+`Router::add_admin_services` mounts channelz and the client status service
+(CSDS), for tools such as `grpcdebug`. The status service lists every resource
+the process has asked for, with its version, its contents and the reason for
+the last rejection. It covers `xds:` channels and xDS servers.
+`XdsStatusService` mounts it alone.
+
+These services show the configuration and connections of the whole process.
+Serve them on an address that only operators can reach.
 
 ## Limits
 

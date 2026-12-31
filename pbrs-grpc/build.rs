@@ -140,6 +140,7 @@ fn main() {
 /// generated code can live below `crate::xds::proto`.
 fn compile_xds(proto_dir: &std::path::Path) {
     let packages = [
+        "envoy.admin.v3",
         "envoy.config.cluster.v3",
         "envoy.config.core.v3",
         "envoy.config.endpoint.v3",
@@ -162,6 +163,7 @@ fn compile_xds(proto_dir: &std::path::Path) {
         "envoy.extensions.transport_sockets.tls.v3",
         "envoy.service.discovery.v3",
         "envoy.service.load_stats.v3",
+        "envoy.service.status.v3",
         "envoy.type.matcher.v3",
         "envoy.type.v3",
         "google.api.expr.v1alpha1",

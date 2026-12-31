@@ -130,7 +130,7 @@ impl Driver {
         let listener = settings.bootstrap.listener_name(&settings.target)?;
         let (table, receiver) = watch::channel(None);
         let driver = Self {
-            cache: Cache::new(settings.bootstrap.clone()),
+            cache: Cache::new(settings.bootstrap.clone(), settings.target.to_string()),
             settings,
             listener,
             reporters: HashMap::new(),

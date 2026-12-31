@@ -192,6 +192,20 @@ impl Router {
         self.add_arc(Arc::new(service))
     }
 
+    /// Mount the services that debugging tools such as `grpcdebug` use (A38):
+    /// channelz, and with the `xds` feature the xDS client status.
+    ///
+    /// They show connections, traffic counts and configuration of the whole
+    /// process, so serve them only where callers may see that.
+    #[must_use]
+    pub fn add_admin_services(self) -> Self {
+        let channelz = crate::channelz::ChannelzService::shared_global();
+        let router = self.add_service(crate::channelz::ChannelzServer::new(channelz));
+        #[cfg(feature = "xds")]
+        let router = router.add_service(crate::xds::XdsStatusService::new());
+        router
+    }
+
     /// Mount a service when present. `None` leaves existing routes intact.
     #[must_use]
     pub fn add_optional_service<S: Service>(self, service: Option<S>) -> Self {
