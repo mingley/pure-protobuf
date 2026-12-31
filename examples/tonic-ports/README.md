@@ -7,7 +7,7 @@ to see what a move changes. They show two routes:
 - **Keep the messages.** Use Prost messages with native clients and servers.
 
 To stay on Tonic and change only the messages, see
-[Use pbrs messages with Tonic](../../docs/guides/tonic.md).
+[Make a Tonic service faster](../../docs/guides/tonic.md).
 
 ## Run them
 

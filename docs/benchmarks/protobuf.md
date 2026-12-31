@@ -50,6 +50,8 @@ These are all the cases that Prost won. The names match the raw data.
 
 Nine of the twelve losses are builds, mostly of small messages and lists of
 byte strings. The rest are an empty message and one read that Prost wins by 7%.
+A [later change](../evidence/small-builds-20261231/) sped up those builds. In its
+own run pbrs led 17 of 22, and lists of `bytes` still trailed.
 
 [All 130 cases, with C upb](../evidence/native-nested-20261231/#every-case) · [Samples](../evidence/native-nested-20261231/samples.csv) · [The first comparison](../evidence/native-records-20261231/)
 
@@ -101,5 +103,5 @@ predate the descriptor borrowing changes.
 ## Next steps
 
 - [Reproduce these numbers](running.md#message-codecs)
-- [Use pbrs messages with Tonic](../guides/tonic.md)
+- [Use these messages with Tonic](../guides/tonic.md#switch-to-pbrs-messages)
 - [How pbrs keeps and shares the input](../guides/bytes.md)

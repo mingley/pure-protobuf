@@ -14,10 +14,11 @@ you can move one service at a time.
 <a id="2-using-pbrs-with-existing-tonic-services"></a>
 <a id="keep-an-existing-tonic-prost-build-pipeline"></a>
 
-If you want to keep Tonic and change only the messages, follow
-[Use pbrs messages with Tonic](tonic.md) instead. It covers new stubs, an
-existing `tonic-prost-build` setup, and converting between Prost and pbrs
-messages.
+If you want to keep Tonic, follow [Make a Tonic service faster](tonic.md)
+instead. You can keep your Prost messages and only
+[change the build](tonic.md#keep-your-prost-messages), or
+[switch to pbrs messages](tonic.md#switch-to-pbrs-messages) with your service
+code unchanged.
 
 <a id="1-migrating-from-prost"></a>
 <a id="4-summary-of-code-generation-differences"></a>
@@ -60,6 +61,10 @@ after the package as in Prost:
 ```rust
 include!(concat!(env!("OUT_DIR"), "/greeter.rs"));
 ```
+
+For files named after the package, set
+[`tonic_prost_layout(true)`](codegen.md#keep-the-layout-of-tonic-prost-build). It
+also selects Tonic services, so use it when you keep Tonic.
 
 The [code generation guide](codegen.md) covers imports and other options.
 Well-known types such as `Timestamp` are in `pbrs::wkt`, so you do not need a

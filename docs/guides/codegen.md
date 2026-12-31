@@ -75,6 +75,7 @@ By default, a service named `Foo` produces a `Foo` trait, a `FooClient` and a
 | --- | --- | --- |
 | Native client and server on `pbrs-grpc` | Default, or `.stubs(Stubs::Kernel)` | `stubs=kernel` |
 | Client and server on Tonic 0.14 | `.emit_tonic_stubs(true)` | `stubs=tonic` |
+| The same, with the module layout of `tonic-prost-build` | `.tonic_prost_layout(true)` | `tonic_prost_layout=true` |
 | Tonic-shaped handlers on `pbrs-grpc` | `.tonic_compat(true)` | `stubs=compat` |
 | Messages and enums only | `.stubs(Stubs::None)` | `stubs=none` |
 
@@ -90,16 +91,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Tonic stubs use `http` and `tokio-stream` directly, so add them next to the
-adapter.
+Tonic stubs need the adapter and Tonic itself.
 
 ```toml
 [dependencies]
 pbrs = "0.3"
 protobuf-tonic = "0.2"
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router"] }
-http = "1"
-tokio-stream = "0.1"
 
 [build-dependencies]
 pbrs = "0.3"
@@ -112,9 +110,27 @@ These settings adjust the stubs:
   default, a method you do not implement answers `UNIMPLEMENTED`.
 - `use_arc_self(true)` gives native handlers an `Arc<Self>` receiver.
 - `codec_path(path)` replaces `protobuf_tonic::ProtobufCodec` in Tonic stubs.
+- `build_transport(false)` leaves `connect` out of Tonic clients. It needs Tonic's
+  `transport` feature. Setting `codec_path` also turns it off, except with
+  `tonic_prost_layout`.
 
-If you already generate Tonic stubs with `tonic-prost-build`, you can keep them
-and swap only the messages. See [pbrs messages with Tonic](tonic.md).
+### Keep the layout of tonic-prost-build
+
+`tonic_prost_layout(true)` lets a Tonic service change its messages without
+changing its module paths. It selects Tonic stubs and writes what
+`tonic-prost-build` would:
+
+- One file per package, such as `helloworld.rs`, for
+  `tonic::include_proto!("helloworld")`. Packages can sit in any parent module.
+- `greeter_client::GreeterClient` and `greeter_server::{Greeter, GreeterServer}`.
+  Handlers use `#[tonic::async_trait]`, and every method is mandatory unless you
+  set `generate_default_stubs(true)`.
+- `()` for `google.protobuf.Empty` in unary and client-streaming methods. Other
+  Google types come from `pbrs::wkt`.
+- Imported packages too, except `google/protobuf`.
+
+[Make a Tonic service faster](tonic.md#switch-to-pbrs-messages) shows the whole
+change.
 
 <a id="generating-from-a-checked-descriptor-set"></a>
 
@@ -418,8 +434,8 @@ Most `prost-build` and `tonic-build` settings have a counterpart on
 | `out_dir`, `protoc_arg`, `include_file` | The same. The default module file is `mod.rs`. |
 | `file_descriptor_set_path` | The same. It writes an additional copy. |
 | `extern_path`, `codec_path` | The same |
-| `build_client`, `build_server` | The same |
-| `generate_default_stubs`, `use_arc_self` | The same, for native stubs |
+| `build_client`, `build_server`, `build_transport` | The same |
+| `generate_default_stubs`, `use_arc_self` | The same. Default stubs are on unless you use [`tonic_prost_layout`](#keep-the-layout-of-tonic-prost-build). |
 | `boxed`, `bytes`, `btree_map` | The same names. See [nested messages](#build-selected-children-while-parsing), [bytes](bytes.md) and [maps](maps.md). |
 | `type_attribute`, `field_attribute` and the others | [The same](#selectors-and-attributes) |
 | `disable_comments(paths)` | `disable_comments_for(paths)` |
@@ -427,8 +443,9 @@ Most `prost-build` and `tonic-build` settings have a counterpart on
 | `emit_rerun_if_changed` | The same |
 
 These have no counterpart: `service_generator`, `default_package_filename`,
-`format`, `build_transport` and RPC path overrides. Output files are named after
-input files, also for schemas without a package.
+`format` and RPC path overrides. Output files are named after input files, also
+for schemas without a package. With `tonic_prost_layout` they are named after
+packages, as in Prost.
 
 The [parity tests](../../tests/proof/codegen_parity/README.md) compare the
 selectors and settings with `prost-build`.
@@ -451,9 +468,13 @@ Attribute methods add Rust attributes to what they match:
   `enum_attribute` cover one kind.
 - `field_attribute` applies to private storage fields. For a member of a oneof,
   use the member's own name. Messages have no field for the oneof itself.
-- `client_attribute` and `server_attribute` match service names.
-  `client_mod_attribute` and `server_mod_attribute` do the same thing, because
-  pbrs generates no separate modules.
+- `client_attribute` and `server_attribute` cover the client and server structs
+  of a service. `trait_attribute` covers the trait in Tonic stubs. All three
+  match service names.
+- `client_mod_attribute` and `server_mod_attribute` cover the `greeter_client`
+  and `greeter_server` modules of `tonic_prost_layout`. They match the package or
+  the service. Without that layout there are no modules, so the attribute goes
+  on the struct.
 
 With the plugin, write `--pbrs_opt=type_attribute=.pkg.Type=#[...]`. The plugin
 splits options at commas. If an attribute contains one, encode the path and the
@@ -534,5 +555,5 @@ do. A plain `Vec<u8>` does not.
   [typed extensions](reflection.md#typed-extensions) and
   [dynamic messages](reflection.md#dynamic-messages).
 - [Build a service with pbrs-grpc](first-service.md) or
-  [use the messages with Tonic](tonic.md).
+  [use the messages with Tonic](tonic.md#switch-to-pbrs-messages).
 - [Look up output paths and name rules](../codegen-layout.md).

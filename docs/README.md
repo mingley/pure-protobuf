@@ -6,7 +6,7 @@ Pick a starting point, or jump to the guide for your task.
 
 | You have | Follow |
 | --- | --- |
-| A Tonic service with Prost messages | [Use pbrs messages with Tonic](guides/tonic.md) |
+| A Tonic service with Prost messages | [Make it faster](guides/tonic.md), with or without changing the messages |
 | A new gRPC service to build | [Build your first gRPC service](guides/first-service.md) |
 | A `.proto` file and no gRPC | [Generate your first message](guides/first-message.md) |
 | A choice to make | [Compare pbrs-grpc, Tonic and gRPC-Go](guides/comparison.md) |

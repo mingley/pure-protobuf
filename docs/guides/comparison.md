@@ -20,9 +20,10 @@ other.
 
 | Your situation | Use | Start here |
 | --- | --- | --- |
-| You run Tonic and want to keep it | `pbrs` with `protobuf-tonic` | [Use pbrs messages with Tonic](tonic.md) |
+| You run Tonic and want to keep it and its Prost messages | `protobuf-tonic-build` with `protobuf-tonic` | [Change the build](tonic.md#keep-your-prost-messages) |
+| You run Tonic and can change the messages | `pbrs` with `protobuf-tonic` | [Switch to pbrs messages](tonic.md#switch-to-pbrs-messages) |
 | You run Tonic and want a different server or client | `pbrs-grpc` with Tonic-shaped stubs | [From Tonic to pbrs-grpc](migration.md#from-tonic-to-pbrs-grpc) |
-| Your code depends on Prost messages | `pbrs-grpc` with the `prost` feature | [Keep your Prost messages](migration.md#keep-your-prost-messages) |
+| You want a different transport and your code depends on Prost messages | `pbrs-grpc` with the `prost` feature | [Keep your Prost messages](migration.md#keep-your-prost-messages) |
 | You are starting a new service | `pbrs` and `pbrs-grpc` | [Your first service](first-service.md) |
 | You only need Protobuf | `pbrs` | [Your first message](first-message.md) |
 
@@ -190,6 +191,6 @@ gives the closest `pbrs-grpc` API and the behavior to check.
 ## Next steps
 
 - [Migrate from Prost, Google's crate or Tonic](migration.md)
-- [Keep Tonic and use pbrs messages](tonic.md)
+- [Make a Tonic service faster](tonic.md)
 - [Read the full Tonic feature audit](../parity.md#tonic-feature-matrix)
 - [See what works today](../status.md)

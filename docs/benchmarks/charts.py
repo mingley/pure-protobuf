@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the benchmark charts and fill the summary tables from the raw samples.
+"""Draw the benchmark charts and fill the marked tables and sentences from the raw samples.
 
 charts.py           write charts/*.svg and the marked tables in the Markdown pages
 charts.py --check   fail if a committed chart or table differs from the data
@@ -113,6 +113,21 @@ def grpc():
     return runs
 
 
+class TonicRuns(Runs):
+    """Calls per second and server CPU of each codec in the same Tonic server."""
+
+    def __init__(self):
+        super().__init__("fast", "prost", higher_is_better=True)
+        self.cpu = Runs("fast", "prost")
+        for path in sorted((EVIDENCE / "tonic-codec-20261231").glob("rpc-*.csv")):
+            for row in rows(path):
+                self.add(row["shape"], row["block"], row["codec"], float(row["rps"]))
+                self.cpu.add(row["shape"], row["block"], row["codec"], float(row["server_us"]))
+
+    def against(self, key, ours):
+        return median(cell[ours] / cell["prost"] for cell in self.data[key].values())
+
+
 def first_replies():
     runs = Runs("indexed", "tonic")
     with gzip.open(EVIDENCE / "slot-order-20261231/ahead.jsonl.gz", "rt") as file:
@@ -129,6 +144,7 @@ SHUFFLED = codec("packed-windows-20261231/shuffled.csv", "pair")
 KERNEL = kernel()
 GRPC = grpc()
 FIRST = first_replies()
+TONIC = TonicRuns()
 
 CODEC_WORK = [("parse_owned", "Parse"), ("read_all", "Parse and read"),
               ("round_trip", "Parse and serialize"), ("build", "Build and serialize")]
@@ -155,6 +171,11 @@ RPC_WORK = [(("unary", 1), "Unary"), (("server_stream", 2), "2 replies"),
             (("server_stream", 128), "128 replies"), (("client_stream", 8), "8 uploads"),
             (("client_stream", 128), "128 uploads"), (("bidi", 8), "8 ping-pongs"),
             (("bidi_pipelined", 128), "128 pipelined")]
+TONIC_WORK = [("tiny", "Tiny call: an ID and a name"), ("typical", "Typical order, nested fields"),
+              ("list", "Reply with 100 records"), ("packed", "1,024 packed integers"),
+              ("stream", "Stream of 128 small messages")]
+TONIC_CODECS = [("fast", "Prost, fast codec"), ("pbrs", "pbrs messages")]
+LEVEL = .015  # Medians closer to 1x than this are drawn as level.
 RPC_KINDS = [("Unary", ["unary"]), ("Server streaming", ["server_stream"]),
              ("Client streaming", ["client_stream"]), ("Bidirectional", ["bidi", "bidi_pipelined"])]
 
@@ -431,6 +452,48 @@ def grpc_vs_tonic():
     return chart
 
 
+def level(value):
+    return abs(value - 1) < LEVEL
+
+
+def tonic_codecs():
+    ratios = {(key, codec): TONIC.against(key, codec) for key, _ in TONIC_WORK for codec in ("fast", "pbrs", "raw")}
+    blocks = min(len(TONIC.data[key]) for key, _ in TONIC_WORK)
+    chart = Chart("Inside one Tonic server: calls per second against Prost",
+                  ["Only the messages and their codec change. Longer is better, gray is level."],
+                  "Bar chart of calls per second relative to Tonic with its Prost codec. " + " ".join(
+                      f"{label}: " + ", ".join(f"{name} {times(ratios[key, codec])}" for codec, name in TONIC_CODECS)
+                      + f", limit {times(ratios[key, 'raw'])}." for key, label in TONIC_WORK))
+    axis = Axis(236, 574, min(.9, .97 * min(ratios.values())), max(4, 1.03 * max(ratios.values())))
+    chart.y += 14
+    chart.text(axis(1) + 8, chart.y, "faster than Prost →", size=14, color="muted")
+    chart.y += 10
+    top = chart.y
+    slot = len(chart.parts)
+    for key, label in TONIC_WORK:
+        chart.y += 24
+        chart.text(20, chart.y, label, size=16, weight=600)
+        chart.y += 8
+        for codec, name in (*TONIC_CODECS, ("raw", "ready-made bytes")):
+            value = ratios[key, codec]
+            color = "axis" if codec == "raw" else "peer" if level(value) else side(value)
+            chart.text(226, chart.y + 16, name, anchor="end", color="muted" if codec == "raw" else "ink")
+            chart.bar(axis(1), axis(value), chart.y + 3, color)
+            chart.text(max(axis(value), axis(1)) + 7, chart.y + 16, times(value),
+                       color="muted" if codec == "raw" else "ink")
+            chart.y += 24
+    chart.y += 8
+    marks, chart.parts = chart.parts[slot:], chart.parts[:slot]
+    axis.draw(chart, [t for t in (1, 1.5, 2, 3, 4) if t <= axis.high], top, chart.y)
+    chart.parts += marks
+    axis.reference(chart, top, chart.y)
+    chart.y += 22
+    chart.notes(["Ready-made bytes: no codec work at all, so the most that a codec can reach.",
+                 f"Log scale. Medians of {blocks} paired blocks, Tonic 0.14.11 on both ends, one busy",
+                 "server CPU, 256 calls in flight. December 31, 2026, shared Intel Xeon."])
+    return chart
+
+
 LOADS = [("below", "128 calls"), ("double", "512 calls"), ("quad", "1,024 calls"), ("no-gap", "512, no pause")]
 
 
@@ -466,7 +529,8 @@ def first_reply():
 
 
 CHARTS = {"headline": headline, "protobuf-vs-prost": protobuf_vs_prost, "protobuf-win-map": win_map,
-          "kernel-vs-upb": kernel_vs_upb, "grpc-vs-tonic": grpc_vs_tonic, "grpc-first-reply": first_reply}
+          "kernel-vs-upb": kernel_vs_upb, "grpc-vs-tonic": grpc_vs_tonic, "grpc-first-reply": first_reply,
+          "tonic-codecs": tonic_codecs}
 
 
 # Tables -------------------------------------------------------------------
@@ -513,6 +577,28 @@ def grpc_table():
                    f"{times(GRPC.ratio(key))}"] for key, label in RPC_WORK])
 
 
+def tonic_table():
+    def cell(key, codec):
+        return f"{TONIC.value(key, codec):,.0f} ({times(TONIC.against(key, codec))})"
+
+    return table(["Calls per second", "Prost", "Prost, fast codec", "pbrs messages", "Server CPU µs per call"],
+                 [[label, f"{TONIC.value(key, 'prost'):,.0f}", cell(key, "fast"), cell(key, "pbrs"),
+                   " / ".join(f"{TONIC.cpu.value(key, codec):.1f}" for codec in ("prost", "fast", "pbrs"))]
+                  for key, label in TONIC_WORK])
+
+
+def tonic_summary():
+    """The claims that prose makes about the study, so that they fail with it."""
+    tiny = [TONIC.against("tiny", codec) for codec, _ in TONIC_CODECS]
+    fast, pbrs = (TONIC.against("list", codec) for codec, _ in TONIC_CODECS)
+    if not (all(abs(ratio - 1) < 2 * LEVEL for ratio in tiny) and pbrs > fast > 1 + LEVEL):
+        raise ValueError("the Tonic study no longer supports the summary, so rewrite it")
+    return ("Replies with 100 records ran at"
+            f" {times(fast)} the speed of Tonic's own Prost codec when only\n"
+            f"the codec changed, and at {times(pbrs)} with pbrs messages. Tiny calls were level,\n"
+            "because the transport does nearly all of their work.")
+
+
 def losses_table():
     names = dict(CODEC_WORK)
     behind = sorted((NATIVE.ratio(key), key) for key in NATIVE.data if NATIVE.ratio(key) <= 1)
@@ -521,8 +607,11 @@ def losses_table():
                    ns(NATIVE.value(key, "prost")), times(value)] for value, key in behind])
 
 
-TABLES = {"README.md": {"protobuf": protobuf_table, "kernel": kernel_table, "grpc": grpc_table},
-          "protobuf.md": {"losses": losses_table}}
+TABLES = {"README.md": {"protobuf": protobuf_table, "kernel": kernel_table, "grpc": grpc_table,
+                        "tonic": tonic_table},
+          "protobuf.md": {"losses": losses_table},
+          "../guides/tonic.md": {"tonic-summary": tonic_summary},
+          "../../README.md": {"tonic-summary": tonic_summary}}
 
 
 def filled(page, tables):

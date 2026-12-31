@@ -1989,8 +1989,29 @@ fn first_message_page_builds_and_runs() {
 
 #[test]
 fn tonic_page_builds_and_runs_before_and_after_the_swap() {
-    let files = page_files("docs/guides/tonic.md");
+    let mut files = page_files("docs/guides/tonic.md");
+    // `keep/` marks the files of the choice that keeps the Prost messages.
+    let mut keep = files.before.clone();
+    for name in ["Cargo.toml", "build.rs"] {
+        let marked = format!("keep/{name}");
+        assert_eq!(
+            files.before.remove(&marked).unwrap(),
+            files.before[name],
+            "both choices must start from the same {name}"
+        );
+        keep.remove(&marked);
+        keep.insert(name.to_owned(), files.after.remove(&marked).unwrap());
+    }
     let dir = write_page_crate("pbrs-page-tonic-before", &files.before, free_port());
+    assert_stdout(
+        &cargo_run(&dir, None, true),
+        "A-1 ships to Lisbon\n2 x tea\nPending\nPaid\n",
+    );
+
+    // The application is the one from before, without a change.
+    assert_eq!(keep["src/main.rs"], files.before["src/main.rs"]);
+    assert!(!keep["Cargo.toml"].contains("tonic-prost"), "{keep:?}");
+    let dir = write_page_crate("pbrs-page-tonic-keep", &keep, free_port());
     assert_stdout(
         &cargo_run(&dir, None, true),
         "A-1 ships to Lisbon\n2 x tea\nPending\nPaid\n",
