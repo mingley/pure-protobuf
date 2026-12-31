@@ -1,0 +1,431 @@
+//! Back-to-front encoder.
+//!
+//! Writing a message from its last byte to its first makes every nested
+//! length known by the time its prefix is written, so nothing is measured
+//! twice. Output collects in a small stack buffer. A message that fits is
+//! appended to the destination in one copy. A larger one is measured once,
+//! the destination reserves its exact size, and the buffer is flushed into
+//! that region whenever it fills.
+
+use super::read::CONTINUATION;
+use bytes::BufMut;
+use std::marker::PhantomData;
+use std::mem::MaybeUninit;
+
+/// Size of the stack buffer.
+const SCRATCH: usize = 4096;
+/// Payloads above this size go straight to the destination.
+const DIRECT: usize = 1024;
+/// Room for a 10-byte varint or 8-byte value plus a 5-byte key, and for
+/// the bytes below a varint that its 8-byte store may touch.
+const SCALAR: usize = 32;
+
+/// Receives output that no longer fits the stack buffer, last part first.
+pub(super) trait Sink {
+    fn put_before(&mut self, part: &[u8]);
+}
+
+/// Output position. Invariant: `start <= p <= end` within one buffer, and
+/// `p..end` is initialized.
+pub struct Writer<'s> {
+    p: *mut u8,
+    start: *mut u8,
+    end: *mut u8,
+    flushed: usize,
+    sink: &'s mut dyn Sink,
+}
+
+impl std::fmt::Debug for Writer<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Writer")
+            .field("len", &self.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[inline(always)]
+const fn varint_len(value: u64) -> usize {
+    ((value | 1).ilog2() as usize * 9 + 73) / 64
+}
+
+/// Spread the low 56 bits into eight 7-bit groups, one per byte.
+#[inline(always)]
+const fn spread(x: u64) -> u64 {
+    let x = (x & 0x0000_0000_0fff_ffff) | ((x & 0x00ff_ffff_f000_0000) << 4);
+    let x = (x & 0x0000_3fff_0000_3fff) | ((x & 0x0fff_c000_0fff_c000) << 2);
+    (x & 0x007f_007f_007f_007f) | ((x & 0x3f80_3f80_3f80_3f80) << 1)
+}
+
+/// Copy `len` bytes without a call for the short lengths of most fields.
+///
+/// # Safety
+/// `src` is readable and `dst` writable for `len` bytes, without overlap.
+#[inline(always)]
+pub(super) unsafe fn copy(src: *const u8, dst: *mut u8, len: usize) {
+    /// # Safety
+    /// As [`copy`], with `size_of::<T>() <= len <= 2 * size_of::<T>()`.
+    #[inline(always)]
+    unsafe fn ends<T: Copy>(src: *const u8, dst: *mut u8, len: usize) {
+        let last = len - size_of::<T>();
+        // SAFETY: both the first and the last `T` lie within `len` bytes.
+        unsafe {
+            let a = src.cast::<T>().read_unaligned();
+            let b = src.add(last).cast::<T>().read_unaligned();
+            dst.cast::<T>().write_unaligned(a);
+            dst.add(last).cast::<T>().write_unaligned(b);
+        }
+    }
+    // SAFETY: each arm matches the length range that `ends` requires.
+    unsafe {
+        match len {
+            0 => {}
+            1 => dst.write(src.read()),
+            2..=4 => ends::<u16>(src, dst, len),
+            5..=8 => ends::<u32>(src, dst, len),
+            9..=16 => ends::<u64>(src, dst, len),
+            17..=32 => ends::<[u64; 2]>(src, dst, len),
+            _ => std::ptr::copy_nonoverlapping(src, dst, len),
+        }
+    }
+}
+
+impl Writer<'_> {
+    /// Bytes written so far.
+    #[inline(always)]
+    pub(super) fn len(&self) -> usize {
+        self.flushed + (self.end as usize - self.p as usize)
+    }
+
+    #[inline(always)]
+    fn room(&self) -> usize {
+        self.p as usize - self.start as usize
+    }
+
+    /// Make room for `n` bytes, at most [`SCRATCH`].
+    #[inline(always)]
+    fn ensure(&mut self, n: usize) {
+        debug_assert!(n <= SCRATCH);
+        if self.room() < n {
+            self.flush();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn flush(&mut self) {
+        let len = self.end as usize - self.p as usize;
+        // SAFETY: `p..end` is initialized scratch.
+        let part = unsafe { std::slice::from_raw_parts(self.p, len) };
+        self.sink.put_before(part);
+        self.flushed += len;
+        self.p = self.end;
+    }
+
+    /// # Safety
+    /// At least [`SCALAR`] bytes of room, less what was used since.
+    /// A varint needs 10 bytes.
+    #[inline(always)]
+    unsafe fn raw_varint(&mut self, value: u64) {
+        // SAFETY: the caller made room. The 8-byte store ends at the old
+        // `p`, and the bytes it touches below the new `p` are free.
+        unsafe {
+            if value < 0x80 {
+                self.p = self.p.sub(1);
+                self.p.write(value as u8);
+            } else if value < 1 << 56 {
+                let len = varint_len(value);
+                let more = CONTINUATION & ((1 << (8 * (len - 1))) - 1);
+                let bytes = (spread(value) | more) << (64 - 8 * len);
+                self.p
+                    .sub(8)
+                    .cast::<[u8; 8]>()
+                    .write_unaligned(bytes.to_le_bytes());
+                self.p = self.p.sub(len);
+            } else {
+                self.wide_varint(value);
+            }
+        }
+    }
+
+    /// Nine and ten bytes.
+    ///
+    /// # Safety
+    /// At least 10 bytes of room.
+    #[inline(never)]
+    unsafe fn wide_varint(&mut self, value: u64) {
+        let len = varint_len(value);
+        // SAFETY: the caller made room for `len <= 10` bytes.
+        unsafe {
+            self.p = self.p.sub(len);
+            self.p
+                .cast::<[u8; 8]>()
+                .write_unaligned((spread(value) | CONTINUATION).to_le_bytes());
+            let high = value >> 56;
+            if len == 10 {
+                self.p.add(8).write(high as u8 | 0x80);
+                self.p.add(9).write((high >> 7) as u8);
+            } else {
+                self.p.add(8).write(high as u8);
+            }
+        }
+    }
+
+    /// # Safety
+    /// At least 8 bytes of room.
+    #[inline(always)]
+    unsafe fn raw_tag(&mut self, tag: u32) {
+        // SAFETY: as `raw_varint`, for at most five bytes and the eight
+        // bytes that the store touches.
+        unsafe { self.raw_varint(u64::from(tag)) }
+    }
+
+    /// Write a key.
+    #[inline(always)]
+    pub fn tag(&mut self, tag: u32) {
+        self.ensure(SCALAR);
+        // SAFETY: `ensure` made room.
+        unsafe { self.raw_tag(tag) }
+    }
+
+    /// Write a varint, then the key that precedes it.
+    #[inline(always)]
+    pub(super) fn varint_field(&mut self, value: u64, tag: u32) {
+        self.ensure(SCALAR);
+        // SAFETY: a varint takes 10 bytes, which leaves room for the key.
+        unsafe {
+            self.raw_varint(value);
+            self.raw_tag(tag);
+        }
+    }
+
+    /// Write fixed-width bytes, then the key that precedes them.
+    #[inline(always)]
+    pub(super) fn fixed_field<const N: usize>(&mut self, value: [u8; N], tag: u32) {
+        const { assert!(N <= 8) };
+        self.ensure(SCALAR);
+        // SAFETY: at most 8 bytes, which leaves room for the key.
+        unsafe {
+            self.p = self.p.sub(N);
+            self.p.cast::<[u8; N]>().write_unaligned(value);
+            self.raw_tag(tag);
+        }
+    }
+
+    /// Write bytes without a prefix.
+    #[inline(always)]
+    pub(super) fn bytes(&mut self, value: &[u8]) {
+        let len = value.len();
+        if len > DIRECT {
+            return self.direct(value);
+        }
+        self.ensure(len);
+        // SAFETY: `ensure` made room, and scratch cannot overlap `value`.
+        unsafe {
+            self.p = self.p.sub(len);
+            copy(value.as_ptr(), self.p, len);
+        }
+    }
+
+    #[inline(never)]
+    fn direct(&mut self, value: &[u8]) {
+        self.flush();
+        self.sink.put_before(value);
+        self.flushed += value.len();
+    }
+
+    /// Write bytes, their length and their key.
+    #[inline(always)]
+    pub(super) fn bytes_field(&mut self, value: &[u8], tag: u32) {
+        let len = value.len();
+        if len > DIRECT {
+            self.direct(value);
+            return self.varint_field(len as u64, tag);
+        }
+        self.ensure(len + SCALAR);
+        // SAFETY: `ensure` made room for the bytes, the length and the
+        // key, and scratch cannot overlap `value`.
+        unsafe {
+            self.p = self.p.sub(len);
+            copy(value.as_ptr(), self.p, len);
+            self.raw_varint(len as u64);
+            self.raw_tag(tag);
+        }
+    }
+
+    /// Write varints so that they read in slice order.
+    pub(super) fn varints<T: Copy>(&mut self, values: &[T], to_wire: impl Fn(T) -> u64) {
+        const BLOCK: usize = 64;
+        for block in values.rchunks(BLOCK) {
+            self.ensure(BLOCK * 10 + SCALAR);
+            for &value in block.iter().rev() {
+                // SAFETY: `ensure` made room for the whole block.
+                unsafe { self.raw_varint(to_wire(value)) }
+            }
+        }
+    }
+}
+
+/// A destination that can hand out one uninitialized region.
+pub(super) trait Target {
+    /// Pointer to `n` writable bytes after the current contents, or `None`
+    /// if the destination cannot provide them in one piece.
+    fn region(&mut self, n: usize) -> Option<*mut u8>;
+    /// # Safety
+    /// The first `n` bytes of the last [`Self::region`] are initialized.
+    unsafe fn commit(&mut self, n: usize);
+    fn append(&mut self, bytes: &[u8]);
+}
+
+impl Target for Vec<u8> {
+    fn region(&mut self, n: usize) -> Option<*mut u8> {
+        self.reserve_exact(n);
+        Some(self.spare_capacity_mut().as_mut_ptr().cast())
+    }
+    unsafe fn commit(&mut self, n: usize) {
+        // SAFETY: the caller initialized `n` reserved bytes.
+        unsafe { self.set_len(self.len() + n) }
+    }
+    fn append(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+}
+
+/// Any [`BufMut`], without a way to ask it for more space.
+pub(super) struct Plain<'b, B>(pub(super) &'b mut B);
+
+impl<B: BufMut> Target for Plain<'_, B> {
+    fn region(&mut self, n: usize) -> Option<*mut u8> {
+        let chunk = self.0.chunk_mut();
+        (chunk.len() >= n).then(|| chunk.as_mut_ptr())
+    }
+    unsafe fn commit(&mut self, n: usize) {
+        // SAFETY: the caller initialized `n` bytes of the current chunk.
+        unsafe { self.0.advance_mut(n) }
+    }
+    fn append(&mut self, bytes: &[u8]) {
+        self.0.put_slice(bytes);
+    }
+}
+
+/// The tonic buffer, which can grow.
+pub(super) struct Framed<'b, 'e>(pub(super) &'b mut tonic::codec::EncodeBuf<'e>);
+
+impl Target for Framed<'_, '_> {
+    fn region(&mut self, n: usize) -> Option<*mut u8> {
+        self.0.reserve(n);
+        Plain(self.0).region(n)
+    }
+    unsafe fn commit(&mut self, n: usize) {
+        // SAFETY: the caller's promise, unchanged.
+        unsafe { self.0.advance_mut(n) }
+    }
+    fn append(&mut self, bytes: &[u8]) {
+        self.0.put_slice(bytes);
+    }
+}
+
+struct Overflow<'a, T, L> {
+    target: &'a mut T,
+    /// Exact encoded length of the whole message.
+    measure: L,
+    region: Option<Region<'a>>,
+}
+
+struct Region<'a> {
+    base: *mut u8,
+    total: usize,
+    /// `base + free .. base + total` is initialized.
+    free: usize,
+    /// Owns the region if the target could not provide one.
+    owned: Vec<u8>,
+    target: PhantomData<&'a mut [u8]>,
+}
+
+impl<T: Target, L: Fn() -> usize> Sink for Overflow<'_, T, L> {
+    #[allow(
+        clippy::panic,
+        reason = "a wrong encoded_len is a bug in a hand-written prost::Message"
+    )]
+    fn put_before(&mut self, part: &[u8]) {
+        let region = self.region.get_or_insert_with(|| {
+            let total = (self.measure)();
+            let mut owned = Vec::new();
+            let base = self.target.region(total).unwrap_or_else(|| {
+                owned.reserve_exact(total);
+                owned.as_mut_ptr()
+            });
+            Region {
+                base,
+                total,
+                free: total,
+                owned,
+                target: PhantomData,
+            }
+        });
+        let Some(free) = region.free.checked_sub(part.len()) else {
+            panic!("message wrote more bytes than its encoded_len");
+        };
+        // SAFETY: `free + part.len()` is within the region, which nothing
+        // else can reach while the target is borrowed.
+        unsafe {
+            std::ptr::copy_nonoverlapping(part.as_ptr(), region.base.add(free), part.len());
+        }
+        region.free = free;
+    }
+}
+
+/// Encode one message. `write` writes it back to front, and `measure`
+/// returns its exact length.
+#[inline(always)]
+pub(super) fn encode<T: Target>(
+    target: &mut T,
+    measure: impl Fn() -> usize,
+    write: impl FnOnce(&mut Writer<'_>),
+) {
+    let mut scratch = [const { MaybeUninit::<u8>::uninit() }; SCRATCH];
+    let range = scratch.as_mut_ptr_range();
+    let mut sink = Overflow {
+        target,
+        measure,
+        region: None,
+    };
+    let mut writer = Writer {
+        p: range.end.cast(),
+        start: range.start.cast(),
+        end: range.end.cast(),
+        flushed: 0,
+        sink: &mut sink,
+    };
+    write(&mut writer);
+    if writer.flushed == 0 {
+        // SAFETY: `p..end` is initialized scratch.
+        let all = unsafe { std::slice::from_raw_parts(writer.p, writer.len()) };
+        sink.target.append(all);
+        return;
+    }
+    writer.flush();
+    sink.finish();
+}
+
+impl<T: Target, L> Overflow<'_, T, L> {
+    #[inline(never)]
+    fn finish(self) {
+        let Some(mut region) = self.region else {
+            return;
+        };
+        let len = region.total - region.free;
+        // SAFETY: `free..total` is initialized. The move is a no-op unless
+        // a hand-written `encoded_len` was too large.
+        unsafe {
+            if region.free != 0 {
+                std::ptr::copy(region.base.add(region.free), region.base, len);
+            }
+            if region.owned.capacity() == 0 {
+                self.target.commit(len);
+            } else {
+                region.owned.set_len(len);
+                self.target.append(&region.owned);
+            }
+        }
+    }
+}
