@@ -204,9 +204,9 @@ For renamed Cargo dependencies, keep just the adapter your service uses.
 
 ```toml
 [dependencies]
-custom_pbrs = { package = "pbrs", version = "0.2" }
-custom_grpc = { package = "pbrs-grpc", version = "0.1" }
-custom_tonic = { package = "protobuf-tonic", version = "0.1" }
+custom_pbrs = { package = "pbrs", version = "0.3" }
+custom_grpc = { package = "pbrs-grpc", version = "0.2" }
+custom_tonic = { package = "protobuf-tonic", version = "0.2" }
 ```
 
 | What the generated code references | Default crate | Builder override |

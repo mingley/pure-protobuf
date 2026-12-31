@@ -23,13 +23,13 @@ Replace the dependencies section in `Cargo.toml` with the following.
 ```toml
 [dependencies]
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router"] }
-pbrs = "0.2"
-protobuf-tonic = "0.1"
+pbrs = "0.3"
+protobuf-tonic = "0.2"
 http = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [build-dependencies]
-pbrs = "0.2"
+pbrs = "0.3"
 ```
 
 Define the service in `proto/hello.proto`.

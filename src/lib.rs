@@ -9,7 +9,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! pbrs = "0.2"
+//! pbrs = "0.3"
 //! ```
 //!
 //! To read schemas at runtime without the generator, set `default-features = false`

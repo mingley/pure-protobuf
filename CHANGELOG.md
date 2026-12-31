@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The next release is `pbrs` 0.3.0 with `pbrs-grpc` and `protobuf-tonic` 0.2.0.
+The adapters expose `pbrs` types, so they need new versions too.
+
 ### pbrs
 
 - **Native bindings now match Google's protobuf v4 Rust API.** Google's own

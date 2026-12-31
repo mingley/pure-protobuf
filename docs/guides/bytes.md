@@ -9,11 +9,11 @@ Add `pbrs` to both dependency sections in `Cargo.toml`.
 
 ```toml
 [dependencies]
-pbrs = "0.2"
+pbrs = "0.3"
 bytes = "1"
 
 [build-dependencies]
-pbrs = "0.2"
+pbrs = "0.3"
 ```
 
 Define a message in `proto/blob.proto`.

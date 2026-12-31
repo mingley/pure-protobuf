@@ -17,7 +17,11 @@ and HTTP/2 transport independently.
 
 ## Quick start
 
-With `pbrs = "0.2"` and default features, you can try a built-in type immediately.
+With `pbrs = "0.3"` and default features, you can try a built-in type immediately.
+
+> [!NOTE]
+> This page describes main, which will be released as `pbrs` 0.3.0. Until then,
+> crates.io has 0.2.4, which has its own [documentation](https://docs.rs/pbrs/0.2.4).
 
 ```rust
 use pbrs::{prelude::*, wkt::Timestamp};

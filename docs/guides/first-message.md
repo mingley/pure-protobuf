@@ -20,10 +20,10 @@ The build script generates code and the application uses the runtime.
 
 ```toml
 [dependencies]
-pbrs = "0.2"
+pbrs = "0.3"
 
 [build-dependencies]
-pbrs = "0.2"
+pbrs = "0.3"
 ```
 
 ## Describe the message

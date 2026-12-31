@@ -22,7 +22,7 @@ resolver = "2"
 
 [package]
 name = "pbrs"
-version = "0.2.4"
+version = "0.3.0"
 authors = ["Michael Ingley <michael.ingley@gmail.com>"]
 edition = "2024"
 rust-version = "1.85"
@@ -61,6 +61,7 @@ required-features = ["conformance"]
 
 # Breaks that the next pbrs release makes on purpose. Other breaks still fail
 # CI. Remove these once 0.3.0 is the published baseline.
+# Deliberate breaks in 0.3.0. Remove these once 0.3.0 is the published baseline.
 [package.metadata.cargo-semver-checks.lints]
 # `RepeatedMut::extend` accepts any convertible item, as Google's does.
 method_requires_different_generic_type_params = "allow"
