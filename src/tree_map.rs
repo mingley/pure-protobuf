@@ -436,28 +436,6 @@ impl<K: MapKey + Proxied, V: MapValue + Proxied> core::iter::FusedIterator
 {
 }
 
-impl From<crate::lazy::LazyStrView<'_>> for crate::lazy::LazyStr {
-    fn from(view: crate::lazy::LazyStrView<'_>) -> Self {
-        Self::owned(crate::ProtoString::from(view.0))
-    }
-}
-impl IntoProxied<crate::lazy::LazyStr> for crate::lazy::LazyStrView<'_> {
-    fn into_proxied(self, _private: crate::internal::Private) -> crate::lazy::LazyStr {
-        self.into()
-    }
-}
-impl MapQuery<crate::lazy::LazyStr> for crate::lazy::LazyStrView<'_> {
-    fn eq_key(&self, key: &crate::lazy::LazyStr) -> bool {
-        self.0.as_bytes() == key.as_bytes()
-    }
-    fn to_owned_key(&self) -> crate::lazy::LazyStr {
-        (*self).into()
-    }
-    fn key_bytes(&self) -> Vec<u8> {
-        self.0.as_bytes().to_vec()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

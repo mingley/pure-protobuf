@@ -38,7 +38,7 @@ fn typed_serialization_preflights_the_wire_size_before_allocating() {
     // Probe the same macro used by generated bindings. With usize::MAX
     // capacity the unchecked path panics before allocating on both 32-
     // and 64-bit hosts. No large messages or allocations are needed.
-    #[derive(Clone, Debug, Default)]
+    #[derive(Clone, Debug, Default, PartialEq)]
     pub struct SizeProbe(u64);
 
     impl SizeProbe {
@@ -394,7 +394,7 @@ fn packed_runs_and_unpacked_values_keep_order_through_replacement() {
         parsed.packed_int64().iter().collect::<Vec<_>>(),
         [-1, 128, 3]
     );
-    message.set_packed_int64([]);
+    message.set_packed_int64([0_i64; 0]);
     assert!(Serialize::serialize(&message).unwrap().is_empty());
     assert_eq!(Serialize::serialize(&original).unwrap(), canonical);
 }
@@ -688,7 +688,7 @@ fn packed_clear_omits_empty_runs_and_reuses_only_new_values() {
 
     message.packed_fixed32_mut().push(7);
     assert_eq!(message.serialize().unwrap(), [0x8a, 5, 4, 7, 0, 0, 0]);
-    message.set_packed_fixed32([]);
+    message.set_packed_fixed32([0_u32; 0]);
     message.packed_int64_mut().push(128);
     assert_eq!(message.serialize().unwrap(), [0xe2, 4, 2, 0x80, 1]);
     message.packed_int64_mut().clear();
@@ -1408,8 +1408,8 @@ fn message_set_item_roundtrip() {
     let out = Serialize::serialize(&parsed).unwrap();
     let again = TestAllTypesProto2::parse(&out).unwrap();
     assert_eq!(
-        Serialize::serialize(again.message_set_correct()).unwrap(),
-        Serialize::serialize(ms).unwrap()
+        Serialize::serialize(&again.message_set_correct()).unwrap(),
+        Serialize::serialize(&ms).unwrap()
     );
 }
 
@@ -1967,11 +1967,8 @@ fn one_byte_values_release_the_frame_and_survive_clone_and_edit() {
     let parsed = TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::from_owner(frame)).unwrap();
     assert!(owner.upgrade().is_none());
     assert_eq!(parsed.optional_bytes(), &[0]);
-    assert_eq!(parsed.repeated_bytes().get(0).unwrap().as_bytes(), &[0xff]);
-    assert_eq!(
-        parsed.map_string_bytes().get("key").unwrap().as_bytes(),
-        &[0x80]
-    );
+    assert_eq!(parsed.repeated_bytes().get(0).unwrap(), &[0xff]);
+    assert_eq!(parsed.map_string_bytes().get("key").unwrap(), &[0x80]);
 
     let mut edited = parsed.clone();
     edited.set_optional_bytes(vec![1]);
@@ -1981,11 +1978,8 @@ fn one_byte_values_release_the_frame_and_survive_clone_and_edit() {
     drop(parsed);
     let round_trip = TestAllTypesProto3::parse(&edited.serialize().unwrap()).unwrap();
     assert_eq!(round_trip.optional_bytes(), &[1]);
-    assert_eq!(round_trip.repeated_bytes().get(0).unwrap().as_bytes(), &[2]);
-    assert_eq!(
-        round_trip.map_string_bytes().get("key").unwrap().as_bytes(),
-        &[3]
-    );
+    assert_eq!(round_trip.repeated_bytes().get(0).unwrap(), &[2]);
+    assert_eq!(round_trip.map_string_bytes().get("key").unwrap(), &[3]);
 }
 
 #[test]
@@ -2016,7 +2010,7 @@ fn small_bytes_field_does_not_pin_shared_frame() {
 
     let big = parsed.repeated_bytes().get(0).expect("one element");
     assert_eq!(big.len(), 1 << 20);
-    let bp = big.as_bytes().as_ptr() as usize;
+    let bp = big.as_ptr() as usize;
     assert!(
         bp >= start && bp + big.len() <= end,
         "large field is not shared with the frame"
@@ -2041,7 +2035,7 @@ fn bytes_setter_shares_without_copy() {
     let mut m = TestAllTypesProto3::new();
     m.repeated_bytes_mut().push(buf.clone());
     let got = m.repeated_bytes().get(0).expect("one element");
-    assert_eq!(got.as_bytes().as_ptr(), buf.as_ptr());
+    assert_eq!(got.as_ptr(), buf.as_ptr());
 
     let p = pbrs::ProtoBytes::from(buf.clone());
     assert_eq!(p.as_shared().as_ptr(), buf.as_ptr());
@@ -2096,8 +2090,8 @@ fn repeated_bytes_copy_from_owns_parsed_payloads() {
         dest.repeated_bytes_mut().copy_from(parsed.repeated_bytes());
         let last = parsed.repeated_bytes().get(2).unwrap();
         let copied = dest.repeated_bytes().get(2).unwrap();
-        assert_eq!(copied.as_bytes(), last.as_bytes());
-        assert_ne!(copied.as_bytes().as_ptr(), last.as_bytes().as_ptr());
+        assert_eq!(copied, last);
+        assert_ne!(copied.as_ptr(), last.as_ptr());
     }
     assert_eq!(dest.serialize().unwrap(), wire);
     dest.repeated_bytes_mut()
@@ -2120,42 +2114,29 @@ fn bytes_collection_setters_take_vec_payload_without_copy() {
             message.repeated_bytes_mut().push(repeated);
             message.map_string_bytes_mut().insert("payload", map_value);
             assert_eq!(
-                message.repeated_bytes().get(0).unwrap().as_bytes().as_ptr(),
+                message.repeated_bytes().get(0).unwrap().as_ptr(),
                 repeated_ptr
             );
             assert_eq!(
-                message
-                    .map_string_bytes()
-                    .get("payload")
-                    .unwrap()
-                    .as_bytes()
-                    .as_ptr(),
+                message.map_string_bytes().get("payload").unwrap().as_ptr(),
                 map_ptr
             );
 
             let cloned = message.clone();
             drop(message);
             assert_eq!(
-                cloned.repeated_bytes().get(0).unwrap().as_bytes().as_ptr(),
+                cloned.repeated_bytes().get(0).unwrap().as_ptr(),
                 repeated_ptr
             );
             assert_eq!(
-                cloned
-                    .map_string_bytes()
-                    .get("payload")
-                    .unwrap()
-                    .as_bytes()
-                    .as_ptr(),
+                cloned.map_string_bytes().get("payload").unwrap().as_ptr(),
                 map_ptr
             );
             let wire = Serialize::serialize(&cloned).unwrap();
             let parsed = TestAllTypesProto3::parse(&wire).unwrap();
+            assert_eq!(parsed.repeated_bytes().get(0).unwrap(), vec![0x3d; len]);
             assert_eq!(
-                parsed.repeated_bytes().get(0).unwrap().as_bytes(),
-                vec![0x3d; len]
-            );
-            assert_eq!(
-                parsed.map_string_bytes().get("payload").unwrap().as_bytes(),
+                parsed.map_string_bytes().get("payload").unwrap(),
                 vec![0xe7; len]
             );
         }

@@ -114,7 +114,7 @@ fn every_oneof_accessor_clears_the_other_members() {
         ("bytes", |m| m.set_oneof_bytes(b"b")),
         ("bool", |m| m.set_oneof_bool(true)),
         ("double", |m| m.set_oneof_double(1.0)),
-        ("enum", |m| m.set_oneof_enum(1)),
+        ("enum", |m| m.set_oneof_enum(1.into())),
     ];
     for (first, a) in select {
         for (second, b) in select {

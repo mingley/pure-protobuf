@@ -19,7 +19,7 @@ python3 "$data/report.py" "$data/scheduled.csv" "$rpc/endpoints/long.csv"
 python3 -B "$data/cpu/report.py" "$data/cpu/control.csv"
 python3 -B "$data/cpu/report.py" "$data/cpu/workers.csv" --vary-client-workers
 for suite in packed shuffled; do
-  python3 bench/tables.py "$suite" "$data/packed/$suite.csv" --blocks 8 --cases
+  python3 bench/tables.py "$suite" "docs/evidence/packed-windows-20261231/$suite.csv" --blocks 8 --cases
 done
 for codec in prost pbrs; do
   python3 bench/tables.py rpc "$rpc/endpoints/$codec.csv" --blocks 6
@@ -27,9 +27,8 @@ for codec in prost pbrs; do
 done
 ```
 
-For packed fields `before` is the shipping decoder and `pbrs` is a
-**rejected** change. Read the last column for shipping speed against
-Prost. The [data index](../evidence/upload-20261219) includes counter
+For packed fields `before` is the previous decoder and `pbrs` is the
+current one. The [data index](../evidence/upload-20261219) includes counter
 runs and previous trials. The [earlier replay](https://github.com/mingley/pure-protobuf/blob/94a5e8b813bac9bb33f4ffdcc0e353599e367a85/docs/benchmarks/running.md)
 covers longer fixed-peer streams, fragmentation and overload.
 
@@ -91,13 +90,12 @@ Both include allocator traces and separate transfer and disposal checks.
 ## Message codecs
 
 Build the [fixture driver](../../tests/proof/codec_benchmark/README.md)
-on 94a5e8b8 and again with the [window patch](../evidence/upload-20261219/packed/window.patch).
-The [script](../evidence/upload-20261219/packed/replay.sh) checks the
-patched source, builds separate timing and allocation binaries and runs
-eight blocks on one CPU.
+at cd51c093 and c566e8b2. The [script](../evidence/packed-windows-20261231/replay.sh)
+builds separate timing and allocation binaries for each and runs eight
+blocks on one CPU.
 
 ```sh
-CORE="$core" bash "$data/packed/replay.sh"
+CORE="$core" bash docs/evidence/packed-windows-20261231/replay.sh
 ```
 
 Every shuffled sample cycles through 128 deterministic permutations of

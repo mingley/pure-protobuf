@@ -73,6 +73,10 @@ mod __gen_google_protobuf_empty_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]

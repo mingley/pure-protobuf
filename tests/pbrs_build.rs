@@ -328,14 +328,14 @@ fn main() {
     round_trip_clone();
     round_trip_serialize();
     let mut helpers = HelperFields::new();
-    helpers.set_new_field("n");
+    helpers.set_new("n");
     helpers.set_clear_field("c");
     helpers.set_parse_field("p");
     helpers.set_compute_size_field("s");
     helpers.set_write_to_field("w");
     helpers.set_to_json_field("j");
     helpers.set_from_json_field("f");
-    assert_eq!(helpers.new_field(), "n");
+    assert_eq!(helpers.new_(), "n");
 }
 "#,
     )

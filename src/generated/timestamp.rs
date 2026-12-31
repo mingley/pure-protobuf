@@ -73,6 +73,10 @@ mod __gen_google_protobuf_timestamp_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -591,6 +595,14 @@ mod __gen_google_protobuf_timestamp_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> TimestampView<'msg> {
+        pub fn seconds(self) -> i64 {
+            self.0.seconds()
+        }
+        pub fn nanos(self) -> i32 {
+            self.0.nanos()
         }
     }
     ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut => from {

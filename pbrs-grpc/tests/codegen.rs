@@ -334,7 +334,7 @@ async fn assert_store_typed_status_after_streamed_message(client: &StoreClient) 
         .expect("headers")
         .into_inner();
     let first = stream.message().await.expect("msg").expect("item");
-    assert_eq!(key_of(first.entry()), "ada");
+    assert_eq!(key_of(&first.entry()), "ada");
     assert_typed_after_headers(&stream.message().await.expect_err("status"));
 
     let mut stream = client
@@ -343,21 +343,21 @@ async fn assert_store_typed_status_after_streamed_message(client: &StoreClient) 
         .expect("headers")
         .into_inner();
     let first = stream.message().await.expect("msg").expect("item");
-    assert_eq!(key_of(first.entry()), "ada");
+    assert_eq!(key_of(&first.entry()), "ada");
     assert_typed_after_headers(&stream.trailers().await.expect_err("trailers"));
 
     let (tx, call) = client.sync(Request::new(()));
     tx.close();
     let mut stream = call.await.expect("headers").into_inner();
     let first = stream.message().await.expect("msg").expect("item");
-    assert_eq!(key_of(first.entry()), "ada");
+    assert_eq!(key_of(&first.entry()), "ada");
     assert_typed_after_headers(&stream.message().await.expect_err("status"));
 
     let (tx, call) = client.sync(Request::new(()));
     tx.close();
     let mut stream = call.await.expect("headers").into_inner();
     let first = stream.message().await.expect("msg").expect("item");
-    assert_eq!(key_of(first.entry()), "ada");
+    assert_eq!(key_of(&first.entry()), "ada");
     assert_typed_after_headers(&stream.trailers().await.expect_err("trailers"));
 }
 
@@ -597,7 +597,7 @@ async fn wait_then_complete_store(
         .expect("unary hung after listen")
         .expect("unary");
     assert!(got.get_ref().found());
-    assert_eq!(key_of(got.get_ref().entry()), "late");
+    assert_eq!(key_of(&got.get_ref().entry()), "late");
 
     let mut stream = tokio::time::timeout(Duration::from_secs(2), server_stream)
         .await
@@ -610,7 +610,7 @@ async fn wait_then_complete_store(
         .expect("item")
         .expect("first message");
     assert_eq!(first.kind(), Kind::Put);
-    assert_eq!(key_of(first.entry()), "late");
+    assert_eq!(key_of(&first.entry()), "late");
 
     tx_c.send(entry("late", b"v")).await.expect("send");
     tx_c.close();
@@ -634,7 +634,7 @@ async fn wait_then_complete_store(
         .expect("item")
         .expect("first message");
     assert_eq!(first.kind(), Kind::Delete);
-    assert_eq!(key_of(first.entry()), "late");
+    assert_eq!(key_of(&first.entry()), "late");
 }
 
 async fn tls_client_with(addr: SocketAddr, client_tls: ClientTls) -> StoreClient {
@@ -694,7 +694,7 @@ async fn echo_store_every_shape(client: &StoreClient) {
     get.set_key("alpha");
     let got = client.get(Request::new(get)).await.expect("unary");
     assert!(got.get_ref().found());
-    assert_eq!(key_of(got.get_ref().entry()), "alpha");
+    assert_eq!(key_of(&got.get_ref().entry()), "alpha");
 
     let (tx, call) = client.put_all(Request::new(()));
     for (key, value) in [("a", &b"11"[..]), ("b", &b"222"[..])] {
@@ -724,7 +724,7 @@ async fn echo_store_every_shape(client: &StoreClient) {
     let mut seen = Vec::new();
     while let Some(ev) = events.message().await.expect("event") {
         assert_eq!(ev.kind(), Kind::Put);
-        seen.push(key_of(ev.entry()));
+        seen.push(key_of(&ev.entry()));
     }
     assert_eq!(seen, ["x", "y", "z"]);
 
@@ -734,7 +734,7 @@ async fn echo_store_every_shape(client: &StoreClient) {
         tx.send(entry(key, b"v")).await.expect("send");
         let ev = inbound.message().await.expect("event").expect("some");
         assert_eq!(ev.kind(), Kind::Delete);
-        assert_eq!(key_of(ev.entry()), key);
+        assert_eq!(key_of(&ev.entry()), key);
     }
     tx.close();
     while inbound.message().await.expect("drain").is_some() {}
@@ -747,7 +747,7 @@ async fn gzip_store_every_shape(client: &StoreClient) {
     assert!(got.compressed(), "unary gzip");
     assert_eq!(got.encoding(), Some("gzip"), "{:?}", got.encoding());
     assert!(got.get_ref().found());
-    assert_eq!(key_of(got.get_ref().entry()), "alpha");
+    assert_eq!(key_of(&got.get_ref().entry()), "alpha");
 
     let (tx, call) = client.put_all(Request::new(()));
     assert!(tx.compress(), "put_all StreamSender must gzip");
@@ -774,10 +774,10 @@ async fn gzip_store_every_shape(client: &StoreClient) {
     let framed = events.next_framed().await.expect("frame").expect("message");
     assert!(framed.compressed, "watch frames gzip");
     assert_eq!(framed.message.kind(), Kind::Put);
-    let mut seen = vec![key_of(framed.message.entry())];
+    let mut seen = vec![key_of(&framed.message.entry())];
     while let Some(ev) = events.message().await.expect("event") {
         assert_eq!(ev.kind(), Kind::Put);
-        seen.push(key_of(ev.entry()));
+        seen.push(key_of(&ev.entry()));
     }
     assert_eq!(seen, ["x", "y", "z"]);
 
@@ -791,7 +791,7 @@ async fn gzip_store_every_shape(client: &StoreClient) {
         let framed = inbound.next_framed().await.expect("frame").expect("some");
         assert!(framed.compressed, "sync frames gzip");
         assert_eq!(framed.message.kind(), Kind::Delete);
-        assert_eq!(key_of(framed.message.entry()), key);
+        assert_eq!(key_of(&framed.message.entry()), key);
     }
     tx.close();
     while inbound.message().await.expect("drain").is_some() {}
@@ -2725,7 +2725,7 @@ async fn echo_tenant_store_every_shape(client: &StoreClient) {
         .await
         .expect("unary");
     assert!(got.get_ref().found());
-    assert_eq!(key_of(got.get_ref().entry()), "alpha");
+    assert_eq!(key_of(&got.get_ref().entry()), "alpha");
 
     let (tx, call) = client.put_all(with_tenant(Request::new(())));
     for (key, value) in [("a", &b"11"[..]), ("b", &b"222"[..])] {

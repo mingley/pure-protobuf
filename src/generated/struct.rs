@@ -73,6 +73,10 @@ mod __gen_google_protobuf_struct_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -246,9 +250,10 @@ mod __gen_google_protobuf_struct_proto {
             self.values.as_mut()
         }
         /// Sets the value of `values`.
-        pub fn set_values(&mut self, v: impl ::core::iter::IntoIterator<Item = PbValue>) {
+        pub fn set_values(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<PbValue>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.values = v.into_iter().collect();
+            self.values = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -586,6 +591,11 @@ mod __gen_google_protobuf_struct_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> ListValueView<'msg> {
+        pub fn values(self) -> ::pbrs::RepeatedView<'msg, PbValue> {
+            self.0.values()
+        }
+    }
     ::pbrs::impl_typed_message!(ListValue, ListValueView, ListValueMut; __pbrs_shared_bytes_len);
     /// Represents a JSON object.
     ///
@@ -647,9 +657,12 @@ mod __gen_google_protobuf_struct_proto {
             self.fields.as_mut()
         }
         /// Sets the value of `fields`.
-        pub fn set_fields(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, PbValue>) {
+        pub fn set_fields(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, PbValue>>,
+        ) {
             self.cached_size.dirty();
-            self.fields = v;
+            self.fields = v.into_proxied(::pbrs::__internal::Private);
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -974,6 +987,11 @@ mod __gen_google_protobuf_struct_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> StructView<'msg> {
+        pub fn fields(self) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, PbValue> {
+            self.0.fields()
+        }
+    }
     ::pbrs::impl_typed_message!(Struct, StructView, StructMut; __pbrs_shared_bytes_len);
     fn decode_map_entry_Struct_fields_1(
         parent_data: &[u8],
@@ -1134,14 +1152,14 @@ mod __gen_google_protobuf_struct_proto {
         }
         /// Sets the value of `null_value`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_null_value(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_null_value(&mut self, v: NullValue) {
             self.cached_size.dirty();
             self.number_value = ::core::option::Option::None;
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().struct_value = ::core::default::Default::default();
             self.cold_mut().list_value = ::core::default::Default::default();
-            self.null_value = ::core::option::Option::Some(v.into());
+            self.null_value = ::core::option::Option::Some(v.0);
         }
         /// Clears field `null_value`, marking it unset.
         pub fn clear_null_value(&mut self) {
@@ -1272,24 +1290,24 @@ mod __gen_google_protobuf_struct_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn struct_value(&self) -> &Struct {
-            static DEFAULT: ::std::sync::OnceLock<Struct> = ::std::sync::OnceLock::new();
+        pub fn struct_value(&self) -> StructView<'_> {
+            self.struct_value_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `struct_value` is set, or `None` if unset.
+        pub fn struct_value_opt(&self) -> ::core::option::Option<StructView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.struct_value.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `struct_value` is set, or `None` if unset.
-        pub fn struct_value_opt(&self) -> ::core::option::Option<&Struct> {
-            self.cold.as_ref().and_then(|c| c.struct_value.as_deref())
+                .map(StructView)
         }
         /// Returns a view of field `struct_value`.
         pub fn struct_value_view(&self) -> StructView<'_> {
-            StructView(self.struct_value())
+            self.struct_value()
         }
         /// Sets the value of `struct_value`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_struct_value(&mut self, v: Struct) {
+        pub fn set_struct_value(&mut self, v: impl ::pbrs::IntoProxied<Struct>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
@@ -1299,14 +1317,14 @@ mod __gen_google_protobuf_struct_proto {
             self.cold_mut().struct_value.set_owned(v);
         }
         /// Returns a mutable reference to `struct_value`, initializing it with default values if unset.
-        pub fn struct_value_mut(&mut self) -> &mut Struct {
+        pub fn struct_value_mut(&mut self) -> StructMut<'_> {
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().list_value = ::core::default::Default::default();
-            self.cold_mut().struct_value.get_or_insert()
+            StructMut(self.cold_mut().struct_value.get_or_insert())
         }
         /// Clears field `struct_value`, marking it unset.
         pub fn clear_struct_value(&mut self) {
@@ -1323,24 +1341,24 @@ mod __gen_google_protobuf_struct_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn list_value(&self) -> &ListValue {
-            static DEFAULT: ::std::sync::OnceLock<ListValue> = ::std::sync::OnceLock::new();
+        pub fn list_value(&self) -> ListValueView<'_> {
+            self.list_value_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `list_value` is set, or `None` if unset.
+        pub fn list_value_opt(&self) -> ::core::option::Option<ListValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.list_value.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `list_value` is set, or `None` if unset.
-        pub fn list_value_opt(&self) -> ::core::option::Option<&ListValue> {
-            self.cold.as_ref().and_then(|c| c.list_value.as_deref())
+                .map(ListValueView)
         }
         /// Returns a view of field `list_value`.
         pub fn list_value_view(&self) -> ListValueView<'_> {
-            ListValueView(self.list_value())
+            self.list_value()
         }
         /// Sets the value of `list_value`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_list_value(&mut self, v: ListValue) {
+        pub fn set_list_value(&mut self, v: impl ::pbrs::IntoProxied<ListValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
@@ -1350,19 +1368,63 @@ mod __gen_google_protobuf_struct_proto {
             self.cold_mut().list_value.set_owned(v);
         }
         /// Returns a mutable reference to `list_value`, initializing it with default values if unset.
-        pub fn list_value_mut(&mut self) -> &mut ListValue {
+        pub fn list_value_mut(&mut self) -> ListValueMut<'_> {
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().struct_value = ::core::default::Default::default();
-            self.cold_mut().list_value.get_or_insert()
+            ListValueMut(self.cold_mut().list_value.get_or_insert())
         }
         /// Clears field `list_value`, marking it unset.
         pub fn clear_list_value(&mut self) {
             self.cached_size.dirty();
             self.cold_mut().list_value.clear();
+        }
+        /// The member of the `kind` oneof that is set.
+        pub fn kind(&self) -> pb_value::KindOneof<'_> {
+            if self.has_null_value() {
+                return pb_value::KindOneof::NullValue(self.null_value());
+            }
+            if self.has_number_value() {
+                return pb_value::KindOneof::NumberValue(self.number_value());
+            }
+            if self.has_string_value() {
+                return pb_value::KindOneof::StringValue(self.string_value());
+            }
+            if self.has_bool_value() {
+                return pb_value::KindOneof::BoolValue(self.bool_value());
+            }
+            if self.has_struct_value() {
+                return pb_value::KindOneof::StructValue(self.struct_value());
+            }
+            if self.has_list_value() {
+                return pb_value::KindOneof::ListValue(self.list_value());
+            }
+            pb_value::KindOneof::not_set(::core::marker::PhantomData)
+        }
+        /// Which member of the `kind` oneof is set.
+        pub fn kind_case(&self) -> pb_value::KindCase {
+            if self.has_null_value() {
+                return pb_value::KindCase::NullValue;
+            }
+            if self.has_number_value() {
+                return pb_value::KindCase::NumberValue;
+            }
+            if self.has_string_value() {
+                return pb_value::KindCase::StringValue;
+            }
+            if self.has_bool_value() {
+                return pb_value::KindCase::BoolValue;
+            }
+            if self.has_struct_value() {
+                return pb_value::KindCase::StructValue;
+            }
+            if self.has_list_value() {
+                return pb_value::KindCase::ListValue;
+            }
+            pb_value::KindCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -1934,7 +1996,109 @@ mod __gen_google_protobuf_struct_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> PbValueView<'msg> {
+        pub fn has_null_value(self) -> bool {
+            self.0.has_null_value()
+        }
+        pub fn null_value(self) -> NullValue {
+            self.0.null_value()
+        }
+        pub fn null_value_opt(self) -> ::core::option::Option<NullValue> {
+            self.0.null_value_opt()
+        }
+        pub fn has_number_value(self) -> bool {
+            self.0.has_number_value()
+        }
+        pub fn number_value(self) -> f64 {
+            self.0.number_value()
+        }
+        pub fn number_value_opt(self) -> ::core::option::Option<f64> {
+            self.0.number_value_opt()
+        }
+        pub fn has_string_value(self) -> bool {
+            self.0.has_string_value()
+        }
+        pub fn string_value(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.string_value()
+        }
+        pub fn string_value_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.string_value_opt()
+        }
+        pub fn has_bool_value(self) -> bool {
+            self.0.has_bool_value()
+        }
+        pub fn bool_value(self) -> bool {
+            self.0.bool_value()
+        }
+        pub fn bool_value_opt(self) -> ::core::option::Option<bool> {
+            self.0.bool_value_opt()
+        }
+        pub fn has_struct_value(self) -> bool {
+            self.0.has_struct_value()
+        }
+        pub fn struct_value(self) -> StructView<'msg> {
+            self.0.struct_value()
+        }
+        pub fn struct_value_opt(self) -> ::core::option::Option<StructView<'msg>> {
+            self.0.struct_value_opt()
+        }
+        pub fn struct_value_view(self) -> StructView<'msg> {
+            self.0.struct_value_view()
+        }
+        pub fn has_list_value(self) -> bool {
+            self.0.has_list_value()
+        }
+        pub fn list_value(self) -> ListValueView<'msg> {
+            self.0.list_value()
+        }
+        pub fn list_value_opt(self) -> ::core::option::Option<ListValueView<'msg>> {
+            self.0.list_value_opt()
+        }
+        pub fn list_value_view(self) -> ListValueView<'msg> {
+            self.0.list_value_view()
+        }
+        pub fn kind(self) -> pb_value::KindOneof<'msg> {
+            self.0.kind()
+        }
+        pub fn kind_case(self) -> pb_value::KindCase {
+            self.0.kind_case()
+        }
+    }
     ::pbrs::impl_typed_message!(PbValue, PbValueView, PbValueMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    pub mod pb_value {
+        /// Value of the `kind` oneof.
+        #[non_exhaustive]
+        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+        #[repr(u32)]
+        pub enum KindOneof<'msg> {
+            NullValue(super::NullValue) = 1,
+            NumberValue(f64) = 2,
+            StringValue(&'msg ::pbrs::ProtoStr) = 3,
+            BoolValue(bool) = 4,
+            StructValue(super::StructView<'msg>) = 5,
+            ListValue(super::ListValueView<'msg>) = 6,
+            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+        }
+        /// Member of the `kind` oneof.
+        #[non_exhaustive]
+        #[derive(
+            ::core::fmt::Debug,
+            ::core::clone::Clone,
+            ::core::marker::Copy,
+            ::core::cmp::PartialEq,
+            ::core::cmp::Eq,
+        )]
+        #[repr(C)]
+        pub enum KindCase {
+            NullValue = 1,
+            NumberValue = 2,
+            StringValue = 3,
+            BoolValue = 4,
+            StructValue = 5,
+            ListValue = 6,
+            not_set = 0,
+        }
+    }
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_struct_proto::*;

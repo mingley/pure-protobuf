@@ -56,6 +56,15 @@ fn packed_bytes_method(field: &FieldDescriptor) -> &'static str {
     }
 }
 
+/// The wire value of one element `t` borrowed from a repeated field.
+fn repeated_value(f: &FieldDescriptor) -> &'static str {
+    if f.field_type == FieldType::Enum {
+        "t.0"
+    } else {
+        "*t"
+    }
+}
+
 pub(crate) fn packed_len_expr(v: &str, ty: FieldType) -> String {
     let runtime = runtime_crate_path();
     match ty {
@@ -134,7 +143,7 @@ pub(crate) fn emit_size(src: &mut String, f: &FieldDescriptor, p: &str) {
                 "        if let ::core::option::Option::Some(p) = {fld}.{method}() {{ n += {runtime}::rt::key_len_value_len({num}, p.len() as u64); }}"
             );
         } else {
-            let plen = packed_len_expr("*t", f.field_type);
+            let plen = packed_len_expr(repeated_value(f), f.field_type);
             let w = wire_const(f.field_type);
             let _ = writeln!(
                 src,
@@ -268,6 +277,9 @@ pub(crate) fn map_val_size(ty: FieldType, var: &str) -> String {
         FieldType::Uint32 => format!(
             "{runtime}::rt::tag_len(2, {runtime}::rt::WIRE_VARINT) + {runtime}::rt::varint_len(u64::from(*{var}))"
         ),
+        FieldType::Enum => format!(
+            "{runtime}::rt::tag_len(2, {runtime}::rt::WIRE_VARINT) + {runtime}::rt::varint_len({var}.0 as u64)"
+        ),
         FieldType::Uint64 => {
             format!(
                 "{runtime}::rt::tag_len(2, {runtime}::rt::WIRE_VARINT) + {runtime}::rt::varint_len(*{var})"
@@ -346,7 +358,7 @@ pub(crate) fn emit_write(src: &mut String, f: &FieldDescriptor, p: &str) {
             );
         } else {
             let w = wire_const(f.field_type);
-            let stmt = write_packed_stmt("out", "*t", f.field_type);
+            let stmt = write_packed_stmt("out", repeated_value(f), f.field_type);
             let _ = writeln!(
                 src,
                 "        for t in {fld}.iter() {{ {runtime}::rt::encode_tag(out, {num}, {w}); {stmt}; }}"
@@ -507,6 +519,12 @@ pub(crate) fn emit_map_scalar_write(src: &mut String, n: u32, var: &str, ty: Fie
             let _ = writeln!(
                 src,
                 "            {runtime}::rt::encode_tag(out, {n}, {runtime}::rt::WIRE_VARINT); {runtime}::rt::encode_varint(out, u64::from(*{var}));"
+            );
+        }
+        FieldType::Enum => {
+            let _ = writeln!(
+                src,
+                "            {runtime}::rt::encode_tag(out, {n}, {runtime}::rt::WIRE_VARINT); {runtime}::rt::encode_varint(out, {var}.0 as u64);"
             );
         }
         FieldType::Uint64 => {

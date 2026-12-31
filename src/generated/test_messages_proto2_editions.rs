@@ -73,6 +73,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -1121,6 +1125,17 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> ForeignMessageProto2View<'msg> {
+        pub fn has_c(self) -> bool {
+            self.0.has_c()
+        }
+        pub fn c(self) -> i32 {
+            self.0.c()
+        }
+        pub fn c_opt(self) -> ::core::option::Option<i32> {
+            self.0.c_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         ForeignMessageProto2,
         ForeignMessageProto2View,
@@ -1568,6 +1583,26 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> GroupFieldView<'msg> {
+        pub fn has_group_int32(self) -> bool {
+            self.0.has_group_int32()
+        }
+        pub fn group_int32(self) -> i32 {
+            self.0.group_int32()
+        }
+        pub fn group_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.group_int32_opt()
+        }
+        pub fn has_group_uint32(self) -> bool {
+            self.0.has_group_uint32()
+        }
+        pub fn group_uint32(self) -> u32 {
+            self.0.group_uint32()
+        }
+        pub fn group_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.group_uint32_opt()
         }
     }
     ::pbrs::impl_typed_message!(GroupField, GroupFieldView, GroupFieldMut);
@@ -2224,6 +2259,17 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> OneStringProto2View<'msg> {
+        pub fn has_data(self) -> bool {
+            self.0.has_data()
+        }
+        pub fn data(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.data()
+        }
+        pub fn data_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.data_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(OneStringProto2, OneStringProto2View, OneStringProto2Mut);
     /// The `protobuf_test_messages.editions.proto2.ProtoWithKeywords` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
@@ -2332,10 +2378,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `requires`.
         pub fn set_requires(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.requires = v.into_iter().collect();
+            self.requires = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -2828,6 +2875,29 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> ProtoWithKeywordsView<'msg> {
+        pub fn has_inline(self) -> bool {
+            self.0.has_inline()
+        }
+        pub fn inline(self) -> i32 {
+            self.0.inline()
+        }
+        pub fn inline_opt(self) -> ::core::option::Option<i32> {
+            self.0.inline_opt()
+        }
+        pub fn has_concept(self) -> bool {
+            self.0.has_concept()
+        }
+        pub fn concept(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.concept()
+        }
+        pub fn concept_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.concept_opt()
+        }
+        pub fn requires(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.requires()
         }
     }
     ::pbrs::impl_typed_message!(
@@ -3400,29 +3470,29 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `required_nested_message` (number 18).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn required_nested_message(&self) -> &NestedMessage {
-            static DEFAULT: ::std::sync::OnceLock<NestedMessage> = ::std::sync::OnceLock::new();
-            self.required_nested_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn required_nested_message(&self) -> NestedMessageView<'_> {
+            self.required_nested_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `required_nested_message` is set, or `None` if unset.
-        pub fn required_nested_message_opt(&self) -> ::core::option::Option<&NestedMessage> {
-            self.required_nested_message.as_deref()
+        pub fn required_nested_message_opt(&self) -> ::core::option::Option<NestedMessageView<'_>> {
+            self.required_nested_message
+                .as_deref()
+                .map(NestedMessageView)
         }
         /// Returns a view of field `required_nested_message`.
         pub fn required_nested_message_view(&self) -> NestedMessageView<'_> {
-            NestedMessageView(self.required_nested_message())
+            self.required_nested_message()
         }
         /// Sets the value of `required_nested_message`.
-        pub fn set_required_nested_message(&mut self, v: NestedMessage) {
+        pub fn set_required_nested_message(&mut self, v: impl ::pbrs::IntoProxied<NestedMessage>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.required_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `required_nested_message`, initializing it with default values if unset.
-        pub fn required_nested_message_mut(&mut self) -> &mut NestedMessage {
+        pub fn required_nested_message_mut(&mut self) -> NestedMessageMut<'_> {
             self.cached_size.dirty();
-            self.required_nested_message.get_or_insert()
+            NestedMessageMut(self.required_nested_message.get_or_insert())
         }
         /// Clears field `required_nested_message`, marking it unset.
         pub fn clear_required_nested_message(&mut self) {
@@ -3436,32 +3506,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `required_foreign_message` (number 19).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn required_foreign_message(&self) -> &ForeignMessageProto2 {
-            static DEFAULT: ::std::sync::OnceLock<ForeignMessageProto2> =
-                ::std::sync::OnceLock::new();
-            self.required_foreign_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn required_foreign_message(&self) -> ForeignMessageProto2View<'_> {
+            self.required_foreign_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `required_foreign_message` is set, or `None` if unset.
         pub fn required_foreign_message_opt(
             &self,
-        ) -> ::core::option::Option<&ForeignMessageProto2> {
-            self.required_foreign_message.as_deref()
+        ) -> ::core::option::Option<ForeignMessageProto2View<'_>> {
+            self.required_foreign_message
+                .as_deref()
+                .map(ForeignMessageProto2View)
         }
         /// Returns a view of field `required_foreign_message`.
         pub fn required_foreign_message_view(&self) -> ForeignMessageProto2View<'_> {
-            ForeignMessageProto2View(self.required_foreign_message())
+            self.required_foreign_message()
         }
         /// Sets the value of `required_foreign_message`.
-        pub fn set_required_foreign_message(&mut self, v: ForeignMessageProto2) {
+        pub fn set_required_foreign_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<ForeignMessageProto2>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.required_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `required_foreign_message`, initializing it with default values if unset.
-        pub fn required_foreign_message_mut(&mut self) -> &mut ForeignMessageProto2 {
+        pub fn required_foreign_message_mut(&mut self) -> ForeignMessageProto2Mut<'_> {
             self.cached_size.dirty();
-            self.required_foreign_message.get_or_insert()
+            ForeignMessageProto2Mut(self.required_foreign_message.get_or_insert())
         }
         /// Clears field `required_foreign_message`, marking it unset.
         pub fn clear_required_foreign_message(&mut self) {
@@ -3483,9 +3555,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.required_nested_enum.map(|v| NestedEnum(v))
         }
         /// Sets the value of `required_nested_enum`.
-        pub fn set_required_nested_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_required_nested_enum(&mut self, v: NestedEnum) {
             self.cached_size.dirty();
-            self.required_nested_enum = ::core::option::Option::Some(v.into());
+            self.required_nested_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `required_nested_enum`, marking it unset.
         pub fn clear_required_nested_enum(&mut self) {
@@ -3507,9 +3579,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.required_foreign_enum.map(|v| ForeignEnumProto2(v))
         }
         /// Sets the value of `required_foreign_enum`.
-        pub fn set_required_foreign_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_required_foreign_enum(&mut self, v: ForeignEnumProto2) {
             self.cached_size.dirty();
-            self.required_foreign_enum = ::core::option::Option::Some(v.into());
+            self.required_foreign_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `required_foreign_enum`, marking it unset.
         pub fn clear_required_foreign_enum(&mut self) {
@@ -3584,30 +3656,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `recursive_message` (number 27).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn recursive_message(&self) -> &TestAllRequiredTypesProto2 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllRequiredTypesProto2> =
-                ::std::sync::OnceLock::new();
-            self.recursive_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn recursive_message(&self) -> TestAllRequiredTypesProto2View<'_> {
+            self.recursive_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `recursive_message` is set, or `None` if unset.
-        pub fn recursive_message_opt(&self) -> ::core::option::Option<&TestAllRequiredTypesProto2> {
-            self.recursive_message.as_deref()
+        pub fn recursive_message_opt(
+            &self,
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'_>> {
+            self.recursive_message
+                .as_deref()
+                .map(TestAllRequiredTypesProto2View)
         }
         /// Returns a view of field `recursive_message`.
         pub fn recursive_message_view(&self) -> TestAllRequiredTypesProto2View<'_> {
-            TestAllRequiredTypesProto2View(self.recursive_message())
+            self.recursive_message()
         }
         /// Sets the value of `recursive_message`.
-        pub fn set_recursive_message(&mut self, v: TestAllRequiredTypesProto2) {
+        pub fn set_recursive_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllRequiredTypesProto2>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
-        pub fn recursive_message_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
+        pub fn recursive_message_mut(&mut self) -> TestAllRequiredTypesProto2Mut<'_> {
             self.cached_size.dirty();
-            self.recursive_message.get_or_insert()
+            TestAllRequiredTypesProto2Mut(self.recursive_message.get_or_insert())
         }
         /// Clears field `recursive_message`, marking it unset.
         pub fn clear_recursive_message(&mut self) {
@@ -3621,32 +3697,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `optional_recursive_message` (number 28).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_recursive_message(&self) -> &TestAllRequiredTypesProto2 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllRequiredTypesProto2> =
-                ::std::sync::OnceLock::new();
-            self.optional_recursive_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_recursive_message(&self) -> TestAllRequiredTypesProto2View<'_> {
+            self.optional_recursive_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_recursive_message` is set, or `None` if unset.
         pub fn optional_recursive_message_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllRequiredTypesProto2> {
-            self.optional_recursive_message.as_deref()
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'_>> {
+            self.optional_recursive_message
+                .as_deref()
+                .map(TestAllRequiredTypesProto2View)
         }
         /// Returns a view of field `optional_recursive_message`.
         pub fn optional_recursive_message_view(&self) -> TestAllRequiredTypesProto2View<'_> {
-            TestAllRequiredTypesProto2View(self.optional_recursive_message())
+            self.optional_recursive_message()
         }
         /// Sets the value of `optional_recursive_message`.
-        pub fn set_optional_recursive_message(&mut self, v: TestAllRequiredTypesProto2) {
+        pub fn set_optional_recursive_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllRequiredTypesProto2>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_recursive_message`, initializing it with default values if unset.
-        pub fn optional_recursive_message_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
+        pub fn optional_recursive_message_mut(&mut self) -> TestAllRequiredTypesProto2Mut<'_> {
             self.cached_size.dirty();
-            self.optional_recursive_message.get_or_insert()
+            TestAllRequiredTypesProto2Mut(self.optional_recursive_message.get_or_insert())
         }
         /// Clears field `optional_recursive_message`, marking it unset.
         pub fn clear_optional_recursive_message(&mut self) {
@@ -3660,31 +3738,31 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `data` (number 201).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn data(&self) -> &Data {
-            static DEFAULT: ::std::sync::OnceLock<Data> = ::std::sync::OnceLock::new();
-            self.data
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn data(&self) -> DataView<'_> {
+            self.data_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `data` is set, or `None` if unset.
-        pub fn data_opt(&self) -> ::core::option::Option<&Data> {
-            self.data.as_deref()
+        pub fn data_opt(&self) -> ::core::option::Option<DataView<'_>> {
+            self.data.as_deref().map(DataView)
         }
         /// Returns a view of field `data`.
         pub fn data_view(&self) -> DataView<'_> {
-            DataView(self.data())
+            self.data()
         }
         /// Sets the value of `data`.
-        pub fn set_data(&mut self, v: Data) {
+        pub fn set_data(&mut self, v: impl ::pbrs::IntoProxied<Data>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.data = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `data`, initializing it with default values if unset.
-        pub fn data_mut(&mut self) -> &mut Data {
+        pub fn data_mut(&mut self) -> DataMut<'_> {
             self.cached_size.dirty();
-            self.data
-                .get_or_insert_with(|| ::std::boxed::Box::new(Data::default()))
-                .as_mut()
+            DataMut(
+                self.data
+                    .get_or_insert_with(|| ::std::boxed::Box::new(Data::default()))
+                    .as_mut(),
+            )
         }
         /// Clears field `data`, marking it unset.
         pub fn clear_data(&mut self) {
@@ -4644,9 +4722,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     21 => match w {
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.required_nested_enum = ::core::option::Option::Some(
-                                ::pbrs::rt::decode_varint(data, pos)? as i32,
-                            );
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if matches!(value as i32, -1 | 0 | 1 | 2) {
+                                self.required_nested_enum =
+                                    ::core::option::Option::Some(value as i32);
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 21, value });
+                            }
                         }
                         _ => self
                             .unknown
@@ -4657,9 +4741,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     22 => match w {
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.required_foreign_enum = ::core::option::Option::Some(
-                                ::pbrs::rt::decode_varint(data, pos)? as i32,
-                            );
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if matches!(value as i32, 0 | 1 | 2) {
+                                self.required_foreign_enum =
+                                    ::core::option::Option::Some(value as i32);
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 22, value });
+                            }
                         }
                         _ => self
                             .unknown
@@ -5473,6 +5563,382 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> TestAllRequiredTypesProto2View<'msg> {
+        pub fn has_required_int32(self) -> bool {
+            self.0.has_required_int32()
+        }
+        pub fn required_int32(self) -> i32 {
+            self.0.required_int32()
+        }
+        pub fn required_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.required_int32_opt()
+        }
+        pub fn has_required_int64(self) -> bool {
+            self.0.has_required_int64()
+        }
+        pub fn required_int64(self) -> i64 {
+            self.0.required_int64()
+        }
+        pub fn required_int64_opt(self) -> ::core::option::Option<i64> {
+            self.0.required_int64_opt()
+        }
+        pub fn has_required_uint32(self) -> bool {
+            self.0.has_required_uint32()
+        }
+        pub fn required_uint32(self) -> u32 {
+            self.0.required_uint32()
+        }
+        pub fn required_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.required_uint32_opt()
+        }
+        pub fn has_required_uint64(self) -> bool {
+            self.0.has_required_uint64()
+        }
+        pub fn required_uint64(self) -> u64 {
+            self.0.required_uint64()
+        }
+        pub fn required_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.required_uint64_opt()
+        }
+        pub fn has_required_sint32(self) -> bool {
+            self.0.has_required_sint32()
+        }
+        pub fn required_sint32(self) -> i32 {
+            self.0.required_sint32()
+        }
+        pub fn required_sint32_opt(self) -> ::core::option::Option<i32> {
+            self.0.required_sint32_opt()
+        }
+        pub fn has_required_sint64(self) -> bool {
+            self.0.has_required_sint64()
+        }
+        pub fn required_sint64(self) -> i64 {
+            self.0.required_sint64()
+        }
+        pub fn required_sint64_opt(self) -> ::core::option::Option<i64> {
+            self.0.required_sint64_opt()
+        }
+        pub fn has_required_fixed32(self) -> bool {
+            self.0.has_required_fixed32()
+        }
+        pub fn required_fixed32(self) -> u32 {
+            self.0.required_fixed32()
+        }
+        pub fn required_fixed32_opt(self) -> ::core::option::Option<u32> {
+            self.0.required_fixed32_opt()
+        }
+        pub fn has_required_fixed64(self) -> bool {
+            self.0.has_required_fixed64()
+        }
+        pub fn required_fixed64(self) -> u64 {
+            self.0.required_fixed64()
+        }
+        pub fn required_fixed64_opt(self) -> ::core::option::Option<u64> {
+            self.0.required_fixed64_opt()
+        }
+        pub fn has_required_sfixed32(self) -> bool {
+            self.0.has_required_sfixed32()
+        }
+        pub fn required_sfixed32(self) -> i32 {
+            self.0.required_sfixed32()
+        }
+        pub fn required_sfixed32_opt(self) -> ::core::option::Option<i32> {
+            self.0.required_sfixed32_opt()
+        }
+        pub fn has_required_sfixed64(self) -> bool {
+            self.0.has_required_sfixed64()
+        }
+        pub fn required_sfixed64(self) -> i64 {
+            self.0.required_sfixed64()
+        }
+        pub fn required_sfixed64_opt(self) -> ::core::option::Option<i64> {
+            self.0.required_sfixed64_opt()
+        }
+        pub fn has_required_float(self) -> bool {
+            self.0.has_required_float()
+        }
+        pub fn required_float(self) -> f32 {
+            self.0.required_float()
+        }
+        pub fn required_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.required_float_opt()
+        }
+        pub fn has_required_double(self) -> bool {
+            self.0.has_required_double()
+        }
+        pub fn required_double(self) -> f64 {
+            self.0.required_double()
+        }
+        pub fn required_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.required_double_opt()
+        }
+        pub fn has_required_bool(self) -> bool {
+            self.0.has_required_bool()
+        }
+        pub fn required_bool(self) -> bool {
+            self.0.required_bool()
+        }
+        pub fn required_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.required_bool_opt()
+        }
+        pub fn has_required_string(self) -> bool {
+            self.0.has_required_string()
+        }
+        pub fn required_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.required_string()
+        }
+        pub fn required_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.required_string_opt()
+        }
+        pub fn has_required_bytes(self) -> bool {
+            self.0.has_required_bytes()
+        }
+        pub fn required_bytes(self) -> &'msg [u8] {
+            self.0.required_bytes()
+        }
+        pub fn required_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.required_bytes_opt()
+        }
+        pub fn has_required_nested_message(self) -> bool {
+            self.0.has_required_nested_message()
+        }
+        pub fn required_nested_message(self) -> NestedMessageView<'msg> {
+            self.0.required_nested_message()
+        }
+        pub fn required_nested_message_opt(
+            self,
+        ) -> ::core::option::Option<NestedMessageView<'msg>> {
+            self.0.required_nested_message_opt()
+        }
+        pub fn required_nested_message_view(self) -> NestedMessageView<'msg> {
+            self.0.required_nested_message_view()
+        }
+        pub fn has_required_foreign_message(self) -> bool {
+            self.0.has_required_foreign_message()
+        }
+        pub fn required_foreign_message(self) -> ForeignMessageProto2View<'msg> {
+            self.0.required_foreign_message()
+        }
+        pub fn required_foreign_message_opt(
+            self,
+        ) -> ::core::option::Option<ForeignMessageProto2View<'msg>> {
+            self.0.required_foreign_message_opt()
+        }
+        pub fn required_foreign_message_view(self) -> ForeignMessageProto2View<'msg> {
+            self.0.required_foreign_message_view()
+        }
+        pub fn has_required_nested_enum(self) -> bool {
+            self.0.has_required_nested_enum()
+        }
+        pub fn required_nested_enum(self) -> NestedEnum {
+            self.0.required_nested_enum()
+        }
+        pub fn required_nested_enum_opt(self) -> ::core::option::Option<NestedEnum> {
+            self.0.required_nested_enum_opt()
+        }
+        pub fn has_required_foreign_enum(self) -> bool {
+            self.0.has_required_foreign_enum()
+        }
+        pub fn required_foreign_enum(self) -> ForeignEnumProto2 {
+            self.0.required_foreign_enum()
+        }
+        pub fn required_foreign_enum_opt(self) -> ::core::option::Option<ForeignEnumProto2> {
+            self.0.required_foreign_enum_opt()
+        }
+        pub fn has_required_string_piece(self) -> bool {
+            self.0.has_required_string_piece()
+        }
+        pub fn required_string_piece(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.required_string_piece()
+        }
+        pub fn required_string_piece_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.required_string_piece_opt()
+        }
+        pub fn has_required_cord(self) -> bool {
+            self.0.has_required_cord()
+        }
+        pub fn required_cord(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.required_cord()
+        }
+        pub fn required_cord_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.required_cord_opt()
+        }
+        pub fn has_recursive_message(self) -> bool {
+            self.0.has_recursive_message()
+        }
+        pub fn recursive_message(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.recursive_message()
+        }
+        pub fn recursive_message_opt(
+            self,
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'msg>> {
+            self.0.recursive_message_opt()
+        }
+        pub fn recursive_message_view(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.recursive_message_view()
+        }
+        pub fn has_optional_recursive_message(self) -> bool {
+            self.0.has_optional_recursive_message()
+        }
+        pub fn optional_recursive_message(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.optional_recursive_message()
+        }
+        pub fn optional_recursive_message_opt(
+            self,
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'msg>> {
+            self.0.optional_recursive_message_opt()
+        }
+        pub fn optional_recursive_message_view(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.optional_recursive_message_view()
+        }
+        pub fn has_data(self) -> bool {
+            self.0.has_data()
+        }
+        pub fn data(self) -> DataView<'msg> {
+            self.0.data()
+        }
+        pub fn data_opt(self) -> ::core::option::Option<DataView<'msg>> {
+            self.0.data_opt()
+        }
+        pub fn data_view(self) -> DataView<'msg> {
+            self.0.data_view()
+        }
+        pub fn has_default_int32(self) -> bool {
+            self.0.has_default_int32()
+        }
+        pub fn default_int32(self) -> i32 {
+            self.0.default_int32()
+        }
+        pub fn default_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.default_int32_opt()
+        }
+        pub fn has_default_int64(self) -> bool {
+            self.0.has_default_int64()
+        }
+        pub fn default_int64(self) -> i64 {
+            self.0.default_int64()
+        }
+        pub fn default_int64_opt(self) -> ::core::option::Option<i64> {
+            self.0.default_int64_opt()
+        }
+        pub fn has_default_uint32(self) -> bool {
+            self.0.has_default_uint32()
+        }
+        pub fn default_uint32(self) -> u32 {
+            self.0.default_uint32()
+        }
+        pub fn default_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.default_uint32_opt()
+        }
+        pub fn has_default_uint64(self) -> bool {
+            self.0.has_default_uint64()
+        }
+        pub fn default_uint64(self) -> u64 {
+            self.0.default_uint64()
+        }
+        pub fn default_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.default_uint64_opt()
+        }
+        pub fn has_default_sint32(self) -> bool {
+            self.0.has_default_sint32()
+        }
+        pub fn default_sint32(self) -> i32 {
+            self.0.default_sint32()
+        }
+        pub fn default_sint32_opt(self) -> ::core::option::Option<i32> {
+            self.0.default_sint32_opt()
+        }
+        pub fn has_default_sint64(self) -> bool {
+            self.0.has_default_sint64()
+        }
+        pub fn default_sint64(self) -> i64 {
+            self.0.default_sint64()
+        }
+        pub fn default_sint64_opt(self) -> ::core::option::Option<i64> {
+            self.0.default_sint64_opt()
+        }
+        pub fn has_default_fixed32(self) -> bool {
+            self.0.has_default_fixed32()
+        }
+        pub fn default_fixed32(self) -> u32 {
+            self.0.default_fixed32()
+        }
+        pub fn default_fixed32_opt(self) -> ::core::option::Option<u32> {
+            self.0.default_fixed32_opt()
+        }
+        pub fn has_default_fixed64(self) -> bool {
+            self.0.has_default_fixed64()
+        }
+        pub fn default_fixed64(self) -> u64 {
+            self.0.default_fixed64()
+        }
+        pub fn default_fixed64_opt(self) -> ::core::option::Option<u64> {
+            self.0.default_fixed64_opt()
+        }
+        pub fn has_default_sfixed32(self) -> bool {
+            self.0.has_default_sfixed32()
+        }
+        pub fn default_sfixed32(self) -> i32 {
+            self.0.default_sfixed32()
+        }
+        pub fn default_sfixed32_opt(self) -> ::core::option::Option<i32> {
+            self.0.default_sfixed32_opt()
+        }
+        pub fn has_default_sfixed64(self) -> bool {
+            self.0.has_default_sfixed64()
+        }
+        pub fn default_sfixed64(self) -> i64 {
+            self.0.default_sfixed64()
+        }
+        pub fn default_sfixed64_opt(self) -> ::core::option::Option<i64> {
+            self.0.default_sfixed64_opt()
+        }
+        pub fn has_default_float(self) -> bool {
+            self.0.has_default_float()
+        }
+        pub fn default_float(self) -> f32 {
+            self.0.default_float()
+        }
+        pub fn default_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.default_float_opt()
+        }
+        pub fn has_default_double(self) -> bool {
+            self.0.has_default_double()
+        }
+        pub fn default_double(self) -> f64 {
+            self.0.default_double()
+        }
+        pub fn default_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.default_double_opt()
+        }
+        pub fn has_default_bool(self) -> bool {
+            self.0.has_default_bool()
+        }
+        pub fn default_bool(self) -> bool {
+            self.0.default_bool()
+        }
+        pub fn default_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.default_bool_opt()
+        }
+        pub fn has_default_string(self) -> bool {
+            self.0.has_default_string()
+        }
+        pub fn default_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.default_string()
+        }
+        pub fn default_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.default_string_opt()
+        }
+        pub fn has_default_bytes(self) -> bool {
+            self.0.has_default_bytes()
+        }
+        pub fn default_bytes(self) -> &'msg [u8] {
+            self.0.default_bytes()
+        }
+        pub fn default_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.default_bytes_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(TestAllRequiredTypesProto2, TestAllRequiredTypesProto2View, TestAllRequiredTypesProto2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     /// groups
     ///
@@ -5902,6 +6368,26 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> DataView<'msg> {
+        pub fn has_group_int32(self) -> bool {
+            self.0.has_group_int32()
+        }
+        pub fn group_int32(self) -> i32 {
+            self.0.group_int32()
+        }
+        pub fn group_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.group_int32_opt()
+        }
+        pub fn has_group_uint32(self) -> bool {
+            self.0.has_group_uint32()
+        }
+        pub fn group_uint32(self) -> u32 {
+            self.0.group_uint32()
+        }
+        pub fn group_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.group_uint32_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(Data, DataView, DataMut);
     /// message_set test case.
     ///
@@ -5948,32 +6434,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `message_set_extension` (number 1547769).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn message_set_extension(&self) -> &MessageSetCorrectExtension1 {
-            static DEFAULT: ::std::sync::OnceLock<MessageSetCorrectExtension1> =
-                ::std::sync::OnceLock::new();
-            self.message_set_extension
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn message_set_extension(&self) -> MessageSetCorrectExtension1View<'_> {
+            self.message_set_extension_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `message_set_extension` is set, or `None` if unset.
         pub fn message_set_extension_opt(
             &self,
-        ) -> ::core::option::Option<&MessageSetCorrectExtension1> {
-            self.message_set_extension.as_deref()
+        ) -> ::core::option::Option<MessageSetCorrectExtension1View<'_>> {
+            self.message_set_extension
+                .as_deref()
+                .map(MessageSetCorrectExtension1View)
         }
         /// Returns a view of field `message_set_extension`.
         pub fn message_set_extension_view(&self) -> MessageSetCorrectExtension1View<'_> {
-            MessageSetCorrectExtension1View(self.message_set_extension())
+            self.message_set_extension()
         }
         /// Sets the value of `message_set_extension`.
-        pub fn set_message_set_extension(&mut self, v: MessageSetCorrectExtension1) {
+        pub fn set_message_set_extension(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<MessageSetCorrectExtension1>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.message_set_extension.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
-        pub fn message_set_extension_mut(&mut self) -> &mut MessageSetCorrectExtension1 {
+        pub fn message_set_extension_mut(&mut self) -> MessageSetCorrectExtension1Mut<'_> {
             self.cached_size.dirty();
-            self.message_set_extension.get_or_insert()
+            MessageSetCorrectExtension1Mut(self.message_set_extension.get_or_insert())
         }
         /// Clears field `message_set_extension`, marking it unset.
         pub fn clear_message_set_extension(&mut self) {
@@ -5987,32 +6475,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `message_set_extension` (number 4135312).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn message_set_extension_4135312(&self) -> &MessageSetCorrectExtension2 {
-            static DEFAULT: ::std::sync::OnceLock<MessageSetCorrectExtension2> =
-                ::std::sync::OnceLock::new();
-            self.message_set_extension_4135312
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn message_set_extension_4135312(&self) -> MessageSetCorrectExtension2View<'_> {
+            self.message_set_extension_4135312_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `message_set_extension` is set, or `None` if unset.
         pub fn message_set_extension_4135312_opt(
             &self,
-        ) -> ::core::option::Option<&MessageSetCorrectExtension2> {
-            self.message_set_extension_4135312.as_deref()
+        ) -> ::core::option::Option<MessageSetCorrectExtension2View<'_>> {
+            self.message_set_extension_4135312
+                .as_deref()
+                .map(MessageSetCorrectExtension2View)
         }
         /// Returns a view of field `message_set_extension`.
         pub fn message_set_extension_4135312_view(&self) -> MessageSetCorrectExtension2View<'_> {
-            MessageSetCorrectExtension2View(self.message_set_extension_4135312())
+            self.message_set_extension_4135312()
         }
         /// Sets the value of `message_set_extension`.
-        pub fn set_message_set_extension_4135312(&mut self, v: MessageSetCorrectExtension2) {
+        pub fn set_message_set_extension_4135312(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<MessageSetCorrectExtension2>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.message_set_extension_4135312.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
-        pub fn message_set_extension_4135312_mut(&mut self) -> &mut MessageSetCorrectExtension2 {
+        pub fn message_set_extension_4135312_mut(&mut self) -> MessageSetCorrectExtension2Mut<'_> {
             self.cached_size.dirty();
-            self.message_set_extension_4135312.get_or_insert()
+            MessageSetCorrectExtension2Mut(self.message_set_extension_4135312.get_or_insert())
         }
         /// Clears field `message_set_extension`, marking it unset.
         pub fn clear_message_set_extension_4135312(&mut self) {
@@ -6567,6 +7057,36 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> MessageSetCorrectView<'msg> {
+        pub fn has_message_set_extension(self) -> bool {
+            self.0.has_message_set_extension()
+        }
+        pub fn message_set_extension(self) -> MessageSetCorrectExtension1View<'msg> {
+            self.0.message_set_extension()
+        }
+        pub fn message_set_extension_opt(
+            self,
+        ) -> ::core::option::Option<MessageSetCorrectExtension1View<'msg>> {
+            self.0.message_set_extension_opt()
+        }
+        pub fn message_set_extension_view(self) -> MessageSetCorrectExtension1View<'msg> {
+            self.0.message_set_extension_view()
+        }
+        pub fn has_message_set_extension_4135312(self) -> bool {
+            self.0.has_message_set_extension_4135312()
+        }
+        pub fn message_set_extension_4135312(self) -> MessageSetCorrectExtension2View<'msg> {
+            self.0.message_set_extension_4135312()
+        }
+        pub fn message_set_extension_4135312_opt(
+            self,
+        ) -> ::core::option::Option<MessageSetCorrectExtension2View<'msg>> {
+            self.0.message_set_extension_4135312_opt()
+        }
+        pub fn message_set_extension_4135312_view(self) -> MessageSetCorrectExtension2View<'msg> {
+            self.0.message_set_extension_4135312_view()
+        }
+    }
     ::pbrs::impl_typed_message!(
         MessageSetCorrect,
         MessageSetCorrectView,
@@ -6921,6 +7441,17 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> MessageSetCorrectExtension1View<'msg> {
+        pub fn has_str(self) -> bool {
+            self.0.has_str()
+        }
+        pub fn str(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.str()
+        }
+        pub fn str_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.str_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         MessageSetCorrectExtension1,
         MessageSetCorrectExtension1View,
@@ -7272,6 +7803,17 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> MessageSetCorrectExtension2View<'msg> {
+        pub fn has_i(self) -> bool {
+            self.0.has_i()
+        }
+        pub fn i(self) -> i32 {
+            self.0.i()
+        }
+        pub fn i_opt(self) -> ::core::option::Option<i32> {
+            self.0.i_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         MessageSetCorrectExtension2,
         MessageSetCorrectExtension2View,
@@ -7348,30 +7890,31 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `corecursive` (number 2).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn corecursive(&self) -> &TestAllRequiredTypesProto2 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllRequiredTypesProto2> =
-                ::std::sync::OnceLock::new();
-            self.corecursive
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn corecursive(&self) -> TestAllRequiredTypesProto2View<'_> {
+            self.corecursive_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `corecursive` is set, or `None` if unset.
-        pub fn corecursive_opt(&self) -> ::core::option::Option<&TestAllRequiredTypesProto2> {
-            self.corecursive.as_deref()
+        pub fn corecursive_opt(
+            &self,
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'_>> {
+            self.corecursive
+                .as_deref()
+                .map(TestAllRequiredTypesProto2View)
         }
         /// Returns a view of field `corecursive`.
         pub fn corecursive_view(&self) -> TestAllRequiredTypesProto2View<'_> {
-            TestAllRequiredTypesProto2View(self.corecursive())
+            self.corecursive()
         }
         /// Sets the value of `corecursive`.
-        pub fn set_corecursive(&mut self, v: TestAllRequiredTypesProto2) {
+        pub fn set_corecursive(&mut self, v: impl ::pbrs::IntoProxied<TestAllRequiredTypesProto2>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
-        pub fn corecursive_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
+        pub fn corecursive_mut(&mut self) -> TestAllRequiredTypesProto2Mut<'_> {
             self.cached_size.dirty();
-            self.corecursive.get_or_insert()
+            TestAllRequiredTypesProto2Mut(self.corecursive.get_or_insert())
         }
         /// Clears field `corecursive`, marking it unset.
         pub fn clear_corecursive(&mut self) {
@@ -7385,32 +7928,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `optional_corecursive` (number 3).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_corecursive(&self) -> &TestAllRequiredTypesProto2 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllRequiredTypesProto2> =
-                ::std::sync::OnceLock::new();
-            self.optional_corecursive
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_corecursive(&self) -> TestAllRequiredTypesProto2View<'_> {
+            self.optional_corecursive_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_corecursive` is set, or `None` if unset.
         pub fn optional_corecursive_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllRequiredTypesProto2> {
-            self.optional_corecursive.as_deref()
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'_>> {
+            self.optional_corecursive
+                .as_deref()
+                .map(TestAllRequiredTypesProto2View)
         }
         /// Returns a view of field `optional_corecursive`.
         pub fn optional_corecursive_view(&self) -> TestAllRequiredTypesProto2View<'_> {
-            TestAllRequiredTypesProto2View(self.optional_corecursive())
+            self.optional_corecursive()
         }
         /// Sets the value of `optional_corecursive`.
-        pub fn set_optional_corecursive(&mut self, v: TestAllRequiredTypesProto2) {
+        pub fn set_optional_corecursive(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllRequiredTypesProto2>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `optional_corecursive`, initializing it with default values if unset.
-        pub fn optional_corecursive_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
+        pub fn optional_corecursive_mut(&mut self) -> TestAllRequiredTypesProto2Mut<'_> {
             self.cached_size.dirty();
-            self.optional_corecursive.get_or_insert()
+            TestAllRequiredTypesProto2Mut(self.optional_corecursive.get_or_insert())
         }
         /// Clears field `optional_corecursive`, marking it unset.
         pub fn clear_optional_corecursive(&mut self) {
@@ -7778,6 +8323,45 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> NestedMessageView<'msg> {
+        pub fn has_a(self) -> bool {
+            self.0.has_a()
+        }
+        pub fn a(self) -> i32 {
+            self.0.a()
+        }
+        pub fn a_opt(self) -> ::core::option::Option<i32> {
+            self.0.a_opt()
+        }
+        pub fn has_corecursive(self) -> bool {
+            self.0.has_corecursive()
+        }
+        pub fn corecursive(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.corecursive()
+        }
+        pub fn corecursive_opt(
+            self,
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'msg>> {
+            self.0.corecursive_opt()
+        }
+        pub fn corecursive_view(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.corecursive_view()
+        }
+        pub fn has_optional_corecursive(self) -> bool {
+            self.0.has_optional_corecursive()
+        }
+        pub fn optional_corecursive(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.optional_corecursive()
+        }
+        pub fn optional_corecursive_opt(
+            self,
+        ) -> ::core::option::Option<TestAllRequiredTypesProto2View<'msg>> {
+            self.0.optional_corecursive_opt()
+        }
+        pub fn optional_corecursive_view(self) -> TestAllRequiredTypesProto2View<'msg> {
+            self.0.optional_corecursive_view()
+        }
+    }
     ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut; __pbrs_shared_bytes_len);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestAllTypesProto2Cold {
@@ -7794,8 +8378,8 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         repeated_float: ::pbrs::Repeated<f32>,
         repeated_double: ::pbrs::Repeated<f64>,
         repeated_bool: ::pbrs::Repeated<bool>,
-        repeated_nested_enum: ::pbrs::Repeated<i32>,
-        repeated_foreign_enum: ::pbrs::Repeated<i32>,
+        repeated_nested_enum: ::pbrs::Repeated<TestAllTypesProto2NestedEnum>,
+        repeated_foreign_enum: ::pbrs::Repeated<ForeignEnumProto2>,
         packed_int32: ::pbrs::rt::PackedI32,
         packed_int64: ::pbrs::rt::PackedI64,
         packed_uint32: ::pbrs::rt::PackedU32,
@@ -7803,7 +8387,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         packed_sint32: ::pbrs::rt::PackedS32,
         packed_sint64: ::pbrs::rt::PackedS64,
         packed_bool: ::pbrs::rt::PackedBool,
-        packed_nested_enum: ::pbrs::rt::PackedI32,
+        packed_nested_enum: ::pbrs::rt::PackedEnum<TestAllTypesProto2NestedEnum>,
         unpacked_int32: ::pbrs::Repeated<i32>,
         unpacked_int64: ::pbrs::Repeated<i64>,
         unpacked_uint32: ::pbrs::Repeated<u32>,
@@ -7817,7 +8401,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         unpacked_float: ::pbrs::Repeated<f32>,
         unpacked_double: ::pbrs::Repeated<f64>,
         unpacked_bool: ::pbrs::Repeated<bool>,
-        unpacked_nested_enum: ::pbrs::Repeated<i32>,
+        unpacked_nested_enum: ::pbrs::Repeated<TestAllTypesProto2NestedEnum>,
     }
     impl ::core::default::Default for TestAllTypesProto2Cold {
         #[inline(always)]
@@ -7884,8 +8468,8 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         map_string_nested_message:
             ::pbrs::Map<::pbrs::rt::LazyStr, TestAllTypesProto2NestedMessage>,
         map_string_foreign_message: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageProto2>,
-        map_string_nested_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
-        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
+        map_string_nested_enum: ::pbrs::Map<::pbrs::rt::LazyStr, TestAllTypesProto2NestedEnum>,
+        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnumProto2>,
         packed_fixed32: ::pbrs::rt::PackedFx32,
         packed_fixed64: ::pbrs::rt::PackedFx64,
         packed_sfixed32: ::pbrs::rt::PackedSfx32,
@@ -8686,32 +9270,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `optional_nested_message` (number 18).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_nested_message(&self) -> &TestAllTypesProto2NestedMessage {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2NestedMessage> =
-                ::std::sync::OnceLock::new();
-            self.optional_nested_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_nested_message(&self) -> TestAllTypesProto2NestedMessageView<'_> {
+            self.optional_nested_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_nested_message` is set, or `None` if unset.
         pub fn optional_nested_message_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesProto2NestedMessage> {
-            self.optional_nested_message.as_deref()
+        ) -> ::core::option::Option<TestAllTypesProto2NestedMessageView<'_>> {
+            self.optional_nested_message
+                .as_deref()
+                .map(TestAllTypesProto2NestedMessageView)
         }
         /// Returns a view of field `optional_nested_message`.
         pub fn optional_nested_message_view(&self) -> TestAllTypesProto2NestedMessageView<'_> {
-            TestAllTypesProto2NestedMessageView(self.optional_nested_message())
+            self.optional_nested_message()
         }
         /// Sets the value of `optional_nested_message`.
-        pub fn set_optional_nested_message(&mut self, v: TestAllTypesProto2NestedMessage) {
+        pub fn set_optional_nested_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesProto2NestedMessage>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_nested_message`, initializing it with default values if unset.
-        pub fn optional_nested_message_mut(&mut self) -> &mut TestAllTypesProto2NestedMessage {
+        pub fn optional_nested_message_mut(&mut self) -> TestAllTypesProto2NestedMessageMut<'_> {
             self.cached_size.dirty();
-            self.optional_nested_message.get_or_insert()
+            TestAllTypesProto2NestedMessageMut(self.optional_nested_message.get_or_insert())
         }
         /// Clears field `optional_nested_message`, marking it unset.
         pub fn clear_optional_nested_message(&mut self) {
@@ -8725,32 +9311,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `optional_foreign_message` (number 19).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_foreign_message(&self) -> &ForeignMessageProto2 {
-            static DEFAULT: ::std::sync::OnceLock<ForeignMessageProto2> =
-                ::std::sync::OnceLock::new();
-            self.optional_foreign_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_foreign_message(&self) -> ForeignMessageProto2View<'_> {
+            self.optional_foreign_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_foreign_message` is set, or `None` if unset.
         pub fn optional_foreign_message_opt(
             &self,
-        ) -> ::core::option::Option<&ForeignMessageProto2> {
-            self.optional_foreign_message.as_deref()
+        ) -> ::core::option::Option<ForeignMessageProto2View<'_>> {
+            self.optional_foreign_message
+                .as_deref()
+                .map(ForeignMessageProto2View)
         }
         /// Returns a view of field `optional_foreign_message`.
         pub fn optional_foreign_message_view(&self) -> ForeignMessageProto2View<'_> {
-            ForeignMessageProto2View(self.optional_foreign_message())
+            self.optional_foreign_message()
         }
         /// Sets the value of `optional_foreign_message`.
-        pub fn set_optional_foreign_message(&mut self, v: ForeignMessageProto2) {
+        pub fn set_optional_foreign_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<ForeignMessageProto2>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
-        pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessageProto2 {
+        pub fn optional_foreign_message_mut(&mut self) -> ForeignMessageProto2Mut<'_> {
             self.cached_size.dirty();
-            self.optional_foreign_message.get_or_insert()
+            ForeignMessageProto2Mut(self.optional_foreign_message.get_or_insert())
         }
         /// Clears field `optional_foreign_message`, marking it unset.
         pub fn clear_optional_foreign_message(&mut self) {
@@ -8775,9 +9363,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 .map(|v| TestAllTypesProto2NestedEnum(v))
         }
         /// Sets the value of `optional_nested_enum`.
-        pub fn set_optional_nested_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_nested_enum(&mut self, v: TestAllTypesProto2NestedEnum) {
             self.cached_size.dirty();
-            self.optional_nested_enum = ::core::option::Option::Some(v.into());
+            self.optional_nested_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `optional_nested_enum`, marking it unset.
         pub fn clear_optional_nested_enum(&mut self) {
@@ -8799,9 +9387,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.optional_foreign_enum.map(|v| ForeignEnumProto2(v))
         }
         /// Sets the value of `optional_foreign_enum`.
-        pub fn set_optional_foreign_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_foreign_enum(&mut self, v: ForeignEnumProto2) {
             self.cached_size.dirty();
-            self.optional_foreign_enum = ::core::option::Option::Some(v.into());
+            self.optional_foreign_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `optional_foreign_enum`, marking it unset.
         pub fn clear_optional_foreign_enum(&mut self) {
@@ -8876,30 +9464,29 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `recursive_message` (number 27).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn recursive_message(&self) -> &TestAllTypesProto2 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2> =
-                ::std::sync::OnceLock::new();
-            self.recursive_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn recursive_message(&self) -> TestAllTypesProto2View<'_> {
+            self.recursive_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `recursive_message` is set, or `None` if unset.
-        pub fn recursive_message_opt(&self) -> ::core::option::Option<&TestAllTypesProto2> {
-            self.recursive_message.as_deref()
+        pub fn recursive_message_opt(&self) -> ::core::option::Option<TestAllTypesProto2View<'_>> {
+            self.recursive_message
+                .as_deref()
+                .map(TestAllTypesProto2View)
         }
         /// Returns a view of field `recursive_message`.
         pub fn recursive_message_view(&self) -> TestAllTypesProto2View<'_> {
-            TestAllTypesProto2View(self.recursive_message())
+            self.recursive_message()
         }
         /// Sets the value of `recursive_message`.
-        pub fn set_recursive_message(&mut self, v: TestAllTypesProto2) {
+        pub fn set_recursive_message(&mut self, v: impl ::pbrs::IntoProxied<TestAllTypesProto2>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
-        pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesProto2 {
+        pub fn recursive_message_mut(&mut self) -> TestAllTypesProto2Mut<'_> {
             self.cached_size.dirty();
-            self.recursive_message.get_or_insert()
+            TestAllTypesProto2Mut(self.recursive_message.get_or_insert())
         }
         /// Clears field `recursive_message`, marking it unset.
         pub fn clear_recursive_message(&mut self) {
@@ -8923,9 +9510,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
-        pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_repeated_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32 = v.into_iter().collect();
+            self.cold_mut().repeated_int32 = v;
         }
         /// Field `repeated_int64` (number 32).
         ///
@@ -8942,9 +9533,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
-        pub fn set_repeated_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_repeated_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int64 = v.into_iter().collect();
+            self.cold_mut().repeated_int64 = v;
         }
         /// Field `repeated_uint32` (number 33).
         ///
@@ -8961,9 +9556,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_uint32.as_mut()
         }
         /// Sets the value of `repeated_uint32`.
-        pub fn set_repeated_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_repeated_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint32 = v.into_iter().collect();
+            self.cold_mut().repeated_uint32 = v;
         }
         /// Field `repeated_uint64` (number 34).
         ///
@@ -8980,9 +9579,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
-        pub fn set_repeated_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_repeated_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint64 = v.into_iter().collect();
+            self.cold_mut().repeated_uint64 = v;
         }
         /// Field `repeated_sint32` (number 35).
         ///
@@ -8999,9 +9602,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_sint32.as_mut()
         }
         /// Sets the value of `repeated_sint32`.
-        pub fn set_repeated_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_repeated_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint32 = v.into_iter().collect();
+            self.cold_mut().repeated_sint32 = v;
         }
         /// Field `repeated_sint64` (number 36).
         ///
@@ -9018,9 +9625,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_sint64.as_mut()
         }
         /// Sets the value of `repeated_sint64`.
-        pub fn set_repeated_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_repeated_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint64 = v.into_iter().collect();
+            self.cold_mut().repeated_sint64 = v;
         }
         /// Field `repeated_fixed32` (number 37).
         ///
@@ -9037,9 +9648,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
-        pub fn set_repeated_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_repeated_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed32 = v.into_iter().collect();
+            self.cold_mut().repeated_fixed32 = v;
         }
         /// Field `repeated_fixed64` (number 38).
         ///
@@ -9056,9 +9671,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
-        pub fn set_repeated_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_repeated_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed64 = v.into_iter().collect();
+            self.cold_mut().repeated_fixed64 = v;
         }
         /// Field `repeated_sfixed32` (number 39).
         ///
@@ -9075,9 +9694,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_sfixed32.as_mut()
         }
         /// Sets the value of `repeated_sfixed32`.
-        pub fn set_repeated_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_repeated_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed32 = v.into_iter().collect();
+            self.cold_mut().repeated_sfixed32 = v;
         }
         /// Field `repeated_sfixed64` (number 40).
         ///
@@ -9094,9 +9720,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_sfixed64.as_mut()
         }
         /// Sets the value of `repeated_sfixed64`.
-        pub fn set_repeated_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_repeated_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed64 = v.into_iter().collect();
+            self.cold_mut().repeated_sfixed64 = v;
         }
         /// Field `repeated_float` (number 41).
         ///
@@ -9113,9 +9746,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
-        pub fn set_repeated_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_repeated_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_float = v.into_iter().collect();
+            self.cold_mut().repeated_float = v;
         }
         /// Field `repeated_double` (number 42).
         ///
@@ -9132,9 +9769,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_double.as_mut()
         }
         /// Sets the value of `repeated_double`.
-        pub fn set_repeated_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_repeated_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_double = v.into_iter().collect();
+            self.cold_mut().repeated_double = v;
         }
         /// Field `repeated_bool` (number 43).
         ///
@@ -9151,9 +9792,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_bool.as_mut()
         }
         /// Sets the value of `repeated_bool`.
-        pub fn set_repeated_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
+        pub fn set_repeated_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_bool = v.into_iter().collect();
+            self.cold_mut().repeated_bool = v;
         }
         /// Field `repeated_string` (number 44).
         ///
@@ -9169,10 +9814,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `repeated_string`.
         pub fn set_repeated_string(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_string = v.into_iter().collect();
+            self.repeated_string = v;
         }
         /// Field `repeated_bytes` (number 45).
         ///
@@ -9188,10 +9834,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `repeated_bytes`.
         pub fn set_repeated_bytes(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_bytes = v.into_iter().collect();
+            self.repeated_bytes = v;
         }
         /// Field `repeated_nested_message` (number 48).
         ///
@@ -9211,10 +9858,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `repeated_nested_message`.
         pub fn set_repeated_nested_message(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = TestAllTypesProto2NestedMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<TestAllTypesProto2NestedMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_nested_message = v.into_iter().collect();
+            self.repeated_nested_message = v;
         }
         /// Field `repeated_foreign_message` (number 49).
         ///
@@ -9232,51 +9880,67 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `repeated_foreign_message`.
         pub fn set_repeated_foreign_message(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ForeignMessageProto2>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignMessageProto2>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_foreign_message = v.into_iter().collect();
+            self.repeated_foreign_message = v;
         }
         /// Field `repeated_nested_enum` (number 51).
         ///
         /// Repeated field of `i32`. Empty by default.
-        pub fn repeated_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn repeated_nested_enum(
+            &self,
+        ) -> ::pbrs::RepeatedView<'_, TestAllTypesProto2NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.repeated_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `repeated_nested_enum`.
-        pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn repeated_nested_enum_mut(
+            &mut self,
+        ) -> ::pbrs::RepeatedMut<'_, TestAllTypesProto2NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().repeated_nested_enum.as_mut()
         }
         /// Sets the value of `repeated_nested_enum`.
-        pub fn set_repeated_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_repeated_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<TestAllTypesProto2NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_nested_enum = v.into_iter().collect();
+            self.cold_mut().repeated_nested_enum = v;
         }
         /// Field `repeated_foreign_enum` (number 52).
         ///
         /// Repeated field of `i32`. Empty by default.
-        pub fn repeated_foreign_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn repeated_foreign_enum(&self) -> ::pbrs::RepeatedView<'_, ForeignEnumProto2> {
             self.cold
                 .as_ref()
                 .map(|c| c.repeated_foreign_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `repeated_foreign_enum`.
-        pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnumProto2> {
             self.cached_size.dirty();
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
         pub fn set_repeated_foreign_enum(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = i32>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignEnumProto2>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_enum = v.into_iter().collect();
+            self.cold_mut().repeated_foreign_enum = v;
         }
         /// Field `repeated_string_piece` (number 54).
         ///
@@ -9294,10 +9958,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `repeated_string_piece`.
         pub fn set_repeated_string_piece(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_string_piece = v.into_iter().collect();
+            self.repeated_string_piece = v;
         }
         /// Field `repeated_cord` (number 55).
         ///
@@ -9313,10 +9978,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `repeated_cord`.
         pub fn set_repeated_cord(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_cord = v.into_iter().collect();
+            self.repeated_cord = v;
         }
         /// Map
         ///
@@ -9332,9 +9998,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_int32_int32.as_mut()
         }
         /// Sets the value of `map_int32_int32`.
-        pub fn set_map_int32_int32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
             self.cached_size.dirty();
-            self.map_int32_int32 = v;
+            self.map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int64_int64` (number 57).
         ///
@@ -9348,9 +10014,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_int64_int64.as_mut()
         }
         /// Sets the value of `map_int64_int64`.
-        pub fn set_map_int64_int64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_int64_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>) {
             self.cached_size.dirty();
-            self.map_int64_int64 = v;
+            self.map_int64_int64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_uint32_uint32` (number 58).
         ///
@@ -9364,9 +10030,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_uint32_uint32.as_mut()
         }
         /// Sets the value of `map_uint32_uint32`.
-        pub fn set_map_uint32_uint32(&mut self, v: ::pbrs::Map<u32, u32>) {
+        pub fn set_map_uint32_uint32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_uint32_uint32 = v;
+            self.map_uint32_uint32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_uint64_uint64` (number 59).
         ///
@@ -9380,9 +10049,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_uint64_uint64.as_mut()
         }
         /// Sets the value of `map_uint64_uint64`.
-        pub fn set_map_uint64_uint64(&mut self, v: ::pbrs::Map<u64, u64>) {
+        pub fn set_map_uint64_uint64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_uint64_uint64 = v;
+            self.map_uint64_uint64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sint32_sint32` (number 60).
         ///
@@ -9396,9 +10068,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_sint32_sint32.as_mut()
         }
         /// Sets the value of `map_sint32_sint32`.
-        pub fn set_map_sint32_sint32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_sint32_sint32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sint32_sint32 = v;
+            self.map_sint32_sint32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sint64_sint64` (number 61).
         ///
@@ -9412,9 +10087,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_sint64_sint64.as_mut()
         }
         /// Sets the value of `map_sint64_sint64`.
-        pub fn set_map_sint64_sint64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_sint64_sint64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sint64_sint64 = v;
+            self.map_sint64_sint64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_fixed32_fixed32` (number 62).
         ///
@@ -9428,9 +10106,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_fixed32_fixed32.as_mut()
         }
         /// Sets the value of `map_fixed32_fixed32`.
-        pub fn set_map_fixed32_fixed32(&mut self, v: ::pbrs::Map<u32, u32>) {
+        pub fn set_map_fixed32_fixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_fixed32_fixed32 = v;
+            self.map_fixed32_fixed32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_fixed64_fixed64` (number 63).
         ///
@@ -9444,9 +10125,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_fixed64_fixed64.as_mut()
         }
         /// Sets the value of `map_fixed64_fixed64`.
-        pub fn set_map_fixed64_fixed64(&mut self, v: ::pbrs::Map<u64, u64>) {
+        pub fn set_map_fixed64_fixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_fixed64_fixed64 = v;
+            self.map_fixed64_fixed64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sfixed32_sfixed32` (number 64).
         ///
@@ -9460,9 +10144,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_sfixed32_sfixed32.as_mut()
         }
         /// Sets the value of `map_sfixed32_sfixed32`.
-        pub fn set_map_sfixed32_sfixed32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_sfixed32_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sfixed32_sfixed32 = v;
+            self.map_sfixed32_sfixed32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sfixed64_sfixed64` (number 65).
         ///
@@ -9476,9 +10163,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_sfixed64_sfixed64.as_mut()
         }
         /// Sets the value of `map_sfixed64_sfixed64`.
-        pub fn set_map_sfixed64_sfixed64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_sfixed64_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sfixed64_sfixed64 = v;
+            self.map_sfixed64_sfixed64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int32_float` (number 66).
         ///
@@ -9492,9 +10182,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_int32_float.as_mut()
         }
         /// Sets the value of `map_int32_float`.
-        pub fn set_map_int32_float(&mut self, v: ::pbrs::Map<i32, f32>) {
+        pub fn set_map_int32_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f32>>) {
             self.cached_size.dirty();
-            self.map_int32_float = v;
+            self.map_int32_float = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int32_double` (number 67).
         ///
@@ -9508,9 +10198,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_int32_double.as_mut()
         }
         /// Sets the value of `map_int32_double`.
-        pub fn set_map_int32_double(&mut self, v: ::pbrs::Map<i32, f64>) {
+        pub fn set_map_int32_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f64>>) {
             self.cached_size.dirty();
-            self.map_int32_double = v;
+            self.map_int32_double = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_bool_bool` (number 68).
         ///
@@ -9524,9 +10214,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_bool_bool.as_mut()
         }
         /// Sets the value of `map_bool_bool`.
-        pub fn set_map_bool_bool(&mut self, v: ::pbrs::Map<bool, bool>) {
+        pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
             self.cached_size.dirty();
-            self.map_bool_bool = v;
+            self.map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_string` (number 69).
         ///
@@ -9546,10 +10236,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `map_string_string`.
         pub fn set_map_string_string(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_string = v;
+            self.map_string_string = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_bytes` (number 70).
         ///
@@ -9569,10 +10259,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `map_string_bytes`.
         pub fn set_map_string_bytes(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_bytes = v;
+            self.map_string_bytes = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_nested_message` (number 71).
         ///
@@ -9592,10 +10282,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `map_string_nested_message`.
         pub fn set_map_string_nested_message(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, TestAllTypesProto2NestedMessage>,
+            v: impl ::pbrs::IntoProxied<
+                ::pbrs::Map<::pbrs::rt::LazyStr, TestAllTypesProto2NestedMessage>,
+            >,
         ) {
             self.cached_size.dirty();
-            self.map_string_nested_message = v;
+            self.map_string_nested_message = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_message` (number 72).
         ///
@@ -9615,46 +10307,56 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `map_string_foreign_message`.
         pub fn set_map_string_foreign_message(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageProto2>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageProto2>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_foreign_message = v;
+            self.map_string_foreign_message = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_nested_enum` (number 73).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `i32`. Empty by default.
-        pub fn map_string_nested_enum(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, i32> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `TestAllTypesProto2NestedEnum`. Empty by default.
+        pub fn map_string_nested_enum(
+            &self,
+        ) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, TestAllTypesProto2NestedEnum> {
             self.map_string_nested_enum.as_view()
         }
         /// Returns a mutable view of field `map_string_nested_enum`.
         pub fn map_string_nested_enum_mut(
             &mut self,
-        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, i32> {
+        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, TestAllTypesProto2NestedEnum> {
             self.cached_size.dirty();
             self.map_string_nested_enum.as_mut()
         }
         /// Sets the value of `map_string_nested_enum`.
-        pub fn set_map_string_nested_enum(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, i32>) {
+        pub fn set_map_string_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, TestAllTypesProto2NestedEnum>>,
+        ) {
             self.cached_size.dirty();
-            self.map_string_nested_enum = v;
+            self.map_string_nested_enum = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_enum` (number 74).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `i32`. Empty by default.
-        pub fn map_string_foreign_enum(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, i32> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `ForeignEnumProto2`. Empty by default.
+        pub fn map_string_foreign_enum(
+            &self,
+        ) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, ForeignEnumProto2> {
             self.map_string_foreign_enum.as_view()
         }
         /// Returns a mutable view of field `map_string_foreign_enum`.
         pub fn map_string_foreign_enum_mut(
             &mut self,
-        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, i32> {
+        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ForeignEnumProto2> {
             self.cached_size.dirty();
             self.map_string_foreign_enum.as_mut()
         }
         /// Sets the value of `map_string_foreign_enum`.
-        pub fn set_map_string_foreign_enum(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, i32>) {
+        pub fn set_map_string_foreign_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnumProto2>>,
+        ) {
             self.cached_size.dirty();
-            self.map_string_foreign_enum = v;
+            self.map_string_foreign_enum = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Packed
         ///
@@ -9673,13 +10375,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().packed_int32.as_mut()
         }
         /// Sets the value of `packed_int32`.
-        pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_int64` (number 76).
         ///
@@ -9696,13 +10398,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().packed_int64.as_mut()
         }
         /// Sets the value of `packed_int64`.
-        pub fn set_packed_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_uint32` (number 77).
         ///
@@ -9719,13 +10421,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().packed_uint32.as_mut()
         }
         /// Sets the value of `packed_uint32`.
-        pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_uint64` (number 78).
         ///
@@ -9742,13 +10444,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().packed_uint64.as_mut()
         }
         /// Sets the value of `packed_uint64`.
-        pub fn set_packed_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sint32` (number 79).
         ///
@@ -9765,13 +10467,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().packed_sint32.as_mut()
         }
         /// Sets the value of `packed_sint32`.
-        pub fn set_packed_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sint64` (number 80).
         ///
@@ -9788,13 +10490,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().packed_sint64.as_mut()
         }
         /// Sets the value of `packed_sint64`.
-        pub fn set_packed_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_fixed32` (number 81).
         ///
@@ -9808,9 +10510,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.packed_fixed32.as_mut()
         }
         /// Sets the value of `packed_fixed32`.
-        pub fn set_packed_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_packed_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_fixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_fixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_fixed64` (number 82).
         ///
@@ -9824,9 +10527,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.packed_fixed64.as_mut()
         }
         /// Sets the value of `packed_fixed64`.
-        pub fn set_packed_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_packed_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_fixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_fixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sfixed32` (number 83).
         ///
@@ -9840,9 +10544,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.packed_sfixed32.as_mut()
         }
         /// Sets the value of `packed_sfixed32`.
-        pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_packed_sfixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sfixed64` (number 84).
         ///
@@ -9856,9 +10561,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.packed_sfixed64.as_mut()
         }
         /// Sets the value of `packed_sfixed64`.
-        pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_packed_sfixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_float` (number 85).
         ///
@@ -9872,9 +10578,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.packed_float.as_mut()
         }
         /// Sets the value of `packed_float`.
-        pub fn set_packed_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_packed_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_float = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_float = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_double` (number 86).
         ///
@@ -9888,9 +10595,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.packed_double.as_mut()
         }
         /// Sets the value of `packed_double`.
-        pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_packed_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_double = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -9907,36 +10615,41 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().packed_bool.as_mut()
         }
         /// Sets the value of `packed_bool`.
-        pub fn set_packed_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_nested_enum` (number 88).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn packed_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn packed_nested_enum(&self) -> ::pbrs::RepeatedView<'_, TestAllTypesProto2NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.packed_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `packed_nested_enum`.
-        pub fn packed_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn packed_nested_enum_mut(
+            &mut self,
+        ) -> ::pbrs::RepeatedMut<'_, TestAllTypesProto2NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().packed_nested_enum.as_mut()
         }
         /// Sets the value of `packed_nested_enum`.
-        pub fn set_packed_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<TestAllTypesProto2NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Unpacked
         ///
@@ -9955,9 +10668,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_int32.as_mut()
         }
         /// Sets the value of `unpacked_int32`.
-        pub fn set_unpacked_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_int32 = v.into_iter().collect();
+            self.cold_mut().unpacked_int32 = v;
         }
         /// Field `unpacked_int64` (number 90).
         ///
@@ -9974,9 +10691,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_int64.as_mut()
         }
         /// Sets the value of `unpacked_int64`.
-        pub fn set_unpacked_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_int64 = v.into_iter().collect();
+            self.cold_mut().unpacked_int64 = v;
         }
         /// Field `unpacked_uint32` (number 91).
         ///
@@ -9993,9 +10714,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_uint32.as_mut()
         }
         /// Sets the value of `unpacked_uint32`.
-        pub fn set_unpacked_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_unpacked_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_uint32 = v.into_iter().collect();
+            self.cold_mut().unpacked_uint32 = v;
         }
         /// Field `unpacked_uint64` (number 92).
         ///
@@ -10012,9 +10737,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_uint64.as_mut()
         }
         /// Sets the value of `unpacked_uint64`.
-        pub fn set_unpacked_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_unpacked_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_uint64 = v.into_iter().collect();
+            self.cold_mut().unpacked_uint64 = v;
         }
         /// Field `unpacked_sint32` (number 93).
         ///
@@ -10031,9 +10760,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_sint32.as_mut()
         }
         /// Sets the value of `unpacked_sint32`.
-        pub fn set_unpacked_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sint32 = v.into_iter().collect();
+            self.cold_mut().unpacked_sint32 = v;
         }
         /// Field `unpacked_sint64` (number 94).
         ///
@@ -10050,9 +10783,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_sint64.as_mut()
         }
         /// Sets the value of `unpacked_sint64`.
-        pub fn set_unpacked_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sint64 = v.into_iter().collect();
+            self.cold_mut().unpacked_sint64 = v;
         }
         /// Field `unpacked_fixed32` (number 95).
         ///
@@ -10069,9 +10806,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_fixed32.as_mut()
         }
         /// Sets the value of `unpacked_fixed32`.
-        pub fn set_unpacked_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_unpacked_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_fixed32 = v.into_iter().collect();
+            self.cold_mut().unpacked_fixed32 = v;
         }
         /// Field `unpacked_fixed64` (number 96).
         ///
@@ -10088,9 +10829,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_fixed64.as_mut()
         }
         /// Sets the value of `unpacked_fixed64`.
-        pub fn set_unpacked_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_unpacked_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_fixed64 = v.into_iter().collect();
+            self.cold_mut().unpacked_fixed64 = v;
         }
         /// Field `unpacked_sfixed32` (number 97).
         ///
@@ -10107,9 +10852,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_sfixed32.as_mut()
         }
         /// Sets the value of `unpacked_sfixed32`.
-        pub fn set_unpacked_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sfixed32 = v.into_iter().collect();
+            self.cold_mut().unpacked_sfixed32 = v;
         }
         /// Field `unpacked_sfixed64` (number 98).
         ///
@@ -10126,9 +10878,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_sfixed64.as_mut()
         }
         /// Sets the value of `unpacked_sfixed64`.
-        pub fn set_unpacked_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sfixed64 = v.into_iter().collect();
+            self.cold_mut().unpacked_sfixed64 = v;
         }
         /// Field `unpacked_float` (number 99).
         ///
@@ -10145,9 +10904,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_float.as_mut()
         }
         /// Sets the value of `unpacked_float`.
-        pub fn set_unpacked_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_unpacked_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_float = v.into_iter().collect();
+            self.cold_mut().unpacked_float = v;
         }
         /// Field `unpacked_double` (number 100).
         ///
@@ -10164,9 +10927,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_double.as_mut()
         }
         /// Sets the value of `unpacked_double`.
-        pub fn set_unpacked_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_unpacked_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_double = v.into_iter().collect();
+            self.cold_mut().unpacked_double = v;
         }
         /// Field `unpacked_bool` (number 101).
         ///
@@ -10183,28 +10950,43 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().unpacked_bool.as_mut()
         }
         /// Sets the value of `unpacked_bool`.
-        pub fn set_unpacked_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
+        pub fn set_unpacked_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_bool = v.into_iter().collect();
+            self.cold_mut().unpacked_bool = v;
         }
         /// Field `unpacked_nested_enum` (number 102).
         ///
         /// Repeated field of `i32`. Empty by default.
-        pub fn unpacked_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn unpacked_nested_enum(
+            &self,
+        ) -> ::pbrs::RepeatedView<'_, TestAllTypesProto2NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.unpacked_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `unpacked_nested_enum`.
-        pub fn unpacked_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn unpacked_nested_enum_mut(
+            &mut self,
+        ) -> ::pbrs::RepeatedMut<'_, TestAllTypesProto2NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().unpacked_nested_enum.as_mut()
         }
         /// Sets the value of `unpacked_nested_enum`.
-        pub fn set_unpacked_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<TestAllTypesProto2NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_nested_enum = v.into_iter().collect();
+            self.cold_mut().unpacked_nested_enum = v;
         }
         /// Field `map_int32_nested_message` (number 103).
         ///
@@ -10224,10 +11006,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Sets the value of `map_int32_nested_message`.
         pub fn set_map_int32_nested_message(
             &mut self,
-            v: ::pbrs::Map<i32, TestAllTypesProto2NestedMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestAllTypesProto2NestedMessage>>,
         ) {
             self.cached_size.dirty();
-            self.map_int32_nested_message = v;
+            self.map_int32_nested_message = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int32_bool` (number 104).
         ///
@@ -10241,9 +11023,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.map_int32_bool.as_mut()
         }
         /// Sets the value of `map_int32_bool`.
-        pub fn set_map_int32_bool(&mut self, v: ::pbrs::Map<i32, bool>) {
+        pub fn set_map_int32_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, bool>>) {
             self.cached_size.dirty();
-            self.map_int32_bool = v;
+            self.map_int32_bool = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Returns `true` if field `oneof_uint32` is set.
         pub fn has_oneof_uint32(&self) -> bool {
@@ -10287,26 +11069,28 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn oneof_nested_message(&self) -> &TestAllTypesProto2NestedMessage {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2NestedMessage> =
-                ::std::sync::OnceLock::new();
-            self.oneof_nested_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn oneof_nested_message(&self) -> TestAllTypesProto2NestedMessageView<'_> {
+            self.oneof_nested_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `oneof_nested_message` is set, or `None` if unset.
         pub fn oneof_nested_message_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesProto2NestedMessage> {
-            self.oneof_nested_message.as_deref()
+        ) -> ::core::option::Option<TestAllTypesProto2NestedMessageView<'_>> {
+            self.oneof_nested_message
+                .as_deref()
+                .map(TestAllTypesProto2NestedMessageView)
         }
         /// Returns a view of field `oneof_nested_message`.
         pub fn oneof_nested_message_view(&self) -> TestAllTypesProto2NestedMessageView<'_> {
-            TestAllTypesProto2NestedMessageView(self.oneof_nested_message())
+            self.oneof_nested_message()
         }
         /// Sets the value of `oneof_nested_message`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_oneof_nested_message(&mut self, v: TestAllTypesProto2NestedMessage) {
+        pub fn set_oneof_nested_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesProto2NestedMessage>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_string = ::core::option::Option::None;
@@ -10319,7 +11103,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.oneof_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
-        pub fn oneof_nested_message_mut(&mut self) -> &mut TestAllTypesProto2NestedMessage {
+        pub fn oneof_nested_message_mut(&mut self) -> TestAllTypesProto2NestedMessageMut<'_> {
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_string = ::core::option::Option::None;
@@ -10329,7 +11113,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
             self.oneof_enum = ::core::option::Option::None;
-            self.oneof_nested_message.get_or_insert()
+            TestAllTypesProto2NestedMessageMut(self.oneof_nested_message.get_or_insert())
         }
         /// Clears field `oneof_nested_message`, marking it unset.
         pub fn clear_oneof_nested_message(&mut self) {
@@ -10567,7 +11351,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         /// Sets the value of `oneof_enum`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_oneof_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_oneof_enum(&mut self, v: TestAllTypesProto2NestedEnum) {
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_nested_message = ::core::default::Default::default();
@@ -10577,7 +11361,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.oneof_uint64 = ::core::option::Option::None;
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
-            self.oneof_enum = ::core::option::Option::Some(v.into());
+            self.oneof_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `oneof_enum`, marking it unset.
         pub fn clear_oneof_enum(&mut self) {
@@ -10615,31 +11399,31 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `groupfield` (number 121).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn groupfield(&self) -> &GroupField {
-            static DEFAULT: ::std::sync::OnceLock<GroupField> = ::std::sync::OnceLock::new();
-            self.groupfield
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn groupfield(&self) -> GroupFieldView<'_> {
+            self.groupfield_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `groupfield` is set, or `None` if unset.
-        pub fn groupfield_opt(&self) -> ::core::option::Option<&GroupField> {
-            self.groupfield.as_deref()
+        pub fn groupfield_opt(&self) -> ::core::option::Option<GroupFieldView<'_>> {
+            self.groupfield.as_deref().map(GroupFieldView)
         }
         /// Returns a view of field `groupfield`.
         pub fn groupfield_view(&self) -> GroupFieldView<'_> {
-            GroupFieldView(self.groupfield())
+            self.groupfield()
         }
         /// Sets the value of `groupfield`.
-        pub fn set_groupfield(&mut self, v: GroupField) {
+        pub fn set_groupfield(&mut self, v: impl ::pbrs::IntoProxied<GroupField>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.groupfield = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `groupfield`, initializing it with default values if unset.
-        pub fn groupfield_mut(&mut self) -> &mut GroupField {
+        pub fn groupfield_mut(&mut self) -> GroupFieldMut<'_> {
             self.cached_size.dirty();
-            self.groupfield
-                .get_or_insert_with(|| ::std::boxed::Box::new(GroupField::default()))
-                .as_mut()
+            GroupFieldMut(
+                self.groupfield
+                    .get_or_insert_with(|| ::std::boxed::Box::new(GroupField::default()))
+                    .as_mut(),
+            )
         }
         /// Clears field `groupfield`, marking it unset.
         pub fn clear_groupfield(&mut self) {
@@ -10711,32 +11495,33 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `data` (number 201).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn data(&self) -> &TestAllTypesProto2Data {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2Data> =
-                ::std::sync::OnceLock::new();
-            self.data
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn data(&self) -> TestAllTypesProto2DataView<'_> {
+            self.data_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `data` is set, or `None` if unset.
-        pub fn data_opt(&self) -> ::core::option::Option<&TestAllTypesProto2Data> {
-            self.data.as_deref()
+        pub fn data_opt(&self) -> ::core::option::Option<TestAllTypesProto2DataView<'_>> {
+            self.data.as_deref().map(TestAllTypesProto2DataView)
         }
         /// Returns a view of field `data`.
         pub fn data_view(&self) -> TestAllTypesProto2DataView<'_> {
-            TestAllTypesProto2DataView(self.data())
+            self.data()
         }
         /// Sets the value of `data`.
-        pub fn set_data(&mut self, v: TestAllTypesProto2Data) {
+        pub fn set_data(&mut self, v: impl ::pbrs::IntoProxied<TestAllTypesProto2Data>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.data = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `data`, initializing it with default values if unset.
-        pub fn data_mut(&mut self) -> &mut TestAllTypesProto2Data {
+        pub fn data_mut(&mut self) -> TestAllTypesProto2DataMut<'_> {
             self.cached_size.dirty();
-            self.data
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestAllTypesProto2Data::default()))
-                .as_mut()
+            TestAllTypesProto2DataMut(
+                self.data
+                    .get_or_insert_with(
+                        || ::std::boxed::Box::new(TestAllTypesProto2Data::default()),
+                    )
+                    .as_mut(),
+            )
         }
         /// Clears field `data`, marking it unset.
         pub fn clear_data(&mut self) {
@@ -10750,32 +11535,38 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `multiwordgroupfield` (number 204).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn multiwordgroupfield(&self) -> &MultiWordGroupField {
-            static DEFAULT: ::std::sync::OnceLock<MultiWordGroupField> =
-                ::std::sync::OnceLock::new();
-            self.multiwordgroupfield
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn multiwordgroupfield(&self) -> MultiWordGroupFieldView<'_> {
+            self.multiwordgroupfield_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `multiwordgroupfield` is set, or `None` if unset.
-        pub fn multiwordgroupfield_opt(&self) -> ::core::option::Option<&MultiWordGroupField> {
-            self.multiwordgroupfield.as_deref()
+        pub fn multiwordgroupfield_opt(
+            &self,
+        ) -> ::core::option::Option<MultiWordGroupFieldView<'_>> {
+            self.multiwordgroupfield
+                .as_deref()
+                .map(MultiWordGroupFieldView)
         }
         /// Returns a view of field `multiwordgroupfield`.
         pub fn multiwordgroupfield_view(&self) -> MultiWordGroupFieldView<'_> {
-            MultiWordGroupFieldView(self.multiwordgroupfield())
+            self.multiwordgroupfield()
         }
         /// Sets the value of `multiwordgroupfield`.
-        pub fn set_multiwordgroupfield(&mut self, v: MultiWordGroupField) {
+        pub fn set_multiwordgroupfield(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<MultiWordGroupField>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.multiwordgroupfield = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `multiwordgroupfield`, initializing it with default values if unset.
-        pub fn multiwordgroupfield_mut(&mut self) -> &mut MultiWordGroupField {
+        pub fn multiwordgroupfield_mut(&mut self) -> MultiWordGroupFieldMut<'_> {
             self.cached_size.dirty();
-            self.multiwordgroupfield
-                .get_or_insert_with(|| ::std::boxed::Box::new(MultiWordGroupField::default()))
-                .as_mut()
+            MultiWordGroupFieldMut(
+                self.multiwordgroupfield
+                    .get_or_insert_with(|| ::std::boxed::Box::new(MultiWordGroupField::default()))
+                    .as_mut(),
+            )
         }
         /// Clears field `multiwordgroupfield`, marking it unset.
         pub fn clear_multiwordgroupfield(&mut self) {
@@ -11596,37 +12387,103 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `message_set_correct` (number 500).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn message_set_correct(&self) -> &TestAllTypesProto2MessageSetCorrect {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2MessageSetCorrect> =
-                ::std::sync::OnceLock::new();
-            self.message_set_correct
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn message_set_correct(&self) -> TestAllTypesProto2MessageSetCorrectView<'_> {
+            self.message_set_correct_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `message_set_correct` is set, or `None` if unset.
         pub fn message_set_correct_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesProto2MessageSetCorrect> {
-            self.message_set_correct.as_deref()
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectView<'_>> {
+            self.message_set_correct
+                .as_deref()
+                .map(TestAllTypesProto2MessageSetCorrectView)
         }
         /// Returns a view of field `message_set_correct`.
         pub fn message_set_correct_view(&self) -> TestAllTypesProto2MessageSetCorrectView<'_> {
-            TestAllTypesProto2MessageSetCorrectView(self.message_set_correct())
+            self.message_set_correct()
         }
         /// Sets the value of `message_set_correct`.
-        pub fn set_message_set_correct(&mut self, v: TestAllTypesProto2MessageSetCorrect) {
+        pub fn set_message_set_correct(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesProto2MessageSetCorrect>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.message_set_correct.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_correct`, initializing it with default values if unset.
-        pub fn message_set_correct_mut(&mut self) -> &mut TestAllTypesProto2MessageSetCorrect {
+        pub fn message_set_correct_mut(&mut self) -> TestAllTypesProto2MessageSetCorrectMut<'_> {
             self.cached_size.dirty();
-            self.message_set_correct.get_or_insert()
+            TestAllTypesProto2MessageSetCorrectMut(self.message_set_correct.get_or_insert())
         }
         /// Clears field `message_set_correct`, marking it unset.
         pub fn clear_message_set_correct(&mut self) {
             self.cached_size.dirty();
             self.message_set_correct.clear();
+        }
+        /// The member of the `oneof_field` oneof that is set.
+        pub fn oneof_field(&self) -> test_all_types_proto2::OneofFieldOneof<'_> {
+            if self.has_oneof_uint32() {
+                return test_all_types_proto2::OneofFieldOneof::OneofUint32(self.oneof_uint32());
+            }
+            if self.has_oneof_nested_message() {
+                return test_all_types_proto2::OneofFieldOneof::OneofNestedMessage(
+                    self.oneof_nested_message(),
+                );
+            }
+            if self.has_oneof_string() {
+                return test_all_types_proto2::OneofFieldOneof::OneofString(self.oneof_string());
+            }
+            if self.has_oneof_bytes() {
+                return test_all_types_proto2::OneofFieldOneof::OneofBytes(self.oneof_bytes());
+            }
+            if self.has_oneof_bool() {
+                return test_all_types_proto2::OneofFieldOneof::OneofBool(self.oneof_bool());
+            }
+            if self.has_oneof_uint64() {
+                return test_all_types_proto2::OneofFieldOneof::OneofUint64(self.oneof_uint64());
+            }
+            if self.has_oneof_float() {
+                return test_all_types_proto2::OneofFieldOneof::OneofFloat(self.oneof_float());
+            }
+            if self.has_oneof_double() {
+                return test_all_types_proto2::OneofFieldOneof::OneofDouble(self.oneof_double());
+            }
+            if self.has_oneof_enum() {
+                return test_all_types_proto2::OneofFieldOneof::OneofEnum(self.oneof_enum());
+            }
+            test_all_types_proto2::OneofFieldOneof::not_set(::core::marker::PhantomData)
+        }
+        /// Which member of the `oneof_field` oneof is set.
+        pub fn oneof_field_case(&self) -> test_all_types_proto2::OneofFieldCase {
+            if self.has_oneof_uint32() {
+                return test_all_types_proto2::OneofFieldCase::OneofUint32;
+            }
+            if self.has_oneof_nested_message() {
+                return test_all_types_proto2::OneofFieldCase::OneofNestedMessage;
+            }
+            if self.has_oneof_string() {
+                return test_all_types_proto2::OneofFieldCase::OneofString;
+            }
+            if self.has_oneof_bytes() {
+                return test_all_types_proto2::OneofFieldCase::OneofBytes;
+            }
+            if self.has_oneof_bool() {
+                return test_all_types_proto2::OneofFieldCase::OneofBool;
+            }
+            if self.has_oneof_uint64() {
+                return test_all_types_proto2::OneofFieldCase::OneofUint64;
+            }
+            if self.has_oneof_float() {
+                return test_all_types_proto2::OneofFieldCase::OneofFloat;
+            }
+            if self.has_oneof_double() {
+                return test_all_types_proto2::OneofFieldCase::OneofDouble;
+            }
+            if self.has_oneof_enum() {
+                return test_all_types_proto2::OneofFieldCase::OneofEnum;
+            }
+            test_all_types_proto2::OneofFieldCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -12018,9 +12875,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     21 => match w {
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.optional_nested_enum = ::core::option::Option::Some(
-                                ::pbrs::rt::decode_varint(data, pos)? as i32,
-                            );
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if matches!(value as i32, -1 | 0 | 1 | 2) {
+                                self.optional_nested_enum =
+                                    ::core::option::Option::Some(value as i32);
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 21, value });
+                            }
                         }
                         _ => self
                             .unknown
@@ -12031,9 +12894,15 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     22 => match w {
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.optional_foreign_enum = ::core::option::Option::Some(
-                                ::pbrs::rt::decode_varint(data, pos)? as i32,
-                            );
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if matches!(value as i32, 0 | 1 | 2) {
+                                self.optional_foreign_enum =
+                                    ::core::option::Option::Some(value as i32);
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 22, value });
+                            }
                         }
                         _ => self
                             .unknown
@@ -12991,40 +13860,38 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     51 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let p = ::pbrs::rt::read_len_bytes(data, pos)?;
-                            let mut i = 0;
-                            while i < p.len() {
-                                self.cold_mut()
-                                    .repeated_nested_enum
-                                    .push(::pbrs::rt::decode_varint(p, &mut i)? as i32);
+                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            {
+                                let run = &data[s..e];
+                                let mut i = 0;
+                                while i < run.len() {
+                                    let value = ::pbrs::rt::decode_varint(run, &mut i)?;
+                                    if <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known(
+                                        value as i32,
+                                    ) {
+                                        self.cold_mut()
+                                            .repeated_nested_enum
+                                            .push(TestAllTypesProto2NestedEnum(value as i32));
+                                    } else {
+                                        self.unknown.fields.push(
+                                            ::pbrs::rt::UnknownField::Varint { number: 51, value },
+                                        );
+                                    }
+                                }
                             }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.cold_mut()
-                                .repeated_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                            let rest = data.len().saturating_sub(*pos);
-                            if rest > 2 {
-                                self.cold_mut().repeated_nested_enum.reserve(rest / 3);
-                            }
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 51 && w2 == ::pbrs::rt::WIRE_VARINT =>
-                                    {
-                                        self.cold_mut()
-                                            .repeated_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known(
+                                value as i32,
+                            ) {
+                                self.cold_mut()
+                                    .repeated_nested_enum
+                                    .push(TestAllTypesProto2NestedEnum(value as i32));
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 51, value });
                             }
                         }
                         _ => self
@@ -13036,40 +13903,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     52 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let p = ::pbrs::rt::read_len_bytes(data, pos)?;
-                            let mut i = 0;
-                            while i < p.len() {
-                                self.cold_mut()
-                                    .repeated_foreign_enum
-                                    .push(::pbrs::rt::decode_varint(p, &mut i)? as i32);
+                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            {
+                                let run = &data[s..e];
+                                let mut i = 0;
+                                while i < run.len() {
+                                    let value = ::pbrs::rt::decode_varint(run, &mut i)?;
+                                    if <ForeignEnumProto2 as ::pbrs::Enum>::is_known(value as i32) {
+                                        self.cold_mut()
+                                            .repeated_foreign_enum
+                                            .push(ForeignEnumProto2(value as i32));
+                                    } else {
+                                        self.unknown.fields.push(
+                                            ::pbrs::rt::UnknownField::Varint { number: 52, value },
+                                        );
+                                    }
+                                }
                             }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.cold_mut()
-                                .repeated_foreign_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                            let rest = data.len().saturating_sub(*pos);
-                            if rest > 2 {
-                                self.cold_mut().repeated_foreign_enum.reserve(rest / 3);
-                            }
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 52 && w2 == ::pbrs::rt::WIRE_VARINT =>
-                                    {
-                                        self.cold_mut()
-                                            .repeated_foreign_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if <ForeignEnumProto2 as ::pbrs::Enum>::is_known(value as i32) {
+                                self.cold_mut()
+                                    .repeated_foreign_enum
+                                    .push(ForeignEnumProto2(value as i32));
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 52, value });
                             }
                         }
                         _ => self
@@ -13612,40 +14473,23 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                 ));
                             }
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let (kk, vv) =
-                                decode_map_entry_TestAllTypesProto2_map_string_nested_enum_73(
-                                    data,
-                                    wire,
-                                    s,
-                                    e,
-                                    depth + 1,
-                                )?;
-                            self.map_string_nested_enum.push_entry(kk, vv);
-                        }
-                        _ => self
-                            .unknown
-                            .fields
-                            .push(::pbrs::rt::capture_unknown_with_depth(
-                                data, pos, n, w, depth,
-                            )?),
-                    },
-                    74 => match w {
-                        ::pbrs::rt::WIRE_LEN => {
-                            if depth >= ::pbrs::RECURSION_LIMIT {
-                                return ::core::result::Result::Err(::pbrs::ParseError::new(
-                                    "recursion limit exceeded",
-                                ));
+                            match decode_map_entry_TestAllTypesProto2_map_string_nested_enum_73(
+                                data,
+                                wire,
+                                s,
+                                e,
+                                depth + 1,
+                            )? {
+                                ::core::option::Option::Some((kk, vv)) => {
+                                    self.map_string_nested_enum.push_entry(kk, vv)
+                                }
+                                ::core::option::Option::None => self.unknown.fields.push(
+                                    ::pbrs::rt::UnknownField::LengthDelimited {
+                                        number: 73,
+                                        value: data[s..e].to_vec(),
+                                    },
+                                ),
                             }
-                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let (kk, vv) =
-                                decode_map_entry_TestAllTypesProto2_map_string_foreign_enum_74(
-                                    data,
-                                    wire,
-                                    s,
-                                    e,
-                                    depth + 1,
-                                )?;
-                            self.map_string_foreign_enum.push_entry(kk, vv);
                         }
                         _ => self
                             .unknown
@@ -13654,6 +14498,25 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                 data, pos, n, w, depth,
                             )?),
                     },
+                    74 => {
+                        match w {
+                            ::pbrs::rt::WIRE_LEN => {
+                                if depth >= ::pbrs::RECURSION_LIMIT {
+                                    return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                        "recursion limit exceeded",
+                                    ));
+                                }
+                                let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                                match decode_map_entry_TestAllTypesProto2_map_string_foreign_enum_74(data, wire, s, e, depth + 1)? { ::core::option::Option::Some((kk, vv)) => self.map_string_foreign_enum.push_entry(kk, vv), ::core::option::Option::None => self.unknown.fields.push(::pbrs::rt::UnknownField::LengthDelimited { number: 74, value: data[s..e].to_vec() }), }
+                            }
+                            _ => self
+                                .unknown
+                                .fields
+                                .push(::pbrs::rt::capture_unknown_with_depth(
+                                    data, pos, n, w, depth,
+                                )?),
+                        }
+                    }
                     75 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
@@ -14209,38 +15072,46 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     88 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
-                                self.cold_mut()
-                                    .packed_nested_enum
-                                    .append_varint_run(wire, data, s, e)?;
+                            if ::pbrs::rt::enum_run_is_known(
+                                &data[s..e],
+                                <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known,
+                            )? {
+                                if s != e {
+                                    self.cold_mut()
+                                        .packed_nested_enum
+                                        .append_varint_run(wire, data, s, e)?;
+                                }
+                            } else {
+                                let run = &data[s..e];
+                                let mut i = 0;
+                                while i < run.len() {
+                                    let value = ::pbrs::rt::decode_varint(run, &mut i)?;
+                                    if <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known(
+                                        value as i32,
+                                    ) {
+                                        self.cold_mut()
+                                            .packed_nested_enum
+                                            .push(TestAllTypesProto2NestedEnum(value as i32));
+                                    } else {
+                                        self.unknown.fields.push(
+                                            ::pbrs::rt::UnknownField::Varint { number: 88, value },
+                                        );
+                                    }
+                                }
                             }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.cold_mut()
-                                .packed_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                            let rest = data.len().saturating_sub(*pos);
-                            if rest > 2 {
-                                self.cold_mut().packed_nested_enum.reserve(rest / 3);
-                            }
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 88 && w2 == ::pbrs::rt::WIRE_VARINT =>
-                                    {
-                                        self.cold_mut()
-                                            .packed_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known(
+                                value as i32,
+                            ) {
+                                self.cold_mut()
+                                    .packed_nested_enum
+                                    .push(TestAllTypesProto2NestedEnum(value as i32));
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 88, value });
                             }
                         }
                         _ => self
@@ -14849,40 +15720,38 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     102 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let p = ::pbrs::rt::read_len_bytes(data, pos)?;
-                            let mut i = 0;
-                            while i < p.len() {
-                                self.cold_mut()
-                                    .unpacked_nested_enum
-                                    .push(::pbrs::rt::decode_varint(p, &mut i)? as i32);
+                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            {
+                                let run = &data[s..e];
+                                let mut i = 0;
+                                while i < run.len() {
+                                    let value = ::pbrs::rt::decode_varint(run, &mut i)?;
+                                    if <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known(
+                                        value as i32,
+                                    ) {
+                                        self.cold_mut()
+                                            .unpacked_nested_enum
+                                            .push(TestAllTypesProto2NestedEnum(value as i32));
+                                    } else {
+                                        self.unknown.fields.push(
+                                            ::pbrs::rt::UnknownField::Varint { number: 102, value },
+                                        );
+                                    }
+                                }
                             }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.cold_mut()
-                                .unpacked_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                            let rest = data.len().saturating_sub(*pos);
-                            if rest > 2 {
-                                self.cold_mut().unpacked_nested_enum.reserve(rest / 3);
-                            }
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 102 && w2 == ::pbrs::rt::WIRE_VARINT =>
-                                    {
-                                        self.cold_mut()
-                                            .unpacked_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known(
+                                value as i32,
+                            ) {
+                                self.cold_mut()
+                                    .unpacked_nested_enum
+                                    .push(TestAllTypesProto2NestedEnum(value as i32));
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 102, value });
                             }
                         }
                         _ => self
@@ -15137,17 +16006,22 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     },
                     119 => match w {
                         ::pbrs::rt::WIRE_VARINT => {
-                            self.oneof_uint32 = ::core::option::Option::None;
-                            self.oneof_nested_message = ::core::default::Default::default();
-                            self.oneof_string = ::core::option::Option::None;
-                            self.oneof_bytes = ::core::option::Option::None;
-                            self.oneof_bool = ::pbrs::rt::OptBool::NONE;
-                            self.oneof_uint64 = ::core::option::Option::None;
-                            self.oneof_float = ::core::option::Option::None;
-                            self.oneof_double = ::core::option::Option::None;
-                            self.oneof_enum = ::core::option::Option::Some(
-                                ::pbrs::rt::decode_varint(data, pos)? as i32,
-                            );
+                            let value = ::pbrs::rt::decode_varint(data, pos)?;
+                            if matches!(value as i32, -1 | 0 | 1 | 2) {
+                                self.oneof_uint32 = ::core::option::Option::None;
+                                self.oneof_nested_message = ::core::default::Default::default();
+                                self.oneof_string = ::core::option::Option::None;
+                                self.oneof_bytes = ::core::option::Option::None;
+                                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                                self.oneof_uint64 = ::core::option::Option::None;
+                                self.oneof_float = ::core::option::Option::None;
+                                self.oneof_double = ::core::option::Option::None;
+                                self.oneof_enum = ::core::option::Option::Some(value as i32);
+                            } else {
+                                self.unknown
+                                    .fields
+                                    .push(::pbrs::rt::UnknownField::Varint { number: 119, value });
+                            }
                         }
                         _ => self
                             .unknown
@@ -15932,7 +16806,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     31 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -15942,7 +16816,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     32 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -15952,7 +16826,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     33 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -15962,7 +16836,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     34 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -15972,7 +16846,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     35 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -15983,7 +16857,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     36 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -15994,7 +16868,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     37 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -16004,7 +16878,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     38 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -16014,7 +16888,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     39 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -16024,7 +16898,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     40 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -16034,7 +16908,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     41 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -16044,7 +16918,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     42 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -16054,7 +16928,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     43 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -16100,7 +16974,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     51 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<TestAllTypesProto2NestedEnum>>::validate_bytes(
+                                &data[s..e],
+                            )?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -16110,7 +16986,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     52 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<ForeignEnumProto2>>::validate_bytes(
+                                &data[s..e],
+                            )?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -16639,7 +17517,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     75 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -16649,7 +17527,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     76 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -16659,7 +17537,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     77 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -16669,7 +17547,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     78 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -16679,7 +17557,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     79 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -16690,7 +17568,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     80 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -16701,7 +17579,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     81 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -16711,7 +17589,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     82 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -16721,7 +17599,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     83 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -16731,7 +17609,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     84 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -16741,7 +17619,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     85 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -16751,7 +17629,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     86 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -16761,7 +17639,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     87 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -16771,7 +17649,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     88 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<TestAllTypesProto2NestedEnum>>::validate_bytes(
+                                &data[s..e],
+                            )?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -16781,7 +17661,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     89 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -16791,7 +17671,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     90 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -16801,7 +17681,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     91 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -16811,7 +17691,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     92 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -16821,7 +17701,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     93 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -16832,7 +17712,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     94 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -16843,7 +17723,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     95 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -16853,7 +17733,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     96 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -16863,7 +17743,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     97 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -16873,7 +17753,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     98 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -16883,7 +17763,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     99 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -16893,7 +17773,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     100 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -16903,7 +17783,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     101 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -16913,7 +17793,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     102 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<TestAllTypesProto2NestedEnum>>::validate_bytes(
+                                &data[s..e],
+                            )?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -17572,7 +18454,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 for (k, v) in self.map_string_nested_enum.pairs() {
                     let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                         + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*v) as u64);
+                        + ::pbrs::rt::varint_len(v.0 as u64);
                     n += ::pbrs::rt::key_len_value_len(73, inner);
                 }
             }
@@ -17580,7 +18462,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 for (k, v) in self.map_string_foreign_enum.pairs() {
                     let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                         + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*v) as u64);
+                        + ::pbrs::rt::varint_len(v.0 as u64);
                     n += ::pbrs::rt::key_len_value_len(74, inner);
                 }
             }
@@ -17855,11 +18737,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
                 for t in c.repeated_nested_enum.iter() {
                     n += ::pbrs::rt::tag_len(51, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*t) as u64);
+                        + ::pbrs::rt::varint_len((t.0) as u64);
                 }
                 for t in c.repeated_foreign_enum.iter() {
                     n += ::pbrs::rt::tag_len(52, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*t) as u64);
+                        + ::pbrs::rt::varint_len((t.0) as u64);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(75, p.len() as u64);
@@ -17933,7 +18815,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
                 for t in c.unpacked_nested_enum.iter() {
                     n += ::pbrs::rt::tag_len(102, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*t) as u64);
+                        + ::pbrs::rt::varint_len((t.0) as u64);
                 }
             }
             self.cached_size.set(n);
@@ -18200,11 +19082,11 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
                 for t in c.repeated_nested_enum.iter() {
                     ::pbrs::rt::encode_tag(out, 51, ::pbrs::rt::WIRE_VARINT);
-                    ::pbrs::rt::encode_varint(out, *t as u64);
+                    ::pbrs::rt::encode_varint(out, t.0 as u64);
                 }
                 for t in c.repeated_foreign_enum.iter() {
                     ::pbrs::rt::encode_tag(out, 52, ::pbrs::rt::WIRE_VARINT);
-                    ::pbrs::rt::encode_varint(out, *t as u64);
+                    ::pbrs::rt::encode_varint(out, t.0 as u64);
                 }
                 for t in self.repeated_string_piece.iter() {
                     ::pbrs::rt::encode_len_field(out, 54, t.as_bytes());
@@ -18440,24 +19322,24 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     for (k, v) in self.map_string_nested_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 73, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if !self.map_string_foreign_enum.is_empty() {
                     for (k, v) in self.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 74, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
@@ -18556,7 +19438,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
                 for t in c.unpacked_nested_enum.iter() {
                     ::pbrs::rt::encode_tag(out, 102, ::pbrs::rt::WIRE_VARINT);
-                    ::pbrs::rt::encode_varint(out, *t as u64);
+                    ::pbrs::rt::encode_varint(out, t.0 as u64);
                 }
                 if !self.map_int32_nested_message.is_empty() {
                     for (k, v) in self.map_int32_nested_message.pairs() {
@@ -19158,24 +20040,24 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     for (k, v) in self.map_string_nested_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 73, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if !self.map_string_foreign_enum.is_empty() {
                     for (k, v) in self.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 74, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
@@ -19512,6 +20394,921 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> TestAllTypesProto2View<'msg> {
+        pub fn has_optional_int32(self) -> bool {
+            self.0.has_optional_int32()
+        }
+        pub fn optional_int32(self) -> i32 {
+            self.0.optional_int32()
+        }
+        pub fn optional_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_int32_opt()
+        }
+        pub fn has_optional_int64(self) -> bool {
+            self.0.has_optional_int64()
+        }
+        pub fn optional_int64(self) -> i64 {
+            self.0.optional_int64()
+        }
+        pub fn optional_int64_opt(self) -> ::core::option::Option<i64> {
+            self.0.optional_int64_opt()
+        }
+        pub fn has_optional_uint32(self) -> bool {
+            self.0.has_optional_uint32()
+        }
+        pub fn optional_uint32(self) -> u32 {
+            self.0.optional_uint32()
+        }
+        pub fn optional_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.optional_uint32_opt()
+        }
+        pub fn has_optional_uint64(self) -> bool {
+            self.0.has_optional_uint64()
+        }
+        pub fn optional_uint64(self) -> u64 {
+            self.0.optional_uint64()
+        }
+        pub fn optional_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.optional_uint64_opt()
+        }
+        pub fn has_optional_sint32(self) -> bool {
+            self.0.has_optional_sint32()
+        }
+        pub fn optional_sint32(self) -> i32 {
+            self.0.optional_sint32()
+        }
+        pub fn optional_sint32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_sint32_opt()
+        }
+        pub fn has_optional_sint64(self) -> bool {
+            self.0.has_optional_sint64()
+        }
+        pub fn optional_sint64(self) -> i64 {
+            self.0.optional_sint64()
+        }
+        pub fn optional_sint64_opt(self) -> ::core::option::Option<i64> {
+            self.0.optional_sint64_opt()
+        }
+        pub fn has_optional_fixed32(self) -> bool {
+            self.0.has_optional_fixed32()
+        }
+        pub fn optional_fixed32(self) -> u32 {
+            self.0.optional_fixed32()
+        }
+        pub fn optional_fixed32_opt(self) -> ::core::option::Option<u32> {
+            self.0.optional_fixed32_opt()
+        }
+        pub fn has_optional_fixed64(self) -> bool {
+            self.0.has_optional_fixed64()
+        }
+        pub fn optional_fixed64(self) -> u64 {
+            self.0.optional_fixed64()
+        }
+        pub fn optional_fixed64_opt(self) -> ::core::option::Option<u64> {
+            self.0.optional_fixed64_opt()
+        }
+        pub fn has_optional_sfixed32(self) -> bool {
+            self.0.has_optional_sfixed32()
+        }
+        pub fn optional_sfixed32(self) -> i32 {
+            self.0.optional_sfixed32()
+        }
+        pub fn optional_sfixed32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_sfixed32_opt()
+        }
+        pub fn has_optional_sfixed64(self) -> bool {
+            self.0.has_optional_sfixed64()
+        }
+        pub fn optional_sfixed64(self) -> i64 {
+            self.0.optional_sfixed64()
+        }
+        pub fn optional_sfixed64_opt(self) -> ::core::option::Option<i64> {
+            self.0.optional_sfixed64_opt()
+        }
+        pub fn has_optional_float(self) -> bool {
+            self.0.has_optional_float()
+        }
+        pub fn optional_float(self) -> f32 {
+            self.0.optional_float()
+        }
+        pub fn optional_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.optional_float_opt()
+        }
+        pub fn has_optional_double(self) -> bool {
+            self.0.has_optional_double()
+        }
+        pub fn optional_double(self) -> f64 {
+            self.0.optional_double()
+        }
+        pub fn optional_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.optional_double_opt()
+        }
+        pub fn has_optional_bool(self) -> bool {
+            self.0.has_optional_bool()
+        }
+        pub fn optional_bool(self) -> bool {
+            self.0.optional_bool()
+        }
+        pub fn optional_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.optional_bool_opt()
+        }
+        pub fn has_optional_string(self) -> bool {
+            self.0.has_optional_string()
+        }
+        pub fn optional_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_string()
+        }
+        pub fn optional_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.optional_string_opt()
+        }
+        pub fn has_optional_bytes(self) -> bool {
+            self.0.has_optional_bytes()
+        }
+        pub fn optional_bytes(self) -> &'msg [u8] {
+            self.0.optional_bytes()
+        }
+        pub fn optional_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.optional_bytes_opt()
+        }
+        pub fn has_optional_nested_message(self) -> bool {
+            self.0.has_optional_nested_message()
+        }
+        pub fn optional_nested_message(self) -> TestAllTypesProto2NestedMessageView<'msg> {
+            self.0.optional_nested_message()
+        }
+        pub fn optional_nested_message_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesProto2NestedMessageView<'msg>> {
+            self.0.optional_nested_message_opt()
+        }
+        pub fn optional_nested_message_view(self) -> TestAllTypesProto2NestedMessageView<'msg> {
+            self.0.optional_nested_message_view()
+        }
+        pub fn has_optional_foreign_message(self) -> bool {
+            self.0.has_optional_foreign_message()
+        }
+        pub fn optional_foreign_message(self) -> ForeignMessageProto2View<'msg> {
+            self.0.optional_foreign_message()
+        }
+        pub fn optional_foreign_message_opt(
+            self,
+        ) -> ::core::option::Option<ForeignMessageProto2View<'msg>> {
+            self.0.optional_foreign_message_opt()
+        }
+        pub fn optional_foreign_message_view(self) -> ForeignMessageProto2View<'msg> {
+            self.0.optional_foreign_message_view()
+        }
+        pub fn has_optional_nested_enum(self) -> bool {
+            self.0.has_optional_nested_enum()
+        }
+        pub fn optional_nested_enum(self) -> TestAllTypesProto2NestedEnum {
+            self.0.optional_nested_enum()
+        }
+        pub fn optional_nested_enum_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesProto2NestedEnum> {
+            self.0.optional_nested_enum_opt()
+        }
+        pub fn has_optional_foreign_enum(self) -> bool {
+            self.0.has_optional_foreign_enum()
+        }
+        pub fn optional_foreign_enum(self) -> ForeignEnumProto2 {
+            self.0.optional_foreign_enum()
+        }
+        pub fn optional_foreign_enum_opt(self) -> ::core::option::Option<ForeignEnumProto2> {
+            self.0.optional_foreign_enum_opt()
+        }
+        pub fn has_optional_string_piece(self) -> bool {
+            self.0.has_optional_string_piece()
+        }
+        pub fn optional_string_piece(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_string_piece()
+        }
+        pub fn optional_string_piece_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.optional_string_piece_opt()
+        }
+        pub fn has_optional_cord(self) -> bool {
+            self.0.has_optional_cord()
+        }
+        pub fn optional_cord(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_cord()
+        }
+        pub fn optional_cord_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.optional_cord_opt()
+        }
+        pub fn has_recursive_message(self) -> bool {
+            self.0.has_recursive_message()
+        }
+        pub fn recursive_message(self) -> TestAllTypesProto2View<'msg> {
+            self.0.recursive_message()
+        }
+        pub fn recursive_message_opt(self) -> ::core::option::Option<TestAllTypesProto2View<'msg>> {
+            self.0.recursive_message_opt()
+        }
+        pub fn recursive_message_view(self) -> TestAllTypesProto2View<'msg> {
+            self.0.recursive_message_view()
+        }
+        pub fn repeated_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_int32()
+        }
+        pub fn repeated_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_int64()
+        }
+        pub fn repeated_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.repeated_uint32()
+        }
+        pub fn repeated_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.repeated_uint64()
+        }
+        pub fn repeated_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_sint32()
+        }
+        pub fn repeated_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_sint64()
+        }
+        pub fn repeated_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.repeated_fixed32()
+        }
+        pub fn repeated_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.repeated_fixed64()
+        }
+        pub fn repeated_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_sfixed32()
+        }
+        pub fn repeated_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_sfixed64()
+        }
+        pub fn repeated_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.repeated_float()
+        }
+        pub fn repeated_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.repeated_double()
+        }
+        pub fn repeated_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.repeated_bool()
+        }
+        pub fn repeated_string(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_string()
+        }
+        pub fn repeated_bytes(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyBytes> {
+            self.0.repeated_bytes()
+        }
+        pub fn repeated_nested_message(
+            self,
+        ) -> ::pbrs::RepeatedView<'msg, TestAllTypesProto2NestedMessage> {
+            self.0.repeated_nested_message()
+        }
+        pub fn repeated_foreign_message(self) -> ::pbrs::RepeatedView<'msg, ForeignMessageProto2> {
+            self.0.repeated_foreign_message()
+        }
+        pub fn repeated_nested_enum(
+            self,
+        ) -> ::pbrs::RepeatedView<'msg, TestAllTypesProto2NestedEnum> {
+            self.0.repeated_nested_enum()
+        }
+        pub fn repeated_foreign_enum(self) -> ::pbrs::RepeatedView<'msg, ForeignEnumProto2> {
+            self.0.repeated_foreign_enum()
+        }
+        pub fn repeated_string_piece(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_string_piece()
+        }
+        pub fn repeated_cord(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_cord()
+        }
+        pub fn map_int32_int32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_int32_int32()
+        }
+        pub fn map_int64_int64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_int64_int64()
+        }
+        pub fn map_uint32_uint32(self) -> ::pbrs::MapView<'msg, u32, u32> {
+            self.0.map_uint32_uint32()
+        }
+        pub fn map_uint64_uint64(self) -> ::pbrs::MapView<'msg, u64, u64> {
+            self.0.map_uint64_uint64()
+        }
+        pub fn map_sint32_sint32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_sint32_sint32()
+        }
+        pub fn map_sint64_sint64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_sint64_sint64()
+        }
+        pub fn map_fixed32_fixed32(self) -> ::pbrs::MapView<'msg, u32, u32> {
+            self.0.map_fixed32_fixed32()
+        }
+        pub fn map_fixed64_fixed64(self) -> ::pbrs::MapView<'msg, u64, u64> {
+            self.0.map_fixed64_fixed64()
+        }
+        pub fn map_sfixed32_sfixed32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_sfixed32_sfixed32()
+        }
+        pub fn map_sfixed64_sfixed64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_sfixed64_sfixed64()
+        }
+        pub fn map_int32_float(self) -> ::pbrs::MapView<'msg, i32, f32> {
+            self.0.map_int32_float()
+        }
+        pub fn map_int32_double(self) -> ::pbrs::MapView<'msg, i32, f64> {
+            self.0.map_int32_double()
+        }
+        pub fn map_bool_bool(self) -> ::pbrs::MapView<'msg, bool, bool> {
+            self.0.map_bool_bool()
+        }
+        pub fn map_string_string(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr> {
+            self.0.map_string_string()
+        }
+        pub fn map_string_bytes(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes> {
+            self.0.map_string_bytes()
+        }
+        pub fn map_string_nested_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, TestAllTypesProto2NestedMessage> {
+            self.0.map_string_nested_message()
+        }
+        pub fn map_string_foreign_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignMessageProto2> {
+            self.0.map_string_foreign_message()
+        }
+        pub fn map_string_nested_enum(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, TestAllTypesProto2NestedEnum> {
+            self.0.map_string_nested_enum()
+        }
+        pub fn map_string_foreign_enum(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignEnumProto2> {
+            self.0.map_string_foreign_enum()
+        }
+        pub fn packed_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_int32()
+        }
+        pub fn packed_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_int64()
+        }
+        pub fn packed_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.packed_uint32()
+        }
+        pub fn packed_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.packed_uint64()
+        }
+        pub fn packed_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_sint32()
+        }
+        pub fn packed_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_sint64()
+        }
+        pub fn packed_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.packed_fixed32()
+        }
+        pub fn packed_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.packed_fixed64()
+        }
+        pub fn packed_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_sfixed32()
+        }
+        pub fn packed_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_sfixed64()
+        }
+        pub fn packed_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.packed_float()
+        }
+        pub fn packed_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.packed_double()
+        }
+        pub fn packed_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.packed_bool()
+        }
+        pub fn packed_nested_enum(
+            self,
+        ) -> ::pbrs::RepeatedView<'msg, TestAllTypesProto2NestedEnum> {
+            self.0.packed_nested_enum()
+        }
+        pub fn unpacked_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_int32()
+        }
+        pub fn unpacked_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_int64()
+        }
+        pub fn unpacked_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.unpacked_uint32()
+        }
+        pub fn unpacked_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.unpacked_uint64()
+        }
+        pub fn unpacked_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_sint32()
+        }
+        pub fn unpacked_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_sint64()
+        }
+        pub fn unpacked_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.unpacked_fixed32()
+        }
+        pub fn unpacked_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.unpacked_fixed64()
+        }
+        pub fn unpacked_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_sfixed32()
+        }
+        pub fn unpacked_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_sfixed64()
+        }
+        pub fn unpacked_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.unpacked_float()
+        }
+        pub fn unpacked_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.unpacked_double()
+        }
+        pub fn unpacked_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.unpacked_bool()
+        }
+        pub fn unpacked_nested_enum(
+            self,
+        ) -> ::pbrs::RepeatedView<'msg, TestAllTypesProto2NestedEnum> {
+            self.0.unpacked_nested_enum()
+        }
+        pub fn map_int32_nested_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, i32, TestAllTypesProto2NestedMessage> {
+            self.0.map_int32_nested_message()
+        }
+        pub fn map_int32_bool(self) -> ::pbrs::MapView<'msg, i32, bool> {
+            self.0.map_int32_bool()
+        }
+        pub fn has_oneof_uint32(self) -> bool {
+            self.0.has_oneof_uint32()
+        }
+        pub fn oneof_uint32(self) -> u32 {
+            self.0.oneof_uint32()
+        }
+        pub fn oneof_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.oneof_uint32_opt()
+        }
+        pub fn has_oneof_nested_message(self) -> bool {
+            self.0.has_oneof_nested_message()
+        }
+        pub fn oneof_nested_message(self) -> TestAllTypesProto2NestedMessageView<'msg> {
+            self.0.oneof_nested_message()
+        }
+        pub fn oneof_nested_message_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesProto2NestedMessageView<'msg>> {
+            self.0.oneof_nested_message_opt()
+        }
+        pub fn oneof_nested_message_view(self) -> TestAllTypesProto2NestedMessageView<'msg> {
+            self.0.oneof_nested_message_view()
+        }
+        pub fn has_oneof_string(self) -> bool {
+            self.0.has_oneof_string()
+        }
+        pub fn oneof_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.oneof_string()
+        }
+        pub fn oneof_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.oneof_string_opt()
+        }
+        pub fn has_oneof_bytes(self) -> bool {
+            self.0.has_oneof_bytes()
+        }
+        pub fn oneof_bytes(self) -> &'msg [u8] {
+            self.0.oneof_bytes()
+        }
+        pub fn oneof_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.oneof_bytes_opt()
+        }
+        pub fn has_oneof_bool(self) -> bool {
+            self.0.has_oneof_bool()
+        }
+        pub fn oneof_bool(self) -> bool {
+            self.0.oneof_bool()
+        }
+        pub fn oneof_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.oneof_bool_opt()
+        }
+        pub fn has_oneof_uint64(self) -> bool {
+            self.0.has_oneof_uint64()
+        }
+        pub fn oneof_uint64(self) -> u64 {
+            self.0.oneof_uint64()
+        }
+        pub fn oneof_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.oneof_uint64_opt()
+        }
+        pub fn has_oneof_float(self) -> bool {
+            self.0.has_oneof_float()
+        }
+        pub fn oneof_float(self) -> f32 {
+            self.0.oneof_float()
+        }
+        pub fn oneof_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.oneof_float_opt()
+        }
+        pub fn has_oneof_double(self) -> bool {
+            self.0.has_oneof_double()
+        }
+        pub fn oneof_double(self) -> f64 {
+            self.0.oneof_double()
+        }
+        pub fn oneof_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.oneof_double_opt()
+        }
+        pub fn has_oneof_enum(self) -> bool {
+            self.0.has_oneof_enum()
+        }
+        pub fn oneof_enum(self) -> TestAllTypesProto2NestedEnum {
+            self.0.oneof_enum()
+        }
+        pub fn oneof_enum_opt(self) -> ::core::option::Option<TestAllTypesProto2NestedEnum> {
+            self.0.oneof_enum_opt()
+        }
+        pub fn has_extension_int32(self) -> bool {
+            self.0.has_extension_int32()
+        }
+        pub fn extension_int32(self) -> i32 {
+            self.0.extension_int32()
+        }
+        pub fn extension_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.extension_int32_opt()
+        }
+        pub fn has_groupfield(self) -> bool {
+            self.0.has_groupfield()
+        }
+        pub fn groupfield(self) -> GroupFieldView<'msg> {
+            self.0.groupfield()
+        }
+        pub fn groupfield_opt(self) -> ::core::option::Option<GroupFieldView<'msg>> {
+            self.0.groupfield_opt()
+        }
+        pub fn groupfield_view(self) -> GroupFieldView<'msg> {
+            self.0.groupfield_view()
+        }
+        pub fn has_extension_string(self) -> bool {
+            self.0.has_extension_string()
+        }
+        pub fn extension_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.extension_string()
+        }
+        pub fn extension_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.extension_string_opt()
+        }
+        pub fn has_extension_bytes(self) -> bool {
+            self.0.has_extension_bytes()
+        }
+        pub fn extension_bytes(self) -> &'msg [u8] {
+            self.0.extension_bytes()
+        }
+        pub fn extension_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.extension_bytes_opt()
+        }
+        pub fn has_data(self) -> bool {
+            self.0.has_data()
+        }
+        pub fn data(self) -> TestAllTypesProto2DataView<'msg> {
+            self.0.data()
+        }
+        pub fn data_opt(self) -> ::core::option::Option<TestAllTypesProto2DataView<'msg>> {
+            self.0.data_opt()
+        }
+        pub fn data_view(self) -> TestAllTypesProto2DataView<'msg> {
+            self.0.data_view()
+        }
+        pub fn has_multiwordgroupfield(self) -> bool {
+            self.0.has_multiwordgroupfield()
+        }
+        pub fn multiwordgroupfield(self) -> MultiWordGroupFieldView<'msg> {
+            self.0.multiwordgroupfield()
+        }
+        pub fn multiwordgroupfield_opt(
+            self,
+        ) -> ::core::option::Option<MultiWordGroupFieldView<'msg>> {
+            self.0.multiwordgroupfield_opt()
+        }
+        pub fn multiwordgroupfield_view(self) -> MultiWordGroupFieldView<'msg> {
+            self.0.multiwordgroupfield_view()
+        }
+        pub fn has_default_int32(self) -> bool {
+            self.0.has_default_int32()
+        }
+        pub fn default_int32(self) -> i32 {
+            self.0.default_int32()
+        }
+        pub fn default_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.default_int32_opt()
+        }
+        pub fn has_default_int64(self) -> bool {
+            self.0.has_default_int64()
+        }
+        pub fn default_int64(self) -> i64 {
+            self.0.default_int64()
+        }
+        pub fn default_int64_opt(self) -> ::core::option::Option<i64> {
+            self.0.default_int64_opt()
+        }
+        pub fn has_default_uint32(self) -> bool {
+            self.0.has_default_uint32()
+        }
+        pub fn default_uint32(self) -> u32 {
+            self.0.default_uint32()
+        }
+        pub fn default_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.default_uint32_opt()
+        }
+        pub fn has_default_uint64(self) -> bool {
+            self.0.has_default_uint64()
+        }
+        pub fn default_uint64(self) -> u64 {
+            self.0.default_uint64()
+        }
+        pub fn default_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.default_uint64_opt()
+        }
+        pub fn has_default_sint32(self) -> bool {
+            self.0.has_default_sint32()
+        }
+        pub fn default_sint32(self) -> i32 {
+            self.0.default_sint32()
+        }
+        pub fn default_sint32_opt(self) -> ::core::option::Option<i32> {
+            self.0.default_sint32_opt()
+        }
+        pub fn has_default_sint64(self) -> bool {
+            self.0.has_default_sint64()
+        }
+        pub fn default_sint64(self) -> i64 {
+            self.0.default_sint64()
+        }
+        pub fn default_sint64_opt(self) -> ::core::option::Option<i64> {
+            self.0.default_sint64_opt()
+        }
+        pub fn has_default_fixed32(self) -> bool {
+            self.0.has_default_fixed32()
+        }
+        pub fn default_fixed32(self) -> u32 {
+            self.0.default_fixed32()
+        }
+        pub fn default_fixed32_opt(self) -> ::core::option::Option<u32> {
+            self.0.default_fixed32_opt()
+        }
+        pub fn has_default_fixed64(self) -> bool {
+            self.0.has_default_fixed64()
+        }
+        pub fn default_fixed64(self) -> u64 {
+            self.0.default_fixed64()
+        }
+        pub fn default_fixed64_opt(self) -> ::core::option::Option<u64> {
+            self.0.default_fixed64_opt()
+        }
+        pub fn has_default_sfixed32(self) -> bool {
+            self.0.has_default_sfixed32()
+        }
+        pub fn default_sfixed32(self) -> i32 {
+            self.0.default_sfixed32()
+        }
+        pub fn default_sfixed32_opt(self) -> ::core::option::Option<i32> {
+            self.0.default_sfixed32_opt()
+        }
+        pub fn has_default_sfixed64(self) -> bool {
+            self.0.has_default_sfixed64()
+        }
+        pub fn default_sfixed64(self) -> i64 {
+            self.0.default_sfixed64()
+        }
+        pub fn default_sfixed64_opt(self) -> ::core::option::Option<i64> {
+            self.0.default_sfixed64_opt()
+        }
+        pub fn has_default_float(self) -> bool {
+            self.0.has_default_float()
+        }
+        pub fn default_float(self) -> f32 {
+            self.0.default_float()
+        }
+        pub fn default_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.default_float_opt()
+        }
+        pub fn has_default_double(self) -> bool {
+            self.0.has_default_double()
+        }
+        pub fn default_double(self) -> f64 {
+            self.0.default_double()
+        }
+        pub fn default_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.default_double_opt()
+        }
+        pub fn has_default_bool(self) -> bool {
+            self.0.has_default_bool()
+        }
+        pub fn default_bool(self) -> bool {
+            self.0.default_bool()
+        }
+        pub fn default_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.default_bool_opt()
+        }
+        pub fn has_default_string(self) -> bool {
+            self.0.has_default_string()
+        }
+        pub fn default_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.default_string()
+        }
+        pub fn default_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.default_string_opt()
+        }
+        pub fn has_default_bytes(self) -> bool {
+            self.0.has_default_bytes()
+        }
+        pub fn default_bytes(self) -> &'msg [u8] {
+            self.0.default_bytes()
+        }
+        pub fn default_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.default_bytes_opt()
+        }
+        pub fn has_fieldname1(self) -> bool {
+            self.0.has_fieldname1()
+        }
+        pub fn fieldname1(self) -> i32 {
+            self.0.fieldname1()
+        }
+        pub fn fieldname1_opt(self) -> ::core::option::Option<i32> {
+            self.0.fieldname1_opt()
+        }
+        pub fn has_field_name2(self) -> bool {
+            self.0.has_field_name2()
+        }
+        pub fn field_name2(self) -> i32 {
+            self.0.field_name2()
+        }
+        pub fn field_name2_opt(self) -> ::core::option::Option<i32> {
+            self.0.field_name2_opt()
+        }
+        pub fn has__field_name3(self) -> bool {
+            self.0.has__field_name3()
+        }
+        pub fn _field_name3(self) -> i32 {
+            self.0._field_name3()
+        }
+        pub fn _field_name3_opt(self) -> ::core::option::Option<i32> {
+            self.0._field_name3_opt()
+        }
+        pub fn has_field__name4_(self) -> bool {
+            self.0.has_field__name4_()
+        }
+        pub fn field__name4_(self) -> i32 {
+            self.0.field__name4_()
+        }
+        pub fn field__name4__opt(self) -> ::core::option::Option<i32> {
+            self.0.field__name4__opt()
+        }
+        pub fn has_field0name5(self) -> bool {
+            self.0.has_field0name5()
+        }
+        pub fn field0name5(self) -> i32 {
+            self.0.field0name5()
+        }
+        pub fn field0name5_opt(self) -> ::core::option::Option<i32> {
+            self.0.field0name5_opt()
+        }
+        pub fn has_field_0_name6(self) -> bool {
+            self.0.has_field_0_name6()
+        }
+        pub fn field_0_name6(self) -> i32 {
+            self.0.field_0_name6()
+        }
+        pub fn field_0_name6_opt(self) -> ::core::option::Option<i32> {
+            self.0.field_0_name6_opt()
+        }
+        pub fn has_fieldName7(self) -> bool {
+            self.0.has_fieldName7()
+        }
+        pub fn fieldName7(self) -> i32 {
+            self.0.fieldName7()
+        }
+        pub fn fieldName7_opt(self) -> ::core::option::Option<i32> {
+            self.0.fieldName7_opt()
+        }
+        pub fn has_FieldName8(self) -> bool {
+            self.0.has_FieldName8()
+        }
+        pub fn FieldName8(self) -> i32 {
+            self.0.FieldName8()
+        }
+        pub fn FieldName8_opt(self) -> ::core::option::Option<i32> {
+            self.0.FieldName8_opt()
+        }
+        pub fn has_field_Name9(self) -> bool {
+            self.0.has_field_Name9()
+        }
+        pub fn field_Name9(self) -> i32 {
+            self.0.field_Name9()
+        }
+        pub fn field_Name9_opt(self) -> ::core::option::Option<i32> {
+            self.0.field_Name9_opt()
+        }
+        pub fn has_Field_Name10(self) -> bool {
+            self.0.has_Field_Name10()
+        }
+        pub fn Field_Name10(self) -> i32 {
+            self.0.Field_Name10()
+        }
+        pub fn Field_Name10_opt(self) -> ::core::option::Option<i32> {
+            self.0.Field_Name10_opt()
+        }
+        pub fn has_FIELD_NAME11(self) -> bool {
+            self.0.has_FIELD_NAME11()
+        }
+        pub fn FIELD_NAME11(self) -> i32 {
+            self.0.FIELD_NAME11()
+        }
+        pub fn FIELD_NAME11_opt(self) -> ::core::option::Option<i32> {
+            self.0.FIELD_NAME11_opt()
+        }
+        pub fn has_FIELD_name12(self) -> bool {
+            self.0.has_FIELD_name12()
+        }
+        pub fn FIELD_name12(self) -> i32 {
+            self.0.FIELD_name12()
+        }
+        pub fn FIELD_name12_opt(self) -> ::core::option::Option<i32> {
+            self.0.FIELD_name12_opt()
+        }
+        pub fn has___field_name13(self) -> bool {
+            self.0.has___field_name13()
+        }
+        pub fn __field_name13(self) -> i32 {
+            self.0.__field_name13()
+        }
+        pub fn __field_name13_opt(self) -> ::core::option::Option<i32> {
+            self.0.__field_name13_opt()
+        }
+        pub fn has___Field_name14(self) -> bool {
+            self.0.has___Field_name14()
+        }
+        pub fn __Field_name14(self) -> i32 {
+            self.0.__Field_name14()
+        }
+        pub fn __Field_name14_opt(self) -> ::core::option::Option<i32> {
+            self.0.__Field_name14_opt()
+        }
+        pub fn has_field__name15(self) -> bool {
+            self.0.has_field__name15()
+        }
+        pub fn field__name15(self) -> i32 {
+            self.0.field__name15()
+        }
+        pub fn field__name15_opt(self) -> ::core::option::Option<i32> {
+            self.0.field__name15_opt()
+        }
+        pub fn has_field__Name16(self) -> bool {
+            self.0.has_field__Name16()
+        }
+        pub fn field__Name16(self) -> i32 {
+            self.0.field__Name16()
+        }
+        pub fn field__Name16_opt(self) -> ::core::option::Option<i32> {
+            self.0.field__Name16_opt()
+        }
+        pub fn has_field_name17__(self) -> bool {
+            self.0.has_field_name17__()
+        }
+        pub fn field_name17__(self) -> i32 {
+            self.0.field_name17__()
+        }
+        pub fn field_name17___opt(self) -> ::core::option::Option<i32> {
+            self.0.field_name17___opt()
+        }
+        pub fn has_Field_name18__(self) -> bool {
+            self.0.has_Field_name18__()
+        }
+        pub fn Field_name18__(self) -> i32 {
+            self.0.Field_name18__()
+        }
+        pub fn Field_name18___opt(self) -> ::core::option::Option<i32> {
+            self.0.Field_name18___opt()
+        }
+        pub fn has_message_set_correct(self) -> bool {
+            self.0.has_message_set_correct()
+        }
+        pub fn message_set_correct(self) -> TestAllTypesProto2MessageSetCorrectView<'msg> {
+            self.0.message_set_correct()
+        }
+        pub fn message_set_correct_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectView<'msg>> {
+            self.0.message_set_correct_opt()
+        }
+        pub fn message_set_correct_view(self) -> TestAllTypesProto2MessageSetCorrectView<'msg> {
+            self.0.message_set_correct_view()
+        }
+        pub fn oneof_field(self) -> test_all_types_proto2::OneofFieldOneof<'msg> {
+            self.0.oneof_field()
+        }
+        pub fn oneof_field_case(self) -> test_all_types_proto2::OneofFieldCase {
+            self.0.oneof_field_case()
+        }
+    }
     ::pbrs::impl_typed_message!(TestAllTypesProto2, TestAllTypesProto2View, TestAllTypesProto2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     fn decode_map_entry_TestAllTypesProto2_map_int32_int32_56(
         parent_data: &[u8],
@@ -19527,7 +21324,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19557,7 +21354,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19587,7 +21384,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u32::default();
-        let mut val = u32::default();
+        let mut val = <u32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19617,7 +21414,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u64::default();
-        let mut val = u64::default();
+        let mut val = <u64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19643,7 +21440,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19673,7 +21470,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19703,7 +21500,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u32::default();
-        let mut val = u32::default();
+        let mut val = <u32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19729,7 +21526,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u64::default();
-        let mut val = u64::default();
+        let mut val = <u64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19755,7 +21552,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19781,7 +21578,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19807,7 +21604,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = f32::default();
+        let mut val = <f32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19837,7 +21634,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = f64::default();
+        let mut val = <f64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19867,7 +21664,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = bool::default();
-        let mut val = bool::default();
+        let mut val = <bool>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19898,7 +21695,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyStr::default();
+        let mut val = <::pbrs::rt::LazyStr>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -19941,7 +21738,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyBytes::default();
+        let mut val = <::pbrs::rt::LazyBytes>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -20084,7 +21881,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, i32), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<
+        ::core::option::Option<(::pbrs::rt::LazyStr, TestAllTypesProto2NestedEnum)>,
+        ::pbrs::ParseError,
+    > {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -20092,7 +21892,8 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = i32::default();
+        let mut val = <TestAllTypesProto2NestedEnum>::default();
+        let mut known = true;
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -20107,12 +21908,14 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     );
                 }
                 (2, ::pbrs::rt::WIRE_VARINT) => {
-                    val = ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    let value = ::pbrs::rt::decode_varint(data, &mut pos)? as i32;
+                    known &= <TestAllTypesProto2NestedEnum as ::pbrs::Enum>::is_known(value);
+                    val = TestAllTypesProto2NestedEnum(value);
                 }
                 _ => ::pbrs::rt::skip_field_with_number_and_depth(data, &mut pos, n, w, depth)?,
             }
         }
-        ::core::result::Result::Ok((key, val))
+        ::core::result::Result::Ok(known.then_some((key, val)))
     }
     fn decode_map_entry_TestAllTypesProto2_map_string_foreign_enum_74(
         parent_data: &[u8],
@@ -20120,7 +21923,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, i32), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<
+        ::core::option::Option<(::pbrs::rt::LazyStr, ForeignEnumProto2)>,
+        ::pbrs::ParseError,
+    > {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -20128,7 +21934,8 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = i32::default();
+        let mut val = <ForeignEnumProto2>::default();
+        let mut known = true;
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -20143,12 +21950,14 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     );
                 }
                 (2, ::pbrs::rt::WIRE_VARINT) => {
-                    val = ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    let value = ::pbrs::rt::decode_varint(data, &mut pos)? as i32;
+                    known &= <ForeignEnumProto2 as ::pbrs::Enum>::is_known(value);
+                    val = ForeignEnumProto2(value);
                 }
                 _ => ::pbrs::rt::skip_field_with_number_and_depth(data, &mut pos, n, w, depth)?,
             }
         }
-        ::core::result::Result::Ok((key, val))
+        ::core::result::Result::Ok(known.then_some((key, val)))
     }
     fn decode_map_entry_TestAllTypesProto2_map_int32_nested_message_103(
         parent_data: &[u8],
@@ -20211,7 +22020,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = bool::default();
+        let mut val = <bool>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -20674,6 +22483,26 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> TestAllTypesProto2DataView<'msg> {
+        pub fn has_group_int32(self) -> bool {
+            self.0.has_group_int32()
+        }
+        pub fn group_int32(self) -> i32 {
+            self.0.group_int32()
+        }
+        pub fn group_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.group_int32_opt()
+        }
+        pub fn has_group_uint32(self) -> bool {
+            self.0.has_group_uint32()
+        }
+        pub fn group_uint32(self) -> u32 {
+            self.0.group_uint32()
+        }
+        pub fn group_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.group_uint32_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         TestAllTypesProto2Data,
         TestAllTypesProto2DataView,
@@ -20768,6 +22597,32 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn clear_b(&mut self) {
             self.cached_size.dirty();
             self.b = ::core::option::Option::None;
+        }
+        /// The member of the `oneof_field` oneof that is set.
+        pub fn oneof_field(
+            &self,
+        ) -> test_all_types_proto2::extension_with_oneof::OneofFieldOneof<'_> {
+            if self.has_a() {
+                return test_all_types_proto2::extension_with_oneof::OneofFieldOneof::A(self.a());
+            }
+            if self.has_b() {
+                return test_all_types_proto2::extension_with_oneof::OneofFieldOneof::B(self.b());
+            }
+            test_all_types_proto2::extension_with_oneof::OneofFieldOneof::not_set(
+                ::core::marker::PhantomData,
+            )
+        }
+        /// Which member of the `oneof_field` oneof is set.
+        pub fn oneof_field_case(
+            &self,
+        ) -> test_all_types_proto2::extension_with_oneof::OneofFieldCase {
+            if self.has_a() {
+                return test_all_types_proto2::extension_with_oneof::OneofFieldCase::A;
+            }
+            if self.has_b() {
+                return test_all_types_proto2::extension_with_oneof::OneofFieldCase::B;
+            }
+            test_all_types_proto2::extension_with_oneof::OneofFieldCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -21141,6 +22996,36 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> ExtensionWithOneofView<'msg> {
+        pub fn has_a(self) -> bool {
+            self.0.has_a()
+        }
+        pub fn a(self) -> i32 {
+            self.0.a()
+        }
+        pub fn a_opt(self) -> ::core::option::Option<i32> {
+            self.0.a_opt()
+        }
+        pub fn has_b(self) -> bool {
+            self.0.has_b()
+        }
+        pub fn b(self) -> i32 {
+            self.0.b()
+        }
+        pub fn b_opt(self) -> ::core::option::Option<i32> {
+            self.0.b_opt()
+        }
+        pub fn oneof_field(
+            self,
+        ) -> test_all_types_proto2::extension_with_oneof::OneofFieldOneof<'msg> {
+            self.0.oneof_field()
+        }
+        pub fn oneof_field_case(
+            self,
+        ) -> test_all_types_proto2::extension_with_oneof::OneofFieldCase {
+            self.0.oneof_field_case()
+        }
+    }
     ::pbrs::impl_typed_message!(
         ExtensionWithOneof,
         ExtensionWithOneofView,
@@ -21196,39 +23081,42 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `message_set_extension` (number 1547769).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn message_set_extension(&self) -> &TestAllTypesProto2MessageSetCorrectExtension1 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2MessageSetCorrectExtension1> =
-                ::std::sync::OnceLock::new();
-            self.message_set_extension
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn message_set_extension(
+            &self,
+        ) -> TestAllTypesProto2MessageSetCorrectExtension1View<'_> {
+            self.message_set_extension_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `message_set_extension` is set, or `None` if unset.
         pub fn message_set_extension_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesProto2MessageSetCorrectExtension1> {
-            self.message_set_extension.as_deref()
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectExtension1View<'_>> {
+            self.message_set_extension
+                .as_deref()
+                .map(TestAllTypesProto2MessageSetCorrectExtension1View)
         }
         /// Returns a view of field `message_set_extension`.
         pub fn message_set_extension_view(
             &self,
         ) -> TestAllTypesProto2MessageSetCorrectExtension1View<'_> {
-            TestAllTypesProto2MessageSetCorrectExtension1View(self.message_set_extension())
+            self.message_set_extension()
         }
         /// Sets the value of `message_set_extension`.
         pub fn set_message_set_extension(
             &mut self,
-            v: TestAllTypesProto2MessageSetCorrectExtension1,
+            v: impl ::pbrs::IntoProxied<TestAllTypesProto2MessageSetCorrectExtension1>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.message_set_extension.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
         pub fn message_set_extension_mut(
             &mut self,
-        ) -> &mut TestAllTypesProto2MessageSetCorrectExtension1 {
+        ) -> TestAllTypesProto2MessageSetCorrectExtension1Mut<'_> {
             self.cached_size.dirty();
-            self.message_set_extension.get_or_insert()
+            TestAllTypesProto2MessageSetCorrectExtension1Mut(
+                self.message_set_extension.get_or_insert(),
+            )
         }
         /// Clears field `message_set_extension`, marking it unset.
         pub fn clear_message_set_extension(&mut self) {
@@ -21244,39 +23132,40 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         pub fn message_set_extension_4135312(
             &self,
-        ) -> &TestAllTypesProto2MessageSetCorrectExtension2 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2MessageSetCorrectExtension2> =
-                ::std::sync::OnceLock::new();
-            self.message_set_extension_4135312
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        ) -> TestAllTypesProto2MessageSetCorrectExtension2View<'_> {
+            self.message_set_extension_4135312_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `message_set_extension` is set, or `None` if unset.
         pub fn message_set_extension_4135312_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesProto2MessageSetCorrectExtension2> {
-            self.message_set_extension_4135312.as_deref()
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectExtension2View<'_>> {
+            self.message_set_extension_4135312
+                .as_deref()
+                .map(TestAllTypesProto2MessageSetCorrectExtension2View)
         }
         /// Returns a view of field `message_set_extension`.
         pub fn message_set_extension_4135312_view(
             &self,
         ) -> TestAllTypesProto2MessageSetCorrectExtension2View<'_> {
-            TestAllTypesProto2MessageSetCorrectExtension2View(self.message_set_extension_4135312())
+            self.message_set_extension_4135312()
         }
         /// Sets the value of `message_set_extension`.
         pub fn set_message_set_extension_4135312(
             &mut self,
-            v: TestAllTypesProto2MessageSetCorrectExtension2,
+            v: impl ::pbrs::IntoProxied<TestAllTypesProto2MessageSetCorrectExtension2>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.message_set_extension_4135312.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
         pub fn message_set_extension_4135312_mut(
             &mut self,
-        ) -> &mut TestAllTypesProto2MessageSetCorrectExtension2 {
+        ) -> TestAllTypesProto2MessageSetCorrectExtension2Mut<'_> {
             self.cached_size.dirty();
-            self.message_set_extension_4135312.get_or_insert()
+            TestAllTypesProto2MessageSetCorrectExtension2Mut(
+                self.message_set_extension_4135312.get_or_insert(),
+            )
         }
         /// Clears field `message_set_extension`, marking it unset.
         pub fn clear_message_set_extension_4135312(&mut self) {
@@ -21290,30 +23179,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `extension_with_oneof` (number 123456789).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn extension_with_oneof(&self) -> &ExtensionWithOneof {
-            static DEFAULT: ::std::sync::OnceLock<ExtensionWithOneof> =
-                ::std::sync::OnceLock::new();
-            self.extension_with_oneof
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn extension_with_oneof(&self) -> ExtensionWithOneofView<'_> {
+            self.extension_with_oneof_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `extension_with_oneof` is set, or `None` if unset.
-        pub fn extension_with_oneof_opt(&self) -> ::core::option::Option<&ExtensionWithOneof> {
-            self.extension_with_oneof.as_deref()
+        pub fn extension_with_oneof_opt(
+            &self,
+        ) -> ::core::option::Option<ExtensionWithOneofView<'_>> {
+            self.extension_with_oneof
+                .as_deref()
+                .map(ExtensionWithOneofView)
         }
         /// Returns a view of field `extension_with_oneof`.
         pub fn extension_with_oneof_view(&self) -> ExtensionWithOneofView<'_> {
-            ExtensionWithOneofView(self.extension_with_oneof())
+            self.extension_with_oneof()
         }
         /// Sets the value of `extension_with_oneof`.
-        pub fn set_extension_with_oneof(&mut self, v: ExtensionWithOneof) {
+        pub fn set_extension_with_oneof(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<ExtensionWithOneof>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.extension_with_oneof.set_owned(v);
         }
         /// Returns a mutable reference to `extension_with_oneof`, initializing it with default values if unset.
-        pub fn extension_with_oneof_mut(&mut self) -> &mut ExtensionWithOneof {
+        pub fn extension_with_oneof_mut(&mut self) -> ExtensionWithOneofMut<'_> {
             self.cached_size.dirty();
-            self.extension_with_oneof.get_or_insert()
+            ExtensionWithOneofMut(self.extension_with_oneof.get_or_insert())
         }
         /// Clears field `extension_with_oneof`, marking it unset.
         pub fn clear_extension_with_oneof(&mut self) {
@@ -21955,6 +23848,60 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> TestAllTypesProto2MessageSetCorrectView<'msg> {
+        pub fn has_message_set_extension(self) -> bool {
+            self.0.has_message_set_extension()
+        }
+        pub fn message_set_extension(
+            self,
+        ) -> TestAllTypesProto2MessageSetCorrectExtension1View<'msg> {
+            self.0.message_set_extension()
+        }
+        pub fn message_set_extension_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectExtension1View<'msg>>
+        {
+            self.0.message_set_extension_opt()
+        }
+        pub fn message_set_extension_view(
+            self,
+        ) -> TestAllTypesProto2MessageSetCorrectExtension1View<'msg> {
+            self.0.message_set_extension_view()
+        }
+        pub fn has_message_set_extension_4135312(self) -> bool {
+            self.0.has_message_set_extension_4135312()
+        }
+        pub fn message_set_extension_4135312(
+            self,
+        ) -> TestAllTypesProto2MessageSetCorrectExtension2View<'msg> {
+            self.0.message_set_extension_4135312()
+        }
+        pub fn message_set_extension_4135312_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectExtension2View<'msg>>
+        {
+            self.0.message_set_extension_4135312_opt()
+        }
+        pub fn message_set_extension_4135312_view(
+            self,
+        ) -> TestAllTypesProto2MessageSetCorrectExtension2View<'msg> {
+            self.0.message_set_extension_4135312_view()
+        }
+        pub fn has_extension_with_oneof(self) -> bool {
+            self.0.has_extension_with_oneof()
+        }
+        pub fn extension_with_oneof(self) -> ExtensionWithOneofView<'msg> {
+            self.0.extension_with_oneof()
+        }
+        pub fn extension_with_oneof_opt(
+            self,
+        ) -> ::core::option::Option<ExtensionWithOneofView<'msg>> {
+            self.0.extension_with_oneof_opt()
+        }
+        pub fn extension_with_oneof_view(self) -> ExtensionWithOneofView<'msg> {
+            self.0.extension_with_oneof_view()
+        }
+    }
     ::pbrs::impl_typed_message!(
         TestAllTypesProto2MessageSetCorrect,
         TestAllTypesProto2MessageSetCorrectView,
@@ -22329,6 +24276,17 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> TestAllTypesProto2MessageSetCorrectExtension1View<'msg> {
+        pub fn has_str(self) -> bool {
+            self.0.has_str()
+        }
+        pub fn str(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.str()
+        }
+        pub fn str_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.str_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         TestAllTypesProto2MessageSetCorrectExtension1,
         TestAllTypesProto2MessageSetCorrectExtension1View,
@@ -22401,30 +24359,34 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `sub_msg` (number 10).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn sub_msg(&self) -> &TestAllTypesProto2MessageSetCorrect {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2MessageSetCorrect> =
-                ::std::sync::OnceLock::new();
-            self.sub_msg
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn sub_msg(&self) -> TestAllTypesProto2MessageSetCorrectView<'_> {
+            self.sub_msg_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `sub_msg` is set, or `None` if unset.
-        pub fn sub_msg_opt(&self) -> ::core::option::Option<&TestAllTypesProto2MessageSetCorrect> {
-            self.sub_msg.as_deref()
+        pub fn sub_msg_opt(
+            &self,
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectView<'_>> {
+            self.sub_msg
+                .as_deref()
+                .map(TestAllTypesProto2MessageSetCorrectView)
         }
         /// Returns a view of field `sub_msg`.
         pub fn sub_msg_view(&self) -> TestAllTypesProto2MessageSetCorrectView<'_> {
-            TestAllTypesProto2MessageSetCorrectView(self.sub_msg())
+            self.sub_msg()
         }
         /// Sets the value of `sub_msg`.
-        pub fn set_sub_msg(&mut self, v: TestAllTypesProto2MessageSetCorrect) {
+        pub fn set_sub_msg(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesProto2MessageSetCorrect>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.sub_msg.set_owned(v);
         }
         /// Returns a mutable reference to `sub_msg`, initializing it with default values if unset.
-        pub fn sub_msg_mut(&mut self) -> &mut TestAllTypesProto2MessageSetCorrect {
+        pub fn sub_msg_mut(&mut self) -> TestAllTypesProto2MessageSetCorrectMut<'_> {
             self.cached_size.dirty();
-            self.sub_msg.get_or_insert()
+            TestAllTypesProto2MessageSetCorrectMut(self.sub_msg.get_or_insert())
         }
         /// Clears field `sub_msg`, marking it unset.
         pub fn clear_sub_msg(&mut self) {
@@ -22796,6 +24758,31 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             let b = ::pbrs::Serialize::serialize(&d)
                 .map_err(|e| ::pbrs::ParseError::owned(e.to_string()))?;
             <Self as ::pbrs::Parse>::parse(&b)
+        }
+    }
+    impl<'msg> TestAllTypesProto2MessageSetCorrectExtension2View<'msg> {
+        pub fn has_i(self) -> bool {
+            self.0.has_i()
+        }
+        pub fn i(self) -> i32 {
+            self.0.i()
+        }
+        pub fn i_opt(self) -> ::core::option::Option<i32> {
+            self.0.i_opt()
+        }
+        pub fn has_sub_msg(self) -> bool {
+            self.0.has_sub_msg()
+        }
+        pub fn sub_msg(self) -> TestAllTypesProto2MessageSetCorrectView<'msg> {
+            self.0.sub_msg()
+        }
+        pub fn sub_msg_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesProto2MessageSetCorrectView<'msg>> {
+            self.0.sub_msg_opt()
+        }
+        pub fn sub_msg_view(self) -> TestAllTypesProto2MessageSetCorrectView<'msg> {
+            self.0.sub_msg_view()
         }
     }
     ::pbrs::impl_typed_message!(TestAllTypesProto2MessageSetCorrectExtension2, TestAllTypesProto2MessageSetCorrectExtension2View, TestAllTypesProto2MessageSetCorrectExtension2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
@@ -23244,6 +25231,26 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> MultiWordGroupFieldView<'msg> {
+        pub fn has_group_int32(self) -> bool {
+            self.0.has_group_int32()
+        }
+        pub fn group_int32(self) -> i32 {
+            self.0.group_int32()
+        }
+        pub fn group_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.group_int32_opt()
+        }
+        pub fn has_group_uint32(self) -> bool {
+            self.0.has_group_uint32()
+        }
+        pub fn group_uint32(self) -> u32 {
+            self.0.group_uint32()
+        }
+        pub fn group_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.group_uint32_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         MultiWordGroupField,
         MultiWordGroupFieldView,
@@ -23316,30 +25323,27 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `corecursive` (number 2).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn corecursive(&self) -> &TestAllTypesProto2 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto2> =
-                ::std::sync::OnceLock::new();
-            self.corecursive
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn corecursive(&self) -> TestAllTypesProto2View<'_> {
+            self.corecursive_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `corecursive` is set, or `None` if unset.
-        pub fn corecursive_opt(&self) -> ::core::option::Option<&TestAllTypesProto2> {
-            self.corecursive.as_deref()
+        pub fn corecursive_opt(&self) -> ::core::option::Option<TestAllTypesProto2View<'_>> {
+            self.corecursive.as_deref().map(TestAllTypesProto2View)
         }
         /// Returns a view of field `corecursive`.
         pub fn corecursive_view(&self) -> TestAllTypesProto2View<'_> {
-            TestAllTypesProto2View(self.corecursive())
+            self.corecursive()
         }
         /// Sets the value of `corecursive`.
-        pub fn set_corecursive(&mut self, v: TestAllTypesProto2) {
+        pub fn set_corecursive(&mut self, v: impl ::pbrs::IntoProxied<TestAllTypesProto2>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
-        pub fn corecursive_mut(&mut self) -> &mut TestAllTypesProto2 {
+        pub fn corecursive_mut(&mut self) -> TestAllTypesProto2Mut<'_> {
             self.cached_size.dirty();
-            self.corecursive.get_or_insert()
+            TestAllTypesProto2Mut(self.corecursive.get_or_insert())
         }
         /// Clears field `corecursive`, marking it unset.
         pub fn clear_corecursive(&mut self) {
@@ -23729,6 +25733,29 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> TestAllTypesProto2NestedMessageView<'msg> {
+        pub fn has_a(self) -> bool {
+            self.0.has_a()
+        }
+        pub fn a(self) -> i32 {
+            self.0.a()
+        }
+        pub fn a_opt(self) -> ::core::option::Option<i32> {
+            self.0.a_opt()
+        }
+        pub fn has_corecursive(self) -> bool {
+            self.0.has_corecursive()
+        }
+        pub fn corecursive(self) -> TestAllTypesProto2View<'msg> {
+            self.0.corecursive()
+        }
+        pub fn corecursive_opt(self) -> ::core::option::Option<TestAllTypesProto2View<'msg>> {
+            self.0.corecursive_opt()
+        }
+        pub fn corecursive_view(self) -> TestAllTypesProto2View<'msg> {
+            self.0.corecursive_view()
+        }
+    }
     ::pbrs::impl_typed_message!(TestAllTypesProto2NestedMessage, TestAllTypesProto2NestedMessageView, TestAllTypesProto2NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     /// The `protobuf_test_messages.editions.proto2.TestLargeOneof` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
@@ -23785,23 +25812,21 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn a1(&self) -> &A1 {
-            static DEFAULT: ::std::sync::OnceLock<A1> = ::std::sync::OnceLock::new();
-            self.a1
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn a1(&self) -> A1View<'_> {
+            self.a1_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `a1` is set, or `None` if unset.
-        pub fn a1_opt(&self) -> ::core::option::Option<&A1> {
-            self.a1.as_deref()
+        pub fn a1_opt(&self) -> ::core::option::Option<A1View<'_>> {
+            self.a1.as_deref().map(A1View)
         }
         /// Returns a view of field `a1`.
         pub fn a1_view(&self) -> A1View<'_> {
-            A1View(self.a1())
+            self.a1()
         }
         /// Sets the value of `a1`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_a1(&mut self, v: A1) {
+        pub fn set_a1(&mut self, v: impl ::pbrs::IntoProxied<A1>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.a2 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
@@ -23810,13 +25835,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.a1.set_owned(v);
         }
         /// Returns a mutable reference to `a1`, initializing it with default values if unset.
-        pub fn a1_mut(&mut self) -> &mut A1 {
+        pub fn a1_mut(&mut self) -> A1Mut<'_> {
             self.cached_size.dirty();
             self.a2 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a1.get_or_insert()
+            A1Mut(self.a1.get_or_insert())
         }
         /// Clears field `a1`, marking it unset.
         pub fn clear_a1(&mut self) {
@@ -23831,23 +25856,21 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn a2(&self) -> &A2 {
-            static DEFAULT: ::std::sync::OnceLock<A2> = ::std::sync::OnceLock::new();
-            self.a2
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn a2(&self) -> A2View<'_> {
+            self.a2_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `a2` is set, or `None` if unset.
-        pub fn a2_opt(&self) -> ::core::option::Option<&A2> {
-            self.a2.as_deref()
+        pub fn a2_opt(&self) -> ::core::option::Option<A2View<'_>> {
+            self.a2.as_deref().map(A2View)
         }
         /// Returns a view of field `a2`.
         pub fn a2_view(&self) -> A2View<'_> {
-            A2View(self.a2())
+            self.a2()
         }
         /// Sets the value of `a2`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_a2(&mut self, v: A2) {
+        pub fn set_a2(&mut self, v: impl ::pbrs::IntoProxied<A2>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
@@ -23856,13 +25879,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.a2.set_owned(v);
         }
         /// Returns a mutable reference to `a2`, initializing it with default values if unset.
-        pub fn a2_mut(&mut self) -> &mut A2 {
+        pub fn a2_mut(&mut self) -> A2Mut<'_> {
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a2.get_or_insert()
+            A2Mut(self.a2.get_or_insert())
         }
         /// Clears field `a2`, marking it unset.
         pub fn clear_a2(&mut self) {
@@ -23877,23 +25900,21 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn a3(&self) -> &A3 {
-            static DEFAULT: ::std::sync::OnceLock<A3> = ::std::sync::OnceLock::new();
-            self.a3
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn a3(&self) -> A3View<'_> {
+            self.a3_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `a3` is set, or `None` if unset.
-        pub fn a3_opt(&self) -> ::core::option::Option<&A3> {
-            self.a3.as_deref()
+        pub fn a3_opt(&self) -> ::core::option::Option<A3View<'_>> {
+            self.a3.as_deref().map(A3View)
         }
         /// Returns a view of field `a3`.
         pub fn a3_view(&self) -> A3View<'_> {
-            A3View(self.a3())
+            self.a3()
         }
         /// Sets the value of `a3`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_a3(&mut self, v: A3) {
+        pub fn set_a3(&mut self, v: impl ::pbrs::IntoProxied<A3>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a2 = ::core::default::Default::default();
@@ -23902,13 +25923,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.a3.set_owned(v);
         }
         /// Returns a mutable reference to `a3`, initializing it with default values if unset.
-        pub fn a3_mut(&mut self) -> &mut A3 {
+        pub fn a3_mut(&mut self) -> A3Mut<'_> {
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a2 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a3.get_or_insert()
+            A3Mut(self.a3.get_or_insert())
         }
         /// Clears field `a3`, marking it unset.
         pub fn clear_a3(&mut self) {
@@ -23923,23 +25944,21 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn a4(&self) -> &A4 {
-            static DEFAULT: ::std::sync::OnceLock<A4> = ::std::sync::OnceLock::new();
-            self.a4
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn a4(&self) -> A4View<'_> {
+            self.a4_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `a4` is set, or `None` if unset.
-        pub fn a4_opt(&self) -> ::core::option::Option<&A4> {
-            self.a4.as_deref()
+        pub fn a4_opt(&self) -> ::core::option::Option<A4View<'_>> {
+            self.a4.as_deref().map(A4View)
         }
         /// Returns a view of field `a4`.
         pub fn a4_view(&self) -> A4View<'_> {
-            A4View(self.a4())
+            self.a4()
         }
         /// Sets the value of `a4`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_a4(&mut self, v: A4) {
+        pub fn set_a4(&mut self, v: impl ::pbrs::IntoProxied<A4>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a2 = ::core::default::Default::default();
@@ -23948,13 +25967,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.a4.set_owned(v);
         }
         /// Returns a mutable reference to `a4`, initializing it with default values if unset.
-        pub fn a4_mut(&mut self) -> &mut A4 {
+        pub fn a4_mut(&mut self) -> A4Mut<'_> {
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a2 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a4.get_or_insert()
+            A4Mut(self.a4.get_or_insert())
         }
         /// Clears field `a4`, marking it unset.
         pub fn clear_a4(&mut self) {
@@ -23969,23 +25988,21 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn a5(&self) -> &A5 {
-            static DEFAULT: ::std::sync::OnceLock<A5> = ::std::sync::OnceLock::new();
-            self.a5
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn a5(&self) -> A5View<'_> {
+            self.a5_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `a5` is set, or `None` if unset.
-        pub fn a5_opt(&self) -> ::core::option::Option<&A5> {
-            self.a5.as_deref()
+        pub fn a5_opt(&self) -> ::core::option::Option<A5View<'_>> {
+            self.a5.as_deref().map(A5View)
         }
         /// Returns a view of field `a5`.
         pub fn a5_view(&self) -> A5View<'_> {
-            A5View(self.a5())
+            self.a5()
         }
         /// Sets the value of `a5`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_a5(&mut self, v: A5) {
+        pub fn set_a5(&mut self, v: impl ::pbrs::IntoProxied<A5>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a2 = ::core::default::Default::default();
@@ -23994,18 +26011,56 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.a5.set_owned(v);
         }
         /// Returns a mutable reference to `a5`, initializing it with default values if unset.
-        pub fn a5_mut(&mut self) -> &mut A5 {
+        pub fn a5_mut(&mut self) -> A5Mut<'_> {
             self.cached_size.dirty();
             self.a1 = ::core::default::Default::default();
             self.a2 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
-            self.a5.get_or_insert()
+            A5Mut(self.a5.get_or_insert())
         }
         /// Clears field `a5`, marking it unset.
         pub fn clear_a5(&mut self) {
             self.cached_size.dirty();
             self.a5.clear();
+        }
+        /// The member of the `large_oneof` oneof that is set.
+        pub fn large_oneof(&self) -> test_large_oneof::LargeOneofOneof<'_> {
+            if self.has_a1() {
+                return test_large_oneof::LargeOneofOneof::A1(self.a1());
+            }
+            if self.has_a2() {
+                return test_large_oneof::LargeOneofOneof::A2(self.a2());
+            }
+            if self.has_a3() {
+                return test_large_oneof::LargeOneofOneof::A3(self.a3());
+            }
+            if self.has_a4() {
+                return test_large_oneof::LargeOneofOneof::A4(self.a4());
+            }
+            if self.has_a5() {
+                return test_large_oneof::LargeOneofOneof::A5(self.a5());
+            }
+            test_large_oneof::LargeOneofOneof::not_set(::core::marker::PhantomData)
+        }
+        /// Which member of the `large_oneof` oneof is set.
+        pub fn large_oneof_case(&self) -> test_large_oneof::LargeOneofCase {
+            if self.has_a1() {
+                return test_large_oneof::LargeOneofCase::A1;
+            }
+            if self.has_a2() {
+                return test_large_oneof::LargeOneofCase::A2;
+            }
+            if self.has_a3() {
+                return test_large_oneof::LargeOneofCase::A3;
+            }
+            if self.has_a4() {
+                return test_large_oneof::LargeOneofCase::A4;
+            }
+            if self.has_a5() {
+                return test_large_oneof::LargeOneofCase::A5;
+            }
+            test_large_oneof::LargeOneofCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -24913,6 +26968,74 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> TestLargeOneofView<'msg> {
+        pub fn has_a1(self) -> bool {
+            self.0.has_a1()
+        }
+        pub fn a1(self) -> A1View<'msg> {
+            self.0.a1()
+        }
+        pub fn a1_opt(self) -> ::core::option::Option<A1View<'msg>> {
+            self.0.a1_opt()
+        }
+        pub fn a1_view(self) -> A1View<'msg> {
+            self.0.a1_view()
+        }
+        pub fn has_a2(self) -> bool {
+            self.0.has_a2()
+        }
+        pub fn a2(self) -> A2View<'msg> {
+            self.0.a2()
+        }
+        pub fn a2_opt(self) -> ::core::option::Option<A2View<'msg>> {
+            self.0.a2_opt()
+        }
+        pub fn a2_view(self) -> A2View<'msg> {
+            self.0.a2_view()
+        }
+        pub fn has_a3(self) -> bool {
+            self.0.has_a3()
+        }
+        pub fn a3(self) -> A3View<'msg> {
+            self.0.a3()
+        }
+        pub fn a3_opt(self) -> ::core::option::Option<A3View<'msg>> {
+            self.0.a3_opt()
+        }
+        pub fn a3_view(self) -> A3View<'msg> {
+            self.0.a3_view()
+        }
+        pub fn has_a4(self) -> bool {
+            self.0.has_a4()
+        }
+        pub fn a4(self) -> A4View<'msg> {
+            self.0.a4()
+        }
+        pub fn a4_opt(self) -> ::core::option::Option<A4View<'msg>> {
+            self.0.a4_opt()
+        }
+        pub fn a4_view(self) -> A4View<'msg> {
+            self.0.a4_view()
+        }
+        pub fn has_a5(self) -> bool {
+            self.0.has_a5()
+        }
+        pub fn a5(self) -> A5View<'msg> {
+            self.0.a5()
+        }
+        pub fn a5_opt(self) -> ::core::option::Option<A5View<'msg>> {
+            self.0.a5_opt()
+        }
+        pub fn a5_view(self) -> A5View<'msg> {
+            self.0.a5_view()
+        }
+        pub fn large_oneof(self) -> test_large_oneof::LargeOneofOneof<'msg> {
+            self.0.large_oneof()
+        }
+        pub fn large_oneof_case(self) -> test_large_oneof::LargeOneofCase {
+            self.0.large_oneof_case()
         }
     }
     ::pbrs::impl_typed_message!(TestLargeOneof, TestLargeOneofView, TestLargeOneofMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
@@ -26463,31 +28586,30 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `nested_message` (number 1003).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn nested_message(&self) -> &ForeignMessageProto2 {
-            static DEFAULT: ::std::sync::OnceLock<ForeignMessageProto2> =
-                ::std::sync::OnceLock::new();
+        pub fn nested_message(&self) -> ForeignMessageProto2View<'_> {
+            self.nested_message_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `nested_message` is set, or `None` if unset.
+        pub fn nested_message_opt(&self) -> ::core::option::Option<ForeignMessageProto2View<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.nested_message.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `nested_message` is set, or `None` if unset.
-        pub fn nested_message_opt(&self) -> ::core::option::Option<&ForeignMessageProto2> {
-            self.cold.as_ref().and_then(|c| c.nested_message.as_deref())
+                .map(ForeignMessageProto2View)
         }
         /// Returns a view of field `nested_message`.
         pub fn nested_message_view(&self) -> ForeignMessageProto2View<'_> {
-            ForeignMessageProto2View(self.nested_message())
+            self.nested_message()
         }
         /// Sets the value of `nested_message`.
-        pub fn set_nested_message(&mut self, v: ForeignMessageProto2) {
+        pub fn set_nested_message(&mut self, v: impl ::pbrs::IntoProxied<ForeignMessageProto2>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `nested_message`, initializing it with default values if unset.
-        pub fn nested_message_mut(&mut self) -> &mut ForeignMessageProto2 {
+        pub fn nested_message_mut(&mut self) -> ForeignMessageProto2Mut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().nested_message.get_or_insert()
+            ForeignMessageProto2Mut(self.cold_mut().nested_message.get_or_insert())
         }
         /// Clears field `nested_message`, marking it unset.
         pub fn clear_nested_message(&mut self) {
@@ -26503,33 +28625,35 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         /// Field `optionalgroup` (number 1004).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optionalgroup(&self) -> &OptionalGroup {
-            static DEFAULT: ::std::sync::OnceLock<OptionalGroup> = ::std::sync::OnceLock::new();
+        pub fn optionalgroup(&self) -> OptionalGroupView<'_> {
+            self.optionalgroup_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `optionalgroup` is set, or `None` if unset.
+        pub fn optionalgroup_opt(&self) -> ::core::option::Option<OptionalGroupView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optionalgroup.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `optionalgroup` is set, or `None` if unset.
-        pub fn optionalgroup_opt(&self) -> ::core::option::Option<&OptionalGroup> {
-            self.cold.as_ref().and_then(|c| c.optionalgroup.as_deref())
+                .map(OptionalGroupView)
         }
         /// Returns a view of field `optionalgroup`.
         pub fn optionalgroup_view(&self) -> OptionalGroupView<'_> {
-            OptionalGroupView(self.optionalgroup())
+            self.optionalgroup()
         }
         /// Sets the value of `optionalgroup`.
-        pub fn set_optionalgroup(&mut self, v: OptionalGroup) {
+        pub fn set_optionalgroup(&mut self, v: impl ::pbrs::IntoProxied<OptionalGroup>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optionalgroup = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `optionalgroup`, initializing it with default values if unset.
-        pub fn optionalgroup_mut(&mut self) -> &mut OptionalGroup {
+        pub fn optionalgroup_mut(&mut self) -> OptionalGroupMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut()
-                .optionalgroup
-                .get_or_insert_with(|| ::std::boxed::Box::new(OptionalGroup::default()))
-                .as_mut()
+            OptionalGroupMut(
+                self.cold_mut()
+                    .optionalgroup
+                    .get_or_insert_with(|| ::std::boxed::Box::new(OptionalGroup::default()))
+                    .as_mut(),
+            )
         }
         /// Clears field `optionalgroup`, marking it unset.
         pub fn clear_optionalgroup(&mut self) {
@@ -26575,9 +28699,13 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
-        pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_repeated_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32 = v.into_iter().collect();
+            self.cold_mut().repeated_int32 = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -26947,7 +29075,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     1011 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -27367,6 +29495,62 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> UnknownToTestAllTypesView<'msg> {
+        pub fn has_optional_int32(self) -> bool {
+            self.0.has_optional_int32()
+        }
+        pub fn optional_int32(self) -> i32 {
+            self.0.optional_int32()
+        }
+        pub fn optional_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_int32_opt()
+        }
+        pub fn has_optional_string(self) -> bool {
+            self.0.has_optional_string()
+        }
+        pub fn optional_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_string()
+        }
+        pub fn optional_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.optional_string_opt()
+        }
+        pub fn has_nested_message(self) -> bool {
+            self.0.has_nested_message()
+        }
+        pub fn nested_message(self) -> ForeignMessageProto2View<'msg> {
+            self.0.nested_message()
+        }
+        pub fn nested_message_opt(self) -> ::core::option::Option<ForeignMessageProto2View<'msg>> {
+            self.0.nested_message_opt()
+        }
+        pub fn nested_message_view(self) -> ForeignMessageProto2View<'msg> {
+            self.0.nested_message_view()
+        }
+        pub fn has_optionalgroup(self) -> bool {
+            self.0.has_optionalgroup()
+        }
+        pub fn optionalgroup(self) -> OptionalGroupView<'msg> {
+            self.0.optionalgroup()
+        }
+        pub fn optionalgroup_opt(self) -> ::core::option::Option<OptionalGroupView<'msg>> {
+            self.0.optionalgroup_opt()
+        }
+        pub fn optionalgroup_view(self) -> OptionalGroupView<'msg> {
+            self.0.optionalgroup_view()
+        }
+        pub fn has_optional_bool(self) -> bool {
+            self.0.has_optional_bool()
+        }
+        pub fn optional_bool(self) -> bool {
+            self.0.optional_bool()
+        }
+        pub fn optional_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.optional_bool_opt()
+        }
+        pub fn repeated_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_int32()
+        }
+    }
     ::pbrs::impl_typed_message!(UnknownToTestAllTypes, UnknownToTestAllTypesView, UnknownToTestAllTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     /// The `protobuf_test_messages.editions.proto2.UnknownToTestAllTypes.OptionalGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
@@ -27733,6 +29917,17 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> OptionalGroupView<'msg> {
+        pub fn has_a(self) -> bool {
+            self.0.has_a()
+        }
+        pub fn a(self) -> i32 {
+            self.0.a()
+        }
+        pub fn a_opt(self) -> ::core::option::Option<i32> {
+            self.0.a_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(OptionalGroup, OptionalGroupView, OptionalGroupMut);
     pub mod enum_only_proto2 {
         pub use super::Bool;
@@ -27778,6 +29973,70 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub use super::TestAllTypesProto2NestedMessage as NestedMessage;
         pub use super::TestAllTypesProto2NestedMessageMut as NestedMessageMut;
         pub use super::TestAllTypesProto2NestedMessageView as NestedMessageView;
+        /// Value of the `oneof_field` oneof.
+        #[non_exhaustive]
+        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+        #[repr(u32)]
+        pub enum OneofFieldOneof<'msg> {
+            OneofUint32(u32) = 111,
+            OneofNestedMessage(super::TestAllTypesProto2NestedMessageView<'msg>) = 112,
+            OneofString(&'msg ::pbrs::ProtoStr) = 113,
+            OneofBytes(&'msg [u8]) = 114,
+            OneofBool(bool) = 115,
+            OneofUint64(u64) = 116,
+            OneofFloat(f32) = 117,
+            OneofDouble(f64) = 118,
+            OneofEnum(super::TestAllTypesProto2NestedEnum) = 119,
+            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+        }
+        /// Member of the `oneof_field` oneof.
+        #[non_exhaustive]
+        #[derive(
+            ::core::fmt::Debug,
+            ::core::clone::Clone,
+            ::core::marker::Copy,
+            ::core::cmp::PartialEq,
+            ::core::cmp::Eq,
+        )]
+        #[repr(C)]
+        pub enum OneofFieldCase {
+            OneofUint32 = 111,
+            OneofNestedMessage = 112,
+            OneofString = 113,
+            OneofBytes = 114,
+            OneofBool = 115,
+            OneofUint64 = 116,
+            OneofFloat = 117,
+            OneofDouble = 118,
+            OneofEnum = 119,
+            not_set = 0,
+        }
+        pub mod extension_with_oneof {
+            /// Value of the `oneof_field` oneof.
+            #[non_exhaustive]
+            #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+            #[repr(u32)]
+            pub enum OneofFieldOneof<'msg> {
+                A(i32) = 1,
+                B(i32) = 2,
+                not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+            }
+            /// Member of the `oneof_field` oneof.
+            #[non_exhaustive]
+            #[derive(
+                ::core::fmt::Debug,
+                ::core::clone::Clone,
+                ::core::marker::Copy,
+                ::core::cmp::PartialEq,
+                ::core::cmp::Eq,
+            )]
+            #[repr(C)]
+            pub enum OneofFieldCase {
+                A = 1,
+                B = 2,
+                not_set = 0,
+            }
+        }
     }
     pub mod test_large_oneof {
         pub use super::A1Mut;
@@ -27795,6 +30054,36 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub use super::A3;
         pub use super::A4;
         pub use super::A5;
+        /// Value of the `large_oneof` oneof.
+        #[non_exhaustive]
+        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+        #[repr(u32)]
+        pub enum LargeOneofOneof<'msg> {
+            A1(super::A1View<'msg>) = 1,
+            A2(super::A2View<'msg>) = 2,
+            A3(super::A3View<'msg>) = 3,
+            A4(super::A4View<'msg>) = 4,
+            A5(super::A5View<'msg>) = 5,
+            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+        }
+        /// Member of the `large_oneof` oneof.
+        #[non_exhaustive]
+        #[derive(
+            ::core::fmt::Debug,
+            ::core::clone::Clone,
+            ::core::marker::Copy,
+            ::core::cmp::PartialEq,
+            ::core::cmp::Eq,
+        )]
+        #[repr(C)]
+        pub enum LargeOneofCase {
+            A1 = 1,
+            A2 = 2,
+            A3 = 3,
+            A4 = 4,
+            A5 = 5,
+            not_set = 0,
+        }
     }
     pub mod unknown_to_test_all_types {
         pub use super::OptionalGroup;

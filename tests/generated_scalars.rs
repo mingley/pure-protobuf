@@ -348,7 +348,7 @@ fn main() {{
     p.flags_mut().push(false);
     p.ids_mut().push(1i64);
     p.ids_mut().push(2i64);
-    p.kinds_mut().push(i32::from(Kind::B));
+    p.kinds_mut().push(Kind::B);
     p.counts_mut().insert("n", 9i64);
     p.bits_mut().insert(3, true);
     p.set_maybe(false);
@@ -375,7 +375,7 @@ fn main() {{
     assert_eq!(q.kind(), Kind::A);
     assert_eq!(q.flags().len(), 2);
     assert_eq!(q.ids().get(0).unwrap(), 1);
-    assert_eq!(q.kinds().get(0).unwrap(), i32::from(Kind::B));
+    assert_eq!(q.kinds().get(0).unwrap(), Kind::B);
     assert_eq!(q.counts().get("n").unwrap(), 9);
     assert_eq!(q.bits().get(3).unwrap(), true);
     assert!(q.has_maybe());
@@ -465,7 +465,7 @@ fn main() {{
     p.flags_mut().push(false);
     p.ids_mut().push(1i64);
     p.ids_mut().push(2i64);
-    p.kinds_mut().push(i32::from(Kind::B));
+    p.kinds_mut().push(Kind::B);
     p.counts_mut().insert("n", 9i64);
     p.bits_mut().insert(3, true);
     p.set_maybe(false);
@@ -483,7 +483,7 @@ fn main() {{
     assert_eq!(q.blob(), b"hi");
     assert_eq!(q.kind(), Kind::A);
     assert_eq!(q.ids().get(0).unwrap(), 1);
-    assert_eq!(q.kinds().get(0).unwrap(), i32::from(Kind::B));
+    assert_eq!(q.kinds().get(0).unwrap(), Kind::B);
     assert_eq!(q.counts().get("n").unwrap(), 9);
     assert_eq!(q.bits().get(3).unwrap(), true);
     assert!(q.has_maybe());

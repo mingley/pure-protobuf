@@ -73,6 +73,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -645,6 +649,17 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> ComplexMessageView<'msg> {
+        pub fn has_d(self) -> bool {
+            self.0.has_d()
+        }
+        pub fn d(self) -> i32 {
+            self.0.d()
+        }
+        pub fn d_opt(self) -> ::core::option::Option<i32> {
+            self.0.d_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(ComplexMessage, ComplexMessageView, ComplexMessageMut);
     /// The `protobuf_test_messages.editions.ForeignMessageEdition2023` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
@@ -1009,6 +1024,17 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> ForeignMessageEdition2023View<'msg> {
+        pub fn has_c(self) -> bool {
+            self.0.has_c()
+        }
+        pub fn c(self) -> i32 {
+            self.0.c()
+        }
+        pub fn c_opt(self) -> ::core::option::Option<i32> {
+            self.0.c_opt()
         }
     }
     ::pbrs::impl_typed_message!(
@@ -1380,6 +1406,17 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> GroupLikeTypeView<'msg> {
+        pub fn has_c(self) -> bool {
+            self.0.has_c()
+        }
+        pub fn c(self) -> i32 {
+            self.0.c()
+        }
+        pub fn c_opt(self) -> ::core::option::Option<i32> {
+            self.0.c_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(GroupLikeType, GroupLikeTypeView, GroupLikeTypeMut);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestAllTypesEdition2023Cold {
@@ -1390,8 +1427,8 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         repeated_sint32: ::pbrs::rt::PackedS32,
         repeated_sint64: ::pbrs::rt::PackedS64,
         repeated_bool: ::pbrs::rt::PackedBool,
-        repeated_nested_enum: ::pbrs::rt::PackedI32,
-        repeated_foreign_enum: ::pbrs::rt::PackedI32,
+        repeated_nested_enum: ::pbrs::rt::PackedEnum<NestedEnum>,
+        repeated_foreign_enum: ::pbrs::rt::PackedEnum<ForeignEnumEdition2023>,
         packed_int32: ::pbrs::rt::PackedI32,
         packed_int64: ::pbrs::rt::PackedI64,
         packed_uint32: ::pbrs::rt::PackedU32,
@@ -1399,7 +1436,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         packed_sint32: ::pbrs::rt::PackedS32,
         packed_sint64: ::pbrs::rt::PackedS64,
         packed_bool: ::pbrs::rt::PackedBool,
-        packed_nested_enum: ::pbrs::rt::PackedI32,
+        packed_nested_enum: ::pbrs::rt::PackedEnum<NestedEnum>,
         unpacked_int32: ::pbrs::Repeated<i32>,
         unpacked_int64: ::pbrs::Repeated<i64>,
         unpacked_uint32: ::pbrs::Repeated<u32>,
@@ -1413,7 +1450,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         unpacked_float: ::pbrs::Repeated<f32>,
         unpacked_double: ::pbrs::Repeated<f64>,
         unpacked_bool: ::pbrs::Repeated<bool>,
-        unpacked_nested_enum: ::pbrs::Repeated<i32>,
+        unpacked_nested_enum: ::pbrs::Repeated<NestedEnum>,
     }
     impl ::core::default::Default for TestAllTypesEdition2023Cold {
         #[inline(always)]
@@ -1477,8 +1514,8 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         map_string_bytes: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>,
         map_string_nested_message: ::pbrs::Map<::pbrs::rt::LazyStr, NestedMessage>,
         map_string_foreign_message: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageEdition2023>,
-        map_string_nested_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
-        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
+        map_string_nested_enum: ::pbrs::Map<::pbrs::rt::LazyStr, NestedEnum>,
+        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnumEdition2023>,
         packed_fixed32: ::pbrs::rt::PackedFx32,
         packed_fixed64: ::pbrs::rt::PackedFx64,
         packed_sfixed32: ::pbrs::rt::PackedSfx32,
@@ -2162,29 +2199,29 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `optional_nested_message` (number 18).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_nested_message(&self) -> &NestedMessage {
-            static DEFAULT: ::std::sync::OnceLock<NestedMessage> = ::std::sync::OnceLock::new();
-            self.optional_nested_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_nested_message(&self) -> NestedMessageView<'_> {
+            self.optional_nested_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_nested_message` is set, or `None` if unset.
-        pub fn optional_nested_message_opt(&self) -> ::core::option::Option<&NestedMessage> {
-            self.optional_nested_message.as_deref()
+        pub fn optional_nested_message_opt(&self) -> ::core::option::Option<NestedMessageView<'_>> {
+            self.optional_nested_message
+                .as_deref()
+                .map(NestedMessageView)
         }
         /// Returns a view of field `optional_nested_message`.
         pub fn optional_nested_message_view(&self) -> NestedMessageView<'_> {
-            NestedMessageView(self.optional_nested_message())
+            self.optional_nested_message()
         }
         /// Sets the value of `optional_nested_message`.
-        pub fn set_optional_nested_message(&mut self, v: NestedMessage) {
+        pub fn set_optional_nested_message(&mut self, v: impl ::pbrs::IntoProxied<NestedMessage>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_nested_message`, initializing it with default values if unset.
-        pub fn optional_nested_message_mut(&mut self) -> &mut NestedMessage {
+        pub fn optional_nested_message_mut(&mut self) -> NestedMessageMut<'_> {
             self.cached_size.dirty();
-            self.optional_nested_message.get_or_insert()
+            NestedMessageMut(self.optional_nested_message.get_or_insert())
         }
         /// Clears field `optional_nested_message`, marking it unset.
         pub fn clear_optional_nested_message(&mut self) {
@@ -2198,32 +2235,34 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `optional_foreign_message` (number 19).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_foreign_message(&self) -> &ForeignMessageEdition2023 {
-            static DEFAULT: ::std::sync::OnceLock<ForeignMessageEdition2023> =
-                ::std::sync::OnceLock::new();
-            self.optional_foreign_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_foreign_message(&self) -> ForeignMessageEdition2023View<'_> {
+            self.optional_foreign_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_foreign_message` is set, or `None` if unset.
         pub fn optional_foreign_message_opt(
             &self,
-        ) -> ::core::option::Option<&ForeignMessageEdition2023> {
-            self.optional_foreign_message.as_deref()
+        ) -> ::core::option::Option<ForeignMessageEdition2023View<'_>> {
+            self.optional_foreign_message
+                .as_deref()
+                .map(ForeignMessageEdition2023View)
         }
         /// Returns a view of field `optional_foreign_message`.
         pub fn optional_foreign_message_view(&self) -> ForeignMessageEdition2023View<'_> {
-            ForeignMessageEdition2023View(self.optional_foreign_message())
+            self.optional_foreign_message()
         }
         /// Sets the value of `optional_foreign_message`.
-        pub fn set_optional_foreign_message(&mut self, v: ForeignMessageEdition2023) {
+        pub fn set_optional_foreign_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<ForeignMessageEdition2023>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
-        pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessageEdition2023 {
+        pub fn optional_foreign_message_mut(&mut self) -> ForeignMessageEdition2023Mut<'_> {
             self.cached_size.dirty();
-            self.optional_foreign_message.get_or_insert()
+            ForeignMessageEdition2023Mut(self.optional_foreign_message.get_or_insert())
         }
         /// Clears field `optional_foreign_message`, marking it unset.
         pub fn clear_optional_foreign_message(&mut self) {
@@ -2245,9 +2284,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.optional_nested_enum.map(|v| NestedEnum(v))
         }
         /// Sets the value of `optional_nested_enum`.
-        pub fn set_optional_nested_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_nested_enum(&mut self, v: NestedEnum) {
             self.cached_size.dirty();
-            self.optional_nested_enum = ::core::option::Option::Some(v.into());
+            self.optional_nested_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `optional_nested_enum`, marking it unset.
         pub fn clear_optional_nested_enum(&mut self) {
@@ -2270,9 +2309,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 .map(|v| ForeignEnumEdition2023(v))
         }
         /// Sets the value of `optional_foreign_enum`.
-        pub fn set_optional_foreign_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_foreign_enum(&mut self, v: ForeignEnumEdition2023) {
             self.cached_size.dirty();
-            self.optional_foreign_enum = ::core::option::Option::Some(v.into());
+            self.optional_foreign_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `optional_foreign_enum`, marking it unset.
         pub fn clear_optional_foreign_enum(&mut self) {
@@ -2347,30 +2386,34 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `recursive_message` (number 27).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn recursive_message(&self) -> &TestAllTypesEdition2023 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesEdition2023> =
-                ::std::sync::OnceLock::new();
-            self.recursive_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn recursive_message(&self) -> TestAllTypesEdition2023View<'_> {
+            self.recursive_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `recursive_message` is set, or `None` if unset.
-        pub fn recursive_message_opt(&self) -> ::core::option::Option<&TestAllTypesEdition2023> {
-            self.recursive_message.as_deref()
+        pub fn recursive_message_opt(
+            &self,
+        ) -> ::core::option::Option<TestAllTypesEdition2023View<'_>> {
+            self.recursive_message
+                .as_deref()
+                .map(TestAllTypesEdition2023View)
         }
         /// Returns a view of field `recursive_message`.
         pub fn recursive_message_view(&self) -> TestAllTypesEdition2023View<'_> {
-            TestAllTypesEdition2023View(self.recursive_message())
+            self.recursive_message()
         }
         /// Sets the value of `recursive_message`.
-        pub fn set_recursive_message(&mut self, v: TestAllTypesEdition2023) {
+        pub fn set_recursive_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesEdition2023>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
-        pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesEdition2023 {
+        pub fn recursive_message_mut(&mut self) -> TestAllTypesEdition2023Mut<'_> {
             self.cached_size.dirty();
-            self.recursive_message.get_or_insert()
+            TestAllTypesEdition2023Mut(self.recursive_message.get_or_insert())
         }
         /// Clears field `recursive_message`, marking it unset.
         pub fn clear_recursive_message(&mut self) {
@@ -2394,13 +2437,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
-        pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_int64` (number 32).
         ///
@@ -2417,13 +2460,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
-        pub fn set_repeated_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_int64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_uint32` (number 33).
         ///
@@ -2440,13 +2483,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().repeated_uint32.as_mut()
         }
         /// Sets the value of `repeated_uint32`.
-        pub fn set_repeated_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_uint64` (number 34).
         ///
@@ -2463,13 +2506,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
-        pub fn set_repeated_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_uint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sint32` (number 35).
         ///
@@ -2486,13 +2529,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().repeated_sint32.as_mut()
         }
         /// Sets the value of `repeated_sint32`.
-        pub fn set_repeated_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_sint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sint64` (number 36).
         ///
@@ -2509,13 +2552,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().repeated_sint64.as_mut()
         }
         /// Sets the value of `repeated_sint64`.
-        pub fn set_repeated_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_sint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_fixed32` (number 37).
         ///
@@ -2529,9 +2572,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
-        pub fn set_repeated_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_repeated_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_fixed64` (number 38).
         ///
@@ -2545,9 +2589,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
-        pub fn set_repeated_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_repeated_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sfixed32` (number 39).
         ///
@@ -2561,9 +2606,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.repeated_sfixed32.as_mut()
         }
         /// Sets the value of `repeated_sfixed32`.
-        pub fn set_repeated_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_repeated_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sfixed64` (number 40).
         ///
@@ -2577,9 +2626,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.repeated_sfixed64.as_mut()
         }
         /// Sets the value of `repeated_sfixed64`.
-        pub fn set_repeated_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_repeated_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_float` (number 41).
         ///
@@ -2593,9 +2646,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
-        pub fn set_repeated_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_repeated_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_float = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_float = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_double` (number 42).
         ///
@@ -2609,9 +2663,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.repeated_double.as_mut()
         }
         /// Sets the value of `repeated_double`.
-        pub fn set_repeated_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_repeated_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_double = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_bool` (number 43).
         ///
@@ -2628,13 +2683,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().repeated_bool.as_mut()
         }
         /// Sets the value of `repeated_bool`.
-        pub fn set_repeated_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_bool = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_bool = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_string` (number 44).
         ///
@@ -2650,10 +2705,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `repeated_string`.
         pub fn set_repeated_string(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_string = v.into_iter().collect();
+            self.repeated_string = v;
         }
         /// Field `repeated_bytes` (number 45).
         ///
@@ -2669,10 +2725,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `repeated_bytes`.
         pub fn set_repeated_bytes(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_bytes = v.into_iter().collect();
+            self.repeated_bytes = v;
         }
         /// Field `repeated_nested_message` (number 48).
         ///
@@ -2688,10 +2745,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `repeated_nested_message`.
         pub fn set_repeated_nested_message(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = NestedMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_nested_message = v.into_iter().collect();
+            self.repeated_nested_message = v;
         }
         /// Field `repeated_foreign_message` (number 49).
         ///
@@ -2711,59 +2769,65 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `repeated_foreign_message`.
         pub fn set_repeated_foreign_message(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ForeignMessageEdition2023>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignMessageEdition2023>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_foreign_message = v.into_iter().collect();
+            self.repeated_foreign_message = v;
         }
         /// Field `repeated_nested_enum` (number 51).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn repeated_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn repeated_nested_enum(&self) -> ::pbrs::RepeatedView<'_, NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.repeated_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `repeated_nested_enum`.
-        pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().repeated_nested_enum.as_mut()
         }
         /// Sets the value of `repeated_nested_enum`.
-        pub fn set_repeated_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_nested_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_foreign_enum` (number 52).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn repeated_foreign_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn repeated_foreign_enum(&self) -> ::pbrs::RepeatedView<'_, ForeignEnumEdition2023> {
             self.cold
                 .as_ref()
                 .map(|c| c.repeated_foreign_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `repeated_foreign_enum`.
-        pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn repeated_foreign_enum_mut(
+            &mut self,
+        ) -> ::pbrs::RepeatedMut<'_, ForeignEnumEdition2023> {
             self.cached_size.dirty();
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
         pub fn set_repeated_foreign_enum(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = i32>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignEnumEdition2023>>,
         ) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_string_piece` (number 54).
         ///
@@ -2781,10 +2845,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `repeated_string_piece`.
         pub fn set_repeated_string_piece(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_string_piece = v.into_iter().collect();
+            self.repeated_string_piece = v;
         }
         /// Field `repeated_cord` (number 55).
         ///
@@ -2800,10 +2865,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `repeated_cord`.
         pub fn set_repeated_cord(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_cord = v.into_iter().collect();
+            self.repeated_cord = v;
         }
         /// Map
         ///
@@ -2819,9 +2885,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_int32_int32.as_mut()
         }
         /// Sets the value of `map_int32_int32`.
-        pub fn set_map_int32_int32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
             self.cached_size.dirty();
-            self.map_int32_int32 = v;
+            self.map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int64_int64` (number 57).
         ///
@@ -2835,9 +2901,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_int64_int64.as_mut()
         }
         /// Sets the value of `map_int64_int64`.
-        pub fn set_map_int64_int64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_int64_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>) {
             self.cached_size.dirty();
-            self.map_int64_int64 = v;
+            self.map_int64_int64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_uint32_uint32` (number 58).
         ///
@@ -2851,9 +2917,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_uint32_uint32.as_mut()
         }
         /// Sets the value of `map_uint32_uint32`.
-        pub fn set_map_uint32_uint32(&mut self, v: ::pbrs::Map<u32, u32>) {
+        pub fn set_map_uint32_uint32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_uint32_uint32 = v;
+            self.map_uint32_uint32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_uint64_uint64` (number 59).
         ///
@@ -2867,9 +2936,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_uint64_uint64.as_mut()
         }
         /// Sets the value of `map_uint64_uint64`.
-        pub fn set_map_uint64_uint64(&mut self, v: ::pbrs::Map<u64, u64>) {
+        pub fn set_map_uint64_uint64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_uint64_uint64 = v;
+            self.map_uint64_uint64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sint32_sint32` (number 60).
         ///
@@ -2883,9 +2955,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_sint32_sint32.as_mut()
         }
         /// Sets the value of `map_sint32_sint32`.
-        pub fn set_map_sint32_sint32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_sint32_sint32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sint32_sint32 = v;
+            self.map_sint32_sint32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sint64_sint64` (number 61).
         ///
@@ -2899,9 +2974,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_sint64_sint64.as_mut()
         }
         /// Sets the value of `map_sint64_sint64`.
-        pub fn set_map_sint64_sint64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_sint64_sint64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sint64_sint64 = v;
+            self.map_sint64_sint64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_fixed32_fixed32` (number 62).
         ///
@@ -2915,9 +2993,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_fixed32_fixed32.as_mut()
         }
         /// Sets the value of `map_fixed32_fixed32`.
-        pub fn set_map_fixed32_fixed32(&mut self, v: ::pbrs::Map<u32, u32>) {
+        pub fn set_map_fixed32_fixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_fixed32_fixed32 = v;
+            self.map_fixed32_fixed32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_fixed64_fixed64` (number 63).
         ///
@@ -2931,9 +3012,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_fixed64_fixed64.as_mut()
         }
         /// Sets the value of `map_fixed64_fixed64`.
-        pub fn set_map_fixed64_fixed64(&mut self, v: ::pbrs::Map<u64, u64>) {
+        pub fn set_map_fixed64_fixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_fixed64_fixed64 = v;
+            self.map_fixed64_fixed64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sfixed32_sfixed32` (number 64).
         ///
@@ -2947,9 +3031,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_sfixed32_sfixed32.as_mut()
         }
         /// Sets the value of `map_sfixed32_sfixed32`.
-        pub fn set_map_sfixed32_sfixed32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_sfixed32_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sfixed32_sfixed32 = v;
+            self.map_sfixed32_sfixed32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sfixed64_sfixed64` (number 65).
         ///
@@ -2963,9 +3050,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_sfixed64_sfixed64.as_mut()
         }
         /// Sets the value of `map_sfixed64_sfixed64`.
-        pub fn set_map_sfixed64_sfixed64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_sfixed64_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sfixed64_sfixed64 = v;
+            self.map_sfixed64_sfixed64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int32_float` (number 66).
         ///
@@ -2979,9 +3069,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_int32_float.as_mut()
         }
         /// Sets the value of `map_int32_float`.
-        pub fn set_map_int32_float(&mut self, v: ::pbrs::Map<i32, f32>) {
+        pub fn set_map_int32_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f32>>) {
             self.cached_size.dirty();
-            self.map_int32_float = v;
+            self.map_int32_float = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int32_double` (number 67).
         ///
@@ -2995,9 +3085,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_int32_double.as_mut()
         }
         /// Sets the value of `map_int32_double`.
-        pub fn set_map_int32_double(&mut self, v: ::pbrs::Map<i32, f64>) {
+        pub fn set_map_int32_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f64>>) {
             self.cached_size.dirty();
-            self.map_int32_double = v;
+            self.map_int32_double = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_bool_bool` (number 68).
         ///
@@ -3011,9 +3101,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_bool_bool.as_mut()
         }
         /// Sets the value of `map_bool_bool`.
-        pub fn set_map_bool_bool(&mut self, v: ::pbrs::Map<bool, bool>) {
+        pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
             self.cached_size.dirty();
-            self.map_bool_bool = v;
+            self.map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_string` (number 69).
         ///
@@ -3033,10 +3123,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `map_string_string`.
         pub fn set_map_string_string(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_string = v;
+            self.map_string_string = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_bytes` (number 70).
         ///
@@ -3056,10 +3146,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `map_string_bytes`.
         pub fn set_map_string_bytes(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_bytes = v;
+            self.map_string_bytes = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_nested_message` (number 71).
         ///
@@ -3079,10 +3169,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `map_string_nested_message`.
         pub fn set_map_string_nested_message(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, NestedMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, NestedMessage>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_nested_message = v;
+            self.map_string_nested_message = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_message` (number 72).
         ///
@@ -3102,46 +3192,56 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `map_string_foreign_message`.
         pub fn set_map_string_foreign_message(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageEdition2023>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageEdition2023>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_foreign_message = v;
+            self.map_string_foreign_message = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_nested_enum` (number 73).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `i32`. Empty by default.
-        pub fn map_string_nested_enum(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, i32> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `NestedEnum`. Empty by default.
+        pub fn map_string_nested_enum(
+            &self,
+        ) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, NestedEnum> {
             self.map_string_nested_enum.as_view()
         }
         /// Returns a mutable view of field `map_string_nested_enum`.
         pub fn map_string_nested_enum_mut(
             &mut self,
-        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, i32> {
+        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, NestedEnum> {
             self.cached_size.dirty();
             self.map_string_nested_enum.as_mut()
         }
         /// Sets the value of `map_string_nested_enum`.
-        pub fn set_map_string_nested_enum(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, i32>) {
+        pub fn set_map_string_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, NestedEnum>>,
+        ) {
             self.cached_size.dirty();
-            self.map_string_nested_enum = v;
+            self.map_string_nested_enum = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_enum` (number 74).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `i32`. Empty by default.
-        pub fn map_string_foreign_enum(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, i32> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `ForeignEnumEdition2023`. Empty by default.
+        pub fn map_string_foreign_enum(
+            &self,
+        ) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, ForeignEnumEdition2023> {
             self.map_string_foreign_enum.as_view()
         }
         /// Returns a mutable view of field `map_string_foreign_enum`.
         pub fn map_string_foreign_enum_mut(
             &mut self,
-        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, i32> {
+        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ForeignEnumEdition2023> {
             self.cached_size.dirty();
             self.map_string_foreign_enum.as_mut()
         }
         /// Sets the value of `map_string_foreign_enum`.
-        pub fn set_map_string_foreign_enum(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, i32>) {
+        pub fn set_map_string_foreign_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnumEdition2023>>,
+        ) {
             self.cached_size.dirty();
-            self.map_string_foreign_enum = v;
+            self.map_string_foreign_enum = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Packed
         ///
@@ -3160,13 +3260,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().packed_int32.as_mut()
         }
         /// Sets the value of `packed_int32`.
-        pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_int64` (number 76).
         ///
@@ -3183,13 +3283,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().packed_int64.as_mut()
         }
         /// Sets the value of `packed_int64`.
-        pub fn set_packed_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_uint32` (number 77).
         ///
@@ -3206,13 +3306,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().packed_uint32.as_mut()
         }
         /// Sets the value of `packed_uint32`.
-        pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_uint64` (number 78).
         ///
@@ -3229,13 +3329,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().packed_uint64.as_mut()
         }
         /// Sets the value of `packed_uint64`.
-        pub fn set_packed_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sint32` (number 79).
         ///
@@ -3252,13 +3352,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().packed_sint32.as_mut()
         }
         /// Sets the value of `packed_sint32`.
-        pub fn set_packed_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sint64` (number 80).
         ///
@@ -3275,13 +3375,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().packed_sint64.as_mut()
         }
         /// Sets the value of `packed_sint64`.
-        pub fn set_packed_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_fixed32` (number 81).
         ///
@@ -3295,9 +3395,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.packed_fixed32.as_mut()
         }
         /// Sets the value of `packed_fixed32`.
-        pub fn set_packed_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_packed_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_fixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_fixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_fixed64` (number 82).
         ///
@@ -3311,9 +3412,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.packed_fixed64.as_mut()
         }
         /// Sets the value of `packed_fixed64`.
-        pub fn set_packed_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_packed_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_fixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_fixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sfixed32` (number 83).
         ///
@@ -3327,9 +3429,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.packed_sfixed32.as_mut()
         }
         /// Sets the value of `packed_sfixed32`.
-        pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_packed_sfixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sfixed64` (number 84).
         ///
@@ -3343,9 +3446,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.packed_sfixed64.as_mut()
         }
         /// Sets the value of `packed_sfixed64`.
-        pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_packed_sfixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_float` (number 85).
         ///
@@ -3359,9 +3463,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.packed_float.as_mut()
         }
         /// Sets the value of `packed_float`.
-        pub fn set_packed_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_packed_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_float = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_float = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_double` (number 86).
         ///
@@ -3375,9 +3480,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.packed_double.as_mut()
         }
         /// Sets the value of `packed_double`.
-        pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_packed_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_double = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -3394,36 +3500,39 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().packed_bool.as_mut()
         }
         /// Sets the value of `packed_bool`.
-        pub fn set_packed_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_nested_enum` (number 88).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn packed_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn packed_nested_enum(&self) -> ::pbrs::RepeatedView<'_, NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.packed_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `packed_nested_enum`.
-        pub fn packed_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn packed_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().packed_nested_enum.as_mut()
         }
         /// Sets the value of `packed_nested_enum`.
-        pub fn set_packed_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Unpacked
         ///
@@ -3442,9 +3551,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_int32.as_mut()
         }
         /// Sets the value of `unpacked_int32`.
-        pub fn set_unpacked_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_int32 = v.into_iter().collect();
+            self.cold_mut().unpacked_int32 = v;
         }
         /// Field `unpacked_int64` (number 90).
         ///
@@ -3461,9 +3574,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_int64.as_mut()
         }
         /// Sets the value of `unpacked_int64`.
-        pub fn set_unpacked_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_int64 = v.into_iter().collect();
+            self.cold_mut().unpacked_int64 = v;
         }
         /// Field `unpacked_uint32` (number 91).
         ///
@@ -3480,9 +3597,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_uint32.as_mut()
         }
         /// Sets the value of `unpacked_uint32`.
-        pub fn set_unpacked_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_unpacked_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_uint32 = v.into_iter().collect();
+            self.cold_mut().unpacked_uint32 = v;
         }
         /// Field `unpacked_uint64` (number 92).
         ///
@@ -3499,9 +3620,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_uint64.as_mut()
         }
         /// Sets the value of `unpacked_uint64`.
-        pub fn set_unpacked_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_unpacked_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_uint64 = v.into_iter().collect();
+            self.cold_mut().unpacked_uint64 = v;
         }
         /// Field `unpacked_sint32` (number 93).
         ///
@@ -3518,9 +3643,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_sint32.as_mut()
         }
         /// Sets the value of `unpacked_sint32`.
-        pub fn set_unpacked_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sint32 = v.into_iter().collect();
+            self.cold_mut().unpacked_sint32 = v;
         }
         /// Field `unpacked_sint64` (number 94).
         ///
@@ -3537,9 +3666,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_sint64.as_mut()
         }
         /// Sets the value of `unpacked_sint64`.
-        pub fn set_unpacked_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sint64 = v.into_iter().collect();
+            self.cold_mut().unpacked_sint64 = v;
         }
         /// Field `unpacked_fixed32` (number 95).
         ///
@@ -3556,9 +3689,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_fixed32.as_mut()
         }
         /// Sets the value of `unpacked_fixed32`.
-        pub fn set_unpacked_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_unpacked_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_fixed32 = v.into_iter().collect();
+            self.cold_mut().unpacked_fixed32 = v;
         }
         /// Field `unpacked_fixed64` (number 96).
         ///
@@ -3575,9 +3712,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_fixed64.as_mut()
         }
         /// Sets the value of `unpacked_fixed64`.
-        pub fn set_unpacked_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_unpacked_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_fixed64 = v.into_iter().collect();
+            self.cold_mut().unpacked_fixed64 = v;
         }
         /// Field `unpacked_sfixed32` (number 97).
         ///
@@ -3594,9 +3735,16 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_sfixed32.as_mut()
         }
         /// Sets the value of `unpacked_sfixed32`.
-        pub fn set_unpacked_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sfixed32 = v.into_iter().collect();
+            self.cold_mut().unpacked_sfixed32 = v;
         }
         /// Field `unpacked_sfixed64` (number 98).
         ///
@@ -3613,9 +3761,16 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_sfixed64.as_mut()
         }
         /// Sets the value of `unpacked_sfixed64`.
-        pub fn set_unpacked_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sfixed64 = v.into_iter().collect();
+            self.cold_mut().unpacked_sfixed64 = v;
         }
         /// Field `unpacked_float` (number 99).
         ///
@@ -3632,9 +3787,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_float.as_mut()
         }
         /// Sets the value of `unpacked_float`.
-        pub fn set_unpacked_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_unpacked_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_float = v.into_iter().collect();
+            self.cold_mut().unpacked_float = v;
         }
         /// Field `unpacked_double` (number 100).
         ///
@@ -3651,9 +3810,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_double.as_mut()
         }
         /// Sets the value of `unpacked_double`.
-        pub fn set_unpacked_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_unpacked_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_double = v.into_iter().collect();
+            self.cold_mut().unpacked_double = v;
         }
         /// Field `unpacked_bool` (number 101).
         ///
@@ -3670,28 +3833,39 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.cold_mut().unpacked_bool.as_mut()
         }
         /// Sets the value of `unpacked_bool`.
-        pub fn set_unpacked_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
+        pub fn set_unpacked_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_bool = v.into_iter().collect();
+            self.cold_mut().unpacked_bool = v;
         }
         /// Field `unpacked_nested_enum` (number 102).
         ///
         /// Repeated field of `i32`. Empty by default.
-        pub fn unpacked_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn unpacked_nested_enum(&self) -> ::pbrs::RepeatedView<'_, NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.unpacked_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `unpacked_nested_enum`.
-        pub fn unpacked_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn unpacked_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().unpacked_nested_enum.as_mut()
         }
         /// Sets the value of `unpacked_nested_enum`.
-        pub fn set_unpacked_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_nested_enum = v.into_iter().collect();
+            self.cold_mut().unpacked_nested_enum = v;
         }
         /// Returns `true` if field `oneof_uint32` is set.
         pub fn has_oneof_uint32(&self) -> bool {
@@ -3735,23 +3909,21 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn oneof_nested_message(&self) -> &NestedMessage {
-            static DEFAULT: ::std::sync::OnceLock<NestedMessage> = ::std::sync::OnceLock::new();
-            self.oneof_nested_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn oneof_nested_message(&self) -> NestedMessageView<'_> {
+            self.oneof_nested_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `oneof_nested_message` is set, or `None` if unset.
-        pub fn oneof_nested_message_opt(&self) -> ::core::option::Option<&NestedMessage> {
-            self.oneof_nested_message.as_deref()
+        pub fn oneof_nested_message_opt(&self) -> ::core::option::Option<NestedMessageView<'_>> {
+            self.oneof_nested_message.as_deref().map(NestedMessageView)
         }
         /// Returns a view of field `oneof_nested_message`.
         pub fn oneof_nested_message_view(&self) -> NestedMessageView<'_> {
-            NestedMessageView(self.oneof_nested_message())
+            self.oneof_nested_message()
         }
         /// Sets the value of `oneof_nested_message`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_oneof_nested_message(&mut self, v: NestedMessage) {
+        pub fn set_oneof_nested_message(&mut self, v: impl ::pbrs::IntoProxied<NestedMessage>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_string = ::core::option::Option::None;
@@ -3764,7 +3936,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.oneof_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
-        pub fn oneof_nested_message_mut(&mut self) -> &mut NestedMessage {
+        pub fn oneof_nested_message_mut(&mut self) -> NestedMessageMut<'_> {
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_string = ::core::option::Option::None;
@@ -3774,7 +3946,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
             self.oneof_enum = ::core::option::Option::None;
-            self.oneof_nested_message.get_or_insert()
+            NestedMessageMut(self.oneof_nested_message.get_or_insert())
         }
         /// Clears field `oneof_nested_message`, marking it unset.
         pub fn clear_oneof_nested_message(&mut self) {
@@ -4012,7 +4184,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `oneof_enum`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_oneof_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_oneof_enum(&mut self, v: NestedEnum) {
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_nested_message = ::core::default::Default::default();
@@ -4022,7 +4194,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.oneof_uint64 = ::core::option::Option::None;
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
-            self.oneof_enum = ::core::option::Option::Some(v.into());
+            self.oneof_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `oneof_enum`, marking it unset.
         pub fn clear_oneof_enum(&mut self) {
@@ -4060,31 +4232,31 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `groupliketype` (number 121).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn groupliketype(&self) -> &GroupLikeType {
-            static DEFAULT: ::std::sync::OnceLock<GroupLikeType> = ::std::sync::OnceLock::new();
-            self.groupliketype
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn groupliketype(&self) -> GroupLikeTypeView<'_> {
+            self.groupliketype_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `groupliketype` is set, or `None` if unset.
-        pub fn groupliketype_opt(&self) -> ::core::option::Option<&GroupLikeType> {
-            self.groupliketype.as_deref()
+        pub fn groupliketype_opt(&self) -> ::core::option::Option<GroupLikeTypeView<'_>> {
+            self.groupliketype.as_deref().map(GroupLikeTypeView)
         }
         /// Returns a view of field `groupliketype`.
         pub fn groupliketype_view(&self) -> GroupLikeTypeView<'_> {
-            GroupLikeTypeView(self.groupliketype())
+            self.groupliketype()
         }
         /// Sets the value of `groupliketype`.
-        pub fn set_groupliketype(&mut self, v: GroupLikeType) {
+        pub fn set_groupliketype(&mut self, v: impl ::pbrs::IntoProxied<GroupLikeType>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.groupliketype = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `groupliketype`, initializing it with default values if unset.
-        pub fn groupliketype_mut(&mut self) -> &mut GroupLikeType {
+        pub fn groupliketype_mut(&mut self) -> GroupLikeTypeMut<'_> {
             self.cached_size.dirty();
-            self.groupliketype
-                .get_or_insert_with(|| ::std::boxed::Box::new(GroupLikeType::default()))
-                .as_mut()
+            GroupLikeTypeMut(
+                self.groupliketype
+                    .get_or_insert_with(|| ::std::boxed::Box::new(GroupLikeType::default()))
+                    .as_mut(),
+            )
         }
         /// Clears field `groupliketype`, marking it unset.
         pub fn clear_groupliketype(&mut self) {
@@ -4098,31 +4270,31 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `delimited_ext` (number 122).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn delimited_ext(&self) -> &GroupLikeType {
-            static DEFAULT: ::std::sync::OnceLock<GroupLikeType> = ::std::sync::OnceLock::new();
-            self.delimited_ext
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn delimited_ext(&self) -> GroupLikeTypeView<'_> {
+            self.delimited_ext_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `delimited_ext` is set, or `None` if unset.
-        pub fn delimited_ext_opt(&self) -> ::core::option::Option<&GroupLikeType> {
-            self.delimited_ext.as_deref()
+        pub fn delimited_ext_opt(&self) -> ::core::option::Option<GroupLikeTypeView<'_>> {
+            self.delimited_ext.as_deref().map(GroupLikeTypeView)
         }
         /// Returns a view of field `delimited_ext`.
         pub fn delimited_ext_view(&self) -> GroupLikeTypeView<'_> {
-            GroupLikeTypeView(self.delimited_ext())
+            self.delimited_ext()
         }
         /// Sets the value of `delimited_ext`.
-        pub fn set_delimited_ext(&mut self, v: GroupLikeType) {
+        pub fn set_delimited_ext(&mut self, v: impl ::pbrs::IntoProxied<GroupLikeType>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.delimited_ext = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `delimited_ext`, initializing it with default values if unset.
-        pub fn delimited_ext_mut(&mut self) -> &mut GroupLikeType {
+        pub fn delimited_ext_mut(&mut self) -> GroupLikeTypeMut<'_> {
             self.cached_size.dirty();
-            self.delimited_ext
-                .get_or_insert_with(|| ::std::boxed::Box::new(GroupLikeType::default()))
-                .as_mut()
+            GroupLikeTypeMut(
+                self.delimited_ext
+                    .get_or_insert_with(|| ::std::boxed::Box::new(GroupLikeType::default()))
+                    .as_mut(),
+            )
         }
         /// Clears field `delimited_ext`, marking it unset.
         pub fn clear_delimited_ext(&mut self) {
@@ -4194,36 +4366,40 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `groupliketype` (number 201).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn groupliketype_201(&self) -> &TestAllTypesEdition2023GroupLikeType {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesEdition2023GroupLikeType> =
-                ::std::sync::OnceLock::new();
-            self.groupliketype_201
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn groupliketype_201(&self) -> TestAllTypesEdition2023GroupLikeTypeView<'_> {
+            self.groupliketype_201_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `groupliketype` is set, or `None` if unset.
         pub fn groupliketype_201_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesEdition2023GroupLikeType> {
-            self.groupliketype_201.as_deref()
+        ) -> ::core::option::Option<TestAllTypesEdition2023GroupLikeTypeView<'_>> {
+            self.groupliketype_201
+                .as_deref()
+                .map(TestAllTypesEdition2023GroupLikeTypeView)
         }
         /// Returns a view of field `groupliketype`.
         pub fn groupliketype_201_view(&self) -> TestAllTypesEdition2023GroupLikeTypeView<'_> {
-            TestAllTypesEdition2023GroupLikeTypeView(self.groupliketype_201())
+            self.groupliketype_201()
         }
         /// Sets the value of `groupliketype`.
-        pub fn set_groupliketype_201(&mut self, v: TestAllTypesEdition2023GroupLikeType) {
+        pub fn set_groupliketype_201(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesEdition2023GroupLikeType>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.groupliketype_201 = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `groupliketype`, initializing it with default values if unset.
-        pub fn groupliketype_201_mut(&mut self) -> &mut TestAllTypesEdition2023GroupLikeType {
+        pub fn groupliketype_201_mut(&mut self) -> TestAllTypesEdition2023GroupLikeTypeMut<'_> {
             self.cached_size.dirty();
-            self.groupliketype_201
-                .get_or_insert_with(|| {
-                    ::std::boxed::Box::new(TestAllTypesEdition2023GroupLikeType::default())
-                })
-                .as_mut()
+            TestAllTypesEdition2023GroupLikeTypeMut(
+                self.groupliketype_201
+                    .get_or_insert_with(|| {
+                        ::std::boxed::Box::new(TestAllTypesEdition2023GroupLikeType::default())
+                    })
+                    .as_mut(),
+            )
         }
         /// Clears field `groupliketype`, marking it unset.
         pub fn clear_groupliketype_201(&mut self) {
@@ -4237,36 +4413,40 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `delimited_field` (number 202).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn delimited_field(&self) -> &TestAllTypesEdition2023GroupLikeType {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesEdition2023GroupLikeType> =
-                ::std::sync::OnceLock::new();
-            self.delimited_field
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn delimited_field(&self) -> TestAllTypesEdition2023GroupLikeTypeView<'_> {
+            self.delimited_field_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `delimited_field` is set, or `None` if unset.
         pub fn delimited_field_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesEdition2023GroupLikeType> {
-            self.delimited_field.as_deref()
+        ) -> ::core::option::Option<TestAllTypesEdition2023GroupLikeTypeView<'_>> {
+            self.delimited_field
+                .as_deref()
+                .map(TestAllTypesEdition2023GroupLikeTypeView)
         }
         /// Returns a view of field `delimited_field`.
         pub fn delimited_field_view(&self) -> TestAllTypesEdition2023GroupLikeTypeView<'_> {
-            TestAllTypesEdition2023GroupLikeTypeView(self.delimited_field())
+            self.delimited_field()
         }
         /// Sets the value of `delimited_field`.
-        pub fn set_delimited_field(&mut self, v: TestAllTypesEdition2023GroupLikeType) {
+        pub fn set_delimited_field(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesEdition2023GroupLikeType>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.delimited_field = ::core::option::Option::Some(::std::boxed::Box::new(v));
         }
         /// Returns a mutable reference to `delimited_field`, initializing it with default values if unset.
-        pub fn delimited_field_mut(&mut self) -> &mut TestAllTypesEdition2023GroupLikeType {
+        pub fn delimited_field_mut(&mut self) -> TestAllTypesEdition2023GroupLikeTypeMut<'_> {
             self.cached_size.dirty();
-            self.delimited_field
-                .get_or_insert_with(|| {
-                    ::std::boxed::Box::new(TestAllTypesEdition2023GroupLikeType::default())
-                })
-                .as_mut()
+            TestAllTypesEdition2023GroupLikeTypeMut(
+                self.delimited_field
+                    .get_or_insert_with(|| {
+                        ::std::boxed::Box::new(TestAllTypesEdition2023GroupLikeType::default())
+                    })
+                    .as_mut(),
+            )
         }
         /// Clears field `delimited_field`, marking it unset.
         pub fn clear_delimited_field(&mut self) {
@@ -4287,9 +4467,84 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.map_recursive.as_mut()
         }
         /// Sets the value of `map_recursive`.
-        pub fn set_map_recursive(&mut self, v: ::pbrs::Map<i32, TestAllTypesEdition2023>) {
+        pub fn set_map_recursive(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestAllTypesEdition2023>>,
+        ) {
             self.cached_size.dirty();
-            self.map_recursive = v;
+            self.map_recursive = v.into_proxied(::pbrs::__internal::Private);
+        }
+        /// The member of the `oneof_field` oneof that is set.
+        pub fn oneof_field(&self) -> test_all_types_edition2023::OneofFieldOneof<'_> {
+            if self.has_oneof_uint32() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofUint32(
+                    self.oneof_uint32(),
+                );
+            }
+            if self.has_oneof_nested_message() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofNestedMessage(
+                    self.oneof_nested_message(),
+                );
+            }
+            if self.has_oneof_string() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofString(
+                    self.oneof_string(),
+                );
+            }
+            if self.has_oneof_bytes() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofBytes(self.oneof_bytes());
+            }
+            if self.has_oneof_bool() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofBool(self.oneof_bool());
+            }
+            if self.has_oneof_uint64() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofUint64(
+                    self.oneof_uint64(),
+                );
+            }
+            if self.has_oneof_float() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofFloat(self.oneof_float());
+            }
+            if self.has_oneof_double() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofDouble(
+                    self.oneof_double(),
+                );
+            }
+            if self.has_oneof_enum() {
+                return test_all_types_edition2023::OneofFieldOneof::OneofEnum(self.oneof_enum());
+            }
+            test_all_types_edition2023::OneofFieldOneof::not_set(::core::marker::PhantomData)
+        }
+        /// Which member of the `oneof_field` oneof is set.
+        pub fn oneof_field_case(&self) -> test_all_types_edition2023::OneofFieldCase {
+            if self.has_oneof_uint32() {
+                return test_all_types_edition2023::OneofFieldCase::OneofUint32;
+            }
+            if self.has_oneof_nested_message() {
+                return test_all_types_edition2023::OneofFieldCase::OneofNestedMessage;
+            }
+            if self.has_oneof_string() {
+                return test_all_types_edition2023::OneofFieldCase::OneofString;
+            }
+            if self.has_oneof_bytes() {
+                return test_all_types_edition2023::OneofFieldCase::OneofBytes;
+            }
+            if self.has_oneof_bool() {
+                return test_all_types_edition2023::OneofFieldCase::OneofBool;
+            }
+            if self.has_oneof_uint64() {
+                return test_all_types_edition2023::OneofFieldCase::OneofUint64;
+            }
+            if self.has_oneof_float() {
+                return test_all_types_edition2023::OneofFieldCase::OneofFloat;
+            }
+            if self.has_oneof_double() {
+                return test_all_types_edition2023::OneofFieldCase::OneofDouble;
+            }
+            if self.has_oneof_enum() {
+                return test_all_types_edition2023::OneofFieldCase::OneofEnum;
+            }
+            test_all_types_edition2023::OneofFieldCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -5606,7 +5861,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .repeated_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(NestedEnum(::pbrs::rt::decode_varint(data, pos)? as i32));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().repeated_nested_enum.reserve(rest / 3);
@@ -5617,9 +5872,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 51 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().repeated_nested_enum.push(NestedEnum(
+                                            ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                        ));
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -5650,7 +5905,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .repeated_foreign_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(ForeignEnumEdition2023(
+                                    ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                ));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().repeated_foreign_enum.reserve(rest / 3);
@@ -5661,9 +5918,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 52 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_foreign_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().repeated_foreign_enum.push(
+                                            ForeignEnumEdition2023(::pbrs::rt::decode_varint(
+                                                data, pos,
+                                            )?
+                                                as i32),
+                                        );
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -6785,7 +7045,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .packed_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(NestedEnum(::pbrs::rt::decode_varint(data, pos)? as i32));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().packed_nested_enum.reserve(rest / 3);
@@ -6796,9 +7056,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 88 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .packed_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().packed_nested_enum.push(NestedEnum(
+                                            ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                        ));
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -7421,13 +7681,13 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                             while i < p.len() {
                                 self.cold_mut()
                                     .unpacked_nested_enum
-                                    .push(::pbrs::rt::decode_varint(p, &mut i)? as i32);
+                                    .push(NestedEnum(::pbrs::rt::decode_varint(p, &mut i)? as i32));
                             }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .unpacked_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(NestedEnum(::pbrs::rt::decode_varint(data, pos)? as i32));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().unpacked_nested_enum.reserve(rest / 3);
@@ -7438,9 +7698,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 102 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .unpacked_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().unpacked_nested_enum.push(NestedEnum(
+                                            ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                        ));
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -8019,7 +8279,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     31 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -8029,7 +8289,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     32 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -8039,7 +8299,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     33 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -8049,7 +8309,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     34 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -8059,7 +8319,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     35 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -8070,7 +8330,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     36 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -8081,7 +8341,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     37 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -8091,7 +8351,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     38 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -8101,7 +8361,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     39 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -8111,7 +8371,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     40 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -8121,7 +8381,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     41 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -8131,7 +8391,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     42 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -8141,7 +8401,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     43 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -8184,7 +8444,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     51 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<NestedEnum>>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -8194,7 +8454,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     52 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<ForeignEnumEdition2023>>::validate_bytes(
+                                &data[s..e],
+                            )?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -8761,7 +9023,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     75 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -8771,7 +9033,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     76 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -8781,7 +9043,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     77 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -8791,7 +9053,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     78 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -8801,7 +9063,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     79 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -8812,7 +9074,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     80 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -8823,7 +9085,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     81 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -8833,7 +9095,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     82 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -8843,7 +9105,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     83 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -8853,7 +9115,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     84 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -8863,7 +9125,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     85 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -8873,7 +9135,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     86 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -8883,7 +9145,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     87 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -8893,7 +9155,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     88 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<NestedEnum>>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -8903,7 +9165,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     89 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -8913,7 +9175,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     90 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -8923,7 +9185,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     91 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -8933,7 +9195,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     92 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -8943,7 +9205,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     93 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -8954,7 +9216,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     94 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -8965,7 +9227,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     95 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -8975,7 +9237,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     96 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -8985,7 +9247,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     97 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -8995,7 +9257,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     98 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -9005,7 +9267,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     99 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -9015,7 +9277,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     100 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -9025,7 +9287,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     101 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -9035,7 +9297,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     102 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<NestedEnum>>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -9484,7 +9746,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 for (k, v) in self.map_string_nested_enum.pairs() {
                     let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                         + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*v) as u64);
+                        + ::pbrs::rt::varint_len(v.0 as u64);
                     n += ::pbrs::rt::key_len_value_len(73, inner);
                 }
             }
@@ -9492,7 +9754,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 for (k, v) in self.map_string_foreign_enum.pairs() {
                     let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                         + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*v) as u64);
+                        + ::pbrs::rt::varint_len(v.0 as u64);
                     n += ::pbrs::rt::key_len_value_len(74, inner);
                 }
             }
@@ -9685,7 +9947,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 }
                 for t in c.unpacked_nested_enum.iter() {
                     n += ::pbrs::rt::tag_len(102, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*t) as u64);
+                        + ::pbrs::rt::varint_len((t.0) as u64);
                 }
             }
             self.cached_size.set(n);
@@ -10172,24 +10434,24 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     for (k, v) in self.map_string_nested_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 73, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if !self.map_string_foreign_enum.is_empty() {
                     for (k, v) in self.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 74, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
@@ -10288,7 +10550,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 }
                 for t in c.unpacked_nested_enum.iter() {
                     ::pbrs::rt::encode_tag(out, 102, ::pbrs::rt::WIRE_VARINT);
-                    ::pbrs::rt::encode_varint(out, *t as u64);
+                    ::pbrs::rt::encode_varint(out, t.0 as u64);
                 }
                 if let ::core::option::Option::Some(v) = self.oneof_uint32 {
                     ::pbrs::rt::encode_tag(out, 111, ::pbrs::rt::WIRE_VARINT);
@@ -10756,24 +11018,24 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     for (k, v) in self.map_string_nested_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 73, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if !self.map_string_foreign_enum.is_empty() {
                     for (k, v) in self.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 74, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
@@ -10958,6 +11220,611 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> TestAllTypesEdition2023View<'msg> {
+        pub fn has_optional_int32(self) -> bool {
+            self.0.has_optional_int32()
+        }
+        pub fn optional_int32(self) -> i32 {
+            self.0.optional_int32()
+        }
+        pub fn optional_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_int32_opt()
+        }
+        pub fn has_optional_int64(self) -> bool {
+            self.0.has_optional_int64()
+        }
+        pub fn optional_int64(self) -> i64 {
+            self.0.optional_int64()
+        }
+        pub fn optional_int64_opt(self) -> ::core::option::Option<i64> {
+            self.0.optional_int64_opt()
+        }
+        pub fn has_optional_uint32(self) -> bool {
+            self.0.has_optional_uint32()
+        }
+        pub fn optional_uint32(self) -> u32 {
+            self.0.optional_uint32()
+        }
+        pub fn optional_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.optional_uint32_opt()
+        }
+        pub fn has_optional_uint64(self) -> bool {
+            self.0.has_optional_uint64()
+        }
+        pub fn optional_uint64(self) -> u64 {
+            self.0.optional_uint64()
+        }
+        pub fn optional_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.optional_uint64_opt()
+        }
+        pub fn has_optional_sint32(self) -> bool {
+            self.0.has_optional_sint32()
+        }
+        pub fn optional_sint32(self) -> i32 {
+            self.0.optional_sint32()
+        }
+        pub fn optional_sint32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_sint32_opt()
+        }
+        pub fn has_optional_sint64(self) -> bool {
+            self.0.has_optional_sint64()
+        }
+        pub fn optional_sint64(self) -> i64 {
+            self.0.optional_sint64()
+        }
+        pub fn optional_sint64_opt(self) -> ::core::option::Option<i64> {
+            self.0.optional_sint64_opt()
+        }
+        pub fn has_optional_fixed32(self) -> bool {
+            self.0.has_optional_fixed32()
+        }
+        pub fn optional_fixed32(self) -> u32 {
+            self.0.optional_fixed32()
+        }
+        pub fn optional_fixed32_opt(self) -> ::core::option::Option<u32> {
+            self.0.optional_fixed32_opt()
+        }
+        pub fn has_optional_fixed64(self) -> bool {
+            self.0.has_optional_fixed64()
+        }
+        pub fn optional_fixed64(self) -> u64 {
+            self.0.optional_fixed64()
+        }
+        pub fn optional_fixed64_opt(self) -> ::core::option::Option<u64> {
+            self.0.optional_fixed64_opt()
+        }
+        pub fn has_optional_sfixed32(self) -> bool {
+            self.0.has_optional_sfixed32()
+        }
+        pub fn optional_sfixed32(self) -> i32 {
+            self.0.optional_sfixed32()
+        }
+        pub fn optional_sfixed32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_sfixed32_opt()
+        }
+        pub fn has_optional_sfixed64(self) -> bool {
+            self.0.has_optional_sfixed64()
+        }
+        pub fn optional_sfixed64(self) -> i64 {
+            self.0.optional_sfixed64()
+        }
+        pub fn optional_sfixed64_opt(self) -> ::core::option::Option<i64> {
+            self.0.optional_sfixed64_opt()
+        }
+        pub fn has_optional_float(self) -> bool {
+            self.0.has_optional_float()
+        }
+        pub fn optional_float(self) -> f32 {
+            self.0.optional_float()
+        }
+        pub fn optional_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.optional_float_opt()
+        }
+        pub fn has_optional_double(self) -> bool {
+            self.0.has_optional_double()
+        }
+        pub fn optional_double(self) -> f64 {
+            self.0.optional_double()
+        }
+        pub fn optional_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.optional_double_opt()
+        }
+        pub fn has_optional_bool(self) -> bool {
+            self.0.has_optional_bool()
+        }
+        pub fn optional_bool(self) -> bool {
+            self.0.optional_bool()
+        }
+        pub fn optional_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.optional_bool_opt()
+        }
+        pub fn has_optional_string(self) -> bool {
+            self.0.has_optional_string()
+        }
+        pub fn optional_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_string()
+        }
+        pub fn optional_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.optional_string_opt()
+        }
+        pub fn has_optional_bytes(self) -> bool {
+            self.0.has_optional_bytes()
+        }
+        pub fn optional_bytes(self) -> &'msg [u8] {
+            self.0.optional_bytes()
+        }
+        pub fn optional_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.optional_bytes_opt()
+        }
+        pub fn has_optional_nested_message(self) -> bool {
+            self.0.has_optional_nested_message()
+        }
+        pub fn optional_nested_message(self) -> NestedMessageView<'msg> {
+            self.0.optional_nested_message()
+        }
+        pub fn optional_nested_message_opt(
+            self,
+        ) -> ::core::option::Option<NestedMessageView<'msg>> {
+            self.0.optional_nested_message_opt()
+        }
+        pub fn optional_nested_message_view(self) -> NestedMessageView<'msg> {
+            self.0.optional_nested_message_view()
+        }
+        pub fn has_optional_foreign_message(self) -> bool {
+            self.0.has_optional_foreign_message()
+        }
+        pub fn optional_foreign_message(self) -> ForeignMessageEdition2023View<'msg> {
+            self.0.optional_foreign_message()
+        }
+        pub fn optional_foreign_message_opt(
+            self,
+        ) -> ::core::option::Option<ForeignMessageEdition2023View<'msg>> {
+            self.0.optional_foreign_message_opt()
+        }
+        pub fn optional_foreign_message_view(self) -> ForeignMessageEdition2023View<'msg> {
+            self.0.optional_foreign_message_view()
+        }
+        pub fn has_optional_nested_enum(self) -> bool {
+            self.0.has_optional_nested_enum()
+        }
+        pub fn optional_nested_enum(self) -> NestedEnum {
+            self.0.optional_nested_enum()
+        }
+        pub fn optional_nested_enum_opt(self) -> ::core::option::Option<NestedEnum> {
+            self.0.optional_nested_enum_opt()
+        }
+        pub fn has_optional_foreign_enum(self) -> bool {
+            self.0.has_optional_foreign_enum()
+        }
+        pub fn optional_foreign_enum(self) -> ForeignEnumEdition2023 {
+            self.0.optional_foreign_enum()
+        }
+        pub fn optional_foreign_enum_opt(self) -> ::core::option::Option<ForeignEnumEdition2023> {
+            self.0.optional_foreign_enum_opt()
+        }
+        pub fn has_optional_string_piece(self) -> bool {
+            self.0.has_optional_string_piece()
+        }
+        pub fn optional_string_piece(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_string_piece()
+        }
+        pub fn optional_string_piece_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.optional_string_piece_opt()
+        }
+        pub fn has_optional_cord(self) -> bool {
+            self.0.has_optional_cord()
+        }
+        pub fn optional_cord(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_cord()
+        }
+        pub fn optional_cord_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.optional_cord_opt()
+        }
+        pub fn has_recursive_message(self) -> bool {
+            self.0.has_recursive_message()
+        }
+        pub fn recursive_message(self) -> TestAllTypesEdition2023View<'msg> {
+            self.0.recursive_message()
+        }
+        pub fn recursive_message_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesEdition2023View<'msg>> {
+            self.0.recursive_message_opt()
+        }
+        pub fn recursive_message_view(self) -> TestAllTypesEdition2023View<'msg> {
+            self.0.recursive_message_view()
+        }
+        pub fn repeated_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_int32()
+        }
+        pub fn repeated_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_int64()
+        }
+        pub fn repeated_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.repeated_uint32()
+        }
+        pub fn repeated_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.repeated_uint64()
+        }
+        pub fn repeated_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_sint32()
+        }
+        pub fn repeated_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_sint64()
+        }
+        pub fn repeated_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.repeated_fixed32()
+        }
+        pub fn repeated_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.repeated_fixed64()
+        }
+        pub fn repeated_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_sfixed32()
+        }
+        pub fn repeated_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_sfixed64()
+        }
+        pub fn repeated_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.repeated_float()
+        }
+        pub fn repeated_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.repeated_double()
+        }
+        pub fn repeated_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.repeated_bool()
+        }
+        pub fn repeated_string(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_string()
+        }
+        pub fn repeated_bytes(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyBytes> {
+            self.0.repeated_bytes()
+        }
+        pub fn repeated_nested_message(self) -> ::pbrs::RepeatedView<'msg, NestedMessage> {
+            self.0.repeated_nested_message()
+        }
+        pub fn repeated_foreign_message(
+            self,
+        ) -> ::pbrs::RepeatedView<'msg, ForeignMessageEdition2023> {
+            self.0.repeated_foreign_message()
+        }
+        pub fn repeated_nested_enum(self) -> ::pbrs::RepeatedView<'msg, NestedEnum> {
+            self.0.repeated_nested_enum()
+        }
+        pub fn repeated_foreign_enum(self) -> ::pbrs::RepeatedView<'msg, ForeignEnumEdition2023> {
+            self.0.repeated_foreign_enum()
+        }
+        pub fn repeated_string_piece(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_string_piece()
+        }
+        pub fn repeated_cord(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_cord()
+        }
+        pub fn map_int32_int32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_int32_int32()
+        }
+        pub fn map_int64_int64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_int64_int64()
+        }
+        pub fn map_uint32_uint32(self) -> ::pbrs::MapView<'msg, u32, u32> {
+            self.0.map_uint32_uint32()
+        }
+        pub fn map_uint64_uint64(self) -> ::pbrs::MapView<'msg, u64, u64> {
+            self.0.map_uint64_uint64()
+        }
+        pub fn map_sint32_sint32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_sint32_sint32()
+        }
+        pub fn map_sint64_sint64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_sint64_sint64()
+        }
+        pub fn map_fixed32_fixed32(self) -> ::pbrs::MapView<'msg, u32, u32> {
+            self.0.map_fixed32_fixed32()
+        }
+        pub fn map_fixed64_fixed64(self) -> ::pbrs::MapView<'msg, u64, u64> {
+            self.0.map_fixed64_fixed64()
+        }
+        pub fn map_sfixed32_sfixed32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_sfixed32_sfixed32()
+        }
+        pub fn map_sfixed64_sfixed64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_sfixed64_sfixed64()
+        }
+        pub fn map_int32_float(self) -> ::pbrs::MapView<'msg, i32, f32> {
+            self.0.map_int32_float()
+        }
+        pub fn map_int32_double(self) -> ::pbrs::MapView<'msg, i32, f64> {
+            self.0.map_int32_double()
+        }
+        pub fn map_bool_bool(self) -> ::pbrs::MapView<'msg, bool, bool> {
+            self.0.map_bool_bool()
+        }
+        pub fn map_string_string(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr> {
+            self.0.map_string_string()
+        }
+        pub fn map_string_bytes(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes> {
+            self.0.map_string_bytes()
+        }
+        pub fn map_string_nested_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, NestedMessage> {
+            self.0.map_string_nested_message()
+        }
+        pub fn map_string_foreign_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignMessageEdition2023> {
+            self.0.map_string_foreign_message()
+        }
+        pub fn map_string_nested_enum(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, NestedEnum> {
+            self.0.map_string_nested_enum()
+        }
+        pub fn map_string_foreign_enum(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignEnumEdition2023> {
+            self.0.map_string_foreign_enum()
+        }
+        pub fn packed_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_int32()
+        }
+        pub fn packed_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_int64()
+        }
+        pub fn packed_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.packed_uint32()
+        }
+        pub fn packed_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.packed_uint64()
+        }
+        pub fn packed_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_sint32()
+        }
+        pub fn packed_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_sint64()
+        }
+        pub fn packed_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.packed_fixed32()
+        }
+        pub fn packed_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.packed_fixed64()
+        }
+        pub fn packed_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_sfixed32()
+        }
+        pub fn packed_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_sfixed64()
+        }
+        pub fn packed_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.packed_float()
+        }
+        pub fn packed_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.packed_double()
+        }
+        pub fn packed_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.packed_bool()
+        }
+        pub fn packed_nested_enum(self) -> ::pbrs::RepeatedView<'msg, NestedEnum> {
+            self.0.packed_nested_enum()
+        }
+        pub fn unpacked_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_int32()
+        }
+        pub fn unpacked_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_int64()
+        }
+        pub fn unpacked_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.unpacked_uint32()
+        }
+        pub fn unpacked_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.unpacked_uint64()
+        }
+        pub fn unpacked_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_sint32()
+        }
+        pub fn unpacked_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_sint64()
+        }
+        pub fn unpacked_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.unpacked_fixed32()
+        }
+        pub fn unpacked_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.unpacked_fixed64()
+        }
+        pub fn unpacked_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_sfixed32()
+        }
+        pub fn unpacked_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_sfixed64()
+        }
+        pub fn unpacked_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.unpacked_float()
+        }
+        pub fn unpacked_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.unpacked_double()
+        }
+        pub fn unpacked_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.unpacked_bool()
+        }
+        pub fn unpacked_nested_enum(self) -> ::pbrs::RepeatedView<'msg, NestedEnum> {
+            self.0.unpacked_nested_enum()
+        }
+        pub fn has_oneof_uint32(self) -> bool {
+            self.0.has_oneof_uint32()
+        }
+        pub fn oneof_uint32(self) -> u32 {
+            self.0.oneof_uint32()
+        }
+        pub fn oneof_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.oneof_uint32_opt()
+        }
+        pub fn has_oneof_nested_message(self) -> bool {
+            self.0.has_oneof_nested_message()
+        }
+        pub fn oneof_nested_message(self) -> NestedMessageView<'msg> {
+            self.0.oneof_nested_message()
+        }
+        pub fn oneof_nested_message_opt(self) -> ::core::option::Option<NestedMessageView<'msg>> {
+            self.0.oneof_nested_message_opt()
+        }
+        pub fn oneof_nested_message_view(self) -> NestedMessageView<'msg> {
+            self.0.oneof_nested_message_view()
+        }
+        pub fn has_oneof_string(self) -> bool {
+            self.0.has_oneof_string()
+        }
+        pub fn oneof_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.oneof_string()
+        }
+        pub fn oneof_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.oneof_string_opt()
+        }
+        pub fn has_oneof_bytes(self) -> bool {
+            self.0.has_oneof_bytes()
+        }
+        pub fn oneof_bytes(self) -> &'msg [u8] {
+            self.0.oneof_bytes()
+        }
+        pub fn oneof_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.oneof_bytes_opt()
+        }
+        pub fn has_oneof_bool(self) -> bool {
+            self.0.has_oneof_bool()
+        }
+        pub fn oneof_bool(self) -> bool {
+            self.0.oneof_bool()
+        }
+        pub fn oneof_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.oneof_bool_opt()
+        }
+        pub fn has_oneof_uint64(self) -> bool {
+            self.0.has_oneof_uint64()
+        }
+        pub fn oneof_uint64(self) -> u64 {
+            self.0.oneof_uint64()
+        }
+        pub fn oneof_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.oneof_uint64_opt()
+        }
+        pub fn has_oneof_float(self) -> bool {
+            self.0.has_oneof_float()
+        }
+        pub fn oneof_float(self) -> f32 {
+            self.0.oneof_float()
+        }
+        pub fn oneof_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.oneof_float_opt()
+        }
+        pub fn has_oneof_double(self) -> bool {
+            self.0.has_oneof_double()
+        }
+        pub fn oneof_double(self) -> f64 {
+            self.0.oneof_double()
+        }
+        pub fn oneof_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.oneof_double_opt()
+        }
+        pub fn has_oneof_enum(self) -> bool {
+            self.0.has_oneof_enum()
+        }
+        pub fn oneof_enum(self) -> NestedEnum {
+            self.0.oneof_enum()
+        }
+        pub fn oneof_enum_opt(self) -> ::core::option::Option<NestedEnum> {
+            self.0.oneof_enum_opt()
+        }
+        pub fn has_extension_int32(self) -> bool {
+            self.0.has_extension_int32()
+        }
+        pub fn extension_int32(self) -> i32 {
+            self.0.extension_int32()
+        }
+        pub fn extension_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.extension_int32_opt()
+        }
+        pub fn has_groupliketype(self) -> bool {
+            self.0.has_groupliketype()
+        }
+        pub fn groupliketype(self) -> GroupLikeTypeView<'msg> {
+            self.0.groupliketype()
+        }
+        pub fn groupliketype_opt(self) -> ::core::option::Option<GroupLikeTypeView<'msg>> {
+            self.0.groupliketype_opt()
+        }
+        pub fn groupliketype_view(self) -> GroupLikeTypeView<'msg> {
+            self.0.groupliketype_view()
+        }
+        pub fn has_delimited_ext(self) -> bool {
+            self.0.has_delimited_ext()
+        }
+        pub fn delimited_ext(self) -> GroupLikeTypeView<'msg> {
+            self.0.delimited_ext()
+        }
+        pub fn delimited_ext_opt(self) -> ::core::option::Option<GroupLikeTypeView<'msg>> {
+            self.0.delimited_ext_opt()
+        }
+        pub fn delimited_ext_view(self) -> GroupLikeTypeView<'msg> {
+            self.0.delimited_ext_view()
+        }
+        pub fn has_extension_string(self) -> bool {
+            self.0.has_extension_string()
+        }
+        pub fn extension_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.extension_string()
+        }
+        pub fn extension_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.extension_string_opt()
+        }
+        pub fn has_extension_bytes(self) -> bool {
+            self.0.has_extension_bytes()
+        }
+        pub fn extension_bytes(self) -> &'msg [u8] {
+            self.0.extension_bytes()
+        }
+        pub fn extension_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.extension_bytes_opt()
+        }
+        pub fn has_groupliketype_201(self) -> bool {
+            self.0.has_groupliketype_201()
+        }
+        pub fn groupliketype_201(self) -> TestAllTypesEdition2023GroupLikeTypeView<'msg> {
+            self.0.groupliketype_201()
+        }
+        pub fn groupliketype_201_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesEdition2023GroupLikeTypeView<'msg>> {
+            self.0.groupliketype_201_opt()
+        }
+        pub fn groupliketype_201_view(self) -> TestAllTypesEdition2023GroupLikeTypeView<'msg> {
+            self.0.groupliketype_201_view()
+        }
+        pub fn has_delimited_field(self) -> bool {
+            self.0.has_delimited_field()
+        }
+        pub fn delimited_field(self) -> TestAllTypesEdition2023GroupLikeTypeView<'msg> {
+            self.0.delimited_field()
+        }
+        pub fn delimited_field_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesEdition2023GroupLikeTypeView<'msg>> {
+            self.0.delimited_field_opt()
+        }
+        pub fn delimited_field_view(self) -> TestAllTypesEdition2023GroupLikeTypeView<'msg> {
+            self.0.delimited_field_view()
+        }
+        pub fn map_recursive(self) -> ::pbrs::MapView<'msg, i32, TestAllTypesEdition2023> {
+            self.0.map_recursive()
+        }
+        pub fn oneof_field(self) -> test_all_types_edition2023::OneofFieldOneof<'msg> {
+            self.0.oneof_field()
+        }
+        pub fn oneof_field_case(self) -> test_all_types_edition2023::OneofFieldCase {
+            self.0.oneof_field_case()
+        }
+    }
     ::pbrs::impl_typed_message!(TestAllTypesEdition2023, TestAllTypesEdition2023View, TestAllTypesEdition2023Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     fn decode_map_entry_TestAllTypesEdition2023_map_int32_int32_56(
         parent_data: &[u8],
@@ -10973,7 +11840,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11003,7 +11870,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11033,7 +11900,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u32::default();
-        let mut val = u32::default();
+        let mut val = <u32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11063,7 +11930,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u64::default();
-        let mut val = u64::default();
+        let mut val = <u64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11089,7 +11956,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11119,7 +11986,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11149,7 +12016,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u32::default();
-        let mut val = u32::default();
+        let mut val = <u32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11175,7 +12042,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u64::default();
-        let mut val = u64::default();
+        let mut val = <u64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11201,7 +12068,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11227,7 +12094,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11253,7 +12120,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = f32::default();
+        let mut val = <f32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11283,7 +12150,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = f64::default();
+        let mut val = <f64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11313,7 +12180,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = bool::default();
-        let mut val = bool::default();
+        let mut val = <bool>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11344,7 +12211,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyStr::default();
+        let mut val = <::pbrs::rt::LazyStr>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11389,7 +12256,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyBytes::default();
+        let mut val = <::pbrs::rt::LazyBytes>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11531,7 +12398,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, i32), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, NestedEnum), ::pbrs::ParseError> {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -11539,7 +12406,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = i32::default();
+        let mut val = <NestedEnum>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11555,7 +12422,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     );
                 }
                 (2, ::pbrs::rt::WIRE_VARINT) => {
-                    val = ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    val = NestedEnum(::pbrs::rt::decode_varint(data, &mut pos)? as i32)
                 }
                 _ => ::pbrs::rt::skip_field_with_number_and_depth(data, &mut pos, n, w, depth)?,
             }
@@ -11568,7 +12435,8 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, i32), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, ForeignEnumEdition2023), ::pbrs::ParseError>
+    {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -11576,7 +12444,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = i32::default();
+        let mut val = <ForeignEnumEdition2023>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -11592,7 +12460,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     );
                 }
                 (2, ::pbrs::rt::WIRE_VARINT) => {
-                    val = ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    val = ForeignEnumEdition2023(::pbrs::rt::decode_varint(data, &mut pos)? as i32)
                 }
                 _ => ::pbrs::rt::skip_field_with_number_and_depth(data, &mut pos, n, w, depth)?,
             }
@@ -12092,6 +12960,26 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> TestAllTypesEdition2023GroupLikeTypeView<'msg> {
+        pub fn has_group_int32(self) -> bool {
+            self.0.has_group_int32()
+        }
+        pub fn group_int32(self) -> i32 {
+            self.0.group_int32()
+        }
+        pub fn group_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.group_int32_opt()
+        }
+        pub fn has_group_uint32(self) -> bool {
+            self.0.has_group_uint32()
+        }
+        pub fn group_uint32(self) -> u32 {
+            self.0.group_uint32()
+        }
+        pub fn group_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.group_uint32_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         TestAllTypesEdition2023GroupLikeType,
         TestAllTypesEdition2023GroupLikeTypeView,
@@ -12164,30 +13052,27 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Field `corecursive` (number 2).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn corecursive(&self) -> &TestAllTypesEdition2023 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesEdition2023> =
-                ::std::sync::OnceLock::new();
-            self.corecursive
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn corecursive(&self) -> TestAllTypesEdition2023View<'_> {
+            self.corecursive_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `corecursive` is set, or `None` if unset.
-        pub fn corecursive_opt(&self) -> ::core::option::Option<&TestAllTypesEdition2023> {
-            self.corecursive.as_deref()
+        pub fn corecursive_opt(&self) -> ::core::option::Option<TestAllTypesEdition2023View<'_>> {
+            self.corecursive.as_deref().map(TestAllTypesEdition2023View)
         }
         /// Returns a view of field `corecursive`.
         pub fn corecursive_view(&self) -> TestAllTypesEdition2023View<'_> {
-            TestAllTypesEdition2023View(self.corecursive())
+            self.corecursive()
         }
         /// Sets the value of `corecursive`.
-        pub fn set_corecursive(&mut self, v: TestAllTypesEdition2023) {
+        pub fn set_corecursive(&mut self, v: impl ::pbrs::IntoProxied<TestAllTypesEdition2023>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
-        pub fn corecursive_mut(&mut self) -> &mut TestAllTypesEdition2023 {
+        pub fn corecursive_mut(&mut self) -> TestAllTypesEdition2023Mut<'_> {
             self.cached_size.dirty();
-            self.corecursive.get_or_insert()
+            TestAllTypesEdition2023Mut(self.corecursive.get_or_insert())
         }
         /// Clears field `corecursive`, marking it unset.
         pub fn clear_corecursive(&mut self) {
@@ -12581,6 +13466,29 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> NestedMessageView<'msg> {
+        pub fn has_a(self) -> bool {
+            self.0.has_a()
+        }
+        pub fn a(self) -> i32 {
+            self.0.a()
+        }
+        pub fn a_opt(self) -> ::core::option::Option<i32> {
+            self.0.a_opt()
+        }
+        pub fn has_corecursive(self) -> bool {
+            self.0.has_corecursive()
+        }
+        pub fn corecursive(self) -> TestAllTypesEdition2023View<'msg> {
+            self.0.corecursive()
+        }
+        pub fn corecursive_opt(self) -> ::core::option::Option<TestAllTypesEdition2023View<'msg>> {
+            self.0.corecursive_opt()
+        }
+        pub fn corecursive_view(self) -> TestAllTypesEdition2023View<'msg> {
+            self.0.corecursive_view()
+        }
+    }
     ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     pub mod test_all_types_edition2023 {
         pub use super::NestedEnum;
@@ -12590,6 +13498,44 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         pub use super::TestAllTypesEdition2023GroupLikeType as GroupLikeType;
         pub use super::TestAllTypesEdition2023GroupLikeTypeMut as GroupLikeTypeMut;
         pub use super::TestAllTypesEdition2023GroupLikeTypeView as GroupLikeTypeView;
+        /// Value of the `oneof_field` oneof.
+        #[non_exhaustive]
+        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+        #[repr(u32)]
+        pub enum OneofFieldOneof<'msg> {
+            OneofUint32(u32) = 111,
+            OneofNestedMessage(super::NestedMessageView<'msg>) = 112,
+            OneofString(&'msg ::pbrs::ProtoStr) = 113,
+            OneofBytes(&'msg [u8]) = 114,
+            OneofBool(bool) = 115,
+            OneofUint64(u64) = 116,
+            OneofFloat(f32) = 117,
+            OneofDouble(f64) = 118,
+            OneofEnum(super::NestedEnum) = 119,
+            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+        }
+        /// Member of the `oneof_field` oneof.
+        #[non_exhaustive]
+        #[derive(
+            ::core::fmt::Debug,
+            ::core::clone::Clone,
+            ::core::marker::Copy,
+            ::core::cmp::PartialEq,
+            ::core::cmp::Eq,
+        )]
+        #[repr(C)]
+        pub enum OneofFieldCase {
+            OneofUint32 = 111,
+            OneofNestedMessage = 112,
+            OneofString = 113,
+            OneofBytes = 114,
+            OneofBool = 115,
+            OneofUint64 = 116,
+            OneofFloat = 117,
+            OneofDouble = 118,
+            OneofEnum = 119,
+            not_set = 0,
+        }
     }
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]

@@ -1,7 +1,7 @@
 //! MX-01 split of `super`: descriptors (mechanical move, no behavior change).
 
 use super::*;
-use crate::dynamic::{Cardinality, DescriptorPool, FieldType, ServiceDescriptor};
+use crate::dynamic::{DescriptorPool, ServiceDescriptor};
 use crate::wire::{self, WIRE_LEN, decode_tag, encode_len_field, read_len_bytes};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -422,8 +422,7 @@ pub fn generate_from_code_generator_request(
         let norm_target = normalize_proto_path_str(target);
         CURRENT_TARGET.with(|c| *c.borrow_mut() = norm_target.clone());
         TYPE_PATHS.with(|c| c.borrow_mut().clear());
-        let safe_target = norm_target.replace(['/', '.', '-'], "_");
-        let gen_mod = format!("__gen_{safe_target}");
+        let gen_mod = gen_module_name(&norm_target);
         // `wanted` was a singleton set holding `target`; test it directly.
         let target_slashes = target.replace('\\', "/");
         let target_is_wkt = target_slashes.contains("google/protobuf/")
@@ -461,6 +460,7 @@ mod {gen_mod} {{\n\
 #![allow(non_camel_case_types, reason = \"protobuf message and enum names follow schema conventions\")]\n\
 #![allow(non_upper_case_globals, reason = \"protobuf enum value names follow schema conventions\")]\n\
 #![allow(unreachable_pub, reason = \"generated items are re-exported at module level\")]\n\
+#![allow(deprecated, reason = \"generated code uses the items that the schema deprecates\")]\n\
 {default_unsafe_allowance}\
 #![allow(clippy::all, reason = \"generated protobuf code does not adhere to hand-written clippy style\")]\n\
 #![allow(clippy::pedantic, reason = \"generated protobuf code does not adhere to clippy pedantic rules\")]\n\
@@ -577,6 +577,7 @@ use {runtime}::prelude::*;\n\
             let ed = pool.get_enum(name).expect("emit enum");
             emit_enum(&mut src, &ed);
         }
+        let emitted_names = emit_names.iter().map(String::as_str).collect();
         for name in &emit_names {
             let desc = pool.get_message(name).expect("emit");
             let edition2024 = pool.file_edition(&desc.file_name) == Some(1001);
@@ -595,34 +596,10 @@ use {runtime}::prelude::*;\n\
                 message
             });
             let desc = emitted.as_ref().unwrap_or(desc.as_ref());
-            if edition2024 {
-                for field in desc.fields.values() {
-                    let repeated_closed = field.cardinality == Cardinality::Repeated
-                        && field.enum_ty.as_ref().is_some_and(|en| en.closed);
-                    let map_closed = field.is_map
-                        && field
-                            .message
-                            .as_ref()
-                            .and_then(|entry| entry.field(2))
-                            .filter(|value| value.field_type == FieldType::Enum)
-                            .and_then(|value| value.type_name.as_deref())
-                            .and_then(|name| pool.get_enum(name))
-                            .is_some_and(|en| en.closed);
-                    if repeated_closed || map_closed {
-                        return Err(CodegenError::MalformedDescriptor {
-                            detail: format!(
-                                "Edition 2024 closed enum in repeated/map field {}.{} is not supported",
-                                desc.full_name, field.name
-                            ),
-                            path: Some(PathBuf::from(&desc.file_name)),
-                        });
-                    }
-                }
-            }
-            emit_message(&mut src, desc, edition2024, &pool);
+            emit_message(&mut src, desc, &pool, &emitted_names);
             emit_map_decoders(&mut src, desc, edition2024, &pool)?;
         }
-        emit_nested_mods(&mut src, &emit_names, &emit_enums);
+        emit_nested_mods(&mut src, &emit_names, &emit_enums, &pool);
         if !typed_extensions.is_empty() {
             emit_typed_extensions(&mut src, &typed_extensions, &norm_target);
         }

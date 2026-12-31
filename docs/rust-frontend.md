@@ -12,8 +12,8 @@ It is not an approved dependency or an implemented build path.
 `Config::compile_descriptor_set` already generates from checked descriptors
 without `protoc`; compiling new `.proto` source does not. The codegen plugin
 now advertises maximum Edition 2024 (`1001`) for the qualified subset in the
-[Edition 2024 contract](edition-2024.md). Repeated/map closed enums fail
-closed, and typed extension accessors remain separate work. This generator
+[Edition 2024 contract](edition-2024.md). Typed accessors
+for non-scalar extensions remain separate work. This generator
 support does not supply a Rust parser for `.proto` source.
 
 The candidate review below is a dated source audit, not a current upstream

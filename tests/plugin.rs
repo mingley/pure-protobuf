@@ -2493,7 +2493,7 @@ fn test_message_keywords_and_non_standard_casings() {{
     assert_eq!(msg.mixed_Case_Field(), "mixed");
 
     // Enums
-    msg.set_enum_field(non_standard_enum::Pascalval.0);
+    msg.set_enum_field(non_standard_enum::Pascalval);
     assert_eq!(msg.enum_field(), non_standard_enum::Pascalval);
 
     // Repeated and Map
@@ -5641,7 +5641,7 @@ fn edition2024_plugin_binary_advertises_2024_for_qualified_consumers() {
 }
 
 #[test]
-fn edition2024_plugin_binary_rejects_closed_collections_cleanly() {
+fn edition2024_plugin_binary_generates_closed_collections() {
     let fds: &[u8] = include_bytes!("fixtures/edition2024/fds/closed_enum.fds");
     let request = edition2024_plugin_request(&["closed_enum.proto"], fds);
     let result = run_plugin_bin(&request);
@@ -5652,13 +5652,8 @@ fn edition2024_plugin_binary_rejects_closed_collections_cleanly() {
     );
     assert_eq!(response_maximum_edition(&result.stdout), Some(1001));
     let (files, error) = plugin_response_files_and_error(&result.stdout);
-    assert_eq!(files, 0, "closed collections must not generate files");
-    let raw = error.expect("closed collections must fail with an error");
-    let error = String::from_utf8_lossy(&raw);
-    assert!(
-        error.contains("closed enum in repeated/map field"),
-        "unexpected closed-collection error: {error}"
-    );
+    assert!(error.is_none(), "closed collections failed: {error:?}");
+    assert_ne!(files, 0);
 }
 
 #[test]
@@ -5722,7 +5717,7 @@ fn edition2024_protoc_negotiates_2024_plugin_support() {
         "missing DefaultEnum:\n{generated}"
     );
 
-    // The fail-closed subset still fails loudly through real negotiation.
+    // Closed enum collections generate through real negotiation too.
     let output = Command::new("protoc")
         .arg(format!(
             "--plugin=protoc-gen-pbrs={}",
@@ -5735,19 +5730,18 @@ fn edition2024_protoc_negotiates_2024_plugin_support() {
         .output()
         .expect("run protoc with pbrs plugin on closed_enum source");
     assert!(
-        !output.status.success(),
-        "closed_enum unexpectedly generated"
-    );
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("closed enum in repeated/map field"),
-        "closed_enum did not fail for its approved reason: {}",
+        output.status.success(),
+        "closed_enum failed: {}",
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert_closed_collections(
+        &std::fs::read_to_string(tmp.join("closed_enum.rs")).expect("generated closed_enum.rs"),
     );
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
 #[test]
-fn edition2024_closed_enum_collections_fail_closed() {
+fn edition2024_imported_closed_enum_collections_generate() {
     fn field(name: &str, number: u64, label: u64, ty: u64, type_name: Option<&str>) -> Vec<u8> {
         let mut bytes = Vec::new();
         pbrs::rt::encode_len_field(&mut bytes, 1, name.as_bytes());
@@ -5805,33 +5799,31 @@ fn edition2024_closed_enum_collections_fail_closed() {
         pbrs::rt::encode_len_field(&mut file, 4, &message);
         let mut fds = reference.to_vec();
         pbrs::rt::encode_len_field(&mut fds, 1, &file);
-        let error = pbrs::codegen::generate_from_file_descriptor_set(&fds, &[name])
-            .expect_err("unimplemented closed enum collection must not generate");
+        let files = pbrs::codegen::generate_from_file_descriptor_set(&fds, &[name])
+            .expect("closed enum collection must generate");
         assert!(
-            matches!(
-                error,
-                pbrs::codegen::CodegenError::MalformedDescriptor { .. }
-            ) && error
-                .to_string()
-                .contains("closed enum in repeated/map field"),
-            "{kind}: {error}"
+            files.iter().any(|(_, code)| code.contains("ClosedEnum>")),
+            "{kind}"
         );
     }
 }
 
+/// `v4_parity` compiles and runs these fields. This checks the storage types.
+fn assert_closed_collections(generated: &str) {
+    for storage in [
+        "packed_values: ::pbrs::rt::PackedEnum<ClosedEnum>",
+        "expanded_values: ::pbrs::Repeated<ClosedEnum>",
+        "enum_map: ::pbrs::Map<i32, ClosedEnum>",
+    ] {
+        assert!(generated.contains(storage), "missing {storage}");
+    }
+}
+
 #[test]
-fn edition2024_checked_closed_enum_reference_remains_fail_closed() {
+fn edition2024_checked_closed_enum_reference_generates() {
     let fds = include_bytes!("fixtures/edition2024/fds/closed_enum.fds");
-    let error =
+    let files =
         pbrs::codegen::generate_from_file_descriptor_set(fds, &["closed_enum.proto".to_string()])
-            .expect_err("checked repeated and map CLOSED enums are not yet generated");
-    assert!(
-        matches!(
-            error,
-            pbrs::codegen::CodegenError::MalformedDescriptor { .. }
-        ) && error
-            .to_string()
-            .contains("closed enum in repeated/map field"),
-        "{error}"
-    );
+            .expect("repeated and map CLOSED enums generate");
+    assert_closed_collections(&files[0].1);
 }

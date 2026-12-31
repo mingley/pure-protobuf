@@ -1217,12 +1217,9 @@ where
 
 impl<T> crate::message::TakeFrom for T
 where
-    Self: CopyFrom
-        + crate::proxied::AsMut<MutProxied = <Self as crate::proxied::AsView>::Proxied>
-        + UpbGetMessagePtrMut,
-    <Self as crate::proxied::AsView>::Proxied: crate::proxied::MutProxied,
-    for<'a> crate::proxied::Mut<'a, <Self as crate::proxied::AsView>::Proxied>:
-        Clear + AsView<Proxied = <Self as crate::proxied::AsView>::Proxied> + UpbGetMessagePtrMut,
+    Self: CopyFrom + crate::proxied::AsMut + UpbGetMessagePtrMut,
+    for<'a> crate::proxied::Mut<'a, <Self as crate::proxied::AsMut>::MutProxied>:
+        Clear + UpbGetMessagePtrMut,
 {
     fn take_from(&mut self, mut src: impl crate::proxied::AsMut<MutProxied = Self::Proxied>) {
         let mut src = src.as_mut();

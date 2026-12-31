@@ -99,6 +99,7 @@ the `protobuf-tonic` codec and disabling stubs.
 
 | Consumers | Coverage |
 | --- | --- |
+| [Google's suites on native bindings](../v4_parity/README.md) | The unedited `rust/test/shared` suites plus local cases, run against both crates. |
 | [Native bindings](../tests/google_shared.rs) | 38 local behavior tests via `cargo test --locked -p pbrs --test google_shared`. |
 | [Google-generated types](../rust_out_shared) | 239 tests in 21 upstream suites plus 15 local [recursion tests](../rust_out_shared/tests/arena_recursion.rs). See the [verification record](status.md#protobuf-compatibility). |
 

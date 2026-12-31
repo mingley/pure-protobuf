@@ -33,14 +33,6 @@ pub(crate) fn must_mangle_proxy_suffix(
     messages.contains(&sibling)
 }
 
-pub(crate) fn file_stem_ident(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or(path)
-        .replace('-', "_")
-}
-
 pub(crate) fn match_extern_type(s: &str) -> Option<String> {
     let key = s.trim_start_matches('.');
     EXTERN_PATHS.with(|paths| {
@@ -136,8 +128,10 @@ pub(crate) fn emit_public_uses(
                 let _ = writeln!(src, "pub use {pkg_path}::*;");
             }
         } else {
-            let stem = file_stem_ident(p);
-            let _ = writeln!(src, "pub use crate::{stem}::*;");
+            // Package-less files are included at the crate root. Re-export this
+            // file's own module so the importer gets nothing else from the root.
+            let module = gen_module_name(&normalize_proto_path_str(p));
+            let _ = writeln!(src, "pub use crate::{module}::*;");
         }
     }
 }
@@ -448,20 +442,11 @@ pub(crate) fn field_ident_base(name: &str) -> String {
     }
 }
 
-pub(crate) fn field_name_with_collision_avoidance(
-    desc: &MessageDescriptor,
-    f: &FieldDescriptor,
-) -> String {
-    let name = f.name.as_str();
-    // Field accessors are inherent methods on the generated message.  Keep
-    // legal protobuf names from shadowing trait methods used by the runtime or
-    // colliding with helpers emitted into the same inherent impl.  The
-    // deterministic `_field` suffix is part of the generated Rust naming
-    // convention (the protobuf descriptor name remains unchanged).
-    if matches!(
+/// Method names that a generated message already has.
+pub(crate) fn is_reserved_accessor(name: &str) -> bool {
+    matches!(
         name,
-        "new"
-            | "default"
+        "default"
             | "clone"
             | "eq"
             | "hash"
@@ -481,6 +466,7 @@ pub(crate) fn field_name_with_collision_avoidance(
             | "take_from"
             | "as_view"
             | "as_mut"
+            | "to_owned"
             | "into_view"
             | "into_mut"
             | "check_required"
@@ -499,7 +485,20 @@ pub(crate) fn field_name_with_collision_avoidance(
             | "to_text_with_unknown"
             | "from_text"
             | "cold_mut"
-    ) {
+    )
+}
+
+pub(crate) fn field_name_with_collision_avoidance(
+    desc: &MessageDescriptor,
+    f: &FieldDescriptor,
+) -> String {
+    let name = f.name.as_str();
+    // Field accessors are inherent methods on the generated message.  Keep
+    // legal protobuf names from shadowing trait methods used by the runtime or
+    // colliding with helpers emitted into the same inherent impl.  The
+    // deterministic `_field` suffix is part of the generated Rust naming
+    // convention (the protobuf descriptor name remains unchanged).
+    if is_reserved_accessor(name) {
         return format!("{name}_field");
     }
     for prefix in ["clear_", "has_", "set_"] {
@@ -724,6 +723,15 @@ pub(crate) fn scalar_type(field: &FieldDescriptor) -> Cow<'static, str> {
     }
 }
 
+/// Element type of a repeated field or map value. Enums use their own type
+/// here. A singular enum field stores the number, see [`scalar_type`].
+pub(crate) fn element_type(field: &FieldDescriptor) -> Cow<'static, str> {
+    match enum_api_ty(field) {
+        Some(ty) => ty.into(),
+        None => scalar_type(field),
+    }
+}
+
 pub(crate) fn map_kv(field: &FieldDescriptor) -> (Cow<'static, str>, Cow<'static, str>) {
     let entry = field.message.as_ref();
     let k = entry
@@ -740,7 +748,7 @@ pub(crate) fn map_kv(field: &FieldDescriptor) -> (Cow<'static, str>, Cow<'static
                     runtime_path("::pbrs::rt::LazyBytes")
                 }
             } else {
-                scalar_type(value)
+                element_type(value)
             }
         })
         .unwrap_or_else(|| "i32".into());
@@ -874,6 +882,11 @@ pub(crate) fn mod_ident(segment: &str) -> String {
     } else {
         segment.to_string()
     }
+}
+
+/// Module that wraps one generated file. `target` is a normalized path.
+pub(crate) fn gen_module_name(target: &str) -> String {
+    format!("__gen_{}", target.replace(['/', '.', '-'], "_"))
 }
 
 /// `pkg.segments` rendered as a `crate::`-rooted module path.

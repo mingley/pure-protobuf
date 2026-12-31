@@ -73,6 +73,10 @@ mod __gen_google_protobuf_any_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -560,6 +564,14 @@ mod __gen_google_protobuf_any_proto {
             let b = ::pbrs::Serialize::serialize(&d)
                 .map_err(|e| ::pbrs::ParseError::owned(e.to_string()))?;
             <Self as ::pbrs::Parse>::parse(&b)
+        }
+    }
+    impl<'msg> AnyView<'msg> {
+        pub fn type_url(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.type_url()
+        }
+        pub fn value(self) -> &'msg [u8] {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(Any, AnyView, AnyMut; __pbrs_shared_bytes_len);

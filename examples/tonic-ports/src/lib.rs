@@ -577,7 +577,7 @@ impl compat_gen::routeguide::RouteGuide for CompatRouteGuide {
         let feature = self
             .features
             .iter()
-            .find(|feature| feature.location() == point)
+            .find(|feature| feature.location() == *point)
             .cloned()
             .unwrap_or_else(compat_gen::routeguide::Feature::new);
         Ok(compat::Response::new(feature))
@@ -591,7 +591,7 @@ impl compat_gen::routeguide::RouteGuide for CompatRouteGuide {
         let items = self
             .features
             .iter()
-            .filter(|feature| compat_in_range(feature.location(), &rect))
+            .filter(|feature| compat_in_range(&feature.location(), &rect))
             .cloned()
             .map(Ok)
             .collect::<Vec<_>>();
@@ -617,7 +617,7 @@ impl compat_gen::routeguide::RouteGuide for CompatRouteGuide {
                     .filter(|point| {
                         self.features
                             .iter()
-                            .any(|feature| feature.location() == *point)
+                            .any(|feature| feature.location() == **point)
                     })
                     .count(),
             )

@@ -165,9 +165,13 @@ impl<T> From<Vec<T>> for Repeated<T> {
     }
 }
 
-impl<T> FromIterator<T> for Repeated<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        Self::from_vec(iter.into_iter().collect())
+impl<T: 'static, U: IntoProxied<T>> FromIterator<U> for Repeated<T> {
+    fn from_iter<I: IntoIterator<Item = U>>(iter: I) -> Self {
+        Self::from_vec(
+            iter.into_iter()
+                .map(|v| v.into_proxied(crate::internal::Private))
+                .collect(),
+        )
     }
 }
 
@@ -242,6 +246,37 @@ impl<'msg, T> RepeatedView<'msg, T> {
         unsafe { Self::from_raw_ptr(raw) }
     }
 
+    /// The value at `index`.
+    ///
+    /// # Safety
+    /// `index` must be less than [`len`](Self::len).
+    #[inline]
+    pub unsafe fn get_unchecked(self, index: usize) -> crate::proxied::View<'msg, T>
+    where
+        T: crate::proxied::Proxied + 'static,
+    {
+        // SAFETY: the caller guarantees that the index is in bounds.
+        unsafe { self.get(index).unwrap_unchecked() }
+    }
+
+    /// The first value.
+    #[inline]
+    pub fn first(self) -> Option<crate::proxied::View<'msg, T>>
+    where
+        T: crate::proxied::Proxied + 'static,
+    {
+        self.get(0)
+    }
+
+    /// The last value.
+    #[inline]
+    pub fn last(self) -> Option<crate::proxied::View<'msg, T>>
+    where
+        T: crate::proxied::Proxied + 'static,
+    {
+        self.get(self.len().checked_sub(1)?)
+    }
+
     pub fn len(self) -> usize {
         match self.0 {
             Source::Slice(v) => v.len(),
@@ -314,6 +349,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
             RepeatedIter(IterSource::Values(Values::Indexed {
                 view: self,
                 index: 0,
+                end: self.len(),
             }))
         }
     }
@@ -465,6 +501,73 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         None
     }
 
+    /// The value at `index`.
+    ///
+    /// # Safety
+    /// `index` must be less than [`len`](Self::len).
+    pub unsafe fn get_unchecked(&self, index: usize) -> crate::proxied::View<'_, T>
+    where
+        T: crate::proxied::Proxied + 'static,
+    {
+        // SAFETY: the caller guarantees that the index is in bounds.
+        unsafe { self.as_view().get_unchecked(index) }
+    }
+
+    /// Mutable access to the value at `index`.
+    ///
+    /// # Safety
+    /// `index` must be less than [`len`](Self::len).
+    pub unsafe fn get_mut_unchecked(&mut self, index: usize) -> crate::proxied::Mut<'_, T>
+    where
+        T: crate::proxied::MutProxied + 'static,
+    {
+        // SAFETY: the caller guarantees that the index is in bounds.
+        unsafe { self.get_mut(index).unwrap_unchecked() }
+    }
+
+    /// The first value.
+    pub fn first(&self) -> Option<crate::proxied::View<'_, T>>
+    where
+        T: crate::proxied::Proxied + 'static,
+    {
+        self.as_view().first()
+    }
+
+    /// The last value.
+    pub fn last(&self) -> Option<crate::proxied::View<'_, T>>
+    where
+        T: crate::proxied::Proxied + 'static,
+    {
+        self.as_view().last()
+    }
+
+    /// Mutable access to the first value.
+    pub fn first_mut(&mut self) -> Option<crate::proxied::Mut<'_, T>>
+    where
+        T: crate::proxied::MutProxied + 'static,
+    {
+        self.get_mut(0)
+    }
+
+    /// Mutable access to the last value.
+    pub fn last_mut(&mut self) -> Option<crate::proxied::Mut<'_, T>>
+    where
+        T: crate::proxied::MutProxied + 'static,
+    {
+        self.get_mut(self.len().checked_sub(1)?)
+    }
+
+    /// Replace the value at `index`.
+    ///
+    /// # Safety
+    /// `index` must be less than [`len`](Self::len).
+    pub unsafe fn set_unchecked(&mut self, index: usize, value: impl IntoProxied<T>)
+    where
+        T: 'static,
+    {
+        self.set(index, value);
+    }
+
     pub fn push_default(&mut self) -> crate::proxied::Mut<'_, T>
     where
         T: Default + crate::proxied::MutProxied + 'static,
@@ -498,12 +601,14 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         }
     }
 
-    pub fn extend(&mut self, iter: impl IntoIterator<Item = T>)
+    /// Append every value of `iter`.
+    pub fn extend<U: IntoProxied<T>>(&mut self, iter: impl IntoIterator<Item = U>)
     where
         T: 'static,
     {
+        let private = crate::internal::Private;
         if let Some(values) = self.inner.as_deref_mut() {
-            values.extend(iter);
+            values.extend(iter.into_iter().map(|v| v.into_proxied(private)));
             return;
         }
         for item in iter {
@@ -706,6 +811,7 @@ enum Values<'a, T> {
     Indexed {
         view: RepeatedView<'a, T>,
         index: usize,
+        end: usize,
     },
 }
 
@@ -735,7 +841,10 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
                 crate::runtime::bytes_to_view::<T>(wire.get(r.start as usize..r.end as usize)?)
             }
             #[cfg(pbrs_std)]
-            IterSource::Values(Values::Indexed { view, index }) => {
+            IterSource::Values(Values::Indexed { view, index, end }) => {
+                if *index >= *end {
+                    return None;
+                }
                 let item = view.get(*index)?;
                 *index += 1;
                 Some(item)
@@ -786,9 +895,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
             #[cfg(pbrs_std)]
             IterSource::Ranges { ranges, .. } => ranges.len(),
             #[cfg(pbrs_std)]
-            IterSource::Values(Values::Indexed { view, index }) => {
-                view.len().saturating_sub(*index)
-            }
+            IterSource::Values(Values::Indexed { index, end, .. }) => end.saturating_sub(*index),
         };
         (n, Some(n))
     }
@@ -802,7 +909,90 @@ impl<T: crate::proxied::Proxied + 'static> ExactSizeIterator for RepeatedIter<'_
 
 impl<T: crate::proxied::Proxied + 'static> core::iter::FusedIterator for RepeatedIter<'_, T> {}
 
+impl<T: crate::proxied::Proxied + 'static> DoubleEndedIterator for RepeatedIter<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            IterSource::Values(Values::Slice(values)) => {
+                values.next_back().map(crate::proxied::AsView::as_view)
+            }
+            #[cfg(pbrs_std)]
+            IterSource::FixedBytes {
+                wire,
+                width,
+                prefix,
+            } => {
+                let (rest, record) = wire.split_at_checked(wire.len().checked_sub(*width)?)?;
+                *wire = rest;
+                crate::runtime::bytes_to_view::<T>(record.get(*prefix..)?)
+            }
+            #[cfg(pbrs_std)]
+            IterSource::Ranges { wire, ranges } => {
+                let r = ranges.next_back()?;
+                crate::runtime::bytes_to_view::<T>(wire.get(r.start as usize..r.end as usize)?)
+            }
+            #[cfg(pbrs_std)]
+            IterSource::Values(Values::Indexed { view, index, end }) => {
+                if *index >= *end {
+                    return None;
+                }
+                let item = view.get(*end - 1)?;
+                *end -= 1;
+                Some(item)
+            }
+        }
+    }
+}
+
+impl<T> Clone for RepeatedIter<'_, T> {
+    fn clone(&self) -> Self {
+        Self(match &self.0 {
+            #[cfg(pbrs_std)]
+            IterSource::FixedBytes {
+                wire,
+                width,
+                prefix,
+            } => IterSource::FixedBytes {
+                wire,
+                width: *width,
+                prefix: *prefix,
+            },
+            #[cfg(pbrs_std)]
+            IterSource::Ranges { wire, ranges } => IterSource::Ranges {
+                wire,
+                ranges: ranges.clone(),
+            },
+            IterSource::Values(Values::Slice(values)) => {
+                IterSource::Values(Values::Slice(values.clone()))
+            }
+            #[cfg(pbrs_std)]
+            IterSource::Values(Values::Indexed { view, index, end }) => {
+                IterSource::Values(Values::Indexed {
+                    view: *view,
+                    index: *index,
+                    end: *end,
+                })
+            }
+        })
+    }
+}
+
+impl<T: crate::proxied::Proxied + 'static> fmt::Debug for RepeatedIter<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RepeatedIter")
+            .field("remaining", &self.len())
+            .finish()
+    }
+}
+
 impl<'a, T: crate::proxied::Proxied + 'static> IntoIterator for RepeatedView<'a, T> {
+    type Item = crate::proxied::View<'a, T>;
+    type IntoIter = RepeatedIter<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T: crate::proxied::Proxied + 'static> IntoIterator for &RepeatedView<'a, T> {
     type Item = crate::proxied::View<'a, T>;
     type IntoIter = RepeatedIter<'a, T>;
     fn into_iter(self) -> Self::IntoIter {
@@ -915,57 +1105,21 @@ impl<'msg, T: 'static> IntoMut<'msg> for RepeatedMut<'msg, T> {
     }
 }
 
-impl<T: 'static> IntoProxied<Repeated<T>> for RepeatedView<'_, T>
+/// Any sequence of convertible values. This covers iterators, as Google's
+/// crate does, and also vectors, arrays, views and mutators.
+impl<T: 'static, I, U> IntoProxied<Repeated<T>> for I
 where
-    T: crate::proxied::Proxied + Clone,
-    for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
+    I: IntoIterator<Item = U>,
+    U: IntoProxied<T>,
 {
-    #[cfg(pbrs_std)]
-    fn into_proxied(self, private: crate::internal::Private) -> Repeated<T> {
-        if let Source::Slice(v) = self.0 {
-            return Repeated::from_vec(v.to_vec());
-        }
-        Repeated::from_vec(
-            self.iter()
-                .map(|v| crate::proxied::IntoProxied::into_proxied(v, private))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(pbrs_std))]
     fn into_proxied(self, _private: crate::internal::Private) -> Repeated<T> {
-        let Source::Slice(v) = self.0;
-        Repeated::from_vec(v.to_vec())
+        self.into_iter().collect()
     }
 }
 
-impl<T: 'static> IntoProxied<Repeated<T>> for RepeatedMut<'_, T>
-where
-    T: crate::proxied::Proxied + Clone,
-    for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
-{
-    fn into_proxied(self, private: crate::internal::Private) -> Repeated<T> {
-        self.as_view().into_proxied(private)
-    }
-}
-
-impl<T: 'static> IntoProxied<Repeated<T>> for Vec<T> {
-    fn into_proxied(self, _private: crate::internal::Private) -> Repeated<T> {
-        Repeated::from_vec(self)
-    }
-}
-
-impl<T: 'static, U: IntoProxied<T>, const N: usize> IntoProxied<Repeated<T>>
-    for core::array::IntoIter<U, N>
-{
-    fn into_proxied(self, private: crate::internal::Private) -> Repeated<T> {
-        Repeated::from_vec(self.map(|u| u.into_proxied(private)).collect())
-    }
-}
-
-impl<T: 'static, U: IntoProxied<T>> IntoProxied<Repeated<T>> for alloc::vec::IntoIter<U> {
-    fn into_proxied(self, private: crate::internal::Private) -> Repeated<T> {
-        Repeated::from_vec(self.map(|u| u.into_proxied(private)).collect())
+impl<T: 'static, U: IntoProxied<T>> Extend<U> for RepeatedMut<'_, T> {
+    fn extend<I: IntoIterator<Item = U>>(&mut self, iter: I) {
+        RepeatedMut::extend(self, iter);
     }
 }
 
@@ -991,17 +1145,18 @@ impl<T: 'static> ProtoPut<T> for RepeatedMut<'_, T> {
 }
 
 /// Types allowed as a simple field, repeated element, or map value.
-pub trait Singular: Proxied + SealedInternal {}
+///
+/// Code that is generic over field values can turn a view back into an owned
+/// value through the `IntoProxied` bound on [`Proxied::View`].
+pub trait Singular:
+    Proxied + SealedInternal + Clone + for<'a> Proxied<View<'a>: IntoProxied<Self>>
+{
+}
 
-impl Singular for i32 {}
-impl Singular for i64 {}
-impl Singular for u32 {}
-impl Singular for u64 {}
-impl Singular for f32 {}
-impl Singular for f64 {}
-impl Singular for bool {}
-impl Singular for crate::string::ProtoString {}
-impl Singular for crate::string::ProtoBytes {}
+impl<T> Singular for T where
+    T: Proxied + SealedInternal + Clone + for<'a> Proxied<View<'a>: IntoProxied<T>>
+{
+}
 
 #[cfg(test)]
 mod tests {
