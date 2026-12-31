@@ -83,7 +83,8 @@ fn fastest(mut work: impl FnMut()) -> Duration {
 }
 
 /// Eight times the input takes about eight times as long. Anything quadratic
-/// would take 64 times as long.
+/// would take 64 times as long. The smaller input is already too large for most
+/// caches: a message that fits is several times faster per byte.
 #[test]
 #[cfg_attr(miri, ignore = "measures time")]
 fn time_is_linear_in_the_input() {
@@ -93,7 +94,7 @@ fn time_is_linear_in_the_input() {
     // Every byte in a part of its own, with empty parts between them. Parts
     // near the length where the parser starts to join. And whole input.
     for length in [1, 40, 1100, usize::MAX] {
-        let n = if length == 1 { 4 << 10 } else { 64 << 10 };
+        let n = if length == 1 { 16 << 10 } else { 128 << 10 };
         for ((name, small), (_, large)) in shapes(n).into_iter().zip(shapes(n * 8)) {
             let time = |wire: &[u8]| {
                 let mut parts = Vec::new();
@@ -138,7 +139,7 @@ fn memory_stays_in_the_budget() {
     let set = tables();
     // SAFETY: every message is dropped before the set.
     let t = unsafe { set.get(0) };
-    let n = if cfg!(miri) { 300 } else { 60_000 };
+    let n = if cfg!(miri) { 60 } else { 60_000 };
     engine_each(|| {
         for (name, wire) in shapes(n) {
             let full = Message::parse(t, &wire, Options::default()).unwrap();
@@ -167,7 +168,7 @@ fn memory_stays_in_the_budget() {
                         }
                     }
                 }
-                limit = limit * 5 / 4 + 100;
+                limit = if cfg!(miri) { limit * 2 } else { limit * 5 / 4 } + 100;
             }
             assert!(failed > 0, "{name}");
         }
@@ -200,7 +201,7 @@ fn depth_and_stack_are_bounded() {
             (99, Ok(())),
             (100, Ok(())),
             (101, Err(Failure::Depth)),
-            (5000, Err(Failure::Depth)),
+            (if cfg!(miri) { 150 } else { 5000 }, Err(Failure::Depth)),
         ] {
             let groups = |start: u8, end: u8| [vec![start; depth], vec![end; depth]].concat();
             for wire in [
@@ -221,7 +222,7 @@ fn depth_and_stack_are_bounded() {
         }
         // A long run of fields must not use stack either: tail calls end
         // somewhere, whatever the compiler makes of them.
-        let wire = [TEXT, 0, KID, 0].repeat(if cfg!(miri) { 500 } else { 100_000 });
+        let wire = [TEXT, 0, KID, 0].repeat(if cfg!(miri) { 50 } else { 100_000 });
         parse_all(&mut rng, t, &wire, |_| {}).unwrap();
     };
     // 100 levels of the encoder need most of it. Debug builds use much more.
@@ -239,7 +240,7 @@ fn messages_that_are_too_deep_do_not_encode() {
     let child = Slot::of(t, 1);
     let mut message = Message::new(t);
     let (h, mut m) = message.edit();
-    for depth in 1..=3000 {
+    for depth in 1..=if cfg!(miri) { 120 } else { 3000 } {
         // SAFETY: the message is unique.
         unsafe { m = node::child_mut(h, m, child, t) };
         if depth == 100 {
@@ -278,7 +279,7 @@ fn first_sizes_are_learned_slowly_and_capped() {
         "one small message changes nothing"
     );
     let mut room = first;
-    for _ in 0..1000 {
+    for _ in 0..if cfg!(miri) { 200 } else { 1000 } {
         room = parsed(room, 100);
     }
     assert!(room < 600, "{room}");

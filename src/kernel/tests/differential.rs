@@ -239,7 +239,7 @@ fn round(rng: &mut Rng, schema: &Schema, inputs: usize) {
 
 #[test]
 fn agrees_with_reflection() {
-    let (schemas, inputs) = if cfg!(miri) { (4, 4) } else { (400, 60) };
+    let (schemas, inputs) = if cfg!(miri) { (5, 2) } else { (400, 60) };
     let seed = std::env::var("KERNEL_SEED")
         .ok()
         .and_then(|s| s.parse().ok())

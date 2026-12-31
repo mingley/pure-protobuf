@@ -280,7 +280,7 @@ fn random_changes_agree_with_a_plain_struct() {
     for seed in 0..rounds {
         let mut rng = Rng(seed);
         let mut all: Vec<(Message, Model)> = vec![(Message::new(t), Model::default())];
-        for step in 0..if cfg!(miri) { 120 } else { 400 } {
+        for step in 0..if cfg!(miri) { 60 } else { 400 } {
             let i = rng.below(all.len());
             match rng.below(12) {
                 0 if all.len() < 6 => {
@@ -300,7 +300,7 @@ fn random_changes_agree_with_a_plain_struct() {
                 _ => {
                     let (mut message, mut model) = all.swap_remove(i);
                     // Models can double when one becomes the child of another.
-                    if model.wire().len() > 40_000 {
+                    if model.wire().len() > if cfg!(miri) { 1500 } else { 40_000 } {
                         (message, model) = (Message::new(t), Model::default());
                     }
                     let (h, m) = message.edit();
@@ -326,7 +326,7 @@ fn replaced_values_do_not_pile_up() {
     let set = tables();
     // SAFETY: every message is dropped before the set.
     let t = unsafe { set.get(0) };
-    let rounds = if cfg!(miri) { 300 } else { 100_000 };
+    let rounds = if cfg!(miri) { 60 } else { 100_000 };
     let mut message = Message::new(t);
     let mut most = 0;
     for i in 0..rounds {

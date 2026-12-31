@@ -332,7 +332,7 @@ impl TableSet {
             if let Some(child) = child_of(spec.ty) {
                 // SAFETY: `check` saw that the child exists. Its table is freed
                 // together with this one.
-                f = f.message(unsafe { self.tables.add(child).as_ref() });
+                f = f.message_at(unsafe { self.tables.add(child).as_ptr() });
                 if presence_words(specs[child].fields.len()) != 0 {
                     f = f.with(Field::WIDE_CHILD);
                 }

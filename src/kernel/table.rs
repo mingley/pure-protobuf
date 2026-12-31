@@ -156,7 +156,8 @@ impl EnumValues {
 #[derive(Clone, Copy)]
 pub union Link {
     none: (),
-    table: &'static Table,
+    /// Not a reference: a table at run time refers to others before they exist.
+    table: *const Table,
     values: &'static EnumValues,
 }
 
@@ -245,7 +246,11 @@ impl Field {
         self
     }
     /// The type of a [`Kind::Msg`] or [`Kind::Group`] field.
-    pub const fn message(mut self, table: &'static Table) -> Field {
+    pub const fn message(self, table: &'static Table) -> Field {
+        self.message_at(table)
+    }
+    /// The same for a table that is written before the first use of the field.
+    pub(super) const fn message_at(mut self, table: *const Table) -> Field {
         assert!(matches!(self.kind, Kind::Msg | Kind::Group));
         self.link = Link { table };
         self
@@ -273,7 +278,7 @@ impl Field {
     pub unsafe fn table(&self) -> &'static Table {
         debug_assert!(matches!(self.kind, Kind::Msg | Kind::Group));
         // SAFETY: such a field was built with `message`.
-        unsafe { self.link.table }
+        unsafe { &*self.link.table }
     }
     /// # Safety
     /// The kind is `Enum`.
@@ -616,16 +621,18 @@ pub fn choose_hash(fields: &[Field], group: u32) -> (u32, u32) {
     let mut state = 0x9e37_79b9_u32;
     let mut best = (usize::MAX, 1, 32 - log);
     loop {
+        let mut taken = vec![false; 1 << log];
         for _ in 0..1000 {
             state ^= state << 13;
             state ^= state >> 17;
             state ^= state << 5;
             let (mul, shift) = (state | 1, 32 - log);
-            let mut taken = vec![false; 1 << log];
+            taken.fill(false);
             let lost = tags
                 .iter()
                 .filter(|&&t| std::mem::replace(&mut taken[slot(t, mul, shift)], true));
-            let lost = lost.count();
+            // One that is no better than the best is not worth finishing.
+            let lost = lost.take(best.0).count();
             if lost < best.0 {
                 best = (lost, mul, shift);
             }

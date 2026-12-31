@@ -620,8 +620,8 @@ pub(super) unsafe fn value(
 pub(super) enum Slow {
     /// Go on at this position.
     Next(*const u8),
-    /// A known field with its value at this position, and its wire type.
-    Known(&'static Field, *const u8, u32),
+    /// A known field, with its value at this position.
+    Known(&'static Field, *const u8),
     /// The end tag of the open group.
     End(*const u8),
     Bad,
@@ -656,7 +656,7 @@ pub(super) unsafe fn slow_tag(
             let f = &t.fields[i];
             let scalar_list = f.is(Field::REPEATED) && f.kind.is_scalar();
             if wire_type == f.kind.wire_type() || scalar_list && wire_type == 2 {
-                return Slow::Known(f, q, wire_type);
+                return Slow::Known(f, q);
             }
         }
         let end = match wire_type {
