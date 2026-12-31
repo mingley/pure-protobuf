@@ -251,8 +251,9 @@ impl Wire {
     fn first_window(slot: &mut Option<Self>, data: &[u8], start: usize, end: usize) -> Self {
         debug_assert!(slot.is_none() && start < end && end <= data.len());
         let limit = u32_offset(data.len(), 0);
-        let buf = Self::copy_buffer(data);
-        *slot = Some(Self::private(buf.clone(), 0, limit));
+        crate::copy_counts::note_wire(data.len());
+        let (buf, parent) = SharedBuf::copy_twice(data);
+        *slot = Some(Self::private(parent, 0, limit));
         Self::private(buf, u32_offset(0, start), u32_offset(0, end))
     }
 
@@ -788,9 +789,11 @@ impl ProtoString {
             return Ok(Self(StrRepr::Wire(w.window(rel_start, rel_end))));
         }
         // Exact copy without pinning the parent: near-whole fields (the
-        // parent copy would be pure overhead) or sparse fields in large
-        // frames (pinning would retain 4x or more of the field).
+        // parent copy would be pure overhead), sparse fields in large
+        // frames (pinning would retain 4x or more of the field), or a final
+        // field with no parent yet (no later field could share it).
         let copy_exact = s.len().saturating_add(8) >= data.len()
+            || (rel_end == data.len() && slot.is_none())
             || (data.len() > Self::LARGE_FRAME && s.len().saturating_mul(4) < data.len());
         if s.len() <= Self::MEDIUM_OWNED_COPY && copy_exact {
             if VERIFY {
@@ -2323,7 +2326,10 @@ mod tests {
                 ] {
                     let had_parent = slot.is_some();
                     let cap = crate::string::INLINE_CAP;
-                    let inline = len <= 23 || (len <= cap && !had_parent && remaining <= cap);
+                    // Nothing after a final field can share a new parent.
+                    let last = remaining == 0 && !had_parent;
+                    let inline =
+                        len <= 23 || (len <= cap && !had_parent && remaining <= cap) || last;
                     let field = LazyStr::from_parse_span(&mut slot, &data, 10, end).unwrap();
                     assert_eq!(slot.is_some(), had_parent || !inline);
                     if !inline {

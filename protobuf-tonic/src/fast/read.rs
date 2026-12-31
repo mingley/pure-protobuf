@@ -264,8 +264,15 @@ pub struct Cx<'a> {
     pub(super) backing: Backing<'a>,
 }
 
+/// Fields up to this size are copied instead of making a receive buffer
+/// shared. A copy costs no more, does not keep the whole buffer alive, and
+/// leaves the buffer free for the next message.
+const SMALL: usize = 64;
+
 /// Where `bytes::Bytes` fields come from.
 pub(super) enum Backing<'a> {
+    /// The input is this buffer.
+    Input(&'a Bytes),
     /// The input as a shared buffer.
     Shared(Bytes),
     /// The input is borrowed from a buffer that can turn it into a shared
@@ -295,6 +302,9 @@ impl<'a> Cx<'a> {
             return Some(Bytes::new());
         }
         if let Backing::Lazy { base, promote } = &mut self.backing {
+            if field.len() <= SMALL {
+                return Some(Bytes::copy_from_slice(field));
+            }
             let base = *base;
             let bytes = promote();
             if bytes.as_ptr() == base {
@@ -307,6 +317,7 @@ impl<'a> Cx<'a> {
             }
         }
         match &self.backing {
+            Backing::Input(bytes) => Some(bytes.slice_ref(field)),
             Backing::Shared(bytes) => Some(bytes.slice_ref(field)),
             _ => Some(Bytes::copy_from_slice(field)),
         }

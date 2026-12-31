@@ -837,6 +837,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "http",
+ "http-body-util",
  "pbrs",
  "prost",
  "prost-types",
