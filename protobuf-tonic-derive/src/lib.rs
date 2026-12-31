@@ -30,8 +30,16 @@ pub fn fast_message(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
 const IN_ORDER_FIELDS: usize = 32;
 
 /// Messages with more fields than this always use the back-to-front
-/// encoder: measuring them costs more than its extra copy.
-const FLAT_FIELDS: usize = 8;
+/// encoder, which costs less than prost once several fields are set.
+const TINY_FIELDS: usize = 16;
+
+/// The same limit for messages that can be written in place.
+const IN_PLACE_FIELDS: usize = 32;
+
+/// A shared `bytes` field dominates the decode of a message with no more
+/// fields than this. One more if it is not the last field, because then the
+/// buffer cannot move into it.
+const SHARED_FIELDS: usize = 2;
 
 fn expand(input: &DeriveInput) -> Result<TokenStream> {
     match &input.data {
@@ -102,8 +110,12 @@ struct Parts {
     arms: Vec<(TokenStream, TokenStream)>,
     /// Statement that writes the field.
     write: TokenStream,
-    /// The same for front-to-back output, if the field allows it.
+    /// The same for front-to-back output, which has no code for lists,
+    /// maps and groups.
     flat: Option<TokenStream>,
+    /// Whether the field may be part of a tiny message, if that depends on
+    /// its value.
+    tiny: Option<TokenStream>,
 }
 
 fn field_parts(place: &TokenStream, field: &Field) -> Parts {
@@ -141,11 +153,13 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
             let codec = ty.codec();
             let (one, write) = fixed(&codec, label.unwrap_or(Label::Required), ty.wire);
             if *label == Some(Label::Repeated) {
+                let few = Some(quote!(__p::few_scalars(#place.len())));
                 if !ty.is_numeric() {
                     return Parts {
                         arms: vec![one],
                         write,
                         flat: None,
+                        tiny: few,
                     };
                 }
                 let tag = key(number, 2);
@@ -155,12 +169,14 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                         arms: vec![run, one],
                         write: quote!(__p::put_packed(#codec, &#place, #tag, w);),
                         flat: None,
+                        tiny: few,
                     }
                 } else {
                     Parts {
                         arms: vec![one, run],
                         write,
                         flat: None,
+                        tiny: few,
                     }
                 };
             }
@@ -197,6 +213,7 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                 arms: vec![one],
                 write: guard(write),
                 flat: Some(guard(flat)),
+                tiny: None,
             }
         }
         Kind::Message(label) | Kind::Group(label) => {
@@ -213,21 +230,44 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
             }
             let (one, write) = fixed(&quote!(kind), *label, wire);
             let bind = |body: TokenStream| quote!({ let kind = #ty; #body });
+            let len = match label {
+                Label::Optional => quote!(::core::primitive::usize::from(#place.is_some())),
+                Label::Required => quote!(1),
+                Label::Repeated => quote!(#place.len()),
+            };
+            let tag = key(number, wire);
+            let flat = match label {
+                _ if wire == 3 => None,
+                Label::Optional => Some(quote! {
+                    if let ::core::option::Option::Some(value) = &#place {
+                        __p::Plain::put_flat(kind, value, #tag, w);
+                    }
+                }),
+                Label::Required => Some(quote!(__p::Plain::put_flat(kind, &#place, #tag, w);)),
+                Label::Repeated => None,
+            };
+            let tiny = match wire {
+                // Groups are rare. A message that has one is not tiny.
+                3 => quote!(#len == 0),
+                _ => bind(quote!(__p::few(kind, #len))),
+            };
             Parts {
                 arms: vec![(one.0, bind(one.1))],
                 write: bind(write),
-                flat: None,
+                flat: flat.map(bind),
+                tiny: Some(tiny),
             }
         }
         Kind::Map { map, key: k, value } => {
             let tag = key(number, 2);
             let k = k.codec();
-            let (merge, write, probe) = match map {
-                MapTy::Hash => ("hash_map", "put_hash_map", "probe_hash_map"),
-                MapTy::BTree => ("btree_map", "put_btree_map", "probe_btree_map"),
+            let name = match map {
+                MapTy::Hash => "hash_map",
+                MapTy::BTree => "btree_map",
             };
-            let [merge, write, probe] =
-                [merge, write, probe].map(|name| Ident::new(name, Span::call_site()));
+            let merge = format_ident!("{name}");
+            let write = format_ident!("put_{name}");
+            let probe = format_ident!("probe_{name}");
             let (v, default) = match value {
                 Some(value) => (value.codec(), value.zero()),
                 None => (
@@ -248,6 +288,10 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                     __p::#write(types, || #default, &#place, #tag, w);
                 }),
                 flat: None,
+                tiny: Some(match value {
+                    Some(_) => quote!(__p::few_scalars(#place.len())),
+                    None => quote!(__p::few(#v, #place.len())),
+                }),
             }
         }
         Kind::Oneof { ty } => {
@@ -268,7 +312,12 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                         __p::WireOneof::write(oneof, w);
                     }
                 },
-                flat: None,
+                flat: Some(quote! {
+                    if let ::core::option::Option::Some(oneof) = &#place {
+                        __p::WireOneof::write_flat(oneof, w);
+                    }
+                }),
+                tiny: Some(quote!(#place.as_ref().is_none_or(__p::WireOneof::tiny))),
             }
         }
     }
@@ -313,13 +362,57 @@ fn message(input: &DeriveInput, fields: &Fields) -> Result<TokenStream> {
     let arms = parts.iter().flat_map(|part| &part.arms);
     let arms = arms.map(|(keys, merge)| quote!(#keys => #merge,));
     let writes = parts.iter().rev().map(|part| &part.write);
+    let is_shared = |kind: &Kind| match kind {
+        Kind::Scalar { ty, label, .. } => {
+            ty.codec == "BytesShared" && *label != Some(Label::Repeated)
+        }
+        _ => false,
+    };
+    let is_plain =
+        |kind: &Kind| matches!(kind, Kind::Scalar { label, .. } if *label != Some(Label::Repeated));
+    let shared_last = parsed
+        .last()
+        .is_some_and(|(_, field)| is_shared(&field.kind));
+    let shared = parsed.len() <= SHARED_FIELDS + usize::from(!shared_last)
+        && parsed.iter().all(|(_, field)| is_plain(&field.kind))
+        && parsed.iter().any(|(_, field)| is_shared(&field.kind));
+    let oneofs = parsed.iter().filter_map(|(_, field)| match &field.kind {
+        Kind::Oneof { ty } => Some(ty),
+        _ => None,
+    });
+    let plain = parsed.iter().all(|(_, field)| match &field.kind {
+        Kind::Oneof { .. } => true,
+        kind => is_plain(kind),
+    });
+    let numbers = parsed
+        .iter()
+        .all(|(_, field)| matches!(&field.kind, Kind::Scalar { ty, .. } if ty.is_numeric()));
+    // Even writing in place needs a measurement first.
+    let in_place = !numbers || parsed.len() > 1;
     let flat: Option<Vec<_>> = parts.iter().map(|part| part.flat.as_ref()).collect();
-    let flat = flat.filter(|flat| flat.len() <= FLAT_FIELDS).map(|flat| {
+    let flat = flat.map(|flat| {
         quote! {
-            const FLAT: bool = true;
+            const FLAT: bool = #plain #(&& <#oneofs as __p::WireOneof>::FLAT)*;
+            const IN_PLACE: bool = #in_place;
+            #[inline(always)]
             fn write_flat(&self, w: &mut __p::Flat<'_>) {
                 #(#flat)*
             }
+        }
+    });
+    let tiny = parts.iter().filter_map(|part| part.tiny.as_ref());
+    let limit = match flat {
+        Some(_) => IN_PLACE_FIELDS,
+        None => TINY_FIELDS,
+    };
+    let tiny = (parts.len() <= limit).then(|| {
+        quote! {
+            const NUMBERS: bool = #numbers;
+            #[inline(always)]
+            fn tiny(&self) -> bool {
+                true #(&& #tiny)*
+            }
+            #flat
         }
     });
     let numbers = parsed.iter().flat_map(|(_, field)| &field.tags);
@@ -357,31 +450,42 @@ fn message(input: &DeriveInput, fields: &Fields) -> Result<TokenStream> {
                     }
                 }
 
+                const SHARED: bool = #shared;
+
                 fn write(&self, w: &mut __p::Writer<'_>) {
                     #(#writes)*
                 }
 
-                #flat
+                #tiny
             }
 
             #allow
             impl #impl_generics ::protobuf_tonic::FastMessage for #target #ty_generics #where_clause {
+                #[inline]
                 fn fast_decode(
                     bytes: __p::bytes::Bytes,
                 ) -> ::core::result::Result<Self, __p::prost::DecodeError> {
                     __p::decode(bytes)
                 }
+                #[inline]
                 fn fast_encode_to_vec(&self) -> ::std::vec::Vec<u8> {
                     __p::encode_to_vec(self)
                 }
+                #[inline]
                 fn fast_encode<__B: __p::bytes::BufMut>(&self, buf: &mut __B) {
                     __p::encode(self, buf);
                 }
+                #[inline]
                 fn __decode_frame(
                     buf: &mut __p::DecodeBuf<'_>,
                 ) -> ::core::result::Result<Self, __p::prost::DecodeError> {
                     __p::decode_frame(buf)
                 }
+                #[inline]
+                fn __encode_tiny_frame(&self, buf: &mut __p::EncodeBuf<'_>) -> bool {
+                    __p::encode_tiny_frame(self, buf)
+                }
+                #[inline]
                 fn __encode_frame(&self, buf: &mut __p::EncodeBuf<'_>) {
                     __p::encode_frame(self, buf);
                 }
@@ -397,6 +501,9 @@ fn oneof(input: &DeriveInput, data: &syn::DataEnum) -> Result<TokenStream> {
 
     let mut merges = Vec::new();
     let mut writes = Vec::new();
+    let mut flat = Vec::new();
+    let mut tiny = Vec::new();
+    let mut plain = true;
     for variant in &data.variants {
         let ident = &variant.ident;
         if !matches!(&variant.fields, Fields::Unnamed(fields) if fields.unnamed.len() == 1) {
@@ -440,6 +547,20 @@ fn oneof(input: &DeriveInput, data: &syn::DataEnum) -> Result<TokenStream> {
         writes.push(quote! {
             Self::#ident(#value) => __p::Ty::put(#ty, #value, #tag, w),
         });
+        let (write, few) = match &field.kind {
+            Kind::Group(_) => (quote!({}), quote!(false)),
+            Kind::Scalar { .. } => (
+                quote!(__p::Plain::put_flat(#ty, #value, #tag, w)),
+                quote!(true),
+            ),
+            _ => (
+                quote!(__p::Plain::put_flat(#ty, #value, #tag, w)),
+                quote!(__p::few(#ty, 1)),
+            ),
+        };
+        flat.push(quote!(Self::#ident(#value) => #write,));
+        tiny.push(quote!(Self::#ident(_) => #few,));
+        plain &= matches!(field.kind, Kind::Scalar { .. });
     }
     let allow = allow();
 
@@ -466,6 +587,21 @@ fn oneof(input: &DeriveInput, data: &syn::DataEnum) -> Result<TokenStream> {
                 fn write(&self, w: &mut __p::Writer<'_>) {
                     match self {
                         #(#writes)*
+                    }
+                }
+
+                const FLAT: bool = #plain;
+                #[inline]
+                fn tiny(&self) -> bool {
+                    match self {
+                        #(#tiny)*
+                    }
+                }
+
+                #[inline]
+                fn write_flat(&self, w: &mut __p::Flat<'_>) {
+                    match self {
+                        #(#flat)*
                     }
                 }
             }

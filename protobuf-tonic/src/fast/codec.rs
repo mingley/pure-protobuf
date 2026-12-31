@@ -101,7 +101,13 @@ impl<T: FastMessage> Encoder for FastProstEncoder<T> {
 
     #[inline]
     fn encode(&mut self, item: T, dst: &mut EncodeBuf<'_>) -> Result<(), Status> {
-        item.__encode_frame(dst);
+        if !item.__encode_tiny_frame(dst) {
+            // The large encoder keeps a pointer to the message, for which
+            // the compiler would copy every message. This limits the copy
+            // to large ones.
+            let item = std::hint::black_box(item);
+            item.__encode_frame(dst);
+        }
         Ok(())
     }
 

@@ -69,6 +69,14 @@ pub trait FastMessage: prost::Message + Default {
         Self::fast_decode(buf.copy_to_bytes(len))
     }
 
+    /// Append to one tonic frame if the message is tiny. Returns `false`,
+    /// with nothing written, if it is not.
+    #[doc(hidden)]
+    fn __encode_tiny_frame(&self, buf: &mut EncodeBuf<'_>) -> bool {
+        self.encode_raw(buf);
+        true
+    }
+
     /// Append to one tonic frame.
     #[doc(hidden)]
     fn __encode_frame(&self, buf: &mut EncodeBuf<'_>) {
@@ -76,10 +84,11 @@ pub trait FastMessage: prost::Message + Default {
     }
 }
 
-fn read<'a, M: Wire + Default>(input: &'a [u8], cx: &mut Cx<'a>) -> Option<M> {
-    let mut message = M::default();
-    message.merge(Cur::new(input), ty::DEPTH, 0, cx)?;
-    Some(message)
+/// Returns `false`, with a partial message, if the input is rejected.
+#[inline(always)]
+fn read<'a, M: Wire>(message: &mut M, input: &'a [u8], cx: &mut Cx<'a>) -> bool {
+    let end = message.merge(Cur::new(input), ty::DEPTH, 0, cx);
+    end.is_some()
 }
 
 /// Prost describes the errors, so rejected input is read twice.
@@ -106,16 +115,31 @@ pub mod __private {
     /// two apart. `None` means that the input is rejected.
     #[must_use]
     pub fn decode_only<M: Wire + Default>(input: &[u8]) -> Option<M> {
-        let backing = Backing::Copy;
-        read(input, &mut Cx { backing })
+        let mut message = M::default();
+        let mut cx = Cx {
+            backing: Backing::Copy,
+            in_group: false,
+        };
+        read(&mut message, input, &mut cx).then_some(message)
     }
 
     #[inline]
     pub fn decode<M: Wire + prost::Message + Default>(input: Bytes) -> Result<M, DecodeError> {
-        let backing = Backing::Input(&input);
-        match read(&input, &mut Cx { backing }) {
-            Some(message) => Ok(message),
-            None => explain(input),
+        if M::SHARED {
+            return M::decode(input);
+        }
+        let mut message = M::default();
+        if input.is_empty() {
+            return Ok(message);
+        }
+        let mut cx = Cx {
+            backing: Backing::Input(&input),
+            in_group: false,
+        };
+        if read(&mut message, &input, &mut cx) {
+            Ok(message)
+        } else {
+            explain(input)
         }
     }
 
@@ -124,6 +148,13 @@ pub mod __private {
         buf: &mut DecodeBuf<'_>,
     ) -> Result<M, DecodeError> {
         let len = buf.remaining();
+        if M::SHARED && len > read::SMALL + 16 {
+            return M::decode(buf);
+        }
+        let mut message = M::default();
+        if len == 0 {
+            return Ok(message);
+        }
         let input = std::ptr::from_ref(buf.chunk());
         if input.len() != len {
             return decode(buf.copy_to_bytes(len));
@@ -134,57 +165,90 @@ pub mod __private {
                 base: input.cast(),
                 promote: &mut promote,
             },
+            in_group: false,
         };
         // SAFETY: `input` is the readable memory of `buf`. Only `promote`
         // touches `buf` during the decode. If the `Bytes` it returns
-        // starts at `input`, that keeps the memory alive in `cx`, and
-        // nothing writes to it. If not, `Cx::share` fails and the decode
-        // ends without another read.
-        let message = read(unsafe { &*input }, &mut cx);
+        // starts at `input`, that keeps the memory alive in `cx`, or in the
+        // message once no byte is left to read, and nothing writes to it.
+        // If not, `Cx::share` fails and the decode ends without another
+        // read.
+        let accepted = read(&mut message, unsafe { &*input }, &mut cx);
         // Ends the borrow of `buf` in every case.
-        let (bytes, aliased) = match cx.backing {
-            Backing::Shared(bytes) => (Some(bytes), true),
-            Backing::Moved(bytes) => (Some(bytes), false),
-            Backing::Lazy { .. } | Backing::Input(_) | Backing::Copy => (None, false),
+        let backing = match cx.backing {
+            Backing::Shared(bytes) => Some(Backing::Shared(bytes)),
+            Backing::Moved(bytes) => Some(Backing::Moved(bytes)),
+            Backing::Taken => Some(Backing::Taken),
+            Backing::Lazy { .. } | Backing::Input(_) | Backing::Copy => None,
         };
-        match (message, bytes) {
-            (Some(message), bytes) => {
-                if bytes.is_none() {
-                    buf.advance(len);
-                }
+        match (accepted, backing) {
+            (true, None) => {
+                buf.advance(len);
                 Ok(message)
             }
-            (None, Some(bytes)) if aliased => explain(bytes),
-            (None, Some(bytes)) => decode(bytes),
-            (None, None) => explain(buf),
+            (true, Some(_)) => Ok(message),
+            (false, None) => explain(buf),
+            (false, Some(Backing::Moved(bytes))) => decode(bytes),
+            (false, Some(Backing::Shared(bytes))) => explain(bytes),
+            // Nothing can fail after the last byte was read. A zero key is
+            // an error in any message.
+            (false, Some(_)) => explain(&[0_u8][..]),
         }
     }
 
+    /// Try the in-place encoder. Returns `false`, with nothing written, if
+    /// prost has to encode this tiny message.
     #[inline(always)]
-    fn encode_into<M: Wire + prost::Message>(message: &M, target: &mut impl write::Target) {
-        if M::FLAT {
-            let len = message.encoded_len();
-            if write::encode_flat(target, len, |w| message.write_flat(w)) {
-                return;
-            }
-        }
+    fn encode_tiny<M: Wire + prost::Message>(message: &M, target: &mut impl write::Target) -> bool {
+        M::IN_PLACE && write::encode_flat(target, message.encoded_len(), |w| message.write_flat(w))
+    }
+
+    #[inline(always)]
+    fn encode_large<M: Wire + prost::Message>(message: &M, target: &mut impl write::Target) {
         write::encode(target, || message.encoded_len(), |w| message.write(w));
     }
 
     #[inline]
     pub fn encode_to_vec<M: Wire + prost::Message>(message: &M) -> Vec<u8> {
         let mut out = Vec::new();
-        encode_into(message, &mut out);
+        if !message.tiny() {
+            encode_large(message, &mut out);
+        } else if !encode_tiny(message, &mut out) {
+            return message.encode_to_vec();
+        }
         out
     }
 
     #[inline]
     pub fn encode<M: Wire + prost::Message, B: BufMut>(message: &M, buf: &mut B) {
-        encode_into(message, &mut write::Plain(buf));
+        if !message.tiny() {
+            encode_large(message, &mut write::Plain(buf));
+        } else if !encode_tiny(message, &mut write::Plain(buf)) {
+            message.encode_raw(buf);
+        }
     }
 
-    #[inline]
+    #[inline(always)]
+    pub fn encode_tiny_frame<M: Wire + prost::Message>(
+        message: &M,
+        buf: &mut EncodeBuf<'_>,
+    ) -> bool {
+        if !message.tiny() {
+            return false;
+        }
+        if !encode_tiny(message, &mut write::Framed(buf)) {
+            if size_of::<M>() != 0 && !M::NUMBERS {
+                buf.reserve(message.encoded_len());
+            }
+            message.encode_raw(buf);
+        }
+        true
+    }
+
+    #[inline(never)]
     pub fn encode_frame<M: Wire + prost::Message>(message: &M, buf: &mut EncodeBuf<'_>) {
-        encode_into(message, &mut write::Framed(buf));
+        if !encode_tiny_frame(message, buf) {
+            encode_large(message, &mut write::Framed(buf));
+        }
     }
 }

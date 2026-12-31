@@ -21,11 +21,26 @@ pub trait Wire: Sized {
         close: u32,
         cx: &mut Cx<'a>,
     ) -> Option<Cur<'a>>;
+    /// Whether the message is little more than one shared `bytes` field.
+    /// Prost splits that off the receive buffer with no work to save.
+    const SHARED: bool = false;
     /// Write all fields, last one first.
     fn write(&self, w: &mut Writer<'_>);
-    /// Whether [`Self::write_flat`] is implemented: the message has a few
-    /// plain fields and nothing that needs a computed length.
+    /// Whether the message has a few plain fields and nothing that needs a
+    /// computed length. [`Self::tiny`] is then always true.
     const FLAT: bool = false;
+    /// Whether setting up the back-to-front encoder costs more than it
+    /// saves. Must not take longer for larger values.
+    #[inline(always)]
+    fn tiny(&self) -> bool {
+        false
+    }
+    /// Whether tiny values go to [`Self::write_flat`]. Prost encodes the
+    /// others.
+    const IN_PLACE: bool = false;
+    /// Whether a tiny value has only numbers, which are quicker to write
+    /// than to measure.
+    const NUMBERS: bool = false;
     /// Write all fields, first one first.
     #[inline]
     fn write_flat(&self, _: &mut Flat<'_>) {}
@@ -46,6 +61,11 @@ impl<M: Wire> Wire for Box<M> {
     fn write(&self, w: &mut Writer<'_>) {
         (**self).write(w);
     }
+    const FLAT: bool = M::FLAT;
+    #[inline]
+    fn write_flat(&self, w: &mut Flat<'_>) {
+        (**self).write_flat(w);
+    }
 }
 
 /// A oneof enum with direct support.
@@ -60,6 +80,16 @@ pub trait WireOneof: Sized {
     ) -> Option<Cur<'a>>;
     /// Write the current variant.
     fn write(&self, w: &mut Writer<'_>);
+    /// As [`Wire::FLAT`]: every variant is a plain field.
+    const FLAT: bool = false;
+    /// As [`Wire::tiny`].
+    #[inline(always)]
+    fn tiny(&self) -> bool {
+        true
+    }
+    /// Write the current variant, front to back.
+    #[inline]
+    fn write_flat(&self, _: &mut Flat<'_>) {}
 }
 
 /// How to read and write one protobuf field type.
@@ -82,8 +112,16 @@ pub trait Ty: Copy {
 
 /// A type that [`Wire::write_flat`] can write.
 pub trait Plain: Ty {
+    /// Whether every value of the type may be part of a tiny message.
+    const TINY: bool = true;
+    /// Write the value after its key.
+    fn value_flat(self, value: &Self::T, w: &mut Flat<'_>);
     /// Write the key and the value.
-    fn put_flat(self, value: &Self::T, tag: u32, w: &mut Flat<'_>);
+    #[inline(always)]
+    fn put_flat(self, value: &Self::T, tag: u32, w: &mut Flat<'_>) {
+        w.tag(tag);
+        self.value_flat(value, w);
+    }
 }
 
 /// A numeric type, which can be packed.
@@ -191,8 +229,8 @@ macro_rules! varint {
 
         impl Plain for $name {
             #[inline(always)]
-            fn put_flat(self, &$to: &$t, tag: u32, w: &mut Flat<'_>) {
-                w.varint_field($to_wire, tag);
+            fn value_flat(self, &$to: &$t, w: &mut Flat<'_>) {
+                w.varint($to_wire);
             }
         }
 
@@ -247,8 +285,8 @@ macro_rules! fixed {
 
         impl Plain for $name {
             #[inline(always)]
-            fn put_flat(self, value: &$t, tag: u32, w: &mut Flat<'_>) {
-                w.fixed_field(value.to_le_bytes(), tag);
+            fn value_flat(self, value: &$t, w: &mut Flat<'_>) {
+                w.fixed(value.to_le_bytes());
             }
         }
 
@@ -460,8 +498,8 @@ impl<T: BytesValue> Ty for AnyBytes<T> {
 
 impl<T: BytesValue<Codec: Plain>> Plain for AnyBytes<T> {
     #[inline(always)]
-    fn put_flat(self, value: &T, tag: u32, w: &mut Flat<'_>) {
-        T::CODEC.put_flat(value, tag, w);
+    fn value_flat(self, value: &T, w: &mut Flat<'_>) {
+        T::CODEC.value_flat(value, w);
     }
 }
 
@@ -469,8 +507,8 @@ macro_rules! plain_bytes {
     ($($name:ident: $t:ty,)*) => {$(
         impl Plain for $name {
             #[inline(always)]
-            fn put_flat(self, value: &$t, tag: u32, w: &mut Flat<'_>) {
-                w.bytes_field(value.as_ref(), tag);
+            fn value_flat(self, value: &$t, w: &mut Flat<'_>) {
+                w.bytes(value.as_ref());
             }
         }
     )*};
@@ -542,6 +580,14 @@ impl<M: Wire> Ty for Native<M> {
     }
 }
 
+impl<M: Wire> Plain for Native<M> {
+    const TINY: bool = M::FLAT;
+    #[inline(always)]
+    fn value_flat(self, value: &M, w: &mut Flat<'_>) {
+        w.delimited(|w| value.write_flat(w));
+    }
+}
+
 impl<M: Wire> MessageTy for Native<M> {
     fn merge_group<'a>(
         self,
@@ -551,6 +597,7 @@ impl<M: Wire> MessageTy for Native<M> {
         depth: u32,
         cx: &mut Cx<'a>,
     ) -> Option<Cur<'a>> {
+        cx.in_group = true;
         value.merge(cur, depth.checked_sub(1)?, number << 3 | 4, cx)
     }
     fn put_group(self, value: &M, w: &mut Writer<'_>) {
@@ -642,8 +689,17 @@ impl<M: prost::Message + Default> Ty for Foreign<M> {
     fn put(self, value: &M, tag: u32, w: &mut Writer<'_>) {
         // Prost writes `encoded_len` as the length, whatever follows.
         let len = value.encoded_len();
-        w.bytes(&value.encode_to_vec());
+        w.foreign(len, value);
         w.varint_field(len as u64, tag);
+    }
+}
+
+impl<M: prost::Message + Default> Plain for Foreign<M> {
+    #[inline]
+    fn value_flat(self, value: &M, w: &mut Flat<'_>) {
+        let len = value.encoded_len();
+        w.varint(len as u64);
+        w.foreign(len, value);
     }
 }
 
@@ -662,7 +718,7 @@ impl<M: prost::Message + Default> MessageTy for Foreign<M> {
         Some(cur.split(cur.remaining() - buf.len())?.1)
     }
     fn put_group(self, value: &M, w: &mut Writer<'_>) {
-        w.bytes(&value.encode_to_vec());
+        w.foreign(value.encoded_len(), value);
     }
 }
 
@@ -916,6 +972,18 @@ pub fn put_packed<K: Packed>(ty: K, values: &[K::T], tag: u32, w: &mut Writer<'_
     let before = w.len();
     ty.put_packed(values, w);
     w.varint_field((w.len() - before) as u64, tag);
+}
+
+/// Whether a tiny message may have this many messages of a type.
+#[inline(always)]
+pub fn few<K: Plain>(_: K, len: usize) -> bool {
+    len == 0 || K::TINY && len == 1
+}
+
+/// Whether a tiny message may have this many numbers or strings.
+#[inline(always)]
+pub fn few_scalars(len: usize) -> bool {
+    len <= 4
 }
 
 #[inline(always)]

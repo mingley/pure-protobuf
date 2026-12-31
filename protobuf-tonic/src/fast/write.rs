@@ -9,6 +9,7 @@
 
 use super::read::CONTINUATION;
 use bytes::BufMut;
+use bytes::buf::UninitSlice;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 
@@ -274,6 +275,26 @@ impl Writer<'_> {
         }
     }
 
+    /// Write a message that prost encodes to `len` bytes.
+    pub(super) fn foreign(&mut self, len: usize, value: &impl prost::Message) {
+        if len > DIRECT {
+            return self.bytes(&value.encode_to_vec());
+        }
+        self.ensure(len);
+        // SAFETY: `ensure` made room for `len` bytes. If prost writes fewer,
+        // the move closes the gap, so that `p..end` is initialized.
+        unsafe {
+            let at = self.p.sub(len);
+            let Some(written) = fill(at, len, value) else {
+                return self.bytes(&value.encode_to_vec());
+            };
+            self.p = self.p.sub(written);
+            if written != len {
+                std::ptr::copy(at, self.p, written);
+            }
+        }
+    }
+
     #[inline(never)]
     fn direct(&mut self, value: &[u8]) {
         self.flush();
@@ -393,17 +414,20 @@ fn has_fast_pdep() -> bool {
         && (std::is_x86_feature_detected!("vaes") || std::is_x86_feature_detected!("avx512f"))
 }
 
-/// Front-to-back output for a message of a few plain fields, written in
-/// place. Nothing in such a message needs a length before its content, so
-/// it does not need the stack buffer.
+/// Front-to-back output for a message of a few short fields, written in
+/// place. For these, measuring the message first costs less than setting up
+/// the stack buffer and copying it. Prost measures too, and then measures
+/// every nested message again.
 ///
-/// Invariant: `p <= end`, and at least `SLACK` more bytes are writable.
-#[derive(Debug)]
+/// Invariant: `p <= end`, and at least `SLACK` more bytes are writable. Both
+/// are null once a write did not fit the measured length. Nothing fits then.
+///
+/// Out-of-line code takes this by value and returns it, which keeps both
+/// pointers in registers.
+#[derive(Clone, Copy, Debug)]
 pub struct Flat<'b> {
     p: *mut u8,
     end: *mut u8,
-    /// Set if the message did not fit its measured length.
-    failed: bool,
     region: PhantomData<&'b mut [u8]>,
 }
 
@@ -411,11 +435,17 @@ pub struct Flat<'b> {
 const SLACK: usize = 8;
 
 impl Flat<'_> {
+    #[inline(always)]
+    fn fail(&mut self) {
+        self.p = std::ptr::null_mut();
+        self.end = self.p;
+    }
+
     /// Advance over `n` bytes and return their start.
     #[inline(always)]
     fn take(&mut self, n: usize) -> Option<*mut u8> {
         if self.end as usize - (self.p as usize) < n {
-            self.failed = true;
+            self.fail();
             return None;
         }
         let at = self.p;
@@ -424,8 +454,9 @@ impl Flat<'_> {
         Some(at)
     }
 
+    /// Write a varint.
     #[inline(always)]
-    fn varint(&mut self, value: u64) {
+    pub(super) fn varint(&mut self, value: u64) {
         if value < 0x80 {
             if let Some(at) = self.take(1) {
                 // SAFETY: `take` returned one writable byte.
@@ -433,51 +464,63 @@ impl Flat<'_> {
             }
             return;
         }
-        let (bytes, len) = varint(value & ((1 << 56) - 1));
-        if value < 1 << 56 {
-            if let Some(at) = self.take(len) {
-                // SAFETY: `at` is before `end`, and the store ends within
-                // the slack.
-                unsafe { at.cast::<[u8; 8]>().write_unaligned(bytes.to_le_bytes()) }
+        if value < 0x4000 {
+            let bytes = value as u16 & 0x7f | 0x80 | (value as u16 >> 7) << 8;
+            if let Some(at) = self.take(2) {
+                // SAFETY: `take` returned two writable bytes.
+                unsafe { at.cast::<[u8; 2]>().write_unaligned(bytes.to_le_bytes()) }
             }
             return;
         }
-        let mut rest = value;
-        for _ in 1..varint_len(value) {
-            self.varint_byte(rest as u8 | 0x80);
-            rest >>= 7;
+        if value >= 1 << 56 {
+            *self = self.bytewise(value);
+            return;
         }
-        self.varint_byte(rest as u8);
+        let (bytes, len) = varint(value);
+        if let Some(at) = self.take(len) {
+            // SAFETY: `at` is before `end`, and the store ends within the
+            // slack.
+            unsafe { at.cast::<[u8; 8]>().write_unaligned(bytes.to_le_bytes()) }
+        }
     }
 
-    fn varint_byte(&mut self, byte: u8) {
+    /// Write a varint of any length.
+    #[inline(never)]
+    fn bytewise(mut self, value: u64) -> Self {
+        let mut rest = value;
+        for _ in 1..varint_len(value) {
+            self.byte(rest as u8 | 0x80);
+            rest >>= 7;
+        }
+        self.byte(rest as u8);
+        self
+    }
+
+    fn byte(&mut self, byte: u8) {
         if let Some(at) = self.take(1) {
             // SAFETY: `take` returned one writable byte.
             unsafe { at.write(byte) }
         }
     }
 
-    /// Write a key and a varint.
+    /// Write a key.
     #[inline(always)]
-    pub(super) fn varint_field(&mut self, value: u64, tag: u32) {
+    pub(super) fn tag(&mut self, tag: u32) {
         self.varint(u64::from(tag));
-        self.varint(value);
     }
 
-    /// Write a key and fixed-width bytes.
+    /// Write fixed-width bytes.
     #[inline(always)]
-    pub(super) fn fixed_field<const N: usize>(&mut self, value: [u8; N], tag: u32) {
-        self.varint(u64::from(tag));
+    pub(super) fn fixed<const N: usize>(&mut self, value: [u8; N]) {
         if let Some(at) = self.take(N) {
             // SAFETY: `take` returned `N` writable bytes.
             unsafe { at.cast::<[u8; N]>().write_unaligned(value) }
         }
     }
 
-    /// Write a key, a length and bytes.
+    /// Write a length and bytes.
     #[inline(always)]
-    pub(super) fn bytes_field(&mut self, value: &[u8], tag: u32) {
-        self.varint(u64::from(tag));
+    pub(super) fn bytes(&mut self, value: &[u8]) {
         self.varint(value.len() as u64);
         if let Some(at) = self.take(value.len()) {
             // SAFETY: `take` returned that many writable bytes, and a
@@ -485,29 +528,169 @@ impl Flat<'_> {
             unsafe { copy(value.as_ptr(), at, value.len()) }
         }
     }
+
+    /// Write what `content` writes, after its length.
+    #[inline(always)]
+    pub(super) fn delimited(&mut self, content: impl FnOnce(&mut Self)) {
+        // One byte is enough for most lengths.
+        let Some(prefix) = self.take(1) else {
+            return;
+        };
+        content(self);
+        if self.p.is_null() {
+            return;
+        }
+        let len = self.p as usize - prefix as usize - 1;
+        if len < 0x80 {
+            // SAFETY: `take` returned one writable byte.
+            unsafe { prefix.write(len as u8) }
+        } else {
+            *self = self.widen(prefix, len);
+        }
+    }
+
+    /// Move the `len` bytes after `prefix`, which end at the current
+    /// position, to make room for their length.
+    #[inline(never)]
+    fn widen(mut self, prefix: *mut u8, len: usize) -> Self {
+        let width = varint_len(len as u64);
+        if self.take(width - 1).is_none() {
+            return self;
+        }
+        // SAFETY: `prefix` and the content are written, and `take` returned
+        // the bytes that the content moves into.
+        unsafe { std::ptr::copy(prefix.add(1), prefix.add(width), len) }
+        let prefix = Self { p: prefix, ..self };
+        prefix.bytewise(len as u64);
+        self
+    }
+
+    /// Write a message that prost encodes to `len` bytes.
+    #[inline(always)]
+    pub(super) fn foreign(&mut self, len: usize, value: &impl prost::Message) {
+        if let Some(at) = self.take(len) {
+            // SAFETY: `take` returned `len` writable bytes.
+            if unsafe { fill(at, len, value) } != Some(len) {
+                self.fail();
+            }
+        }
+    }
 }
 
-/// Encode a message of plain fields in place. Returns `false`, with
-/// nothing written, if the target has no room for that or if `len` is not
-/// the length of the message.
+/// Where prost writes a message with a known length. What does not fit goes
+/// to `over`, so that a wrong hand-written `encoded_len` does no harm.
+///
+/// Invariant: `p <= end`, and the bytes between them are writable.
+struct Slot {
+    p: *mut u8,
+    end: *mut u8,
+    over: Vec<u8>,
+}
+
+impl Slot {
+    #[inline(always)]
+    fn left(&self) -> usize {
+        self.end as usize - self.p as usize
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn spill(&mut self, bytes: &[u8]) {
+        self.p = self.end;
+        self.over.extend_from_slice(bytes);
+    }
+}
+
+// SAFETY: `chunk_mut` returns the bytes before `end`, or those of `over` once
+// there are none, and `advance_mut` advances the same ones.
+unsafe impl BufMut for Slot {
+    #[inline]
+    fn remaining_mut(&self) -> usize {
+        isize::MAX as usize - self.over.len()
+    }
+    unsafe fn advance_mut(&mut self, n: usize) {
+        // SAFETY: the caller initialized `n` bytes of the current chunk.
+        unsafe {
+            if self.left() == 0 {
+                self.over.advance_mut(n);
+            } else {
+                assert!(n <= self.left(), "advanced past the chunk");
+                self.p = self.p.add(n);
+            }
+        }
+    }
+    fn chunk_mut(&mut self) -> &mut UninitSlice {
+        match self.left() {
+            0 => self.over.chunk_mut(),
+            // SAFETY: the invariant. The borrow of `self` covers the slice.
+            left => unsafe { UninitSlice::from_raw_parts_mut(self.p, left) },
+        }
+    }
+    #[inline]
+    fn put_slice(&mut self, src: &[u8]) {
+        if src.len() > self.left() {
+            return self.spill(src);
+        }
+        // SAFETY: the bytes fit, and `src` cannot overlap free memory.
+        unsafe {
+            copy(src.as_ptr(), self.p, src.len());
+            self.p = self.p.add(src.len());
+        }
+    }
+    #[inline]
+    fn put_u8(&mut self, byte: u8) {
+        if self.left() == 0 {
+            return self.spill(&[byte]);
+        }
+        // SAFETY: one byte is left.
+        unsafe {
+            self.p.write(byte);
+            self.p = self.p.add(1);
+        }
+    }
+}
+
+/// Let prost write a message into `len` bytes at `at`. Returns the number of
+/// bytes written, or `None` if there were more than `len`.
+///
+/// # Safety
+/// `len` bytes at `at` are writable and nothing else uses them.
+#[inline]
+unsafe fn fill(at: *mut u8, len: usize, value: &impl prost::Message) -> Option<usize> {
+    let mut slot = Slot {
+        p: at,
+        // SAFETY: the caller's promise.
+        end: unsafe { at.add(len) },
+        over: Vec::new(),
+    };
+    value.encode_raw(&mut slot);
+    slot.over.is_empty().then_some(len - slot.left())
+}
+
+/// Encode a tiny message in place. Returns `false`, with nothing written, if
+/// the message is empty, if the target has no room for it or if `len` is not
+/// its length.
 #[inline(always)]
 pub(super) fn encode_flat<T: Target>(
     target: &mut T,
     len: usize,
     write: impl FnOnce(&mut Flat<'_>),
 ) -> bool {
+    if len == 0 {
+        return false;
+    }
     let Some(base) = len.checked_add(SLACK).and_then(|room| target.region(room)) else {
         return false;
     };
+    // SAFETY: the region holds `len + SLACK` bytes.
+    let end = unsafe { base.add(len) };
     let mut flat = Flat {
         p: base,
-        // SAFETY: the region holds `len + SLACK` bytes.
-        end: unsafe { base.add(len) },
-        failed: false,
+        end,
         region: PhantomData,
     };
     write(&mut flat);
-    if flat.failed || flat.p != flat.end {
+    if flat.p != end {
         return false;
     }
     // SAFETY: every byte before `p` was written.
