@@ -112,7 +112,10 @@ pub mod __private {
 
     #[inline]
     pub fn decode<M: Wire + prost::Message + Default>(input: Bytes) -> Result<M, DecodeError> {
-        let backing = Backing::Shared(input.clone());
+        let backing = Backing::Lazy {
+            base: input.as_ptr(),
+            promote: &mut || input.clone(),
+        };
         match read(&input, &mut Cx { backing }) {
             Some(message) => Ok(message),
             None => explain(input),

@@ -109,12 +109,21 @@ impl<'a> Cur<'a> {
         self.long_varint()
     }
 
+    /// A varint that starts with a continuation byte.
     #[inline]
     fn long_varint(self) -> Option<(u64, Self)> {
-        let Some((word, _)) = self.array::<8>() else {
+        let remaining = self.remaining();
+        let word = if let Some((word, _)) = self.array::<8>() {
+            u64::from_le_bytes(word)
+        } else if let Some((low, _)) = self.array::<4>() {
+            // SAFETY: the last four bytes of at least four remaining ones.
+            let high = unsafe { self.p.add(remaining - 4).cast::<[u8; 4]>().read() };
+            // The two reads overlap where they hold the same bytes.
+            u64::from(u32::from_le_bytes(low))
+                | u64::from(u32::from_le_bytes(high)) << (8 * (remaining - 4))
+        } else {
             return self.short_varint();
         };
-        let word = u64::from_le_bytes(word);
         let stops = !word & CONTINUATION;
         if stops == 0 {
             return self.short_varint();
@@ -123,7 +132,10 @@ impl<'a> Cur<'a> {
         // and everything below it.
         let kept = word & (stops ^ (stops - 1));
         let len = (stops.trailing_zeros() / 8 + 1) as usize;
-        // SAFETY: `len` is at most the eight bytes just read.
+        if len > remaining {
+            return None;
+        }
+        // SAFETY: just checked.
         Some((compact(kept & !CONTINUATION), unsafe { self.skip(len) }))
     }
 
@@ -198,12 +210,20 @@ impl<'a> Cur<'a> {
         (close != 0 || self.at_end()).then_some(self)
     }
 
-    /// Whether the next key is `tag`.
+    /// Skip the key `tag` if it comes next in its shortest encoding. A
+    /// longer encoding of the same key goes through [`Self::tag`].
     #[inline(always)]
     pub(super) fn next_is(self, tag: u32) -> Option<Self> {
-        match self.tag() {
-            Some((next, rest)) if next == tag => Some(rest),
-            _ => None,
+        if tag < 0x80 {
+            let ([byte], rest) = self.array()?;
+            (u32::from(byte) == tag).then_some(rest)
+        } else if tag < 0x4000 {
+            let (bytes, rest) = self.array()?;
+            let key = tag & 0x7f | 0x80 | (tag >> 7) << 8;
+            (u32::from(u16::from_le_bytes(bytes)) == key).then_some(rest)
+        } else {
+            let (next, rest) = self.tag()?;
+            (next == tag).then_some(rest)
         }
     }
 }

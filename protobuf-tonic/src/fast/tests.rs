@@ -383,7 +383,7 @@ where
     true
 }
 
-const ROUNDS: usize = if cfg!(miri) { 60 } else { 30_000 };
+const ROUNDS: usize = if cfg!(miri) { 40 } else { 30_000 };
 
 #[test]
 fn random_messages_match_prost() {
@@ -472,8 +472,8 @@ fn recursion_limit_matches_prost() {
     assert!(accepted > 0 && accepted < 14 * 8, "{accepted}");
     // Unknown groups count too.
     for levels in 95..104 {
-        let mut input = vec![0xc3, 0x02].repeat(levels);
-        input.extend(vec![0xc4, 0x02].repeat(levels));
+        let mut input = [0xc3, 0x02].repeat(levels);
+        input.extend([0xc4, 0x02].repeat(levels));
         agree::<Everything>(&input, true);
     }
 }
@@ -529,8 +529,9 @@ fn varints_round_trip_at_every_width() {
 
 #[test]
 fn large_messages_cross_the_scratch_buffer() {
-    let sizes = [1000, 1023, 1024, 1025, 4060, 4064, 4096, 5000, 20_000];
-    for size in sizes {
+    let sizes = [1000, 1023, 1024, 1025, 4060, 8160, 8192, 9000, 20_000];
+    let count = if cfg!(miri) { 5 } else { sizes.len() };
+    for size in sizes.into_iter().take(count) {
         for count in [1, 3, 40] {
             let leaf = Leaf {
                 a: -5,

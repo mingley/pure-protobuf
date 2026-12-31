@@ -118,10 +118,24 @@ fn overflows(bytes: &[u8]) -> bool {
     check(u64::from_le_bytes(last))
 }
 
-fn merge_varints<P: PackedCodec>(values: &mut Vec<P::Elem>, run: Cur<'_>) -> Option<()> {
+#[inline]
+fn merge_varints<P: PackedCodec>(
+    values: &mut Vec<P::Elem>,
+    run: Cur<'_>,
+    from_wire: impl Fn(u64) -> P::Elem,
+) -> Option<()> {
     let bytes = run.as_slice();
-    // Ten bytes of nothing but one value are the shortest overflow.
-    if bytes.len() >= 10 && overflows(bytes) {
+    if bytes.len() < 16 {
+        values.reserve(bytes.iter().filter(|&&byte| byte < 0x80).count());
+        let mut cur = run;
+        while cur.remaining() != 0 {
+            let (value, rest) = cur.varint()?;
+            values.push(from_wire(value));
+            cur = rest;
+        }
+        return Some(());
+    }
+    if overflows(bytes) {
         return None;
     }
     P::decode(bytes, values).ok()
@@ -150,7 +164,7 @@ macro_rules! varint {
 
         impl Packed for $name {
             fn merge_packed(self, values: &mut Vec<$t>, run: Cur<'_>) -> Option<()> {
-                merge_varints::<rt::$packed>(values, run)
+                merge_varints::<rt::$packed>(values, run, |$from| $from_wire)
             }
             fn put_packed(self, values: &[$t], w: &mut Writer<'_>) {
                 w.varints(values, |$to| $to_wire);
@@ -270,27 +284,32 @@ impl Ty for Str {
 
 #[inline]
 fn string(bytes: &[u8]) -> Option<String> {
-    let valid = if bytes.len() < 64 {
-        bytes.is_ascii() || std::str::from_utf8(bytes).is_ok()
+    let copied = if bytes.len() <= 32 {
+        let mut out = Vec::with_capacity(bytes.len());
+        // SAFETY: the new allocation holds `len` bytes and overlaps
+        // nothing, and the copy initializes them.
+        let ascii = unsafe {
+            let bits = super::write::copy_short(bytes.as_ptr(), out.as_mut_ptr(), bytes.len());
+            out.set_len(bytes.len());
+            bits & CONTINUATION == 0
+        };
+        if !ascii && std::str::from_utf8(bytes).is_err() {
+            return None;
+        }
+        out
     } else {
-        simdutf8::basic::from_utf8(bytes).is_ok()
+        let valid = if bytes.len() < 64 {
+            std::str::from_utf8(bytes).is_ok()
+        } else {
+            simdutf8::basic::from_utf8(bytes).is_ok()
+        };
+        if !valid {
+            return None;
+        }
+        bytes.to_vec()
     };
-    if !valid {
-        return None;
-    }
     // SAFETY: just validated.
-    Some(unsafe { String::from_utf8_unchecked(vec(bytes)) })
-}
-
-#[inline(always)]
-fn vec(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    // SAFETY: the new allocation holds `len` bytes and overlaps nothing.
-    unsafe {
-        super::write::copy(bytes.as_ptr(), out.as_mut_ptr(), bytes.len());
-        out.set_len(bytes.len());
-    }
-    out
+    Some(unsafe { String::from_utf8_unchecked(copied) })
 }
 
 /// `bytes` as `Vec<u8>`.
@@ -309,7 +328,7 @@ impl Ty for BytesVec {
         _: &mut Cx<'a>,
     ) -> Option<Cur<'a>> {
         let (field, rest) = cur.delimited()?;
-        *value = vec(field.as_slice());
+        *value = field.as_slice().to_vec();
         Some(rest)
     }
     #[inline(always)]
@@ -656,9 +675,8 @@ pub fn repeated<'a, K: Ty<T: Default>>(
             // Exactly the elements that follow, so the input bounds it.
             values.reserve(count_run(tag, cur));
         }
-        let mut value = K::T::default();
-        cur = ty.merge(&mut value, cur, depth, cx)?;
-        values.push(value);
+        values.push(K::T::default());
+        cur = ty.merge(values.last_mut()?, cur, depth, cx)?;
         match cur.next_is(tag) {
             Some(rest) => cur = rest,
             None => return Some(cur),
