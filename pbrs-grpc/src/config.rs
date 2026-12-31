@@ -275,6 +275,46 @@ pub struct ServerConfig {
     grpc_web_cors: crate::web::CorsPolicy,
     #[cfg(feature = "grpc-web")]
     grpc_web_response_cors: bool,
+    /// Per-RPC settings a caller chose, so a mounted service can keep them.
+    chosen: Chosen,
+}
+
+/// Which per-RPC settings were set explicitly.
+///
+/// A router needs this to tell "this service wants 4 MiB" from "nobody asked".
+/// It does not change what a configuration means on its own, so it takes no
+/// part in equality.
+#[derive(Clone, Copy, Default)]
+struct Chosen(u16);
+
+impl Chosen {
+    const MAX_DECODING: Self = Self(1);
+    const MAX_ENCODING: Self = Self(1 << 1);
+    const TIMEOUT: Self = Self(1 << 2);
+    const MAX_CONCURRENT_RPCS: Self = Self(1 << 3);
+    const SEND_COMPRESSED: Self = Self(1 << 4);
+    const ACCEPT_COMPRESSED: Self = Self(1 << 5);
+    const GZIP_LEVEL: Self = Self(1 << 6);
+    const CODING: Self = Self(1 << 7);
+    const FRAME_LIMITS: Self = Self(1 << 8);
+
+    fn has(self, setting: Self) -> bool {
+        self.0 & setting.0 != 0
+    }
+}
+
+impl PartialEq for Chosen {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Chosen {}
+
+impl std::fmt::Debug for Chosen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#011b}", self.0)
+    }
 }
 
 impl Default for ServerConfig {
@@ -302,6 +342,7 @@ impl Default for ServerConfig {
             grpc_web_cors: crate::web::CorsPolicy::DenyAll,
             #[cfg(feature = "grpc-web")]
             grpc_web_response_cors: false,
+            chosen: Chosen::default(),
         }
     }
 }
@@ -510,6 +551,7 @@ impl ServerConfig {
     #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout.max(Duration::from_millis(1)));
+        self.chosen.0 |= Chosen::TIMEOUT.0;
         self
     }
 
@@ -539,6 +581,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
         self.max_concurrent_rpcs = Some(semaphore_limit(n.max(1)));
+        self.chosen.0 |= Chosen::MAX_CONCURRENT_RPCS.0;
         self
     }
 
@@ -555,6 +598,7 @@ impl ServerConfig {
     #[must_use]
     pub fn send_compressed(mut self, enable: bool) -> Self {
         self.send_compressed = enable;
+        self.chosen.0 |= Chosen::SEND_COMPRESSED.0;
         self
     }
 
@@ -567,6 +611,7 @@ impl ServerConfig {
     pub fn compression_codec(mut self, codec: Codec) -> Self {
         self.compression_codec = codec;
         self.compression_algorithm = codec.into();
+        self.chosen.0 |= Chosen::CODING.0;
         self
     }
 
@@ -588,6 +633,7 @@ impl ServerConfig {
             self.compression_codec = codec;
         }
         self.compression_algorithm = algorithm;
+        self.chosen.0 |= Chosen::CODING.0;
         self
     }
 
@@ -648,6 +694,56 @@ impl ServerConfig {
             self.max_connection_idle,
             self.max_connection_age_grace,
         )
+    }
+
+    /// Whether any per-RPC setting was chosen explicitly.
+    pub(crate) fn has_rpc_settings(&self) -> bool {
+        self.chosen.0 != 0
+    }
+
+    /// `base` with the per-RPC settings chosen on `self`. Connection settings
+    /// always come from `base`, which owns the transport.
+    pub(crate) fn rpc_settings_over(self, base: Self) -> Self {
+        let mut merged = base;
+        let chosen = self.chosen;
+        merged.limits = self.limits.over(
+            base.limits,
+            chosen.has(Chosen::MAX_DECODING),
+            chosen.has(Chosen::MAX_ENCODING),
+            chosen.has(Chosen::FRAME_LIMITS),
+        );
+        if chosen.has(Chosen::TIMEOUT) {
+            merged.timeout = self.timeout;
+        }
+        if chosen.has(Chosen::MAX_CONCURRENT_RPCS) {
+            merged.max_concurrent_rpcs = self.max_concurrent_rpcs;
+        }
+        if chosen.has(Chosen::SEND_COMPRESSED) {
+            merged.send_compressed = self.send_compressed;
+        }
+        if chosen.has(Chosen::ACCEPT_COMPRESSED) {
+            merged.accept_compressed = self.accept_compressed;
+        }
+        if chosen.has(Chosen::GZIP_LEVEL) {
+            merged.gzip_compression_level = self.gzip_compression_level;
+        }
+        if chosen.has(Chosen::CODING) {
+            merged.compression_codec = self.compression_codec;
+            merged.compression_algorithm = self.compression_algorithm;
+        }
+        merged.chosen.0 |= chosen.0;
+        merged
+    }
+
+    /// Settings for one service on a server configured with `self`.
+    ///
+    /// The server admits a request before it knows the service, so its own
+    /// deadline and its refusal of compressed input still apply.
+    pub(crate) fn for_mounted(self, service: Self) -> Self {
+        let mut merged = service.rpc_settings_over(self);
+        merged.timeout = crate::wire::soonest(self.timeout, merged.timeout);
+        merged.accept_compressed &= self.accept_compressed;
+        merged
     }
 
     pub(crate) fn h2_builder(&self) -> crate::transport::h2::ServerBuilder {

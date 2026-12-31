@@ -533,6 +533,17 @@ impl Default for MessageLimits {
 }
 
 impl MessageLimits {
+    /// `base` with the named groups of caps taken from `self`.
+    pub(crate) fn over(self, base: Self, decoding: bool, encoding: bool, frames: bool) -> Self {
+        let mut merged = if frames { self } else { base };
+        let from = |own: bool| if own { self } else { base };
+        merged.max_decoding = from(decoding).max_decoding;
+        merged.decoding_set = from(decoding).decoding_set;
+        merged.max_encoding = from(encoding).max_encoding;
+        merged.encoding_set = from(encoding).encoding_set;
+        merged
+    }
+
     /// Defaults: 4 MiB inbound, unlimited outbound, 1,024 compressed frames
     /// per message, and an 8 MiB Zstd window when enabled.
     #[must_use]

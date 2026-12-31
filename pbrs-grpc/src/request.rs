@@ -1222,6 +1222,13 @@ impl fmt::Debug for Outgoing<'_> {
     }
 }
 
+/// A request with empty metadata, as from [`Request::new`].
+impl<T> From<T> for Request<T> {
+    fn from(message: T) -> Self {
+        Self::new(message)
+    }
+}
+
 impl<T: fmt::Debug> fmt::Debug for Request<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message_display: &dyn fmt::Debug = if self.is_diagnostic_payload_allowed() {

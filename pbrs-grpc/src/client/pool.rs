@@ -1,5 +1,6 @@
 //! Connection slots, picking, acquisition and retirement.
 
+use super::channel::Dial;
 use super::retry::RetryStatsRecorder;
 use super::streaming::run_server_stream;
 use super::{Channel, Target};
@@ -403,6 +404,11 @@ pub(crate) enum Endpoint {
     Tcp(String),
     #[cfg(unix)]
     Unix(PathBuf),
+    /// Dials through a connector the application supplied.
+    Custom {
+        display: String,
+        connect: Connector,
+    },
     Once,
     /// Resolver-managed target. `display` is the original target URI
     /// (never a resolved IP); `current` is the latest snapshot. Each
@@ -421,12 +427,52 @@ pub(crate) enum Endpoint {
     Xds(Arc<crate::xds::Router>),
 }
 
+/// Open one application-supplied connection and run the HTTP/2 handshake.
+type Connector = Arc<
+    dyn Fn(
+            DialConfig,
+            crate::executor::TaskExecutor,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Dialed, Status>> + Send>>
+        + Send
+        + Sync,
+>;
+
 impl Endpoint {
+    pub(crate) fn custom<IO, E, F, Fut>(display: String, connect: F) -> Self
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = Result<IO, E>> + Send + 'static,
+    {
+        let label = display.clone();
+        let connect: Connector = Arc::new(move |config, executor| {
+            let io = connect();
+            let label = label.clone();
+            Box::pin(async move {
+                let io = match io.await {
+                    Ok(io) => io,
+                    Err(e) => {
+                        return Err(match e.into().downcast::<Status>() {
+                            Ok(status) => *status,
+                            Err(e) => Status::unavailable(format!("connect {label}: {e}"))
+                                .with_boxed_cause(e),
+                        });
+                    }
+                };
+                finish_h2_with_executor(&config, io, &executor).await
+            })
+        });
+        Self::Custom { display, connect }
+    }
+
     pub(crate) fn describe(&self) -> String {
         match self {
             Self::Tcp(host) => host.clone(),
             #[cfg(unix)]
             Self::Unix(path) => path.display().to_string(),
+            Self::Custom { display, .. } => display.clone(),
             Self::Once => "once".to_owned(),
             Self::Resolved { display, .. } => display.clone(),
             Self::Balanced(state) => state.display.to_owned(),
@@ -451,23 +497,20 @@ pub(crate) async fn connect_inner(
     config: ChannelConfig,
     tls: Option<ClientTls>,
 ) -> Result<Channel, Status> {
-    connect_inner_with_executor(
-        target,
-        config,
-        tls,
-        crate::executor::TaskExecutor::default(),
-    )
-    .await
+    let executor = crate::executor::TaskExecutor::default();
+    connect_direct(target.dial(tls)?, config, executor).await
 }
 
-pub(crate) async fn connect_inner_with_executor(
-    target: Target,
+pub(crate) async fn connect_direct(
+    dial: Dial,
     config: ChannelConfig,
-    tls: Option<ClientTls>,
     executor: crate::executor::TaskExecutor,
 ) -> Result<Channel, Status> {
-    let endpoint = Endpoint::Tcp(target.authority().to_owned());
-    let authority = target.parse()?;
+    let Dial {
+        endpoint,
+        authority,
+        tls,
+    } = dial;
     let n = config.connection_count();
     let config = DialConfig::from(config);
     let mut sends = Vec::with_capacity(n);
@@ -495,34 +538,27 @@ pub(crate) fn connect_lazy_inner(
     config: ChannelConfig,
     tls: Option<ClientTls>,
 ) -> Result<Channel, Status> {
-    connect_lazy_inner_with_executor(
-        target,
-        config,
-        tls,
-        crate::executor::TaskExecutor::default(),
-    )
+    let executor = crate::executor::TaskExecutor::default();
+    Ok(connect_direct_lazy(target.dial(tls)?, config, executor))
 }
 
-pub(crate) fn connect_lazy_inner_with_executor(
-    target: Target,
+pub(crate) fn connect_direct_lazy(
+    dial: Dial,
     config: ChannelConfig,
-    tls: Option<ClientTls>,
     executor: crate::executor::TaskExecutor,
-) -> Result<Channel, Status> {
-    let endpoint = Endpoint::Tcp(target.authority().to_owned());
-    let authority = target.parse()?;
-    let channelz = register_channel_for(&endpoint);
-    Ok(finish_channel_with_executor(
-        endpoint,
-        authority,
+) -> Channel {
+    let channelz = register_channel_for(&dial.endpoint);
+    finish_channel_with_executor(
+        dial.endpoint,
+        dial.authority,
         config.into(),
-        tls,
+        dial.tls,
         empty_slots(config.connection_count()),
         None,
         SharedServiceConfig::default(),
         channelz,
         executor,
-    ))
+    )
 }
 
 fn connect_per_core_inner(

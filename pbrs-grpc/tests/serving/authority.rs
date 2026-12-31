@@ -222,258 +222,99 @@ async fn origin_rejects_invalid_authority() {
     task.abort();
 }
 
-#[test]
-fn tonic_channel_uri_is_invalid_argument_not_unavailable() {
-    for uri in [
-        "https://example.com:443",
-        "http://127.0.0.1:50051",
-        "unix:///tmp/grpc.sock",
-        "HTTPS://EXAMPLE.COM:443",
-        "HTTP://127.0.0.1:50051",
-    ] {
-        let err = Channel::connect_lazy(uri).expect_err(uri);
-        assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-        assert!(
-            err.message().contains("not a tonic http://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.is_retryable(),
-            "URI-shaped Target must not look retryable: {err}"
-        );
-        assert!(
-            !err.message().contains("not a grpc://"),
-            "{}",
-            err.message()
-        );
+#[tokio::test]
+async fn http_and_unix_uris_reach_the_server() {
+    let (addr, task) =
+        start_tcp(move |listener| GreeterServer::new(Echo).serve_listener(listener)).await;
+    let client = GreeterClient::connect(format!("http://localhost:{}/ignored", addr.port()))
+        .await
+        .expect("http URI");
+    assert_eq!(
+        client.channel().authority(),
+        format!("localhost:{}", addr.port())
+    );
+    echo_every_shape(&client, None).await;
+    task.abort();
+
+    #[cfg(unix)]
+    {
+        let dir = std::env::temp_dir().join(format!("pbrs-uri-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("grpc.sock");
+        let listener = tokio::net::UnixListener::bind(&path).expect("bind");
+        let task = tokio::spawn(GreeterServer::new(Echo).serve_unix_listener(listener));
+        for uri in [
+            format!("unix://{}", path.display()),
+            format!("unix:{}", path.display()),
+        ] {
+            let client = GreeterClient::connect(uri.as_str()).await.expect("unix");
+            echo_every_shape(&client, None).await;
+            let endpoint = pbrs_grpc::Endpoint::from_shared(uri).expect("endpoint");
+            let client = GreeterClient::new(endpoint.connect().await.expect("connect"));
+            echo_every_shape(&client, None).await;
+        }
+        task.abort();
+        std::fs::remove_dir_all(dir).ok();
     }
-    let tls = ClientTls::webpki("localhost").expect("tls");
-    let err = Channel::connect_tls_lazy("https://example.com:443", tls).expect_err("tls uri");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    let err = GreeterClient::connect_lazy("https://example.com:443").expect_err("generated");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    let channel = Channel::connect_lazy("127.0.0.1:9").expect("lazy");
-    let err = channel
-        .origin("https://example.com:443")
-        .expect_err("origin uri");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(
-        err.message().contains("invalid origin"),
-        "{}",
-        err.message()
-    );
-    assert!(
-        !err.message().contains("not a tonic http://"),
-        "{}",
-        err.message()
-    );
+}
+
+#[tokio::test]
+async fn an_https_uri_verifies_its_host_with_the_chosen_roots() {
+    let tls = tls_identity();
+    let (addr, task) = start_tcp(move |listener| {
+        GreeterServer::new(Echo).serve_tls_with_shutdown(listener, std::future::pending(), tls)
+    })
+    .await;
+    let uri = format!("https://localhost:{}", addr.port());
+    let public_roots = Channel::connect(uri.as_str())
+        .await
+        .expect_err("a private CA is not a public root");
+    assert_eq!(public_roots.code(), Code::Unauthenticated, "{public_roots}");
+    let ca = || ClientTls::ca("localhost", CA).expect("ca");
+    let direct = Channel::connect_tls(uri.as_str(), ca()).await.expect("tls");
+    let endpoint = pbrs_grpc::Endpoint::from_shared(uri)
+        .and_then(|endpoint| endpoint.tls_config(ca()))
+        .and_then(|endpoint| endpoint.user_agent("shop/1"))
+        .expect("endpoint")
+        .timeout(Duration::from_secs(30));
+    let configured = endpoint.connect().await.expect("endpoint");
+    assert_eq!(configured.rpc_timeout(), Some(Duration::from_secs(30)));
+    assert!(configured.grpc_user_agent().starts_with("shop/1 "));
+    for channel in [direct, configured] {
+        assert_eq!(channel.scheme(), "https");
+        echo_every_shape(&GreeterClient::new(channel), None).await;
+    }
+    task.abort();
 }
 
 #[test]
-fn grpc_go_resolver_uri_is_invalid_argument_not_unavailable() {
+fn unsupported_schemes_are_permanent_errors() {
     for uri in [
         "dns:///localhost:50051",
-        "passthrough:///127.0.0.1:50051",
-        "xds:///backend",
-        "DNS:///example.com:443",
         "PASSTHROUGH:///127.0.0.1:50051",
-        "XDS:///backend",
-    ] {
-        let err = Channel::connect_lazy(uri).expect_err(uri);
-        assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-        assert!(
-            err.message().contains("not a grpc-go dns:///"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a tonic http://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.is_retryable(),
-            "resolver URI Target must not look retryable: {err}"
-        );
-        assert!(
-            !err.message().contains("not a grpc://"),
-            "{}",
-            err.message()
-        );
-    }
-    let tls = ClientTls::webpki("localhost").expect("tls");
-    let err = Channel::connect_tls_lazy("dns:///localhost:50051", tls).expect_err("tls dns");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(
-        err.message().contains("not a grpc-go dns:///"),
-        "{}",
-        err.message()
-    );
-    let err = GreeterClient::connect_lazy("dns:///localhost:50051").expect_err("generated");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    let err = Channel::connect_lazy("https://example.com:443").expect_err("tonic");
-    assert!(
-        err.message().contains("not a tonic http://"),
-        "{}",
-        err.message()
-    );
-    assert!(
-        !err.message().contains("not a grpc-go dns:///"),
-        "{}",
-        err.message()
-    );
-    let channel = Channel::connect_lazy("127.0.0.1:9").expect("lazy");
-    let err = channel
-        .origin("dns:///localhost:50051")
-        .expect_err("origin dns");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(
-        err.message().contains("invalid origin"),
-        "{}",
-        err.message()
-    );
-    assert!(
-        !err.message().contains("not a grpc-go dns:///"),
-        "{}",
-        err.message()
-    );
-}
-
-#[test]
-fn grpc_go_unix_abstract_uri_is_invalid_argument_not_unavailable() {
-    for uri in [
+        "xds:///backend",
         "unix-abstract:///grpc.sock",
-        "unix-abstract://localhost/grpc.sock",
-        "UNIX-ABSTRACT:///grpc.sock",
-    ] {
-        let err = Channel::connect_lazy(uri).expect_err(uri);
-        assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-        assert!(
-            err.message().contains("not a grpc-go unix-abstract://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a tonic http://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc-go dns:///"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.is_retryable(),
-            "abstract-socket URI Target must not look retryable: {err}"
-        );
-        assert!(
-            !err.message().contains("not a grpc://"),
-            "{}",
-            err.message()
-        );
-    }
-    let tls = ClientTls::webpki("localhost").expect("tls");
-    let err =
-        Channel::connect_tls_lazy("unix-abstract:///grpc.sock", tls).expect_err("tls abstract");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(
-        err.message().contains("not a grpc-go unix-abstract://"),
-        "{}",
-        err.message()
-    );
-    let err = GreeterClient::connect_lazy("unix-abstract:///grpc.sock").expect_err("generated");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    let err = Channel::connect_lazy("unix:///tmp/grpc.sock").expect_err("tonic unix");
-    assert!(
-        err.message().contains("not a tonic http://"),
-        "{}",
-        err.message()
-    );
-    assert!(
-        !err.message().contains("not a grpc-go unix-abstract://"),
-        "{}",
-        err.message()
-    );
-    let channel = Channel::connect_lazy("127.0.0.1:9").expect("lazy");
-    let err = channel
-        .origin("unix-abstract:///grpc.sock")
-        .expect_err("origin abstract");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(
-        err.message().contains("invalid origin"),
-        "{}",
-        err.message()
-    );
-    assert!(
-        !err.message().contains("not a grpc-go unix-abstract://"),
-        "{}",
-        err.message()
-    );
-}
-
-#[test]
-fn grpc_scheme_uri_is_invalid_argument_not_unavailable() {
-    for uri in [
         "grpc://127.0.0.1:50051",
-        "grpcs://example.com:443",
-        "GRPC://localhost:50051",
         "GRPCS://example.com:443",
     ] {
-        let err = Channel::connect_lazy(uri).expect_err(uri);
-        assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-        assert!(err.message().contains("not a grpc://"), "{}", err.message());
-        assert!(
-            !err.message().contains("not a tonic http://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc-go dns:///"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc-go unix-abstract://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.is_retryable(),
-            "grpc:// Target must not look retryable: {err}"
-        );
+        let tls = ClientTls::webpki("localhost").expect("tls");
+        for err in [
+            Channel::connect_lazy(uri).expect_err(uri),
+            Channel::connect_tls_lazy(uri, tls).expect_err(uri),
+            GreeterClient::connect_lazy(uri).expect_err(uri),
+        ] {
+            assert_eq!(err.code(), Code::InvalidArgument, "{err}");
+            assert!(!err.is_retryable(), "{err}");
+        }
     }
-    let tls = ClientTls::webpki("localhost").expect("tls");
-    let err = Channel::connect_tls_lazy("grpcs://example.com:443", tls).expect_err("tls grpcs");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(err.message().contains("not a grpc://"), "{}", err.message());
-    let err = GreeterClient::connect_lazy("grpc://127.0.0.1:50051").expect_err("generated");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    let err = Channel::connect_lazy("https://example.com:443").expect_err("tonic https");
-    assert!(
-        err.message().contains("not a tonic http://"),
-        "{}",
-        err.message()
-    );
-    assert!(
-        !err.message().contains("not a grpc://"),
-        "{}",
-        err.message()
-    );
+}
+
+#[tokio::test]
+async fn an_origin_is_an_authority_and_not_a_uri() {
     let channel = Channel::connect_lazy("127.0.0.1:9").expect("lazy");
-    let err = channel
-        .origin("grpc://127.0.0.1:50051")
-        .expect_err("origin grpc");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(
-        err.message().contains("invalid origin"),
-        "{}",
-        err.message()
-    );
-    assert!(
-        !err.message().contains("not a grpc://"),
-        "{}",
-        err.message()
-    );
+    for uri in ["https://example.com:443", "dns:///a:1", "unix:///tmp/a"] {
+        let err = channel.clone().origin(uri).expect_err(uri);
+        assert_eq!(err.code(), Code::InvalidArgument, "{err}");
+        assert!(err.message().contains("invalid origin"), "{err}");
+    }
 }

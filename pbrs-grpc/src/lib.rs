@@ -396,7 +396,7 @@ pub mod codegen_support {
 pub use call_credentials::{
     AccessToken, BearerCredentials, CallContext, CallCredentials, CredentialsFuture,
 };
-pub use client::{Channel, Endpoint, RetryStats, Target};
+pub use client::{Channel, Endpoint, EndpointSet, RetryStats, Target};
 pub use codec::CodecMessage;
 pub use compression::{Codec, CompressionAlgorithm};
 pub use config::{
@@ -424,7 +424,7 @@ pub use futures_core::stream::FusedStream;
 /// Per-RPC typed bag: insert in an interceptor, read in the handler.
 pub use http::Extensions;
 pub use interceptor::{
-    ClientInterceptor, Intercepted, Interceptor, ResponseInterceptor, ServiceExt,
+    ClientInterceptor, Intercepted, Interceptor, ResponseInterceptor, ServiceExt, Traced,
 };
 pub use limits::{ByteBudgetTracker, BytePermit, DEFAULT_MAX_DECODING_MESSAGE_SIZE, MessageLimits};
 pub use metadata::Metadata;

@@ -5,7 +5,10 @@
 use crate::server::{Rpc, Service};
 use crate::status::Status;
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use tracing::Instrument as _;
 
 /// Inspect an inbound RPC before the handler reads its body.
 ///
@@ -242,6 +245,10 @@ impl<S: Service, I: Interceptor> Service for Intercepted<S, I> {
         }
         self.inner.call(rpc).await;
     }
+
+    fn mount_config(&self) -> Option<crate::ServerConfig> {
+        self.inner.mount_config()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -318,6 +325,86 @@ pub trait ServiceExt: Service + Sized {
         interceptor: R,
     ) -> Intercepted<Self, impl Interceptor> {
         Intercepted::new(self, AllowAll).on_response(interceptor)
+    }
+
+    /// Run each RPC of this service inside the [`tracing::Span`] that `trace`
+    /// returns. Events that the handler and the code below it record then
+    /// carry the fields of the call.
+    ///
+    /// The span is entered whenever the RPC is polled and closes after the
+    /// last response message is written. Read the request metadata from
+    /// [`Rpc::metadata`] to continue a trace of the caller. To cover all
+    /// services of a server, use [`crate::Router::trace_fn`].
+    ///
+    /// ```
+    /// use pbrs_grpc::{Greeter, GreeterServer, Router, Rpc, ServiceExt};
+    ///
+    /// struct Hello;
+    /// impl Greeter for Hello {}
+    ///
+    /// let greeter = GreeterServer::new(Hello)
+    ///     .trace_fn(|rpc: &Rpc| tracing::info_span!("rpc", path = rpc.path()));
+    /// let router = Router::new().add_service(greeter);
+    /// ```
+    #[must_use]
+    fn trace_fn<F>(self, trace: F) -> Traced<Self, F>
+    where
+        F: Fn(&Rpc) -> tracing::Span + Send + Sync + 'static,
+    {
+        Traced::from_arc(Arc::new(self), trace)
+    }
+}
+
+/// A service whose RPCs run in a span. See [`ServiceExt::trace_fn`].
+pub struct Traced<S, F> {
+    inner: Arc<S>,
+    trace: F,
+}
+
+impl<S, F> Traced<S, F> {
+    pub(crate) fn from_arc(inner: Arc<S>, trace: F) -> Self {
+        Self { inner, trace }
+    }
+}
+
+impl<S, F: Clone> Clone for Traced<S, F> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            trace: self.trace.clone(),
+        }
+    }
+}
+
+impl<S: Service, F> fmt::Debug for Traced<S, F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Traced")
+            .field("service", &S::NAME)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<S, F> Service for Traced<S, F>
+where
+    S: Service,
+    F: Fn(&Rpc) -> tracing::Span + Send + Sync + 'static,
+{
+    const NAME: &'static str = S::NAME;
+    const ALIASES: &'static [&'static str] = S::ALIASES;
+
+    async fn call(&self, rpc: Rpc) {
+        let span = (self.trace)(&rpc);
+        self.inner.call(rpc).instrument(span).await;
+    }
+
+    fn call_boxed(&self, rpc: Rpc) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        let span = (self.trace)(&rpc);
+        let call = span.in_scope(|| self.inner.call_boxed(rpc));
+        Box::pin(call.instrument(span))
+    }
+
+    fn mount_config(&self) -> Option<crate::ServerConfig> {
+        self.inner.mount_config()
     }
 }
 

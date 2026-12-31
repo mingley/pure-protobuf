@@ -868,6 +868,74 @@ impl Status {
         }
     }
 
+    /// Create a status that sends `metadata` as trailers with the error.
+    ///
+    /// ```
+    /// use pbrs_grpc::{Code, Metadata, Status};
+    ///
+    /// let mut metadata = Metadata::new();
+    /// metadata.insert("x-shard", "7")?;
+    /// let status = Status::with_metadata(Code::Unavailable, "shard is moving", metadata);
+    /// assert!(status.metadata().get("x-shard").is_some());
+    /// # Ok::<(), Status>(())
+    /// ```
+    #[must_use]
+    pub fn with_metadata(code: Code, message: impl Into<String>, metadata: Metadata) -> Self {
+        let mut status = Self::new(code, message);
+        *status.metadata_mut() = metadata;
+        status
+    }
+
+    /// Read a status from response trailers, or from the headers of a
+    /// trailers-only response. `None` without a valid `grpc-status`.
+    ///
+    /// ```
+    /// use pbrs_grpc::{Code, Status};
+    ///
+    /// let response: http::Response<()> = Status::not_found("no such row").into_http();
+    /// assert_eq!(response.status(), 200);
+    /// let status = Status::from_header_map(response.headers()).expect("status");
+    /// assert_eq!(status.code(), Code::NotFound);
+    /// assert_eq!(status.message(), "no such row");
+    /// ```
+    #[must_use]
+    pub fn from_header_map(headers: &http::HeaderMap) -> Option<Self> {
+        let code = headers.get("grpc-status")?.to_str().ok()?;
+        code.parse::<i32>().ok()?;
+        Some(crate::wire::status_from(headers, None))
+    }
+
+    /// Add this status to `headers` in its wire form, including metadata,
+    /// error details and retry pushback. `headers` is unchanged on an error.
+    ///
+    /// # Errors
+    ///
+    /// [`Code::Internal`] or [`Code::ResourceExhausted`] when the values do not
+    /// fit in a header map.
+    pub fn add_header(&self, headers: &mut http::HeaderMap) -> Result<(), Self> {
+        headers.extend(crate::wire::grpc_trailers(self)?);
+        Ok(())
+    }
+
+    /// A complete trailers-only gRPC response with this status.
+    ///
+    /// Use it to answer from a Tower layer or an HTTP handler, before a
+    /// request reaches a gRPC service.
+    #[must_use]
+    pub fn into_http<B: Default>(self) -> http::Response<B> {
+        let mut response = http::Response::new(B::default());
+        let headers = response.headers_mut();
+        if let Err(error) = self.add_header(headers) {
+            // The fallback has a fixed code and no caller-supplied values.
+            Self::from_code(error.code()).add_header(headers).ok();
+        }
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("application/grpc"),
+        );
+        response
+    }
+
     /// Return [`Code::Cancelled`] when the caller cancels or resets the stream.
     #[must_use]
     pub fn cancelled() -> Self {
@@ -975,7 +1043,7 @@ impl Status {
         self
     }
 
-    fn with_boxed_cause(
+    pub(crate) fn with_boxed_cause(
         mut self,
         cause: Box<dyn std::error::Error + Send + Sync + 'static>,
     ) -> Self {

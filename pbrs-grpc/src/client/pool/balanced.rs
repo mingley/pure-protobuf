@@ -129,7 +129,8 @@ pub(in crate::client) async fn connect(
     updates: Option<watch::Receiver<Vec<ClientEndpoint>>>,
     config: ChannelConfig,
 ) -> Result<Channel, Status> {
-    if endpoints.is_empty() {
+    // A watched list may fill up later, so only a fixed one must not be empty.
+    if endpoints.is_empty() && updates.is_none() {
         return Err(Status::invalid_argument(
             "balance_list needs at least one endpoint",
         ));
