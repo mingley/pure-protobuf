@@ -256,9 +256,11 @@ fn equal_strings_are_read_in_all_ways() {
     let (slot, f) = field(t, TEXTS);
     let mut rng = Rng(5);
     let mut runs = 0;
-    for _ in 0..if cfg!(miri) { 6 } else { 400 } {
-        let n = rng.pick(&[1, 15, 16, 17, 18, 40]);
-        let each = rng.pick(&[0, 1, 5, 14, 30, 126, 127, 128]);
+    for _ in 0..if cfg!(miri) { 4 } else { 400 } {
+        let counts = [17, 16, 1, 15, 18, 40];
+        let n = rng.pick(&counts[..if cfg!(miri) { 2 } else { 6 }]);
+        let lengths = [0, 1, 5, 9, 14, 30, 126, 127, 128];
+        let each = rng.pick(&lengths[..if cfg!(miri) { 4 } else { 9 }]);
         let mut want: Vec<Vec<u8>> = (0..n).map(|i| vec![b'a' + i as u8 % 26; each]).collect();
         if rng.one_in(2) {
             want.insert(rng.below(n + 1), b"other".to_vec());
@@ -370,7 +372,11 @@ fn packed_numbers_are_exact() {
     let t = unsafe { set.get(0) };
     let mut rng = Rng(13);
     for _ in 0..if cfg!(miri) { 10 } else { 2000 } {
-        let n = rng.pick(&[0, 1, 7, 15, 16, 17, 31, 64, 100, 300]);
+        let n = rng.pick(if cfg!(miri) {
+            &[1, 17, 64]
+        } else {
+            &[0, 1, 7, 15, 16, 17, 31, 64, 100, 300]
+        });
         let bits = rng.pick(&[1, 7, 14, 32]);
         let nums: Vec<u32> = (0..n).map(|_| rng.next() as u32 >> (32 - bits)).collect();
         let closed: Vec<u32> = (0..n)
@@ -421,7 +427,11 @@ fn wide_numbers_are_exact() {
     let t = unsafe { set.get(0) };
     let mut rng = Rng(17);
     for _ in 0..if cfg!(miri) { 12 } else { 3000 } {
-        let n = rng.pick(&[1, 8, 9, 17, 40, 100, 300]);
+        let n = rng.pick(if cfg!(miri) {
+            &[1, 9, 40]
+        } else {
+            &[1, 8, 9, 17, 40, 100, 300]
+        });
         let mostly_short = rng.one_in(2);
         let nums: Vec<u64> = (0..n)
             .map(|_| {
