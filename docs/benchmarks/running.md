@@ -125,6 +125,26 @@ python3 bench/tables.py kernel "$run/kernel/raw.csv"
 python3 "$data/held.py" "$run/kernel" > "$run/held.csv"
 ```
 
+### Add the strongest C builds
+
+Newer upb releases have a faster parser, which needs clang 22. Set `CLANG` to
+the path of one, or to `ziglang` to download it into the output directory
+(x86-64 Linux, 100 MB). The [script](../../bench/kernel/peers.sh) then builds
+upb 35.1, 36.2 and a pinned `main` commit with `-O3 -flto`. An older clang
+builds only 35.1.
+
+```sh
+CLANG=ziglang BUILD_ONLY=1 bash bench/kernel.sh "$run/strongest"
+taskset -c "$core" python3 bench/kernel/compare.py "$run/strongest"
+python3 bench/tables.py kernel "$run/strongest/raw.csv"
+python3 bench/tables.py kernel-corpus "$run/strongest/corpus.csv"
+```
+
+The tables pick **the fastest C build for each case**: the one with the lowest
+median time there. The ratio is still a median within blocks.
+
+### How the cases work
+
 Each process warms up 16 batches and times 256 more, including destruction.
 Divide `cpu_ns` by `256 × batch`. Batch percentiles cover the whole batch.
 Each build gets each position twice in ten blocks. Divide allocation counts
@@ -148,6 +168,14 @@ changes one field and serializes. `edit_child` does the same inside a child,
 or appends to the repeated group of GoogleMessage2. `edit_all` sets up to
 nine fields and changes every child and list except the maps of the gRPC
 request, so little of the message can stay in its original bytes.
+
+The `corpus` cases use 1,000 different messages, made from each fixture by
+dropping fields and changing numbers and lengths. `varied` parses and drops
+each message, and `varied_edit` also makes the changes of `edit_all` and
+serializes. `live` parses all of them before it drops the first. `build` makes
+a gRPC response from values held elsewhere and serializes it. `held.csv` has
+the bytes that malloc gave out for each live message, after parsing and after
+the same changes.
 
 For [repeated byte edits](experiments.md#repeated-byte-edits), use the
 [promotion](../evidence/kernel-short-owners/sparse/promotion/) and

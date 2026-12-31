@@ -27,21 +27,77 @@ schema!(grpc, "src/proto/grpc/testing");
 #[cfg(feature = "count")]
 mod count;
 
-// Preallocate the owner vector so its capacity stays outside each delta.
-// Keep independent parses live together, then materialize those same owners.
-#[cfg(all(feature = "count", feature = "native"))]
-fn held<T>(n: usize, parse: impl Fn() -> T, take_mut: fn(&mut T)) {
-    let mut values = Vec::with_capacity(n);
-    let start = count::live_bytes();
-    values.extend((0..n).map(|_| parse()));
-    let parsed = count::live_bytes() - start;
-    for value in &mut values {
-        take_mut(value);
+/// What the process has taken from malloc and not returned, with the size that
+/// malloc keeps beside each block. This counts C and Rust alike.
+fn live_bytes() -> usize {
+    // SAFETY: the call only reads the state of the allocator.
+    let info = unsafe { libc::mallinfo2() };
+    info.uordblks + info.hblkhd
+}
+
+/// Work on many different messages. The file holds each after its length.
+fn corpus<T: Parse + Serialize>(
+    op: &str,
+    file: &[u8],
+    n: usize,
+    equal: fn(&T, &T) -> bool,
+    edit: fn(&mut T),
+    build: Option<fn(&T) -> T>,
+) {
+    let mut inputs = Vec::with_capacity(n);
+    let mut rest = file;
+    while let Some((size, tail)) = rest.split_first_chunk() {
+        let (wire, tail) = tail.split_at(u32::from_le_bytes(*size) as usize);
+        inputs.push(wire);
+        rest = tail;
     }
-    let mutable = count::live_bytes() - start;
-    values.clear();
-    let dropped = count::live_bytes() - start;
-    println!("{} {parsed} {mutable} {dropped}", size_of::<T>());
+    assert_eq!(inputs.len(), n);
+    let parse = |wire: &&[u8]| T::parse(black_box(wire)).unwrap();
+    let sources: Vec<T> = inputs.iter().map(parse).collect();
+    for (source, wire) in sources.iter().zip(&inputs) {
+        let encoded = source.serialize().unwrap();
+        assert_eq!(encoded.len(), wire.len());
+        assert!(equal(source, &T::parse(&encoded).unwrap()));
+        if let Some(build) = build {
+            assert_eq!(build(source).serialize().unwrap(), *wire);
+        }
+    }
+    match op {
+        "varied" => measure(1, || {
+            for wire in &inputs {
+                black_box(&parse(wire));
+            }
+        }),
+        "varied_edit" => measure(1, || {
+            for wire in &inputs {
+                let mut message = parse(wire);
+                edit(&mut message);
+                black_box(message.serialize().unwrap());
+            }
+        }),
+        "live" => measure(1, || {
+            let mut messages = Vec::with_capacity(n);
+            messages.extend(inputs.iter().map(parse));
+            black_box(&messages);
+        }),
+        "build" => {
+            let build = build.expect("a reply to build");
+            measure(1, || {
+                for source in &sources {
+                    black_box(build(black_box(source)).serialize().unwrap());
+                }
+            })
+        }
+        "held" => {
+            let mut messages = Vec::with_capacity(n);
+            let start = live_bytes();
+            messages.extend(inputs.iter().map(parse));
+            let parsed = live_bytes() - start;
+            messages.iter_mut().for_each(edit);
+            println!("{} {}", parsed / n, (live_bytes() - start) / n);
+        }
+        _ => panic!("unknown operation"),
+    }
 }
 
 fn bench<T: Parse + Clone + Serialize>(
@@ -75,10 +131,6 @@ fn bench<T: Parse + Clone + Serialize>(
             }
             assert_eq!(read(value), read(&tree));
         }
-    }
-    #[cfg(all(feature = "count", feature = "native"))]
-    if op == "hold" {
-        return held(n, parse, take_mut);
     }
     let source = match op {
         "parse_eq" | "clone_eq" | "clone_tree" | "encode_tree" => mutable(parse()),
@@ -200,12 +252,19 @@ fn main() {
     let wire = std::fs::read(&args[3]).unwrap();
     let n = args[4].parse().unwrap();
     macro_rules! run {
-        ($msg:ty, $child:expr, $edit:expr, $edit_child:expr, $edit_all:expr, $read:expr) => {
+        ($msg:ty, $child:expr, $edit:expr, $edit_child:expr, $edit_all:expr, $read:expr, $build:expr) => {{
+            let equal = |a: &$msg, b: &$msg| protobuf::message_eq(&a.as_view(), &b.as_view());
+            if matches!(
+                &*args[2],
+                "varied" | "varied_edit" | "live" | "build" | "held"
+            ) {
+                return corpus::<$msg>(&args[2], &wire, n, equal, $edit_all, $build);
+            }
             bench::<$msg>(
                 &args[2],
                 &wire,
                 n,
-                |a, b| protobuf::message_eq(&a.as_view(), &b.as_view()),
+                equal,
                 // Read a nested field after mutable access. A kernel may
                 // still read it from verified bytes, so `edit_all` changes
                 // every message and list. All of them are timed separately.
@@ -217,7 +276,7 @@ fn main() {
                 $read,
                 args[1] == "request",
             )
-        };
+        }};
     }
     match args[1].as_str() {
         "gm1_proto2" => run!(
@@ -238,7 +297,8 @@ fn main() {
                 m.field5_mut().push(7);
                 m.field15_mut().set_field1(7);
             },
-            |m| m.field1().as_bytes()
+            |m| m.field1().as_bytes(),
+            None
         ),
         "gm1_proto3" => run!(
             gm1_proto3::GoogleMessage1,
@@ -258,7 +318,8 @@ fn main() {
                 m.field5_mut().push(7);
                 m.field15_mut().set_field1(7);
             },
-            |m| m.field1().as_bytes()
+            |m| m.field1().as_bytes(),
+            None
         ),
         "gm2" => run!(
             gm2::GoogleMessage2,
@@ -290,7 +351,8 @@ fn main() {
                     group.field31_mut().set_field11(7);
                 }
             },
-            |m| m.field1().as_bytes()
+            |m| m.field1().as_bytes(),
+            None
         ),
         "request" => run!(
             grpc::SimpleRequest,
@@ -309,7 +371,8 @@ fn main() {
                 m.expect_compressed_mut().set_value(true);
                 m.orca_per_query_report_mut().set_cpu_utilization(7.0);
             },
-            |m| m.payload().body()
+            |m| m.payload().body(),
+            None
         ),
         "response" => run!(
             grpc::SimpleResponse,
@@ -323,7 +386,18 @@ fn main() {
                 m.set_server_id("edited");
                 m.set_hostname("edited");
             },
-            |m| m.payload().body()
+            |m| m.payload().body(),
+            Some(|from: &grpc::SimpleResponse| {
+                let mut reply = grpc::SimpleResponse::new();
+                if from.has_payload() {
+                    reply.payload_mut().set_body(from.payload().body());
+                }
+                reply.set_username(from.username());
+                reply.set_oauth_scope(from.oauth_scope());
+                reply.set_server_id(from.server_id());
+                reply.set_hostname(from.hostname());
+                reply
+            })
         ),
         _ => panic!("unknown schema"),
     }

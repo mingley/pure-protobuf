@@ -1,4 +1,11 @@
-"""Compare owned operations. Process CPU includes destruction of each result."""
+"""Compare owned operations. Process CPU includes destruction of each result.
+
+compare.py DIR [WHAT]
+
+DIR comes from bench/kernel.sh. WHAT is `all`, the 310 cases that repeat one
+message (raw.csv and alloc.csv), or `corpus`, the work on 1,000 different
+messages (corpus.csv and held.csv). It does both by default.
+"""
 
 import csv
 import os
@@ -11,15 +18,24 @@ from pathlib import Path
 from statistics import median
 
 OPERATIONS = ("parse", "clone", "scan", "parse_scan", "clone_scan", "encode")
+C_BUILDS = ("upb", "upb-fast", "upb-35-clang", "upb-36-clang", "upb-main-clang")
+SCHEMAS = {"google-messages": ("gm1_proto2", "gm1_proto3", "gm2"), "grpc-testing": ("request", "response")}
+CORPUS = 1000
+# Fields that a message must have, and children whose fields vary too.
+REQUIRED = {"gm1_proto2": (1, 2, 3)}
+CHILDREN = {"gm1_proto2": (15,), "gm1_proto3": (15,), "request": (3, 7), "response": (1,)}
+
+
+def varint(n):
+    out = bytearray()
+    while n >= 128:
+        out.append(128 | (n & 127))
+        n >>= 7
+    return bytes([*out, n])
 
 
 def field(tag, payload):
-    n = len(payload)
-    length = bytearray()
-    while n >= 128:
-        length.append(128 | (n & 127))
-        n >>= 7
-    return bytes([tag]) + length + bytes([n]) + payload
+    return varint(tag) + varint(len(payload)) + payload
 
 
 def cases():
@@ -62,19 +78,96 @@ def prepare(name, values, labels, single):
     return n, checksum
 
 
-def record_inputs():
-    fixtures = Path(__file__).resolve().parents[1] / "corpora" / "payloads"
-    for corpus, schemas in (("google-messages", ("gm1_proto2", "gm1_proto3", "gm2")),
-                            ("grpc-testing", ("request", "response"))):
+def fixtures():
+    root = Path(__file__).resolve().parents[1] / "corpora" / "payloads"
+    for corpus, schemas in SCHEMAS.items():
         for schema in schemas:
             for tier in ("tiny", "typical"):
-                path = fixtures / corpus / schema / f"{tier}.bin"
-                n = max(8, min(512, 32768 // path.stat().st_size))
-                for op in ("parse", "clone", "parse_read", "clone_read", "parse_eq",
-                           "clone_eq", "parse_tree", "clone_tree", "encode_tree",
-                           "parse_view", "clone_view", "encode", "forward",
-                           "edit", "edit_child", "edit_all"):
-                    yield f"{schema}_{tier}", op, n, [schema, op, str(path), str(n)]
+                yield schema, tier, root / corpus / schema / f"{tier}.bin"
+
+
+def record_inputs():
+    for schema, tier, path in fixtures():
+        n = max(8, min(512, 32768 // path.stat().st_size))
+        for op in ("parse", "clone", "parse_read", "clone_read", "parse_eq",
+                   "clone_eq", "parse_tree", "clone_tree", "encode_tree",
+                   "parse_view", "clone_view", "encode", "forward",
+                   "edit", "edit_child", "edit_all"):
+            yield f"{schema}_{tier}", op, n, [schema, op, str(path), str(n)]
+
+
+def split(wire):
+    """Yield the number, wire type, value and bytes of each field."""
+    at = 0
+
+    def number():
+        nonlocal at
+        value = shift = 0
+        while True:
+            byte = wire[at]
+            at += 1
+            value |= (byte & 127) << shift
+            shift += 7
+            if byte < 128:
+                return value
+
+    while at < len(wire):
+        start = at
+        tag = number()
+        kind, value = tag & 7, None
+        if kind == 0:
+            value = number()
+        elif kind == 2:
+            size = number()
+            at += size
+            value = wire[at - size:at]
+        elif kind == 3:
+            # Skip to the end tag of the group.
+            end = varint(tag + 1)
+            inner = split(wire[at:])
+            while (part := next(inner))[1] != 4:
+                at += len(part[3])
+            at += len(end)
+        elif kind != 4:
+            at += 8 if kind == 1 else 4
+        yield tag >> 3, kind, value, wire[start:at]
+
+
+def vary(wire, rng, required=(), children=None):
+    """Drop some fields of a message, and change numbers and lengths in others.
+
+    Binary data can be a message, so it stays whole except in the children,
+    which have only numbers, text and bytes.
+    """
+    out = []
+    for number, kind, value, whole in split(wire):
+        if number not in required and rng.random() < .25:
+            continue
+        if number in (children or ()):
+            whole = field(number << 3 | 2, vary(value, rng))
+        elif kind == 0 and 1 < value < 1 << 31:
+            whole = varint(number << 3) + varint(rng.randrange(2, 1 << rng.randint(2, 31)))
+        elif kind == 2 and value and (children is None or value.isascii() and value[0] >= 32):
+            size = rng.randint(1, 2 * len(value) + 8)
+            whole = field(number << 3 | 2, (value * (size // len(value) + 1))[:size])
+        out.append(whole)
+    return b"".join(out)
+
+
+def corpus_operations(schema):
+    return "varied", "varied_edit", "live", *(["build"] if schema == "response" else [])
+
+
+def corpus_inputs():
+    """Write one file of different messages for each fixture."""
+    for schema, tier, path in fixtures():
+        rng = random.Random(f"{schema} {tier}")
+        name = f"{schema}_{tier}"
+        wire = path.read_bytes()
+        messages = [vary(wire, rng, REQUIRED.get(schema, ()), CHILDREN.get(schema, ())) for _ in range(CORPUS)]
+        Path(name + ".corpus").write_bytes(b"".join(len(m).to_bytes(4, "little") + m for m in messages))
+        for op in corpus_operations(schema):
+            yield name, op, CORPUS, [schema, op, name + ".corpus", str(CORPUS)]
 
 
 def batch_operations(case):
@@ -107,18 +200,18 @@ def orders(roles, rng):
     return blocks
 
 
-def measure(inputs, prefix, samples, alloc):
-    roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", "upb", "upb-fast", "google"]
+def builds(prefix=""):
+    """The builds in this directory and the file of each."""
+    roles = ("base", "current", *C_BUILDS, "google")
+    paths = {role: Path(("" if role in C_BUILDS else prefix) + role) for role in roles}
+    return {role: f"./{path}" for role, path in paths.items() if path.is_file()}
+
+
+def measure(inputs, binaries, samples):
+    roles = list(binaries)
     rng = random.Random(7164)
-    binaries = {role: "./" + ("" if role.startswith("upb") else prefix) + role for role in roles}
     print("Median CPU ns/op", *roles, flush=True)
     for name, op, n, args in inputs:
-        for role in roles:
-            # The Rust allocator cannot account for Google's C arena.
-            if role == "google":
-                continue
-            calls, size = map(int, run_binary(binaries[role] + "-alloc", args).split())
-            alloc.writerow([name, op, role, n, calls, size])
         times = {role: [] for role in roles}
         for block, order in enumerate(orders(roles, rng)):
             for role in order:
@@ -126,24 +219,49 @@ def measure(inputs, prefix, samples, alloc):
                 cpu, p50, p99 = map(int, output.split())
                 times[role].append(cpu / (256 * n))
                 samples.writerow([name, op, block, "/".join(order), role, n, cpu, p50, p99])
-        print(f"{name:18} {op:10}", *(f"{median(t):8.1f}" for t in times.values()), flush=True)
+        print(f"{name:18} {op:11}", *(f"{median(t):8.1f}" for t in times.values()), flush=True)
 
 
-def main(path):
+def requests(inputs, binaries, counts):
+    for name, op, n, args in inputs:
+        for role, path in binaries.items():
+            # The Rust allocator cannot account for Google's C arena.
+            if role != "google":
+                counts.writerow([name, op, role, n, *run_binary(path + "-alloc", args).decode().split()])
+
+
+def table(path, columns):
+    rows = csv.writer(open(path, "x", buffering=1), lineterminator="\n")
+    rows.writerow(columns)
+    return rows
+
+
+SAMPLES = ["case", "operation", "block", "order", "role", "batch", "cpu_ns", "batch_p50_ns", "batch_p99_ns"]
+
+
+def main(path, what="both"):
     os.chdir(path)
-    # Give C exactly the mini descriptor emitted by this version of protoc.
-    source = Path("protos/batch.u.pb.rs").read_text()
-    (table,) = re.findall(r'build_mini_table\("([^"\\]+)"\)', source)
-    Path("table").write_bytes(table.encode())
-    with open("raw.csv", "x") as raw, open("alloc.csv", "x") as counts:
-        samples = csv.writer(raw, lineterminator="\n")
-        alloc = csv.writer(counts, lineterminator="\n")
-        samples.writerow(["case", "operation", "block", "order", "role", "batch",
-                          "cpu_ns", "batch_p50_ns", "batch_p99_ns"])
-        alloc.writerow(["case", "operation", "role", "batch", "calls", "requested_bytes"])
-        measure(batch_inputs(), "", samples, alloc)
-        measure(record_inputs(), "records-", samples, alloc)
+    if what != "corpus":
+        # Give C exactly the mini descriptor emitted by this version of protoc.
+        source = Path("protos/batch.u.pb.rs").read_text()
+        (descriptor,) = re.findall(r'build_mini_table\("([^"\\]+)"\)', source)
+        Path("table").write_bytes(descriptor.encode())
+        samples = table("raw.csv", SAMPLES)
+        counts = table("alloc.csv", ["case", "operation", "role", "batch", "calls", "requested_bytes"])
+        for inputs, prefix in ((batch_inputs, ""), (record_inputs, "records-")):
+            requests(inputs(), builds(prefix), counts)
+            measure(inputs(), builds(prefix), samples)
+    if what != "all":
+        inputs = list(corpus_inputs())
+        held = table("held.csv", ["case", "role", "wire_bytes", "parsed_bytes", "edited_bytes"])
+        for name, op, _, (schema, _, file, n) in inputs:
+            if op != "varied":
+                continue
+            wire = Path(file).stat().st_size // int(n) - 4
+            for role, binary in builds("records-").items():
+                held.writerow([name, role, wire, *run_binary(binary, [schema, "held", file, n]).decode().split()])
+        measure(inputs, builds("records-"), table("corpus.csv", SAMPLES))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])

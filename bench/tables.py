@@ -19,7 +19,8 @@ def check(ok, message):
 
 def table(columns, rows):
     names = {"upb": "C upb", "upb-fast": "C upb FASTTABLE", "google": "Google Rust upb",
-             "base": "Before", "before": "Before", "native": "pbrs-grpc", "tonic": "Tonic", "prost": "Prost"}
+             "upb-35-clang": "35.1 clang", "upb-36-clang": "36.2 clang", "upb-main-clang": "main clang",
+             "current": "pbrs", "base": "Before", "before": "Before", "native": "pbrs-grpc", "tonic": "Tonic", "prost": "Prost"}
     print("|", " | ".join(names.get(col, col) for col in columns), "|")
     print("| --- |" + " ---: |" * (len(columns) - 1))
     for row in rows:
@@ -72,9 +73,40 @@ def case_rows(data, candidate, previous, peers):
                *(f"{r:.2f}×" for r in ratios)]
 
 
+def fastest(group, builds):
+    """The C build with the lowest median time for one case."""
+    return min(builds, key=lambda build: median(arm[build] for arm in group.values()))
+
+
+def fastest_rows(data, builds):
+    """Count wins against each C build, and against the fastest for each case."""
+    for op in sorted({op for _, op in data}):
+        wins, ratios = defaultdict(int), {}
+        for (case, work), group in data.items():
+            if work != op:
+                continue
+            ratio = {ref: median(arm[ref] / arm["current"] for arm in group.values()) for ref in (*builds, "google")}
+            for ref, value in ratio.items():
+                wins[ref] += value > 1
+            best = fastest(group, builds)
+            ratios[case] = ratio[best], best
+        case = min(ratios, key=ratios.get)
+        yield [op, *(f"{wins[ref]}/{len(ratios)}" for ref in (*builds, "google")),
+               f"{sum(r > 1 for r, _ in ratios.values())}/{len(ratios)}",
+               f"{ratios[case][0]:.2f}× {case} ({ratios[case][1]})"]
+
+
+def fastest_cases(data, builds):
+    for (case, op), group in sorted(data.items()):
+        best = fastest(group, builds)
+        times = [median(arm[role] for arm in group.values()) for role in ("current", *builds, "google")]
+        ratios = [median(arm[ref] / arm["current"] for arm in group.values()) for ref in (best, "google")]
+        yield [case, op, *(f"{t:,.1f}" for t in times), best, *(f"{r:.2f}×" for r in ratios)]
+
+
 def cpu(args):
     path, = args.csv
-    kernel = args.suite == "kernel"
+    kernel = args.suite.startswith("kernel")
     data = defaultdict(lambda: defaultdict(dict))
     order, sizes = {}, {}
     for row in read(path):
@@ -96,9 +128,13 @@ def cpu(args):
         driver = run_path("bench/kernel/compare.py")
         batch = {(case[0], op) for case in driver["cases"]() for op in driver["batch_operations"](case)}
         records = {(name, op) for name, op, *_ in driver["record_inputs"]()}
-        check(set(data) == batch | records, "kernel workloads changed or incomplete")
         groups = [("Batch", batch), ("Mixed records", records)]
-        candidate, previous = "current", "base"
+        if args.suite == "kernel-corpus":
+            groups = [("Different messages", {(f"{schema}_{tier}", op) for schema, tier, _ in driver["fixtures"]()
+                                              for op in driver["corpus_operations"](schema)})]
+        check(set(data) == set().union(*(keys for _, keys in groups)), "kernel workloads changed or incomplete")
+        present = {role for group in data.values() for arm in group.values() for role in arm}
+        candidate, previous = "current", "base" if "base" in present else None
     else:
         driver = run_path("tests/proof/codec_benchmark/measure.py")
         cases = driver[args.suite.upper() + "_CASES"]
@@ -107,8 +143,9 @@ def cpu(args):
 
     for title, keys in groups:
         group = {k: data[k] for k in keys} if kernel else data
-        peers = ["upb", "upb-fast", "google"] if kernel else ["prost"]
-        roles = {candidate, previous, *peers}
+        builds = [role for role in driver["C_BUILDS"] if role in present] if kernel else []
+        peers = [*builds, "google"] if kernel else ["prost"]
+        roles = {candidate, *peers, *filter(None, [previous])}
         blocks = set(range(2 * len(roles) if kernel else args.blocks or 10))
         complete(group, keys, blocks, roles)
         if kernel:
@@ -118,6 +155,14 @@ def cpu(args):
                 check(all(set(row) == roles and len(row) == len(roles) for row in plan), f"bad order {key}")
                 check(all(sorted(pos) == sorted(list(roles) * 2) for pos in zip(*plan)), f"unbalanced {key}")
         print(f"\n### {title}\n")
+        if not previous:
+            if args.cases:
+                table(["Case", "Work", candidate, *builds, "google", "Fastest C", "vs fastest C", "vs Google"],
+                      fastest_cases(group, builds))
+            else:
+                table(["Work", *(f"vs {ref}" for ref in peers), "vs fastest C", "Lowest pbrs speedup"],
+                      fastest_rows(group, builds))
+            continue
         if args.cases:
             table(["Case", "Work", previous, "pbrs", *peers, "Wins vs before", "vs before",
                    *(f"vs {peer}" for peer in peers), *(f"Before vs {peer}" for peer in peers)],
@@ -294,7 +339,7 @@ def rpc(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=("short", "packed", "shuffled", "kernel", "rpc"))
+    parser.add_argument("suite", choices=("short", "packed", "shuffled", "kernel", "kernel-corpus", "rpc"))
     parser.add_argument("csv", nargs="+", type=Path)
     parser.add_argument("--blocks", type=int)
     parser.add_argument("--cases", action="store_true",
