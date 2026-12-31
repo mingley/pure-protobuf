@@ -10,6 +10,7 @@ from hashlib import shake_256
 from pathlib import Path
 from statistics import median
 
+NEWER = ("upb-35", "upb-36", "upb-main", "upb-reuse")
 OPERATIONS = ("parse", "clone", "scan", "parse_scan", "clone_scan", "encode")
 
 
@@ -108,7 +109,10 @@ def orders(roles, rng):
 
 
 def measure(inputs, prefix, samples, alloc):
-    roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", "upb", "upb-fast", "google"]
+    base = ["base"] if Path(prefix + "base").is_file() else []
+    # Newer releases built by peers.sh replace the build without a fast parser.
+    newer = [role for role in NEWER if Path(role).is_file()]
+    roles = [*base, "current", *(newer or ["upb"]), "upb-fast", "google"]
     rng = random.Random(7164)
     binaries = {role: "./" + ("" if role.startswith("upb") else prefix) + role for role in roles}
     print("Median CPU ns/op", *roles, flush=True)

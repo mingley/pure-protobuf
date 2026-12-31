@@ -19,7 +19,8 @@ def check(ok, message):
 
 def table(columns, rows):
     names = {"upb": "C upb", "upb-fast": "C upb FASTTABLE", "google": "Google Rust upb",
-             "base": "Before", "before": "Before", "native": "pbrs-grpc", "tonic": "Tonic", "prost": "Prost"}
+             "upb-35": "C upb 35.1", "upb-36": "C upb 36.2", "upb-main": "C upb main",
+             "upb-reuse": "C upb main, reused block", "base": "Before", "before": "Before", "native": "pbrs-grpc", "tonic": "Tonic", "prost": "Prost"}
     print("|", " | ".join(names.get(col, col) for col in columns), "|")
     print("| --- |" + " ---: |" * (len(columns) - 1))
     for row in rows:
@@ -52,7 +53,7 @@ def cpu_rows(data, candidate, previous, peers):
     for op in sorted({op for _, op in data}):
         selected = {case: group for (case, work), group in data.items() if work == op}
         ratios = {ref: {case: median(arm[ref] / arm[candidate] for arm in group.values())
-                        for case, group in selected.items()} for ref in [previous, *peers]}
+                        for case, group in selected.items()} for ref in [*filter(None, [previous]), *peers]}
         wins = [sum(r > 1 for r in results.values()) for results in ratios.values()]
         target = sum(min(ratios[ref][case] for ref in peers) >= 1.5 for case in selected)
         slow, case, peer = min((ratios[p][c], c, p) for p in peers for c in selected)
@@ -62,6 +63,11 @@ def cpu_rows(data, candidate, previous, peers):
 def case_rows(data, candidate, previous, peers):
     for (case, operation), group in sorted(data.items()):
         runs = group.values()
+        if previous is None:
+            ratios = [median(arm[peer] / arm[candidate] for arm in runs) for peer in peers]
+            yield [case, operation, *(f"{median(arm[role] for arm in runs):,.1f}" for role in (candidate, *peers)),
+                   *(f"{r:.2f}×" for r in ratios), f"{min(ratios):.2f}×"]
+            continue
         times = [median(arm[role] for arm in runs) for role in (previous, candidate, *peers)]
         wins = sum(arm[candidate] < arm[previous] for arm in runs)
         ratios = [median(arm[peer] / arm[candidate] for arm in runs) for peer in (previous, *peers)]
@@ -98,7 +104,11 @@ def cpu(args):
         records = {(name, op) for name, op, *_ in driver["record_inputs"]()}
         check(set(data) == batch | records, "kernel workloads changed or incomplete")
         groups = [("Batch", batch), ("Mixed records", records)]
-        candidate, previous = "current", "base"
+        candidate = "current"
+        seen = {role for group in data.values() for arm in group.values() for role in arm}
+        previous = "base" if "base" in seen else None
+        newer = [role for role in driver["NEWER"] if role in seen]
+        check(not newer or newer == list(driver["NEWER"]), "incomplete set of C upb releases")
     else:
         driver = run_path("tests/proof/codec_benchmark/measure.py")
         cases = driver[args.suite.upper() + "_CASES"]
@@ -107,8 +117,8 @@ def cpu(args):
 
     for title, keys in groups:
         group = {k: data[k] for k in keys} if kernel else data
-        peers = ["upb", "upb-fast", "google"] if kernel else ["prost"]
-        roles = {candidate, previous, *peers}
+        peers = [*(newer or ["upb"]), "upb-fast", "google"] if kernel else ["prost"]
+        roles = {*filter(None, [previous]), candidate, *peers}
         blocks = set(range(2 * len(roles) if kernel else args.blocks or 10))
         complete(group, keys, blocks, roles)
         if kernel:
@@ -118,12 +128,16 @@ def cpu(args):
                 check(all(set(row) == roles and len(row) == len(roles) for row in plan), f"bad order {key}")
                 check(all(sorted(pos) == sorted(list(roles) * 2) for pos in zip(*plan)), f"unbalanced {key}")
         print(f"\n### {title}\n")
+        if args.cases and previous is None:
+            table(["Case", "Work", "pbrs", *peers, *(f"vs {peer}" for peer in peers), "vs best peer"],
+                  case_rows(group, candidate, previous, peers))
+            continue
         if args.cases:
             table(["Case", "Work", previous, "pbrs", *peers, "Wins vs before", "vs before",
                    *(f"vs {peer}" for peer in peers), *(f"Before vs {peer}" for peer in peers)],
                   case_rows(group, candidate, previous, peers))
             continue
-        table(["Work", previous, *peers, "≥1.5× all peers", "Lowest pbrs speedup"],
+        table(["Work", *filter(None, [previous]), *peers, "≥1.5× all peers", "Lowest pbrs speedup"],
               cpu_rows(group, candidate, previous, peers))
 
 

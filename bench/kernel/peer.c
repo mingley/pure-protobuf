@@ -38,7 +38,14 @@ static upb_Arena* fresh(void) {
   return upb_Arena_Init(NULL, 0, &alloc);
 }
 #else
+#ifdef REUSE
+// An application that knows its messages are short-lived can lend each arena
+// the same block, so that small messages need no allocator.
+static _Alignas(16) char block[65536];
+#define fresh() upb_Arena_Init(block, sizeof block, &upb_alloc_global)
+#else
 #define fresh upb_Arena_New
+#endif
 
 static uint64_t now(clockid_t clock) {
   struct timespec t;
@@ -146,12 +153,30 @@ static void set(upb_Message* msg, const upb_MiniTableField* field) {
   upb_Message_SetBaseField(msg, field, &value);
 }
 
-static void change(upb_Message* msg, const upb_MiniTable* type, const int* path,
-                   upb_Arena* arena) {
-  const upb_MiniTableField* field = upb_MiniTable_FindFieldByNumber(type, path[0]);
-  if (!field) abort();
+// Generated C code knows its fields at compile time, so find them once.
+struct step {
+  const upb_MiniTableField* field;
+  const upb_MiniTable* child;
+};
+static struct step steps[32][4];
+
+static void resolve(void) {
+  for (int i = 0; all[i][0]; ++i) {
+    const upb_MiniTable* type = table;
+    if (i == 31) abort();
+    for (int j = 0; j < 3 && all[i][j]; ++j) {
+      steps[i][j].field = upb_MiniTable_FindFieldByNumber(type, all[i][j]);
+      if (!steps[i][j].field) abort();
+      if (j < 2 && all[i][j + 1])
+        type = steps[i][j].child = upb_MiniTable_SubMessage(steps[i][j].field);
+    }
+  }
+}
+
+static void change(upb_Message* msg, const struct step* step, upb_Arena* arena) {
+  const upb_MiniTableField* field = step->field;
   const int list = upb_MiniTableField_IsArray(field);
-  if (!path[1]) {
+  if (!step->child) {
     if (!list) {
       set(msg, field);
       return;
@@ -160,17 +185,16 @@ static void change(upb_Message* msg, const upb_MiniTable* type, const int* path,
     if (!values || !upb_Array_Append(values, changed(field), arena)) abort();
     return;
   }
-  type = upb_MiniTable_SubMessage(field);
   if (list) {
     upb_Array* values = upb_Message_GetMutableArray(msg, field);
     size_t count = values ? upb_Array_Size(values) : 0;
     for (size_t i = 0; i < count; ++i) {
-      change(upb_Array_GetMutable(values, i), type, path + 1, arena);
+      change(upb_Array_GetMutable(values, i), step + 1, arena);
     }
   } else {
     upb_Message* child = upb_Message_GetOrCreateMutableMessage(msg, field, arena);
     if (!child) abort();
-    change(child, type, path + 1, arena);
+    change(child, step + 1, arena);
   }
 }
 
@@ -217,7 +241,7 @@ static void batch(enum operation op, size_t n) {
     } else if (op >= EDIT) {
       upb_Message* msg = parse(arena);
       if (op == EDIT_ALL) {
-        for (const int(*path)[3] = all; (*path)[0]; ++path) change(msg, table, *path, arena);
+        for (const struct step(*path)[4] = steps; (*path)[0].field; ++path) change(msg, *path, arena);
       } else {
         edit_record(msg, op == EDIT_CHILD, arena);
       }
@@ -335,6 +359,7 @@ static void init_records(char** argv, upb_DefPool* pool, upb_Arena* owner) {
   static const int response[][3] = {{1, 2}, {2}, {3}, {4}, {6}, {0}};
   all = !strcmp(argv[1], "gm2") ? gm2 : !strcmp(argv[1], "request") ? request
       : !strcmp(argv[1], "response") ? response : gm1;
+  resolve();
   wire_len = read_file(argv[3], wire, sizeof wire);
   const upb_Message* msg = parse(owner);
   for (int i = 0; i < 2; ++i) {
