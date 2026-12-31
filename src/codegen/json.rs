@@ -2,13 +2,26 @@
 
 use super::*;
 use crate::dynamic::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor};
+use std::borrow::Cow;
 
 pub(crate) fn rust_str(s: &str) -> String {
     format!("\"{}\"", s.escape_default())
 }
 
+/// The key of a field in JSON and text. An extension uses its full name in
+/// brackets.
+pub(crate) fn format_name<'a>(f: &'a FieldDescriptor, name: &'a str) -> Cow<'a, str> {
+    match &f.extension_name {
+        Some(name) => format!("[{name}]").into(),
+        None => name.into(),
+    }
+}
+
 pub(crate) fn json_match_keys(f: &FieldDescriptor) -> String {
-    let json = rust_str(&f.json_name);
+    let json = rust_str(&format_name(f, &f.json_name));
+    if f.extension_name.is_some() {
+        return json;
+    }
     if f.json_name == f.name {
         json
     } else {
@@ -591,7 +604,7 @@ pub(crate) fn emit_to_json_value(src: &mut String, desc: &MessageDescriptor) {
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let key = rust_str(&f.json_name);
+        let key = rust_str(&format_name(f, &f.json_name));
         let getter = format!("self.{id}()");
         if f.is_map {
             let kt = map_key_ty(f);

@@ -395,11 +395,18 @@ pub(crate) fn emit_doc_comments(
     }
 }
 
+fn hide_extension_accessor(src: &mut String, f: &FieldDescriptor) {
+    if f.name.starts_with(HIDDEN_EXTENSION) {
+        src.push_str("    #[doc(hidden)]\n");
+    }
+}
+
 pub(crate) fn emit_field_getter_doc(
     src: &mut String,
     desc: &MessageDescriptor,
     f: &FieldDescriptor,
 ) {
+    hide_extension_accessor(src, f);
     emit_doc_comments(src, &f.comments, "    ", &desc.full_name, Some(&f.name));
     if !f.comments.is_empty() {
         let _ = writeln!(src, "    ///");
@@ -486,6 +493,7 @@ pub(crate) fn emit_field_getter_doc(
 }
 
 pub(crate) fn emit_has_doc(src: &mut String, f: &FieldDescriptor) {
+    hide_extension_accessor(src, f);
     let _ = writeln!(src, "    /// Returns `true` if field `{}` is set.", f.name);
     if f.deprecated {
         let _ = writeln!(src, "    #[deprecated]");
@@ -493,6 +501,7 @@ pub(crate) fn emit_has_doc(src: &mut String, f: &FieldDescriptor) {
 }
 
 pub(crate) fn emit_opt_doc(src: &mut String, f: &FieldDescriptor) {
+    hide_extension_accessor(src, f);
     let _ = writeln!(
         src,
         "    /// Returns `Some` if field `{}` is set, or `None` if unset.",
@@ -504,6 +513,7 @@ pub(crate) fn emit_opt_doc(src: &mut String, f: &FieldDescriptor) {
 }
 
 pub(crate) fn emit_mut_doc(src: &mut String, f: &FieldDescriptor, is_msg: bool) {
+    hide_extension_accessor(src, f);
     if is_msg {
         let _ = writeln!(
             src,
@@ -519,6 +529,7 @@ pub(crate) fn emit_mut_doc(src: &mut String, f: &FieldDescriptor, is_msg: bool) 
 }
 
 pub(crate) fn emit_view_doc(src: &mut String, f: &FieldDescriptor) {
+    hide_extension_accessor(src, f);
     let _ = writeln!(src, "    /// Returns a view of field `{}`.", f.name);
     if f.deprecated {
         let _ = writeln!(src, "    #[deprecated]");
@@ -526,6 +537,7 @@ pub(crate) fn emit_view_doc(src: &mut String, f: &FieldDescriptor) {
 }
 
 pub(crate) fn emit_set_doc(src: &mut String, desc: &MessageDescriptor, f: &FieldDescriptor) {
+    hide_extension_accessor(src, f);
     let _ = writeln!(src, "    /// Sets the value of `{}`.", f.name);
     if is_real_oneof(desc, f) {
         let _ = writeln!(
@@ -539,6 +551,7 @@ pub(crate) fn emit_set_doc(src: &mut String, desc: &MessageDescriptor, f: &Field
 }
 
 pub(crate) fn emit_clear_doc(src: &mut String, f: &FieldDescriptor) {
+    hide_extension_accessor(src, f);
     let _ = writeln!(src, "    /// Clears field `{}`, marking it unset.", f.name);
     if f.deprecated {
         let _ = writeln!(src, "    #[deprecated]");

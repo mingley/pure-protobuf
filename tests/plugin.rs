@@ -2689,7 +2689,7 @@ fn deprecated_enum_behavior() {{
             .collect::<Vec<_>>();
         assert_eq!(
             allowances.len(),
-            10,
+            11,
             "each generated enum impl needs its own allowance"
         );
         for (attribute, next) in allowances {
@@ -3359,7 +3359,7 @@ fn edition2024_map_decoder_uses_entry_utf8_feature() {
 }
 
 #[test]
-fn edition2024_extension_fields_remain_unknown_until_typed_api() {
+fn edition2024_extensions_have_no_public_accessors() {
     let generated = edition2024_generated_fixture("extensions");
     assert!(generated.contains("pub struct ExtendableMessage"));
     assert!(generated.contains("unknown: ::pbrs::UnknownFields"));
@@ -3446,6 +3446,9 @@ fn generate_with_parameter(
     pbrs::rt::encode_len_field(&mut request, 2, parameter.as_bytes());
     pbrs::codegen::generate_from_code_generator_request(&request)
 }
+
+/// Maps the test host to another crate, so its extensions have no field.
+const OUTSIDE_HOST: &str = "extern_path=test.Host=::other::Host";
 
 fn scalar_extension_test_fds(
     edition: u64,
@@ -3595,12 +3598,22 @@ fn scalar_test_rewrite_len(
 }
 
 fn assert_malformed(targets: &[&str], fds: &[u8], reason: &str) {
-    let error = generate_with_parameter(targets, fds, "").unwrap_err();
-    assert!(
-        matches!(&error, pbrs::codegen::CodegenError::MalformedDescriptor { detail, .. }
-        if detail.contains(reason)),
-        "{reason}: {error}"
-    );
+    for parameter in ["", OUTSIDE_HOST] {
+        let error = generate_with_parameter(targets, fds, parameter).unwrap_err();
+        assert!(
+            matches!(&error, pbrs::codegen::CodegenError::MalformedDescriptor { detail, .. }
+            if detail.contains(reason)),
+            "{reason}: {error}"
+        );
+    }
+}
+
+/// The files without their extensions.
+fn without_extensions(fds: &[u8]) -> Vec<u8> {
+    scalar_test_rewrite_len(fds, 1, |file| {
+        let file = scalar_test_without_tag(file, 7);
+        scalar_test_rewrite_len(&file, 4, |message| scalar_test_without_tag(message, 6))
+    })
 }
 
 struct TypedExtensionConsumerLock {
@@ -3812,7 +3825,7 @@ fn edition2024_extensions_validate_int32_default_syntax_and_bounds() {
             scalar_test_set_len(field, 7, text.as_bytes())
         });
         let fds = scalar_test_descriptor_set(&[changed]);
-        let output = generate_with_parameter(&["scalar.proto"], &fds, "").unwrap();
+        let output = generate_with_parameter(&["scalar.proto"], &fds, OUTSIDE_HOST).unwrap();
         let source = &output
             .iter()
             .find(|(name, _)| name == "scalar.rs")
@@ -3908,7 +3921,7 @@ fn edition2024_extensions_validate_scalar_defaults() {
         (Double, "-inf", "f64::from_bits(0xfff0000000000000)"),
     ] {
         let fds = with_default(kind, text);
-        let output = generate_with_parameter(&["scalar.proto"], &fds, "").unwrap();
+        let output = generate_with_parameter(&["scalar.proto"], &fds, OUTSIDE_HOST).unwrap();
         let source = &output
             .iter()
             .find(|(name, _)| name == "scalar.rs")
@@ -3988,14 +4001,12 @@ fn extension_constants_follow_the_storage_of_their_host() {
             .find(|line| line.starts_with("pub const VALUE:"));
         line.map(str::to_owned)
     };
-    // proto2 and Edition 2023 messages have a field for the extension.
-    for edition in [0, 1000] {
+    for edition in [0, 1000, 1001] {
         assert!(constant(edition, "").unwrap().contains("::__field("));
     }
-    assert!(constant(1001, "").unwrap().contains("::__value("));
     // A message from another crate has no field for it.
     for edition in [0, 1000, 1001] {
-        let line = constant(edition, "extern_path=test.Host=::other::Host").unwrap();
+        let line = constant(edition, OUTSIDE_HOST).unwrap();
         assert!(line.contains("ExtensionId<::other::Host, i32>"), "{line}");
         assert!(line.contains("::__value("), "{line}");
     }
@@ -4161,45 +4172,45 @@ fn edition2024_extensions_generated_consumer() {
         PathBuf::from,
     );
     std::fs::create_dir_all(consumer.join("src")).unwrap();
-    let default = edition2024_generated_fixture("extensions");
-    let checked = extension_sources(
-        &["extensions.proto"],
-        include_bytes!("fixtures/edition2024/fds/extensions.fds"),
-    );
-    let original = original_extension_sources();
-    let integers = extension_sources(
-        &["integer_extensions.proto"],
-        include_bytes!("fixtures/edition2024/integer_extensions.fds"),
-    );
-    for (file, source) in [
+    // Each module's host comes from a build that doesn't know its extensions,
+    // like a message of another crate.
+    for (module, file, host, fds) in [
         (
-            "integers.rs",
-            integers
-                .into_iter()
-                .find(|(path, _)| path == "integer_extensions.rs")
-                .unwrap()
-                .1,
-        ),
-        ("default_checked.rs", default),
-        (
-            "checked.rs",
-            checked
-                .into_iter()
-                .find(|(path, _)| path == "extensions.rs")
-                .unwrap()
-                .1,
+            "checked",
+            "extensions.proto",
+            "edition2024.extensions.ExtendableMessage",
+            include_bytes!("fixtures/edition2024/fds/extensions.fds").as_slice(),
         ),
         (
-            "original.rs",
-            original
-                .into_iter()
-                .find(|(path, _)| path == "rust/test/extensions.rs")
-                .unwrap()
-                .1,
+            "integers",
+            "integer_extensions.proto",
+            "integers.Sample",
+            include_bytes!("fixtures/edition2024/integer_extensions.fds").as_slice(),
+        ),
+        (
+            "original",
+            "rust/test/extensions.proto",
+            "third_party_protobuf_rust_test.TestExtensions",
+            include_bytes!("fixtures/edition2024/fds/cg14_preview.fds").as_slice(),
         ),
     ] {
-        std::fs::write(consumer.join("src").join(file), source).unwrap();
+        let name = host.rsplit('.').next().unwrap();
+        let parameter = format!("extern_path={host}=crate::outside::{module}::{name}");
+        for (target, fds, parameter) in [
+            (format!("{module}.rs"), fds.to_vec(), parameter.as_str()),
+            (format!("outside_{module}.rs"), without_extensions(fds), ""),
+        ] {
+            let source = generate_with_parameter(&[file], &fds, parameter)
+                .unwrap()
+                .into_iter()
+                .find(|(path, _)| *path == file.replace(".proto", ".rs"))
+                .unwrap()
+                .1;
+            std::fs::write(consumer.join("src").join(target), source).unwrap();
+        }
     }
+    let same_build = edition2024_generated_fixture("extensions");
+    std::fs::write(consumer.join("src/same_build.rs"), same_build).unwrap();
     std::fs::write(consumer.join("Cargo.toml"), format!(
         "[package]\nname=\"typed-int32-consumer\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[workspace]\n[dependencies]\npbrs={{path={:?}}}\n", root.to_str().unwrap()
     )).unwrap();

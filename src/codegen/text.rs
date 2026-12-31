@@ -218,7 +218,7 @@ pub(crate) fn emit_write_text(src: &mut String, desc: &MessageDescriptor) {
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let name = rust_str(&f.name);
+        let name = rust_str(&format_name(f, &f.name));
         let getter = format!("self.{id}()");
         if f.is_map {
             let kt = map_key_ty(f);
@@ -309,7 +309,7 @@ pub(crate) fn emit_from_text_reader(src: &mut String, desc: &MessageDescriptor) 
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let name = rust_str(&f.name);
+        let name = rust_str(&format_name(f, &f.name));
         let _ = writeln!(src, "                {name} => {{");
         if f.is_map {
             let kt = map_key_ty(f);
@@ -470,7 +470,7 @@ pub(crate) fn emit_from_text_value(src: &mut String, desc: &MessageDescriptor) {
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let name = rust_str(&f.name);
+        let name = rust_str(&format_name(f, &f.name));
         let _ = writeln!(src, "                {name} => {{");
         if f.is_map {
             let kt = map_key_ty(f);

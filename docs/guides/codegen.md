@@ -646,17 +646,16 @@ zero with `to_bits()`.
   [`extern_path`](../codegen-layout.md). Otherwise the extension gets
   no constant.
 - **Storage.** A message in a proto2 or Edition 2023 file also has accessors
-  for the extensions generated with it. Edition 2024 files and messages from
-  another crate use constants only, and the wire records stay among the
-  unknown fields until you edit them. The first read of a message or
-  repeated extension decodes it, and later reads reuse the result.
-- **Mismatched data.** Google's parser rejects a message whose extension has
-  invalid UTF-8 or a malformed nested message. Constants skip such a record
-  and leave it among the unknown fields. Undeclared numbers of a closed enum
-  stay there too.
-
-Extensions of messages in Edition 2024 files don't appear in JSON output.
-See the [Edition 2024 limits](../edition-2024.md#53-generated-code-extension-status).
+  for the extensions generated with it. In Edition 2024 files, only the
+  constants reach them. The generated message parses, checks and prints all
+  of these like its own fields. JSON and text use the bracketed full name,
+  as in `"[demo.request_id]"`.
+- **Messages from another crate.** That crate doesn't know your extensions,
+  so their records stay among the unknown fields until you edit them. The
+  first read of a message or repeated extension decodes it, and later reads
+  reuse the result. The constant skips a record with invalid UTF-8 or a
+  malformed nested message, where Google's parser rejects the message. JSON
+  output leaves these extensions out.
 
 ### Read and edit a message with runtime descriptors
 

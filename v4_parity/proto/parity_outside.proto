@@ -1,0 +1,14 @@
+edition = "2024";
+
+// Stand-ins for messages of another crate. The crate that builds the
+// extensions of `Host` and `TestExtensions` maps those names to these types.
+package parity.outside;
+
+message Host {
+  int32 id = 1;
+  extensions 100 to max;
+}
+
+message TestExtensions {
+  extensions 1 to max;
+}

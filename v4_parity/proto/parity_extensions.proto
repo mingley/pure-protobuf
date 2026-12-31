@@ -58,6 +58,11 @@ extend Host {
   // The constant ends in an underscore, because an enum has its name.
   int32 taken = 300;
   int32 type = 301;
+  Needy needy = 302;
+}
+
+message Needy {
+  int32 id = 1 [features.field_presence = LEGACY_REQUIRED];
 }
 
 enum TAKEN {
@@ -66,4 +71,16 @@ enum TAKEN {
 
 extend third_party_protobuf_rust_test.TestExtensions {
   Part from_other_package = 5000;
+}
+
+// Small enough for JSON and text code that doesn't use descriptors.
+message Small {
+  int32 id = 1;
+  extensions 100 to max;
+}
+
+extend Small {
+  int32 small_count = 100;
+  string small_label = 101;
+  repeated sint32 small_steps = 102;
 }

@@ -35,6 +35,9 @@ The adapters expose `pbrs` types, so they need new versions too.
   constant with `has`, `get`, `set`, `clear` and `get_mut`. It covers all
   field types, repeated extensions, proto2 and Edition 2023 files, and
   messages from other files and crates.
+- Edition 2024 messages check the contents of their extensions when parsing
+  and include them in JSON and text. Small proto2 and Edition 2023 messages
+  now use the bracketed name of an extension there instead of its short name.
 - `proto!` takes message types by path, `unsafe` and `const` blocks, and any
   mix of expressions and messages in lists and maps.
 - Each oneof has a `payload()` accessor that returns an enum to match on and

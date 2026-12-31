@@ -95,7 +95,7 @@ on one Intel host.
 
 Read the [production guide](docs/guides/production-service.md) for TLS,
 resource limits and shutdown. The [compatibility table](docs/status.md)
-covers proto2, proto3, Edition 2023 and the supported parts of Edition 2024.
+covers proto2, proto3 and Editions 2023 and 2024.
 The [kernel for Google-generated bindings](docs/upb.md) is experimental.
 
 [Migration](docs/guides/comparison.md#choose-a-migration-path) ·

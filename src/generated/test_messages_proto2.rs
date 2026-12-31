@@ -6922,16 +6922,10 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         ) -> ::core::result::Result<::pbrs::json::Json, ::pbrs::SerializeError> {
             let mut map = ::pbrs::json::JsonMap::new();
             if self.has_message_set_extension() {
-                let _ = map.insert(
-                    "messageSetExtension".into(),
-                    self.message_set_extension().to_json_value()?,
-                );
+                let _ = map.insert("[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension]".into(), self.message_set_extension().to_json_value()?);
             }
             if self.has_message_set_extension_4135312() {
-                let _ = map.insert(
-                    "messageSetExtension".into(),
-                    self.message_set_extension_4135312().to_json_value()?,
-                );
+                let _ = map.insert("[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension]".into(), self.message_set_extension_4135312().to_json_value()?);
             }
             ::core::result::Result::Ok(::pbrs::json::Json::Object(map))
         }
@@ -6946,40 +6940,20 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             let mut seen = ::std::collections::BTreeSet::<u32>::new();
             for (key, val) in obj {
                 match key.as_str() {
-                    "messageSetExtension" | "message_set_extension" => {
-                        if !seen.insert(1547769u32) {
-                            return ::core::result::Result::Err(::pbrs::ParseError::owned(
-                                format!("duplicate json field {key}"),
-                            ));
-                        }
-                        if val.is_null() {
-                            continue;
-                        }
-                        msg.set_message_set_extension(
-                            MessageSetCorrectExtension1::from_json_value(val, ignore)?,
-                        );
-                    }
-                    "messageSetExtension" | "message_set_extension" => {
-                        if !seen.insert(4135312u32) {
-                            return ::core::result::Result::Err(::pbrs::ParseError::owned(
-                                format!("duplicate json field {key}"),
-                            ));
-                        }
-                        if val.is_null() {
-                            continue;
-                        }
-                        msg.set_message_set_extension_4135312(
-                            MessageSetCorrectExtension2::from_json_value(val, ignore)?,
-                        );
-                    }
-                    _ => {
-                        if !ignore {
-                            return ::core::result::Result::Err(::pbrs::ParseError::owned(
-                                format!("unknown json field {key}"),
-                            ));
-                        }
-                    }
+                "[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension]" => {
+                    if !seen.insert(1547769u32) { return ::core::result::Result::Err(::pbrs::ParseError::owned(format!("duplicate json field {key}"))); }
+                    if val.is_null() { continue; }
+                    msg.set_message_set_extension(MessageSetCorrectExtension1::from_json_value(val, ignore)?);
                 }
+                "[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension]" => {
+                    if !seen.insert(4135312u32) { return ::core::result::Result::Err(::pbrs::ParseError::owned(format!("duplicate json field {key}"))); }
+                    if val.is_null() { continue; }
+                    msg.set_message_set_extension_4135312(MessageSetCorrectExtension2::from_json_value(val, ignore)?);
+                }
+                _ => {
+                    if !ignore { return ::core::result::Result::Err(::pbrs::ParseError::owned(format!("unknown json field {key}"))); }
+                }
+            }
             }
             ::core::result::Result::Ok(msg)
         }
@@ -7011,7 +6985,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         ) -> ::core::result::Result<(), ::pbrs::SerializeError> {
             if self.has_message_set_extension() {
                 ::pbrs::text::pad(out, indent);
-                out.push_str("message_set_extension");
+                out.push_str("[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension]");
                 out.push_str(" {\n");
                 self.message_set_extension().write_text(out, indent + 2)?;
                 ::pbrs::text::pad(out, indent);
@@ -7019,7 +6993,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             }
             if self.has_message_set_extension_4135312() {
                 ::pbrs::text::pad(out, indent);
-                out.push_str("message_set_extension");
+                out.push_str("[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension]");
                 out.push_str(" {\n");
                 self.message_set_extension_4135312()
                     .write_text(out, indent + 2)?;
@@ -7034,25 +7008,20 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             let mut msg = Self::new();
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
-                    "message_set_extension" => {
-                        let close = reader.enter_message()?;
-                        let sub = MessageSetCorrectExtension1::from_text_reader(reader)?;
-                        reader.exit_message(close)?;
-                        msg.message_set_extension_mut().merge_from(sub);
-                    }
-                    "message_set_extension" => {
-                        let close = reader.enter_message()?;
-                        let sub = MessageSetCorrectExtension2::from_text_reader(reader)?;
-                        reader.exit_message(close)?;
-                        msg.message_set_extension_4135312_mut().merge_from(sub);
-                    }
-                    _ => {
-                        return ::core::result::Result::Err(::pbrs::ParseError::owned(format!(
-                            "unknown field {}",
-                            field.name()
-                        )))
-                    }
+                "[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension]" => {
+                    let close = reader.enter_message()?;
+                    let sub = MessageSetCorrectExtension1::from_text_reader(reader)?;
+                    reader.exit_message(close)?;
+                    msg.message_set_extension_mut().merge_from(sub);
                 }
+                "[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension]" => {
+                    let close = reader.enter_message()?;
+                    let sub = MessageSetCorrectExtension2::from_text_reader(reader)?;
+                    reader.exit_message(close)?;
+                    msg.message_set_extension_4135312_mut().merge_from(sub);
+                }
+                _ => return ::core::result::Result::Err(::pbrs::ParseError::owned(format!("unknown field {}", field.name()))),
+            }
             }
             ::core::result::Result::Ok(msg)
         }
@@ -7062,22 +7031,14 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             let mut msg = Self::new();
             for (key, val) in fields {
                 match key.as_str() {
-                    "message_set_extension" => {
-                        msg.message_set_extension_mut().merge_from(
-                            MessageSetCorrectExtension1::from_text_value(val.as_message()?)?,
-                        );
-                    }
-                    "message_set_extension" => {
-                        msg.message_set_extension_4135312_mut().merge_from(
-                            MessageSetCorrectExtension2::from_text_value(val.as_message()?)?,
-                        );
-                    }
-                    _ => {
-                        return ::core::result::Result::Err(::pbrs::ParseError::owned(format!(
-                            "unknown field {key}"
-                        )))
-                    }
+                "[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension]" => {
+                    msg.message_set_extension_mut().merge_from(MessageSetCorrectExtension1::from_text_value(val.as_message()?)?);
                 }
+                "[protobuf_test_messages.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2.message_set_extension]" => {
+                    msg.message_set_extension_4135312_mut().merge_from(MessageSetCorrectExtension2::from_text_value(val.as_message()?)?);
+                }
+                _ => return ::core::result::Result::Err(::pbrs::ParseError::owned(format!("unknown field {key}"))),
+            }
             }
             ::core::result::Result::Ok(msg)
         }

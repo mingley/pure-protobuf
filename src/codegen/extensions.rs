@@ -2,17 +2,57 @@
 
 use super::*;
 use crate::dynamic::{Cardinality, DescriptorPool, FieldDescriptor, FieldType, MessageDescriptor};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 const EDITION_2024: i32 = 1001;
 
-/// Whether a generated message stores its known extensions as fields.
-/// Messages of Edition 2024 files keep them among the unknown fields, like
-/// extensions of any message from another crate. A MessageSet nests each
-/// extension in an item, so it always needs fields.
-pub(crate) fn stores_extensions_as_fields(pool: &DescriptorPool, host: &MessageDescriptor) -> bool {
-    host.message_set_wire_format || pool.file_edition(&host.file_name) != Some(EDITION_2024)
+/// The descriptor that a message is generated from. An extension whose type has
+/// no Rust path stays among the unknown fields. Edition 2024 messages have no
+/// public accessors for their extensions, only [`ExtensionId`] constants.
+///
+/// [`ExtensionId`]: crate::ExtensionId
+pub(crate) fn emitted_message<'a>(
+    pool: &DescriptorPool,
+    desc: &'a MessageDescriptor,
+    available: &dyn Fn(&str) -> Option<bool>,
+) -> Cow<'a, MessageDescriptor> {
+    let edition2024 = is_edition_2024(pool, desc);
+    let missing = |f: &FieldDescriptor| {
+        f.extension_name.is_some()
+            && f.type_name
+                .as_deref()
+                .is_some_and(|name| available(name.trim_start_matches('.')).is_none())
+    };
+    let extends = |f: &FieldDescriptor| f.extension_name.is_some();
+    if !desc
+        .fields
+        .values()
+        .any(|f| missing(f) || (edition2024 && extends(f)))
+    {
+        return Cow::Borrowed(desc);
+    }
+    let mut message = desc.clone();
+    message.fields.retain(|_, f| !missing(f));
+    let fields = &message.fields;
+    message.fields_by_name.retain(|_, n| fields.contains_key(n));
+    message
+        .fields_by_json_name
+        .retain(|_, n| fields.contains_key(n));
+    if edition2024 {
+        for f in message.fields.values_mut().filter(|f| extends(f)) {
+            f.name = format!("{HIDDEN_EXTENSION}{}", f.number);
+        }
+    }
+    Cow::Owned(message)
+}
+
+/// Start of the field names of extensions without public accessors.
+pub(crate) const HIDDEN_EXTENSION: &str = "__extension_";
+
+pub(crate) fn is_edition_2024(pool: &DescriptorPool, desc: &MessageDescriptor) -> bool {
+    pool.file_edition(&desc.file_name) == Some(EDITION_2024)
 }
 
 /// Every extension in the pool, by declaring file.
@@ -110,8 +150,14 @@ pub(crate) fn emit_extensions<'a>(
             }
             export
         };
-        let as_field = host_is_local && stores_extensions_as_fields(pool, host);
-        emit_extension(src, host, field, full_name, &constant, as_field)?;
+        if host_is_local {
+            // The message has a field for it, unless it's from another crate.
+            let host = emitted_message(pool, host, available);
+            let field = host.fields.get(&field.number).unwrap_or(field);
+            emit_extension(src, &host, field, full_name, &constant, true)?;
+        } else {
+            emit_extension(src, host, field, full_name, &constant, false)?;
+        }
     }
     Ok(nested)
 }
@@ -238,6 +284,14 @@ fn emit_extension(
         "{runtime}::rt::ExtensionSpec::new({}, {full_name:?}, {runtime}::rt::ExtensionKind::{kind}){packed}",
         field.number
     );
+    let default = if repeated || message {
+        String::new()
+    } else {
+        default_expr(field, &element).ok_or_else(|| CodegenError::MalformedDescriptor {
+            detail: format!("the default of extension {full_name} is invalid"),
+            path: None,
+        })?
+    };
     let init = if as_field {
         bind_field_idents(host);
         let (id, raw) = (field_id(field), field_raw(field));
@@ -265,11 +319,6 @@ fn emit_extension(
     } else if message {
         format!("__message({spec})")
     } else {
-        let default =
-            default_expr(field, &element).ok_or_else(|| CodegenError::MalformedDescriptor {
-                detail: format!("the default of extension {full_name} is invalid"),
-                path: None,
-            })?;
         format!("__value({spec}, {default})")
     };
     emit_doc_comments(src, &field.comments, "", full_name, None);

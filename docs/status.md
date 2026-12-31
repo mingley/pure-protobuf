@@ -2,7 +2,7 @@
 
 | Area | Supported | Boundaries |
 | --- | --- | --- |
-| Generated Rust | Proto2, proto3, Edition 2023, well-known types, binary, JSON and text | [Edition 2024](edition-2024.md) is partial. Every extension has a typed identifier. |
+| Generated Rust | Proto2, proto3, Editions 2023 and 2024, well-known types, binary, JSON and text | Every extension has a typed identifier. [Extensions of messages from another crate](edition-2024.md#extensions) have limits. |
 | Reflection | Descriptors, dynamic messages and runtime schema lookup | Requires `std`. See the separate [alloc-only profile](guides/alloc-only.md) for generated messages. |
 | Google Rust bindings | Experimental `protoc --rust_out` kernel | [Coverage and known differences](upb.md) include recommended UTF-8 extension handling. |
 | Native gRPC | Unary and streaming over TCP, TLS, mTLS, Unix sockets and `from_io` | Use prior-knowledge HTTP/2. The [gRFC matrix](grfc.md) tracks partial support. |
