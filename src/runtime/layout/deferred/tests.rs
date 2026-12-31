@@ -586,7 +586,7 @@ fn a_checked_build_matches_verification_and_the_reader() {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(seed));
         // Children keep their own guess, so cover both of its answers.
         if rng.below(2) == 0 {
-            (0..5).for_each(|_| usage::needed_slots(table));
+            (0..6).for_each(|_| usage::needed_slots(table));
         }
         let wire = random_wire(&schema, &mut rng);
         for round in 0..8 {

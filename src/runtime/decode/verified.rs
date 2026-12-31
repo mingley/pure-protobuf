@@ -367,6 +367,8 @@ fn child<'a, const CHECK: bool>(
         if CHECK {
             // SAFETY: linked tables outlive every message.
             canonical::message(unsafe { table.0.as_ref() }?, bytes, 0, budget)?;
+        } else {
+            usage::deferred(table);
         }
         let part = || Deferred::part(table, frame, start..start + bytes.len(), budget);
         return Some((context.arena.alloc_deferred(table, part), next));

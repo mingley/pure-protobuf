@@ -149,8 +149,46 @@ fn bench<T: Parse + Clone + Serialize>(
         "forward" => measure(n, || {
             black_box(parse().serialize().unwrap());
         }),
-        _ => panic!("unknown operation"),
+        _ => mixed(op, n, &|full: bool| {
+            black_box(if full {
+                edited(edits[2])
+            } else {
+                parse().serialize().unwrap()
+            });
+        }),
     }
+}
+
+/// `mix-ORDER-PERCENT-THREADS` forwards messages and changes every part of
+/// some, in an even or random order or in bursts. Each thread does all of the work.
+#[cfg(not(feature = "count"))]
+fn mixed(op: &str, n: usize, work: &(impl Fn(bool) + Sync)) {
+    let parts: Vec<_> = op.split('-').collect();
+    let [_, order, percent, threads] = parts[..] else {
+        panic!("unknown operation");
+    };
+    let percent: usize = percent.parse().unwrap();
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let full: Vec<bool> = (0..4000)
+        .map(|i| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            match order {
+                "even" => (i + 1) * percent / 100 > i * percent / 100,
+                // Runs of 100 messages, each of one kind or the other.
+                "burst" => i / 100 * percent / 100 < (i / 100 + 1) * percent / 100,
+                "random" => ((state >> 32) % 100) < percent as u64,
+                _ => panic!("unknown order"),
+            }
+        })
+        .collect();
+    timing::measure_threads(n, threads.parse().unwrap(), |i| work(full[i % full.len()]));
+}
+
+#[cfg(feature = "count")]
+fn mixed(_: &str, _: usize, _: &(impl Fn(bool) + Sync)) {
+    panic!("unknown operation");
 }
 
 #[allow(

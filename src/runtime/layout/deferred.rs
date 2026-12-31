@@ -515,6 +515,7 @@ impl Deferred {
     ) -> Option<*mut MsgData> {
         let budget = self.budget.checked_sub(1)?;
         if let Some(frame) = self.shared().filter(|_| part.len() > EAGER_CHILD) {
+            usage::deferred(table);
             return Some(arena.alloc_deferred(table, || Self::part(table, frame, part, budget)));
         }
         let child = arena.alloc_msg(table);
