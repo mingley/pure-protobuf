@@ -845,10 +845,10 @@ impl super::Channel {
         state: Option<&crate::service_config::ServiceConfigState>,
     ) -> Result<(), Status> {
         if let Some(method) = super::Channel::method_entry(state, path) {
-            if req.timeout().is_none() {
-                if let Some(timeout) = method.timeout {
-                    req.set_timeout(timeout);
-                }
+            // The service owner's limit holds even when the caller allows more.
+            if let Some(limit) = method.timeout {
+                let timeout = req.timeout().map_or(limit, |own| own.min(limit));
+                req.set_timeout(timeout);
             }
             if !req.wait_for_ready_is_set() && method.wait_for_ready == Some(true) {
                 req.set_wait_for_ready(true);

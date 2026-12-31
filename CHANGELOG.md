@@ -92,6 +92,9 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 ### pbrs-grpc
 
+- A method `timeout` in the service config now also limits requests that set a
+  longer timeout of their own, as in other gRPC implementations. The request's
+  timeout used to win.
 - `xds:` channels report load to the control plane (LRS) for clusters that ask
   for it, including the ORCA metrics the cluster selects.
 - `otel::trace::ClientSpans` records a client span for each call.

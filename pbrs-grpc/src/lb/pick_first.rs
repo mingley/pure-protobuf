@@ -659,7 +659,8 @@ mod tests {
         .expect("parses");
         let addrs = vec![tcp(1), tcp(2), tcp(3), tcp(4)];
         let mut seen = [false; 4];
-        for _ in 0..40 {
+        // Forty rounds missed an address by chance about once in 25,000 runs.
+        for _ in 0..200 {
             let pf = PickFirst::from_config(Some(&config));
             pf.update(addrs.clone()).await;
             match pf.pick().await {

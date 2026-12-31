@@ -70,7 +70,7 @@ ignores unknown fields, so check the parsed entry for misspelled settings.
 
 | Setting | Native client behavior before interceptors run |
 | --- | --- |
-| `timeout` | An explicit request timeout wins. Otherwise the method timeout takes precedence over the channel default. |
+| `timeout` | The shorter of the request timeout and the method timeout applies. The channel default applies only without either. |
 | `waitForReady` | An explicit request setting wins. Otherwise a true method or channel setting enables waiting. Set a deadline to bound the wait. |
 | `maxRequestMessageBytes`, `maxResponseMessageBytes` | Unsigned byte counts that fit `usize`. The smaller of the method and channel limits wins. The defaults allow 4 MiB inbound and unlimited outbound. |
 
