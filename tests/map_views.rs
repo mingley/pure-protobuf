@@ -313,13 +313,34 @@ impl Ord for CountedKey {
     }
 }
 
-impl std::hash::Hash for CountedKey {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.hash(state);
+impl pbrs::MapKey for CountedKey {
+    const INDEXED: bool = true;
+    fn hash_for_index<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&self.0, state);
     }
 }
 
-impl pbrs::MapKey for CountedKey {}
+/// Key types outside the crate need no more than the public `MapKey` bounds.
+#[test]
+fn large_maps_accept_keys_that_cannot_hash() {
+    #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+    struct Key(i32);
+    impl pbrs::MapKey for Key {}
+
+    let mut map = Map::new();
+    for i in 0..100 {
+        map.push_entry(Key(i % 40), i);
+    }
+    assert_eq!(map.len(), 40);
+    assert_eq!(map.iter().count(), 40);
+    assert_eq!(map.get(&Key(5)), Some(&85));
+    assert!(!map.insert(Key(5), 7));
+    assert!(map.insert(Key(1000), 1));
+    assert_eq!(map.remove(&Key(5)), Some(7));
+    assert_eq!(map.get(&Key(5)), None);
+    assert_eq!(map.len(), 40);
+    assert_eq!(map, map.clone());
+}
 
 #[test]
 fn indexed_unique_iteration_neither_compares_keys_nor_allocates() {

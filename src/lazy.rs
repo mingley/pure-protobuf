@@ -5,7 +5,6 @@
 )]
 
 use crate::error::ParseError;
-use crate::map::MapKey;
 use crate::rt::MemoCell;
 use crate::string::{ProtoBytes, ProtoStr, ProtoString};
 use alloc::sync::Arc;
@@ -687,7 +686,7 @@ impl From<String> for LazyStr {
         Self::owned(ProtoString::from(s))
     }
 }
-impl MapKey for LazyStr {}
+crate::map::indexed_map_key!(LazyStr);
 
 #[derive(Copy, Clone, Debug)]
 pub struct LazyStrView<'msg>(pub &'msg ProtoStr);

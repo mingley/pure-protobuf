@@ -110,7 +110,9 @@ impl LastWinsIndex {
 
     #[inline]
     fn slot_of<K: MapKey, V>(&self, entries: &[(K, V)], key: &K) -> usize {
-        self.probe(entries, self.home(|state| key.hash(state)), |k| k == key)
+        self.probe(entries, self.home(|state| key.hash_for_index(state)), |k| {
+            k == key
+        })
     }
 
     #[inline]
@@ -134,7 +136,7 @@ impl LastWinsIndex {
             if position == 0 {
                 break;
             }
-            let home = self.home(|state| entries[position - 1].0.hash(state));
+            let home = self.home(|state| entries[position - 1].0.hash_for_index(state));
             // The entry may move only if its home does not lie after the gap.
             if (slot.wrapping_sub(home) & mask) >= (slot.wrapping_sub(gap) & mask) {
                 self.slots[gap] = position;
@@ -146,13 +148,19 @@ impl LastWinsIndex {
     }
 }
 
+/// Whether a map with this many stored entries uses an index.
+#[inline]
+fn is_indexed<K: MapKey>(entries: usize) -> bool {
+    K::INDEXED && entries >= INDEX_THRESHOLD
+}
+
 /// Returns the last-wins index when the map is large enough to amortize it.
 /// Small maps always scan, so they never pay for an index build.
 fn hot_index<'a, K: MapKey, V>(
     entries: &[(K, V)],
     index: Option<&'a LastWins>,
 ) -> Option<&'a LastWinsIndex> {
-    if entries.len() < INDEX_THRESHOLD {
+    if !is_indexed::<K>(entries.len()) {
         return None;
     }
     Some(index?.get_or_init(|| LastWinsIndex::new(entries, entries.len())))
@@ -239,7 +247,7 @@ fn insert_entry<K: MapKey, V>(
     key: K,
     value: V,
 ) -> bool {
-    let Some(cell) = index.filter(|_| entries.len() >= INDEX_THRESHOLD) else {
+    let Some(cell) = index.filter(|_| is_indexed::<K>(entries.len())) else {
         if let Some(i) = entries.iter().rposition(|(k, _)| k == &key) {
             entries[i].1 = value;
             return false;
@@ -276,7 +284,7 @@ fn remove_entry<K: MapKey, V>(
     index: Option<&mut LastWins>,
     key: &K,
 ) -> Option<V> {
-    let Some(cell) = index.filter(|_| entries.len() >= INDEX_THRESHOLD) else {
+    let Some(cell) = index.filter(|_| is_indexed::<K>(entries.len())) else {
         let position = entries.iter().rposition(|(k, _)| k == key)?;
         let removed = entries.remove(position);
         let mut i = 0;
@@ -288,7 +296,7 @@ fn remove_entry<K: MapKey, V>(
     };
     cell.get_or_init(|| LastWinsIndex::new(entries, entries.len()))
         .get(entries, key)?;
-    // Keep the cache absent until repair completes. A user key's Hash or Drop
+    // Keep the cache absent until repair completes. A user key's Drop
     // may panic after entries change; a caught panic must not expose stale
     // positions.
     let mut idx = cell.take()?;
@@ -303,7 +311,7 @@ fn remove_entry<K: MapKey, V>(
     if position != last {
         // Point the final entry's slot at the position it is about to take.
         let mask = idx.slots.len() - 1;
-        let mut slot = idx.home(|state| entries[last].0.hash(state));
+        let mut slot = idx.home(|state| entries[last].0.hash_for_index(state));
         while idx.slots[slot] != last + 1 {
             slot = (slot + 1) & mask;
         }
@@ -311,7 +319,7 @@ fn remove_entry<K: MapKey, V>(
     }
     let removed = entries.swap_remove(position);
     // Below the threshold only scans run, and they do not maintain an index.
-    if entries.len() >= INDEX_THRESHOLD {
+    if is_indexed::<K>(entries.len()) {
         *cell = OnceLock::from(idx);
     }
     Some(into_value(removed))
@@ -326,13 +334,34 @@ fn into_value<K, V>(entry: (K, V)) -> V {
 }
 
 /// Types allowed as map keys.
-pub trait MapKey: Clone + Ord + Eq + Hash + 'static {}
-impl MapKey for i32 {}
-impl MapKey for i64 {}
-impl MapKey for u32 {}
-impl MapKey for u64 {}
-impl MapKey for bool {}
-impl MapKey for ProtoString {}
+///
+/// Every protobuf key type is indexed in large maps. A key type defined
+/// elsewhere works too, but its lookups scan the entries.
+pub trait MapKey: Clone + Ord + Eq + 'static {
+    /// Whether [`Self::hash_for_index`] feeds the hasher. This and the method
+    /// are provided rather than a `Hash` supertrait, which would break
+    /// existing implementations of this trait.
+    #[doc(hidden)]
+    const INDEXED: bool = false;
+
+    /// Equal keys must hash equally.
+    #[doc(hidden)]
+    fn hash_for_index<H: Hasher>(&self, _state: &mut H) {}
+}
+
+macro_rules! indexed_map_key {
+    ($($key:ty),*) => {$(
+        impl $crate::map::MapKey for $key {
+            const INDEXED: bool = true;
+            #[inline]
+            fn hash_for_index<H: core::hash::Hasher>(&self, state: &mut H) {
+                core::hash::Hash::hash(self, state);
+            }
+        }
+    )*};
+}
+pub(crate) use indexed_map_key;
+indexed_map_key!(i32, i64, u32, u64, bool, ProtoString);
 
 /// Key argument for `MapView::get` / `MapMut::{get,insert,remove}`.
 /// String keys also accept `String`, `&String`, and `&str`.
@@ -357,7 +386,7 @@ pub trait MapQuery<K: MapKey> {
     where
         Self: Sized,
     {
-        self.to_owned_key().hash(state);
+        self.to_owned_key().hash_for_index(state);
     }
 
     /// Borrow the wire key for a lookup. Custom queries may still provide
@@ -684,7 +713,7 @@ impl<K: MapKey, V: MapValue> Map<K, V> {
         let Some(mut inner) = self.0 else {
             return Vec::new();
         };
-        if inner.entries.len() >= INDEX_THRESHOLD {
+        if is_indexed::<K>(inner.entries.len()) {
             let index = inner
                 .index
                 .take()
@@ -1754,12 +1783,12 @@ mod tests {
                 self.0.cmp(&other.0)
             }
         }
-        impl Hash for Counted {
-            fn hash<H: Hasher>(&self, state: &mut H) {
+        impl MapKey for Counted {
+            const INDEXED: bool = true;
+            fn hash_for_index<H: Hasher>(&self, state: &mut H) {
                 self.0.hash(state);
             }
         }
-        impl MapKey for Counted {}
         let n = if cfg!(miri) { 300 } else { 20_000 };
         let count = alloc::rc::Rc::new(core::cell::Cell::new(0));
         let key = |i| Counted(i, count.clone());
@@ -1902,13 +1931,13 @@ mod tests {
             assert!(!armed, "armed key Drop panic");
         }
     }
-    impl Hash for FaultKey {
-        fn hash<H: Hasher>(&self, state: &mut H) {
+    impl MapKey for FaultKey {
+        const INDEXED: bool = true;
+        fn hash_for_index<H: Hasher>(&self, state: &mut H) {
             assert!(!self.1.hash.replace(false), "armed Hash panic");
             self.0.hash(state);
         }
     }
-    impl MapKey for FaultKey {}
     impl MapQuery<FaultKey> for &FaultKey {
         fn eq_key(&self, key: &FaultKey) -> bool {
             *self == key
@@ -2075,6 +2104,9 @@ mod tests {
         // Include both sides of the lazy-index boundary and maps with the
         // same logical entries but different wire order and shadowed values.
         for n in [0, 1, 2, 8, 15, 16, 17, 64, 256] {
+            if cfg!(miri) && n > 17 {
+                continue;
+            }
             for distinct in [1, 3, n.max(1)] {
                 let mut left = Map::new();
                 let mut expected = HashMap::new();
