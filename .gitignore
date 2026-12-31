@@ -9,6 +9,7 @@
 /rpc-bench/target
 /pbrs-grpc/target
 /fuzz/target
+/fuzz/kernel/target
 /fuzz/artifacts
 /bench/peers/*/target
 /bench/probes/target
