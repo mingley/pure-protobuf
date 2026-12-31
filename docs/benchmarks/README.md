@@ -342,6 +342,7 @@ the stream limit both p99s beat the previous client in every block.
 Median first reply rose from 26.3 to 39.4 ms at 1,024, against 40.5 for
 Tonic, and throughput with the pause fell 2 to 3%. Client CPU per call
 at 1,024 fell from 58.8 to 32.3 µs. No scheduled case met the lag limit.
+A repeat on main led Tonic by 1.6% at 1,024 with p99 level at 47.6 vs 47.5 ms.
 
 [Method, every case and replay](../evidence/slot-order-20261231/)
 

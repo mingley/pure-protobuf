@@ -52,6 +52,8 @@ def report(path):
     print("| Load | Client | RPC/s | vs before | vs Tonic | CPU µs | First p50 | First p99 | End p50 | End p99 | Dropped offers |")
     print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for name, *_ in load.CASES:
+        if (name, "before") not in runs:
+            continue
         for label in load.PEERS:
             mine = runs[name, label]
             ratios = [median(mine[b][0] / runs[name, peer][b][0] for b in mine)

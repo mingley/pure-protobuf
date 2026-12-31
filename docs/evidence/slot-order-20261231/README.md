@@ -30,8 +30,8 @@ two 64-byte replies 10 ms apart except in `no-gap`. In flight: 128
 Scheduled offers per second: 6,500 (`light`), 17,000 (`scheduled`) and
 25,000 (`overload`). Times are ms. `before` is cd51c093. Shared Intel Xeon
 at 2.1 GHz, four vCPUs, two per endpoint, Tonic 0.14.6, Rust 1.100.0.
-The measured build was the same change on cd51c093, before a rebase and
-one extra bounds check when a canceled request leaves the queue.
+The table measures the change on cd51c093, before its rebase. The
+[repeat](#repeat-on-the-landed-build) measures the build on main.
 
 | Load | Client | RPC/s | vs before | vs Tonic | CPU µs | First p50 | First p99 | End p50 | End p99 | Dropped offers |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -70,6 +70,20 @@ is 2.5%, down from 5.6%.
 No scheduled case meets the [lag limit](../../benchmark-contract.md) in
 all six blocks for any client, so those rows are diagnostic. Below the
 stream limit they show no difference between builds.
+
+## Repeat on the landed build
+
+d4084e5a, same host and method, closed-loop cases only ([records](landed.jsonl.gz)).
+
+| Load | RPC/s vs before | vs Tonic | Before first p99 | After | Tonic |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| below | 0.991× | 1.010× | 1.75 | 1.92 | 2.57 |
+| double | 0.980× | 1.022× | 63.24 | 18.10 | 19.98 |
+| quad | 0.969× | 1.016× | 174.39 | 47.60 | 47.46 |
+| no-gap | 1.012× | 1.229× | 28.14 | 14.46 | 16.98 |
+
+The gain over the previous client repeats. At 1,024 calls the tail is
+level with Tonic, not ahead of it.
 
 ## Replay
 
