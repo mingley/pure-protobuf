@@ -297,10 +297,30 @@ chosen lifetime. The raw pair carries no lifetime of its own.
 the slice preserves length and lifetime. All byte patterns are valid.
 Validate UTF-8 where required by the schema and before exposing `&str`.
 
-`ProtoString` uses a `repr(u8)` tag. Zero selects `Inline` with zero length.
-Keep the length within `INLINE_CAP`, 30 bytes on 64-bit targets and 26
-bytes on 32-bit targets. The owned variant contains an initialized,
-uniquely owned `Vec<u8>`. Lazy parsing may choose to inline fewer bytes.
+The [owned form](../src/string.rs) of a `ProtoString` uses a `repr(u8)` tag.
+Zero selects `Inline` with zero length. Keep the length within `INLINE_CAP`,
+30 bytes on 64-bit targets and 26 bytes on 32-bit targets. The heap variant
+contains an initialized, uniquely owned `Vec<u8>`. Lazy parsing may choose to
+inline fewer bytes.
+
+On 64-bit targets, setters build a short value in registers.
+[`ProtoString::inline` and `ProtoBytes::inline`](../src/lazy.rs) transmute six
+initialized words to the value. The words follow the field order that
+`repr(usize)`, `repr(u8)` and `repr(u32)` fix, with transparent wrappers
+between them:
+
+| Value | Word 0 | From byte 8 |
+| --- | --- | --- |
+| `ProtoString`, up to 30 bytes | 2, the tag of `StrRepr::Owned` | Zero tag byte of `Repr::Inline`, length byte, payload |
+| `ProtoBytes`, up to 34 bytes | 1, the tag of `BytesRepr::Wire` | Zero four-byte tag of `WireInner::Inline`, payload, start byte (zero), end byte |
+
+- Change these words together with any variant, field, `repr` or inline
+  capacity. The transmute checks only the total size. Debug assertions and the
+  [length tests](../src/lazy.rs) check the content.
+- The caller checks the length first, because the length byte is trusted
+  afterwards. Payload words are little-endian on every target.
+- An empty value uses the `Empty` variant instead. Targets with other pointer
+  widths build the enum normally.
 
 ## 4. Generated storage and wire access
 
@@ -381,8 +401,13 @@ generated configuration on the relevant compiler and target.
   arbitrary `Option<T>` or use `Option<bool>` for zeroed absence.
 - `ProtoString` and `ProtoBytes` explicitly select `Empty = 0`. A zeroed field
   must never construct a live `Arc` or `Bytes` owner. See §3 for owned strings.
-- `Repeated`, `Map`, `Packed` and `LazyMsg` use nullable boxes for empty
-  storage. The cached encoded length of an empty message is zero.
+- `Repeated` and `Packed` start with a `repr(usize)` tag. A list or an edited
+  fixed-width run keeps its vector in the message. Other packed fields keep a
+  box. `Empty = 0` must stay explicit, because a zeroed `Vec` or `Box` is
+  invalid and an all-zero field must have nothing to drop.
+- `Map` and `LazyMsg` use nullable boxes for empty storage, and so does the
+  slot for grouped fields. The first write to a grouped field creates its box.
+  The cached encoded length of an empty message is zero.
 
 ## 5. Caches and publication
 
