@@ -111,8 +111,9 @@ def tree_set(args):
         if not line:
             continue
         line = re.sub(r" \(\*\)$", "", line)
-        # Strip "(proc-macro)" / "(/path)" suffixes, keep name + version.
-        line = re.sub(r" \([^()]*\)$", "", line)
+        # Strip "(proc-macro)" / "(/path)" suffixes, keep name + version. A
+        # workspace macro has both.
+        line = re.sub(r"(?: \([^()]*\))+$", "", line)
         name, _, version = line.rpartition(" v")
         if not name or not version:
             print(f"cannot parse tree line: {line!r}", file=sys.stderr)

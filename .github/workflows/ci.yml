@@ -1,7 +1,7 @@
 name: ci
 
 on:
-  # The one full test policy. It costs about 115 runner minutes, so nothing
+  # The one full test policy. It costs about 120 runner minutes, so nothing
   # starts it for a push: start it by hand for work that is ready.
   # release.yml calls it for the source it is about to package.
   workflow_call:
@@ -453,6 +453,9 @@ jobs:
       # already built Tonic and Prost, and both declare this Rust version.
       - name: Accelerated Prost messages behave like Prost
         run: cargo test --locked --manifest-path tests/prost-swap/Cargo.toml --target-dir target
+        env:
+          # Unoptimized Rust 1.88 code needs over 2 MiB for 100 nested oneofs.
+          RUST_MIN_STACK: "4194304"
       - name: Tonic codec benchmark compiles (no performance gate)
         run: cargo check --locked --manifest-path rpc-bench/tonic-codec/Cargo.toml --target-dir target
       - name: Native tonic adapters without upstream gzip

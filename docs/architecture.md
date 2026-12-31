@@ -2,14 +2,19 @@
 
 This page shows how the code fits together, so you can find the right file
 before you change something. The [mingley/pure-protobuf](https://github.com/mingley/pure-protobuf)
-workspace has three crates. Messages know nothing about HTTP/2, so you can use
+workspace has three main crates. Messages know nothing about HTTP/2, so you can use
 `pbrs` alone or with either gRPC crate.
 
 | Crate | What it does | Start reading |
 | --- | --- | --- |
 | `pbrs` | Generates, reads and writes protobuf messages | [Message traits](../src/message.rs) · [Generator](../src/codegen.rs) |
 | `pbrs-grpc` | Serves and calls gRPC methods | [Codec](../pbrs-grpc/src/codec.rs) · [Service](../pbrs-grpc/src/server/dispatch.rs) · [Channel](../pbrs-grpc/src/client/channel.rs) |
-| `protobuf-tonic` | Carries pbrs messages over Tonic | [ProtobufCodec](../protobuf-tonic/src/lib.rs) · [Tonic stubs](../src/codegen/tonic_stubs.rs) |
+| `protobuf-tonic` | Carries pbrs and Prost messages over Tonic | [ProtobufCodec](../protobuf-tonic/src/lib.rs) · [Fast Prost codec](../protobuf-tonic/src/fast/mod.rs) · [Tonic stubs](../src/codegen/tonic_stubs.rs) |
+
+`protobuf-tonic-build` wraps `tonic-prost-build` for services that keep their
+Prost messages. It adds [FastMessage](../protobuf-tonic-derive/src/lib.rs), a
+derive macro that writes the faster encoder and decoder from Prost's own field
+attributes.
 
 **On this page:** [The crates](#the-crates) · [Follow a message](#follow-a-message) ·
 [Follow a native RPC](#follow-a-native-rpc) · [Test a change](#test-a-change)
@@ -158,7 +163,7 @@ where a caller would notice the failure.
 | Reflection | [Binary fixtures](../tests/differential_binary.rs) · [Parser agreement](../tests/table_parse.rs) |
 | Google compatibility | [Arena ownership, wire format and layout](../tests/upb_kernel.rs) |
 | Native gRPC | [Hostile peers](../pbrs-grpc/tests/hostile.rs) · [Resource limits](../pbrs-grpc/tests/resource_bounds.rs) · [Retry safety](../pbrs-grpc/tests/retry_safety.rs) |
-| Tonic adapter | [Interoperability](../protobuf-tonic/tests/interop.rs) · [Buffer ownership](../protobuf-tonic/tests/codec_buffers.rs) |
+| Tonic adapter | [Interoperability](../protobuf-tonic/tests/interop.rs) · [Buffer ownership](../protobuf-tonic/tests/codec_buffers.rs) · [Same behavior as Prost](../tests/prost-swap/tests/differential.rs) |
 
 For a [benchmark](benchmarks/running.md), use identical inputs before and after
 the change. Measure parsing alone apart from reading every field. For transport

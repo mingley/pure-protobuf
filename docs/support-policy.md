@@ -27,7 +27,7 @@ of each crate. A pre-release is supported only while it is the newest one.
 | --- | --- | --- |
 | `pbrs` | 1.85 | `msrv-core` |
 | `pbrs-grpc` | 1.85 | `msrv-core`, `grpc-i686` |
-| `protobuf-tonic` | 1.88 | `msrv-tonic` |
+| `protobuf-tonic`, `protobuf-tonic-derive`, `protobuf-tonic-build` | 1.88 | `msrv-tonic` |
 
 Some `pbrs-grpc` features need a newer Rust: 1.87 for `zstd`, and 1.88 for
 `tonic` and `tonic-gzip`. Compression with gzip needs neither feature.
@@ -87,8 +87,8 @@ builder methods, trait methods and public associated types.
   same supported release line are a compatibility pair; generated source may
   use only public paths in this contract.
 
-[Full CI](../.github/workflows/ci.yml) compares the public API of all three
-crates with their published versions, using a pinned `cargo-semver-checks`
+[Full CI](../.github/workflows/ci.yml) compares the public API of the
+three published crates with their published versions, using a pinned `cargo-semver-checks`
 0.50.0. It allows additions. Changing that pin needs a new review.
 [Run full CI](RELEASE.md#required-ci) to see the result for a revision.
 
