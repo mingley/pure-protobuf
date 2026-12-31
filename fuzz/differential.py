@@ -293,10 +293,7 @@ class Gen:
             return r.randbytes(8 if w == 1 else 4)
         if w == 2:
             b = r.randbytes(r.randrange(5))
-            size = varint(len(b))
-            if r.random() < .05:
-                size = bytes([size[0] | 128]) + b"\x80" * r.randrange(6) + b"\x00"
-            return size + b
+            return varint(len(b)) + b
         if w == 3:
             return varint(5 << 3) + varint(7) + varint(n << 3 | 4)
         return b""

@@ -2234,7 +2234,7 @@ mod tests {
     fn ref_decode_varint(buf: &[u8], pos: &mut usize) -> Result<u64, &'static str> {
         let mut result = 0u64;
         let mut shift = 0;
-        for i in 0..10 {
+        for _ in 0..10 {
             if *pos >= buf.len() {
                 return Err("truncated");
             }

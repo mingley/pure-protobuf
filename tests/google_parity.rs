@@ -471,7 +471,7 @@ fn ten_byte_varints_drop_the_bits_above_64() {
             );
             assert_eq!(
                 field(&[0x10]).map(|m| m.optional_int64()),
-                expected.map(|v| v as i64)
+                expected.map(|v| i64::from_ne_bytes(v.to_ne_bytes()))
             );
             assert_eq!(
                 field(&[0x18]).map(|m| m.optional_uint32()),
@@ -519,5 +519,27 @@ fn ten_byte_varints_drop_the_bits_above_64() {
             let bytes = [tag, length, &[1, 2]].concat();
             assert_eq!(parse(&bytes).is_some(), valid, "{bytes:x?}");
         }
+    }
+}
+
+/// An undeclared closed value keeps all 64 of its bits among unknown fields.
+#[test]
+fn undeclared_closed_values_keep_their_wire_number() {
+    // Field 22 is optional_foreign_enum. Field 52 is repeated_foreign_enum.
+    let number = [0x80, 0x80, 0x80, 0x80, 8];
+    let single = [&[0xb0, 1][..], &number].concat();
+    let unpacked = [&[0xa0, 3][..], &number].concat();
+    let packed = [&[0xa2, 3, 5][..], &number].concat();
+    for (input, expected) in [
+        (&single, &single),
+        (&unpacked, &unpacked),
+        (&packed, &unpacked),
+    ] {
+        let generated = TestAllTypesProto2::parse(input).unwrap();
+        assert_eq!(&generated.serialize().unwrap(), expected);
+        let reflective = dynamic(PROTO2, |desc, pool| {
+            DynamicMessage::parse_with_pool(desc, pool, input)
+        });
+        assert_eq!(&reflective.unwrap().serialize().unwrap(), expected);
     }
 }

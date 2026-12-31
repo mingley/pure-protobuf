@@ -1217,7 +1217,8 @@ fn is_closed_unknown(table: &DynamicTable, index: usize, n: i32) -> bool {
 }
 
 /// Divert unknown closed-enum numbers to unknown fields. Returns whether the
-/// value was diverted (and so must not be stored in the field).
+/// value was diverted (and so must not be stored in the field). `wire` begins
+/// at the value, whose bits above 32 an unknown field keeps.
 #[cfg(feature = "reflect")]
 fn divert_closed_unknown(
     table: &DynamicTable,
@@ -1225,6 +1226,7 @@ fn divert_closed_unknown(
     msg: &mut DynamicMessage,
     number: u32,
     value: &Value,
+    wire: &[u8],
 ) -> bool {
     let Value::Enum(n) = value else {
         return false;
@@ -1234,7 +1236,7 @@ fn divert_closed_unknown(
     }
     msg.unknown_mut().fields.push(UnknownField::Varint {
         number,
-        value: *n as u64,
+        value: decode_varint(wire, &mut 0).unwrap_or(*n as u64),
     });
     true
 }
@@ -1303,8 +1305,9 @@ fn merge_dynamic_entry(
             let leaf_wire = u32::from(entry.kind.native_wire());
             let decode = |pos: &mut usize| decode_dynamic_number(entry.kind, payload, pos);
             while item < payload.len() {
+                let start = item;
                 let value = decode(&mut item)?;
-                if divert_closed_unknown(table, index, msg, number, &value) {
+                if divert_closed_unknown(table, index, msg, number, &value, &payload[start..]) {
                     continue;
                 }
                 let field = msg.push_repeated(number, value);
@@ -1331,12 +1334,13 @@ fn merge_dynamic_entry(
             }
             return Ok(());
         }
+        let start = *pos;
         let value = if entry.kind.is_packable() {
             decode_dynamic_number(entry.kind, data, pos)?
         } else {
             decode_dynamic_leaf(ctx, table, index, entry, data, pos, wire_type, depth)?
         };
-        if divert_closed_unknown(table, index, msg, number, &value) {
+        if divert_closed_unknown(table, index, msg, number, &value, &data[start..]) {
             return Ok(());
         }
         msg.push(number, value);
@@ -1362,8 +1366,9 @@ fn merge_dynamic_entry(
         }
         return result;
     }
+    let start = *pos;
     let value = decode_dynamic_leaf(ctx, table, index, entry, data, pos, wire_type, depth)?;
-    if divert_closed_unknown(table, index, msg, number, &value) {
+    if divert_closed_unknown(table, index, msg, number, &value, &data[start..]) {
         return Ok(());
     }
     msg.set_prepared(number, oneof, value);
