@@ -68,22 +68,33 @@ impl<T> OwnedMessageInner<T> {
     #[doc(hidden)]
     #[inline]
     pub fn clone_wire(&self) -> Option<Self> {
-        let wire = match self.state.root.get() {
-            // An edit is still possible, but none was made.
-            Some((ptr, _)) => {
-                let buf = ptr.local().deferred()?.whole_frame()?;
-                Frame::Shared {
-                    field: u16::MAX,
-                    start: 0,
-                    buf: buf.clone(),
-                }
-            }
-            None => self.state.wire.as_ref()?.clone(),
-        };
+        if self.state.root.get().is_some() {
+            return self.clone_opened();
+        }
         Some(Self {
             state: State {
                 table: self.state.table,
-                wire: Some(wire),
+                wire: Some(self.state.wire.as_ref()?.clone()),
+                root: OnceLock::new(),
+            },
+            _phantom: PhantomData,
+        })
+    }
+
+    // An edit is possible, but none was made. Keep this case out of line:
+    // choosing between two sources of a frame copies it through memory.
+    #[inline(never)]
+    fn clone_opened(&self) -> Option<Self> {
+        let (ptr, _) = self.state.root.get()?;
+        let buf = ptr.local().deferred()?.whole_frame()?.clone();
+        Some(Self {
+            state: State {
+                table: self.state.table,
+                wire: Some(Frame::Shared {
+                    field: u16::MAX,
+                    start: 0,
+                    buf,
+                }),
                 root: OnceLock::new(),
             },
             _phantom: PhantomData,

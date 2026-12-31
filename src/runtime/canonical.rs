@@ -6,7 +6,7 @@ use crate::wire::{WIRE_EGROUP, WIRE_LEN, decode_tag, read_len_bytes};
 
 use std::sync::Arc;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) enum Frame {
     Inline {
         field: u16,
@@ -23,6 +23,36 @@ pub(super) enum Frame {
         field: u16,
         run: super::ByteRun,
     },
+}
+
+impl Clone for Frame {
+    // Out of line, the result is written to the stack in pieces and then
+    // copied with wide loads that have to wait for them.
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        match self {
+            Self::Inline {
+                field,
+                start,
+                len,
+                buf,
+            } => Self::Inline {
+                field: *field,
+                start: *start,
+                len: *len,
+                buf: *buf,
+            },
+            Self::Shared { field, start, buf } => Self::Shared {
+                field: *field,
+                start: *start,
+                buf: Arc::clone(buf),
+            },
+            Self::Repeated { field, run } => Self::Repeated {
+                field: *field,
+                run: run.clone(),
+            },
+        }
+    }
 }
 
 impl Frame {
