@@ -3912,6 +3912,23 @@ async fn method_config_timeout_applies_without_request_overlay() {
 }
 
 #[tokio::test]
+async fn the_shorter_of_request_and_method_timeouts_applies() {
+    for (method, own) in [("0.05s", 60_000), ("60s", 50)] {
+        let json = format!(r#"{{"methodConfig": [{{"name": [{{}}], "timeout": "{method}"}}]}}"#);
+        let slow = Step::SleepOk(Duration::from_secs(5), "slow");
+        let (_service, channel, _guard) = channel_with(Scripted::new(vec![slow]), &json).await;
+        let mut request = Request::new(HelloRequest::new());
+        request.set_timeout(Duration::from_millis(own));
+        let call = pbrs_grpc::GreeterClient::new(channel).say_hello(request);
+        let err = tokio::time::timeout(Duration::from_secs(4), call)
+            .await
+            .expect("the shorter timeout applies")
+            .unwrap_err();
+        assert_eq!(err.code(), Code::DeadlineExceeded);
+    }
+}
+
+#[tokio::test]
 async fn per_attempt_timeout_retries_without_listing_deadline() {
     let json = r#"{"methodConfig": [{"name": [{}], "timeout": "10s",
         "retryPolicy": {"maxAttempts": 3,

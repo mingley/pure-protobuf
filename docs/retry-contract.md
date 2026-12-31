@@ -447,6 +447,7 @@ is guaranteed.
 | `Queued` (awaiting a stream slot) | Connection lost before HEADERS were encoded | **YES** | Request never written to socket |
 | `HeadersSent` / `BodyStarted` | `REFUSED_STREAM` | **YES** | RFC 7540 §8.1.4 non-processing guarantee |
 | `HeadersSent` / `BodyStarted` | `GOAWAY (last < stream_id)` | **YES** | RFC 7540 §6.8 non-processing guarantee |
+| `HeadersSent` / `BodyStarted` | `GOAWAY` sent by this client after a connection error | **NO** | The server may have run the call |
 | `BodyStarted` | IO Error / Broken Pipe / TCP Reset | **NO** | Ambiguous: server may have executed |
 | `BodyStarted` | `RST_STREAM(CANCEL / INTERNAL)` | **NO** | Reset does not prove non-processing |
 | `ResponseCommitted` | Any stream / transport error | **NO** | Response headers already arrived |

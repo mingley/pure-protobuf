@@ -1000,8 +1000,8 @@ impl super::Channel {
     /// default policy before connecting, use
     /// [`ResolverConfig::with_default_service_config`].
     ///
-    /// Before the outbound hooks run, a request timeout takes precedence over
-    /// the method timeout, which takes precedence over [`Self::timeout`].
+    /// Before the outbound hooks run, the shorter of the request timeout and
+    /// the method timeout applies. [`Self::timeout`] applies without either.
     /// An explicit request choice also wins for wait-for-ready. Otherwise,
     /// enabling it on the method or [channel](Self::wait_for_ready) suffices.
     /// Message size limits use the tightest applicable cap.
@@ -1106,7 +1106,8 @@ impl super::Channel {
 
     /// Set the default [RPC timeout](ChannelConfig::timeout) for this handle.
     ///
-    /// Request and [method](Self::service_config) timeouts take precedence.
+    /// It applies when neither the request nor its
+    /// [method](Self::service_config) has a timeout.
     /// Interceptors run last and can [clear the timeout](crate::Outgoing::clear_timeout).
     #[must_use]
     pub fn timeout(self, timeout: Duration) -> Self {

@@ -2,6 +2,7 @@
 
 use super::bootstrap::{Target, XdsBootstrap};
 use super::driver::{Driver, Settings};
+use super::lrs::{CallLoad, ClusterLoad, Loads};
 use super::resource::{
     Action, Fault, HashSource, HeaderMatcher, HeaderValueMatcher, Listener, PathMatcher, Route,
     RouteConfig, VirtualHost, WeightedCluster, code_from_http,
@@ -12,7 +13,7 @@ use crate::lb::SharedRng;
 use crate::lb::xxh64;
 use crate::metadata::Metadata;
 use crate::request::{Call, Request};
-use crate::resolver::{ResolverConfig, ResolverTask};
+use crate::resolver::{ResolvedAddress, ResolverConfig, ResolverTask};
 use crate::service_config::SharedServiceConfig;
 use crate::status::{Code, Status};
 use crate::tls::ClientTls;
@@ -57,6 +58,10 @@ pub(super) struct ClusterView {
     /// `None` when the limit cannot apply before the endpoint pick.
     pub(super) max_requests: Option<u32>,
     pub(super) drops: Vec<(String, u32)>,
+    /// Counts what is dropped here, if the cluster reports its load.
+    pub(super) load: Option<Arc<ClusterLoad>>,
+    /// Counts what each endpoint receives.
+    pub(super) loads: Option<Arc<Loads>>,
     pub(super) hashes: bool,
     /// Why the cluster has no endpoints.
     pub(super) error: Option<Status>,
@@ -67,12 +72,14 @@ pub(super) struct ClusterView {
 pub(crate) struct Routed {
     limit: Option<Limit>,
     pub(crate) hash: Option<u64>,
+    loads: Option<Arc<Loads>>,
 }
 
 #[derive(Clone)]
 struct Limit {
     in_flight: Arc<AtomicU32>,
     max: u32,
+    load: Option<Arc<ClusterLoad>>,
 }
 
 /// Counts one request until it ends.
@@ -98,9 +105,23 @@ impl Routed {
         let Some(limit) = &self.limit else {
             return Ok(None);
         };
-        InFlight::enter(&limit.in_flight, limit.max)
+        let entered = InFlight::enter(&limit.in_flight, limit.max);
+        if entered.is_none() {
+            if let Some(load) = &limit.load {
+                load.dropped("");
+            }
+        }
+        entered
             .map(Some)
             .ok_or_else(|| Status::unavailable("xDS cluster has too many concurrent requests"))
+    }
+
+    /// Count an attempt that goes to `address`, for load reports.
+    pub(crate) fn count(&self, address: &ResolvedAddress) -> Option<CallLoad> {
+        match (&self.loads, address) {
+            (Some(loads), ResolvedAddress::Tcp(address)) => loads.start(*address),
+            _ => None,
+        }
     }
 }
 
@@ -237,8 +258,10 @@ impl Router {
                     limit: pick.view.max_requests.map(|max| Limit {
                         in_flight: Arc::clone(&pick.view.in_flight),
                         max,
+                        load: pick.view.load.clone(),
                     }),
                     hash: pick.hash,
+                    loads: pick.view.loads.clone(),
                 });
                 Channel {
                     inner: Arc::clone(&pick.view.channel.inner),
@@ -295,6 +318,9 @@ impl Router {
             }
             for (category, per_million) in &view.drops {
                 if self.chance(*per_million) {
+                    if let Some(load) = &view.load {
+                        load.dropped(category);
+                    }
                     return Err(Status::unavailable(format!(
                         "request dropped by xDS overload policy {category:?}"
                     )));
@@ -423,6 +449,7 @@ fn failing(root: &Channel, status: Status) -> Channel {
     local.xds = Some(Routed {
         limit: None,
         hash: None,
+        loads: None,
     });
     Channel {
         inner: Arc::clone(&root.inner),

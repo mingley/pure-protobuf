@@ -396,9 +396,10 @@ mod tonic_transport {
                 channel.local.config.waits_for_ready(),
                 channel.local.observer.as_deref(),
                 channel.health_directive(),
-                Some(crate::client::pool::RequestMetadata::Headers(
-                    &parts.headers,
-                )),
+                Some(crate::client::pool::RequestMetadata::Headers {
+                    path: parts.uri.path(),
+                    headers: &parts.headers,
+                }),
             )
             .await
             .map_err(status)?;
@@ -880,7 +881,7 @@ mod tonic_transport {
 
         fn report(&mut self, status: &crate::Status) {
             if !self.reported {
-                if let Some(live) = &self.live {
+                if let Some(live) = &mut self.live {
                     live.load.note_status(status.code());
                 }
                 self.reported = true;

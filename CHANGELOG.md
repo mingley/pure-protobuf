@@ -92,6 +92,29 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 ### pbrs-grpc
 
+- **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
+  wildcard arm where you match on them.
+- Applications can supply their own load balancing policies. Implement
+  `lb::LoadBalancer`, return it from `LbPolicyFactory::build` and name it in
+  `loadBalancingConfig`. A policy sees each call's path and metadata and
+  learns how each attempt ended.
+  [Example](docs/service-config.md#write-your-own-load-balancing-policy)
+- Applications can supply their own resolvers for one channel with
+  `ResolverConfig::with_resolver` or for all with
+  `register_resolver_factory`. `BuiltResolver::spawn` runs the update loop.
+  [Example](docs/resolver-contract.md#write-your-own-resolver)
+- A failed connection now brings the next DNS lookup forward, no sooner than
+  `min_refresh` after the last one.
+- A method `timeout` in the service config now also limits requests that set a
+  longer timeout of their own, as in other gRPC implementations. The request's
+  timeout used to win.
+- Calls that a caller stopped polling while they were connecting, as
+  `select!` can, no longer block later calls on the same channel. Two such
+  calls used to hold both connection attempts, so a wait-for-ready call
+  could hang.
+- `xds:` channels report load to the control plane (LRS) for clusters that ask
+  for it, including the ORCA metrics the cluster selects.
+- xDS circuit breakers count requests from every channel in the process.
 - `otel::trace::ClientSpans` records a client span for each call.
   `ServerTracing` spans now end with the call instead of the handler, and
   carry the status code of failed calls. `Outgoing::on_end` and `Rpc::on_end`
@@ -116,8 +139,12 @@ The adapters expose `pbrs` types, so they need new versions too.
   it early. It can read JWT files. Tokens are never sent without TLS.
 - The server writes output from concurrently ready streams together. On one
   saturated core this raised throughput for eight ping-pongs per call by
-  [about 46%](docs/evidence/server-gather-20261231/README.md). With idle
-  cores the same workload lost about 1.5%.
+  [about 46%](docs/evidence/server-gather-20261231/README.md).
+- A client-streaming handler stays on its connection's task until it has
+  used 100 µs, then moves to its own task. With idle cores and a Tonic
+  client, eight-message uploads went from 0.98× to
+  [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
+  server CPU per call fell by half.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and
@@ -128,6 +155,9 @@ The adapters expose `pbrs` types, so they need new versions too.
   and raises the median. A call that is not polled gives up its turn
   within 20 ms. If the connection drops, calls that had sent nothing are
   retried on a new one.
+- A call is no longer retried automatically when the client closes the
+  connection over a protocol error. The server may already have run it.
+  Only a GOAWAY from the server shows that a call was not processed.
 - TCP and Unix servers keep listening when `accept` fails for one
   connection or for lack of file descriptors. They used to stop serving
   and return the error. A custom `Incoming` still decides for itself.

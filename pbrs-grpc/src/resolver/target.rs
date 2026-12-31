@@ -1,6 +1,7 @@
 //! Target URI parsing: `dns:///`, `passthrough:`, `ipv4:`, `ipv6:`,
-//! `unix:`, `unix-abstract:`.
+//! `unix:`, `unix-abstract:`, and the schemes of custom resolvers.
 
+use super::registry::ResolverConfig;
 use crate::status::Status;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -9,16 +10,40 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedTarget {
     /// Lowercase scheme (`dns`, `passthrough`, `ipv4`, `ipv6`, `unix`,
-    /// `unix-abstract`).
+    /// `unix-abstract`, or a custom one).
     pub scheme: String,
-    /// The remainder after `scheme:` with leading slashes trimmed.
+    /// The remainder after `scheme:`. Built-in schemes trim leading slashes.
+    /// A custom scheme keeps everything, and [`Self::uri_authority`] and
+    /// [`Self::endpoint`] split it.
     pub remainder: String,
 }
 
 impl ParsedTarget {
+    fn split(&self) -> (&str, &str) {
+        match self.remainder.strip_prefix("//") {
+            Some(rest) => rest.split_once('/').unwrap_or((rest, "")),
+            None => ("", self.remainder.trim_start_matches('/')),
+        }
+    }
+
+    /// The server to ask in a custom `scheme://authority/endpoint` target,
+    /// or empty.
+    #[must_use]
+    pub fn uri_authority(&self) -> &str {
+        self.split().0
+    }
+
+    /// The name to resolve in a custom `scheme://authority/endpoint` or
+    /// `scheme:endpoint` target.
+    #[must_use]
+    pub fn endpoint(&self) -> &str {
+        self.split().1
+    }
+
     /// `:authority` this target sends. DNS and passthrough keep the
     /// original `host:port` (never a resolved IP); IP schemes use the
-    /// first address; Unix sockets use `localhost`.
+    /// first address; Unix sockets use `localhost`. Custom schemes use the
+    /// last path segment of [`Self::endpoint`].
     #[must_use]
     pub fn authority(&self) -> String {
         match self.scheme.as_str() {
@@ -30,14 +55,29 @@ impl ParsedTarget {
                 .unwrap_or_default()
                 .trim()
                 .to_owned(),
-            _ => self.remainder.clone(),
+            "dns" | "passthrough" => self.remainder.clone(),
+            _ => self
+                .endpoint()
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
         }
     }
 }
 
 /// Parse a resolver target URI. Plain `host:port` is not a URI: it stays
 /// on [`crate::Channel::connect`] and is rejected here with directions.
+///
+/// Custom schemes need [`register_resolver_factory`](super::register_resolver_factory)
+/// first. A resolver from [`ResolverConfig::with_resolver`] is only known to
+/// [`Channel::connect_uri`](crate::Channel::connect_uri).
 pub fn parse_target_uri(input: &str) -> Result<ParsedTarget, Status> {
+    parse_target(input, &ResolverConfig::static_only())
+}
+
+/// [`parse_target_uri`] with the resolvers of one channel.
+pub(crate) fn parse_target(input: &str, config: &ResolverConfig) -> Result<ParsedTarget, Status> {
     let Some((scheme, rest)) = input.split_once(':') else {
         return Err(Status::invalid_argument(format!(
             "target {input:?} is host:port, not a resolver URI; use Channel::connect for host:port or one of dns:/// passthrough: ipv4: ipv6: unix: unix-abstract:"
@@ -58,8 +98,14 @@ pub fn parse_target_uri(input: &str) -> Result<ParsedTarget, Status> {
         scheme.as_str(),
         "dns" | "passthrough" | "ipv4" | "ipv6" | "unix" | "unix-abstract"
     ) {
+        if config.factory_for(&scheme).is_some() {
+            return Ok(ParsedTarget {
+                scheme,
+                remainder: rest.to_owned(),
+            });
+        }
         return Err(Status::invalid_argument(format!(
-            "unknown target scheme {scheme:?}; want one of dns:/// passthrough: ipv4: ipv6: unix: unix-abstract:, or plain host:port on Channel::connect"
+            "unknown target scheme {scheme:?}; want one of dns:/// passthrough: ipv4: ipv6: unix: unix-abstract:, plain host:port on Channel::connect, or a scheme with a registered ResolverFactory"
         )));
     }
     // `dns:///host` and `passthrough:///host` trim slashes; `unix:///abs`

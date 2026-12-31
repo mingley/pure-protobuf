@@ -17,7 +17,7 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 /// Explicit DNS refresh bounds. Every field is caller-supplied; see
 /// [the resolver contract](https://github.com/mingley/pure-protobuf/blob/main/docs/resolver-contract.md).
@@ -197,7 +197,9 @@ impl ResolverFactory for DnsScheme {
             }
             let initial = Arc::new(Resolution::new(initial, 0).with_config(initial_txt.clone()));
             let (tx, rx) = watch::channel(Arc::clone(&initial));
+            let refresh = Arc::new(Notify::new());
             let task = tokio::spawn(refresh_loop(
+                Arc::clone(&refresh),
                 provider,
                 dial,
                 dns,
@@ -206,11 +208,7 @@ impl ResolverFactory for DnsScheme {
                 initial_txt,
                 txt,
             ));
-            Ok(BuiltResolver::refreshing(
-                initial,
-                rx,
-                ResolverTask::new(task),
-            ))
+            Ok(BuiltResolver::refreshing(initial, rx, ResolverTask::new(task)).on_failure(refresh))
         })
     }
 }
@@ -253,10 +251,13 @@ impl TxtSource {
 }
 
 /// One refresh task per resolver. Successful answers republish only on
-/// change (addresses or service config); failures serve the last
+/// change (addresses or service config). A failed connection brings the
+/// next lookup forward. Failures serve the last
 /// success inside the stale budget, then publish authoritative empty
 /// while retrying with capped backoff.
+#[allow(clippy::too_many_arguments, reason = "one caller owns the state")]
 async fn refresh_loop(
+    refresh: Arc<Notify>,
     provider: Arc<dyn DnsLookup>,
     dial: String,
     dns: DnsConfig,
@@ -270,7 +271,11 @@ async fn refresh_loop(
     let mut valid_until = tokio::time::Instant::now() + dns.refresh_without_ttl;
     let mut backoff = dns.retry_min;
     loop {
-        tokio::time::sleep(dns.refresh_without_ttl).await;
+        // A failed connection asks for a new answer early, but never sooner
+        // than `min_refresh` after the last lookup.
+        tokio::time::sleep(dns.min_refresh).await;
+        let rest = dns.refresh_without_ttl.saturating_sub(dns.min_refresh);
+        tokio::time::timeout(rest, refresh.notified()).await.ok();
         match lookup_snapshot(&provider, &dial).await {
             Ok(addrs) => {
                 backoff = dns.retry_min;

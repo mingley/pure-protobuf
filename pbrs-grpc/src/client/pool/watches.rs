@@ -308,7 +308,7 @@ impl OobWatch {
 /// on every exit, including task cancellation and encoding failures.
 pub(super) fn spawn_oob_watch(
     inner: &ChannelInner,
-    selection: &mut Selection,
+    selection: &mut Selection<'_>,
     send: &backend::SendRequest,
     driver: &Option<watch::Sender<bool>>,
     generation: u64,

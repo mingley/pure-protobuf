@@ -5,12 +5,13 @@ usage: compare.py {idle|saturated} CLIENT BLOCKS SCALE SHAPE:N,... NAME=TRANSPOR
 idle gives each endpoint two CPUs and eight calls in flight on one connection.
 saturated gives the server one CPU and the client three, with 64 calls in
 flight on four connections. Ratios are paired by block with the first server.
+The IF, PB and CODEC variables override calls in flight, payload bytes and codec.
 """
-import sys,runpy,tempfile,statistics as S,shutil
+import os,sys,runpy,tempfile,statistics as S,shutil
 from types import SimpleNamespace as N
 from pathlib import Path
 R=Path(__file__).resolve().parents[3]; run=runpy.run_path(str(R/'scripts/grpc-load-smoke.py'))['run_cell']
-mode,client=sys.argv[1:3]; codec='prost'; blocks,scale=int(sys.argv[3]),float(sys.argv[4]); SAT={'idle':False,'saturated':True}[mode]
+mode,client=sys.argv[1:3]; codec=os.environ.get('CODEC','prost'); blocks,scale=int(sys.argv[3]),float(sys.argv[4]); SAT={'idle':False,'saturated':True}[mode]
 cells=[(c.split(':')[0],int(c.split(':')[1])) for c in sys.argv[5].split(',')]
 srv={a.split('=')[0]:a.split('=')[1].split(':') for a in sys.argv[6:]}
 res={}
@@ -23,7 +24,7 @@ for sh,n in cells:
     for s in names:
       t,binp=srv[s]; side=(b//2)%2; cp=[('0','1,2,3'),('3','0,1,2')][side] if SAT else [('0,1','2,3'),('2,3','0,1')][side]
       first=sh=='server_stream'
-      cell=dict(shape=sh,stream_messages=n,payload_bytes=1024,in_flight=64 if SAT else 8,connections=4 if SAT else 1,compression='identity',tls=False,workers=2,noise=False,warmup_rpcs=64,direct_replies=False,first_response=first,repeat=b,server_cpus=cp[0],client_cpus=cp[1],client_workers=3 if SAT else 2,pair=('tonic','prost',t,codec))
+      cell=dict(shape=sh,stream_messages=n,payload_bytes=int(os.environ.get('PB','1024')),in_flight=int(os.environ.get('IF',64 if SAT else 8)),connections=4 if SAT else 1,compression='identity',tls=False,workers=2,noise=False,warmup_rpcs=64,direct_replies=False,first_response=first,repeat=b,server_cpus=cp[0],client_cpus=cp[1],client_workers=3 if SAT else 2,pair=('tonic','prost',t,codec))
       d=tmp/f'{sh}{n}{b}{s}'
       r=run(N(binary=Path(client),rpc_count=calls,duration=60,allocation_counts=False),cell,d,server_binary=Path(binp))
       assert r['passed'],r.get('error')

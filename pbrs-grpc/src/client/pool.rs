@@ -14,7 +14,7 @@ use crate::limits::{ByteBudgetTracker, BytePermit};
 use crate::metadata::Metadata;
 use crate::orca::{OrcaLoadReport, OrcaLoadReportRequest};
 use crate::resolver::{
-    Resolution, ResolvedAddress, ResolverConfig, ResolverHandle, ResolverTask, parse_target_uri,
+    Resolution, ResolvedAddress, ResolverConfig, ResolverHandle, ResolverTask, parse_target,
     resolver_for,
 };
 use crate::service_config::{LbPolicyConfig, ServiceConfig, SharedServiceConfig};
@@ -230,7 +230,7 @@ impl AttemptLoad {
         Self::Direct { _guard: guard }
     }
 
-    fn selected(selection: Selection) -> Self {
+    fn selected(selection: Selection<'_>) -> Self {
         let (guard, reports) = selection.start();
         Self::Selected {
             _guard: guard,
@@ -246,9 +246,9 @@ impl AttemptLoad {
     }
 
     #[cfg(feature = "tonic")]
-    pub(crate) fn note_status(&self, code: Code) {
+    pub(crate) fn note_status(&mut self, code: Code) {
         if let Self::Selected { reports, .. } = self {
-            reports.outlier.record(code);
+            reports.note_code(code);
         }
     }
 
@@ -271,7 +271,7 @@ impl AttemptLoad {
     /// error. Local timeouts, codecs, forwarded input errors and dropped
     /// calls provide no evidence about the selected backend.
     pub(crate) fn finish(&mut self, result: Result<&Metadata, &Status>) {
-        let Self::Selected { reports, .. } = std::mem::take(self) else {
+        let Self::Selected { mut reports, .. } = std::mem::take(self) else {
             return;
         };
         let (code, trailers) = match result {
@@ -373,7 +373,7 @@ pub(crate) struct ChannelInner {
     pub(crate) authority: Authority,
     pub(crate) endpoint: Endpoint,
     /// Dropping the channel aborts both the resolver and picker driver.
-    _resolver: Option<ResolverHandle>,
+    resolver: Option<ResolverHandle>,
     pub(crate) tls: Option<ClientTls>,
     /// Settings used to dial. Per-clone overlays on [`Channel`] (timeout,
     /// wait-for-ready, send_compressed, gzip_compression_level, message sizes,
@@ -623,7 +623,7 @@ pub(crate) async fn connect_uri_inner(
     if let Some(target) = crate::xds::Target::parse(uri) {
         return connect_xds(uri, target?, config, tls, resolver).await;
     }
-    let target = parse_target_uri(uri)?;
+    let target = parse_target(uri, &resolver)?;
     if tls.is_some() && matches!(target.scheme.as_str(), "unix" | "unix-abstract") {
         return Err(Status::invalid_argument(
             "TLS over a Unix socket is not supported",
@@ -637,7 +637,11 @@ pub(crate) async fn connect_uri_inner(
     }
     let authority = match target.scheme.as_str() {
         "unix" | "unix-abstract" => unix_authority(),
-        _ => Target::from(target.authority()).parse()?,
+        _ => {
+            let name = resolver.factory_for(&target.scheme);
+            let name = name.map_or_else(|| target.authority(), |f| f.authority(&target));
+            Target::from(name).parse()?
+        }
     };
     let channelz = crate::channelz::Registry::global_shared().register_channel(uri, uri);
     let shared = SharedServiceConfig::default();
@@ -796,7 +800,7 @@ pub(crate) fn finish_channel_with_executor(
         next: AtomicUsize::new(0),
         authority: authority.clone(),
         endpoint,
-        _resolver: resolver,
+        resolver,
         tls,
         dial,
         channelz,
@@ -1056,7 +1060,7 @@ impl ChannelInner {
                         socket_id_of(&slot),
                     )
                 } else {
-                    let slot = slot_mutex.lock().await;
+                    let slot = dials::lock_direct(slot_mutex).await;
                     let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                     (
                         slot.send.clone(),
@@ -1115,6 +1119,7 @@ impl ChannelInner {
             wait_for_ready,
             observer,
             health,
+            ..
         } = call;
         let mut updates = policy.watch();
         let mut attempt = 0usize;
@@ -1187,7 +1192,7 @@ impl ChannelInner {
                 continue;
             }
             let tried = plan.len();
-            let Some(dials) = Dials::current(sticky, r#gen).await else {
+            let Some(dials) = Dials::current(&mut *sticky.lock().await, r#gen) else {
                 continue;
             };
             let dial = async {
@@ -1296,13 +1301,14 @@ impl ChannelInner {
             wait_for_ready,
             observer,
             health,
+            ..
         } = call;
         let policy = &picker.policy;
         let table = &picker.table;
         let mut updates = policy.watch();
         let mut attempt = 0usize;
         loop {
-            let mut selection = Selection::default();
+            let mut selection = Selection::new(call.request);
             // Selection and lazy slot creation share a lock with refresh.
             // A stale pick cannot put a removed address back in the table.
             let mut conns = table.conns.lock().await;
@@ -1357,7 +1363,7 @@ impl ChannelInner {
                         spawn_oob_watch(self, &mut selection, &ready, &driver, r#gen);
                         return Ok(LiveConn {
                             send: ready,
-                            load: AttemptLoad::selected(selection),
+                            load: call.load(&addr, selection),
                             lease,
                             driver,
                             channelz_socket,
@@ -1372,7 +1378,7 @@ impl ChannelInner {
             }
             drop(lease);
             let dial_start = tokio::time::Instant::now();
-            let Some(dials) = Dials::current(&entry, r#gen).await else {
+            let Some(dials) = Dials::current(&mut *entry.lock().await, r#gen) else {
                 continue;
             };
             let dial = async {
@@ -1423,7 +1429,7 @@ impl ChannelInner {
                     spawn_oob_watch(self, &mut selection, &send, &driver, generation);
                     return Ok(LiveConn {
                         send,
-                        load: AttemptLoad::selected(selection),
+                        load: call.load(&addr, selection),
                         lease,
                         driver,
                         channelz_socket,
@@ -1555,6 +1561,9 @@ impl ChannelInner {
     /// Channelz: a dial failed. Moves the subchannel (or channel) to
     /// TRANSIENT_FAILURE and traces the error (A3).
     fn note_dial_err(&self, slot: Option<&ConnSlot>, status: &Status) {
+        if let Some(resolver) = &self.resolver {
+            resolver.request_refresh();
+        }
         let global = crate::channelz::Registry::global();
         let sub = slot
             .and_then(|slot| slot.channelz_subchannel.as_ref())
@@ -1589,7 +1598,7 @@ impl ChannelInner {
         let old = match route {
             ConnectionRoute::Direct { index, generation } => {
                 let Ok(slot) = self.slot(*index) else { return };
-                discard_slot(slot, *generation).await
+                discard_locked(&mut *dials::lock_direct(slot).await, *generation)
             }
             ConnectionRoute::Resolved { entry, generation } => {
                 let Some(slot) = entry.upgrade() else { return };
@@ -1619,11 +1628,14 @@ impl ChannelInner {
 }
 
 async fn discard_slot(lock: &Mutex<ConnSlot>, r#gen: u64) -> Option<Displaced> {
-    let mut slot = lock.lock().await;
+    discard_locked(&mut *lock.lock().await, r#gen)
+}
+
+fn discard_locked(slot: &mut ConnSlot, r#gen: u64) -> Option<Displaced> {
     if slot.r#gen != r#gen {
         return None;
     }
-    retire_slot(&mut slot)
+    retire_slot(slot)
 }
 
 fn retire_slot(slot: &mut ConnSlot) -> Option<Displaced> {
@@ -1785,7 +1797,7 @@ fn drive_direct_redial<'a>(
             Ok(slot) => slot,
             Err(status) => return DirectRedial::Failed(status),
         };
-        let Some(dials) = Dials::current(slot, generation).await else {
+        let Some(dials) = Dials::current(&mut *dials::lock_direct(slot).await, generation) else {
             return DirectRedial::Retry { attempt };
         };
         let dial_start = tokio::time::Instant::now();
@@ -1803,7 +1815,7 @@ fn drive_direct_redial<'a>(
         else {
             return DirectRedial::Retry { attempt };
         };
-        let mut slot = slot.lock().await;
+        let mut slot = dials::lock_direct(slot).await;
         if slot.r#gen != generation {
             if let Ok(dialed) = result {
                 dialed.stop.send(true).ok();

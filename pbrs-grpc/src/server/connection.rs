@@ -33,6 +33,8 @@ mod parallel;
 mod ready_set_tests;
 #[cfg(test)]
 mod reset_admission_tests;
+#[cfg(test)]
+mod upload_placement_tests;
 
 pub(crate) fn serve_one<D, IO>(
     dispatch: Arc<D>,

@@ -382,7 +382,7 @@ impl Balanced {
                 }
             }
             drop(lease);
-            let Some(dials) = Dials::current(&entry, generation).await else {
+            let Some(dials) = Dials::current(&mut *entry.lock().await, generation) else {
                 continue;
             };
             let started = tokio::time::Instant::now();

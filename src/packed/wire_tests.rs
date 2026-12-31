@@ -890,6 +890,10 @@ fn fixed_byte_append_does_not_publish_a_failed_decode() {
 #[test]
 fn wide_varint_batches_match_scalar_output_across_growth_boundaries() {
     for len in [0, 1, 8, 9, 15, 16, 17, 18, 63, 64, 65, 129, 256, 1025] {
+        // The long runs are too slow in Miri. These cross one 16-value block.
+        if cfg!(miri) && len > 18 {
+            continue;
+        }
         for first in [0, 127, 128, 1 << 56, i64::MAX, -1, i64::MIN] {
             // Moving the first wide value changes the initial buffer growth.
             for offset in 0..=9 {

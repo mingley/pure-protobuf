@@ -322,7 +322,7 @@ impl OutlierDetection {
     pub(super) async fn pick_tracked(
         &self,
         hash: Option<u64>,
-        mut selection: Option<&mut super::Selection>,
+        mut selection: Option<&mut super::Selection<'_>>,
     ) -> Pick {
         let mut state = self.state.lock().await;
         self.maybe_sweep(&mut state, Instant::now());

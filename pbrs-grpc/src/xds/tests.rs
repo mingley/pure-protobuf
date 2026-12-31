@@ -82,7 +82,15 @@ impl Greeter for Backend {
         {
             return Err(Status::unavailable("try again"));
         }
-        Ok(Response::new(reply(self.tag)))
+        let mut load = crate::orca::OrcaLoadReport::new();
+        load.set_cpu_utilization(0.5);
+        load.named_metrics_mut().insert("queue", 2.0);
+        load.named_metrics_mut().insert("other", 3.0);
+        let mut response = Response::new(reply(self.tag));
+        response
+            .trailers_mut()
+            .insert_bin(crate::orca::TRAILER, crate::orca::encode_trailer(&load)?)?;
+        Ok(response)
     }
 
     async fn server_hello(
@@ -160,6 +168,7 @@ struct Control {
     world: watch::Sender<(u64, World)>,
     verdicts: Arc<Mutex<Vec<Verdict>>>,
     nodes: Arc<Mutex<Vec<String>>>,
+    reports: lrs::Reports,
 }
 
 struct ControlPlane {
@@ -250,11 +259,13 @@ impl ControlPlane {
             world: watch::channel((1, World::new())).0,
             verdicts: Arc::default(),
             nodes: Arc::default(),
+            reports: lrs::Reports::default(),
         };
         let address = listener.local_addr().expect("address");
         let service = control.clone();
         let task = tokio::spawn(async move {
             Router::new()
+                .add_service(lrs::service(&service.reports))
                 .add_service(AggregatedDiscoveryServiceServer::new(service))
                 .serve_listener(listener)
                 .await
@@ -743,7 +754,7 @@ async fn reports_missing_and_deleted_resources() {
 async fn limits_concurrent_requests_to_a_cluster() {
     let slow = backend_with("slow", 0, Duration::from_millis(400)).await;
     let plane = ControlPlane::start().await;
-    let mut limited = eds_cluster("c");
+    let mut limited = eds_cluster("limited");
     let mut limit = cluster_pb::circuit_breakers::Thresholds::new();
     limit.set_max_requests(u32_value(2));
     let mut breakers = cluster_pb::CircuitBreakers::new();
@@ -751,13 +762,18 @@ async fn limits_concurrent_requests_to_a_cluster() {
     limited.set_circuit_breakers(breakers);
     plane.set([
         listener("svc", manager()),
-        routes([route("/", to_cluster("c"))]),
-        item(Kind::Cluster, "c", &limited),
-        endpoints("c", &[slow.address]),
+        routes([route("/", to_cluster("limited"))]),
+        item(Kind::Cluster, "limited", &limited),
+        endpoints("limited", &[slow.address]),
     ]);
+    // The limit covers every channel in the process.
     let channel = connect(&plane).await;
-    let calls: Vec<_> = (0..5)
-        .map(|_| {
+    let channels = [channel.clone(), connect(&plane).await];
+    let calls: Vec<_> = channels
+        .iter()
+        .cycle()
+        .take(5)
+        .map(|channel| {
             let channel = channel.clone();
             tokio::spawn(async move { say(&channel).await })
         })
@@ -1091,4 +1107,5 @@ async fn runs_interceptors_once_before_routing() {
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 
+mod lrs;
 mod tls;

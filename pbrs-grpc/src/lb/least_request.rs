@@ -154,7 +154,7 @@ impl LeastRequest {
         self.pick_tracked(None).await
     }
 
-    pub(super) async fn pick_tracked(&self, selection: Option<&mut super::Selection>) -> Pick {
+    pub(super) async fn pick_tracked(&self, selection: Option<&mut super::Selection<'_>>) -> Pick {
         let state = self.state.lock().await;
         if state.addresses.is_empty() {
             return Pick::Fail(Status::unavailable("least_request: no addresses"));

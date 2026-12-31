@@ -136,7 +136,7 @@ impl LocalitySplit {
     pub(super) async fn pick(
         &self,
         hash: Option<u64>,
-        mut selection: Option<&mut Selection>,
+        mut selection: Option<&mut Selection<'_>>,
     ) -> Pick {
         let current = self.snapshot();
         if let [only] = current.list.as_slice() {

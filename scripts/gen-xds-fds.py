@@ -26,6 +26,7 @@ from google.protobuf import descriptor_pb2 as d
 
 SOURCES = """
 envoy/service/discovery/v3/ads.proto
+envoy/service/load_stats/v3/lrs.proto
 envoy/config/listener/v3/listener.proto
 envoy/config/route/v3/route.proto
 envoy/config/cluster/v3/cluster.proto
@@ -54,6 +55,10 @@ envoy.service.discovery.v3:
   DiscoveryResponse version_info resources type_url nonce control_plane
   Resource name resource
   AggregatedDiscoveryService StreamAggregatedResources
+envoy.service.load_stats.v3:
+  LoadStatsRequest node cluster_stats
+  LoadStatsResponse clusters send_all_clusters load_reporting_interval
+  LoadReportingService StreamLoadStats
 envoy.config.core.v3:
   Node id cluster metadata locality user_agent_name user_agent_version client_features
   Locality region zone sub_zone
@@ -112,7 +117,7 @@ envoy.extensions.filters.common.fault.v3:
   FaultDelay fixed_delay header_delay percentage
   FaultDelay.HeaderDelay
 envoy.config.cluster.v3:
-  Cluster name type cluster_type eds_cluster_config lb_policy load_balancing_policy load_assignment circuit_breakers outlier_detection transport_socket transport_socket_matches lrs_server ring_hash_lb_config least_request_lb_config metadata
+  Cluster name type cluster_type eds_cluster_config lb_policy load_balancing_policy load_assignment circuit_breakers outlier_detection transport_socket transport_socket_matches lrs_server ring_hash_lb_config least_request_lb_config metadata lrs_report_endpoint_metrics
   Cluster.TransportSocketMatch name
   Cluster.CustomClusterType name typed_config
   Cluster.EdsClusterConfig eds_config service_name
@@ -131,6 +136,11 @@ envoy.config.endpoint.v3:
   LbEndpoint endpoint health_status load_balancing_weight metadata
   Endpoint address additional_addresses hostname
   Endpoint.AdditionalAddress address
+  ClusterStats cluster_name cluster_service_name upstream_locality_stats total_dropped_requests dropped_requests load_report_interval
+  ClusterStats.DroppedRequests category dropped_count
+  UpstreamLocalityStats locality total_successful_requests total_requests_in_progress total_error_requests total_issued_requests cpu_utilization mem_utilization application_utilization load_metric_stats
+  EndpointLoadMetricStats metric_name num_requests_finished_with_metric total_metric_value
+  UnnamedEndpointLoadMetricStats num_requests_finished_with_metric total_metric_value
 envoy.extensions.transport_sockets.tls.v3:
   UpstreamTlsContext common_tls_context sni auto_host_sni auto_sni_san_validation
   CommonTlsContext tls_certificate_provider_instance tls_certificate_certificate_provider_instance tls_params tls_certificates tls_certificate_sds_secret_configs validation_context validation_context_sds_secret_config combined_validation_context validation_context_certificate_provider_instance custom_handshaker

@@ -9,7 +9,7 @@
 //! card: `pick_first` (FL-03/CH-04), `round_robin` (FL-04),
 //! `weighted_round_robin` (CH-06), `ring_hash`, `least_request`,
 //! `random_subsetting_experimental` (CH-07), `priority` and
-//! `outlier_detection` (CH-08).
+//! `outlier_detection` (CH-08). [`LbPolicyFactory`] shows how to add one.
 
 #![allow(
     clippy::disallowed_types,
@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 mod backoff;
+mod custom;
 mod health;
 mod least_request;
 mod locality;
@@ -32,6 +33,9 @@ mod round_robin;
 mod subset;
 mod wrr;
 
+pub use custom::{
+    CustomPolicy, EndpointPicker, LoadBalancer, PickContext, PickOutcome, PickResult,
+};
 pub use health::{HealthSignal, disables_health_check, signal_for};
 pub(crate) use least_request::ensure_registered as ensure_least_request_registered;
 pub use least_request::{LeastRequest, LeastRequestFactory, LrTrack};
@@ -60,12 +64,21 @@ pub use wrr::{WeightedRoundRobin, WeightedRoundRobinFactory, WrrStats};
 /// Capture membership while the picker already owns the corresponding
 /// policy lock. Dialing does not occupy least-request capacity.
 #[derive(Default)]
-pub(crate) struct Selection {
+pub(crate) struct Selection<'a> {
+    /// The call, for policies outside this crate.
+    request: Option<crate::client::pool::RequestMetadata<'a>>,
     least: Option<Arc<std::sync::atomic::AtomicU64>>,
     pub(crate) reports: CallReports,
 }
 
-impl Selection {
+impl<'a> Selection<'a> {
+    pub(crate) fn new(request: Option<crate::client::pool::RequestMetadata<'a>>) -> Self {
+        Self {
+            request,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn start(self) -> (LrTrack, CallReports) {
         (LrTrack::start(self.least), self.reports)
     }
@@ -75,15 +88,40 @@ impl Selection {
 pub(crate) struct CallReports {
     pub(crate) outlier: outlier::Outcome,
     weighted: Option<wrr::ReportTarget>,
+    /// What a custom policy does when the call ends.
+    finished: Option<custom::Finished>,
+    /// Counts the call in reports to the xDS control plane.
+    #[cfg(feature = "xds")]
+    pub(crate) load: Option<crate::xds::CallLoad>,
 }
 
 impl CallReports {
-    pub(crate) async fn finish(&self, code: crate::Code, trailers: &crate::Metadata) {
+    pub(crate) async fn finish(&mut self, code: crate::Code, trailers: &crate::Metadata) {
         self.outlier.record(code);
-        if let Some(target) = &self.weighted {
-            if let Some(report) = crate::orca::report_from_trailers(trailers) {
-                target.record(&report).await;
-            }
+        let wanted = self.weighted.is_some() || self.finished.is_some();
+        #[cfg(feature = "xds")]
+        let wanted = wanted || self.load.as_ref().is_some_and(|load| load.wants_metrics());
+        let report = wanted
+            .then(|| crate::orca::report_from_trailers(trailers))
+            .flatten();
+        #[cfg(feature = "xds")]
+        if let Some(load) = self.load.take() {
+            load.finish(code == crate::Code::Ok, report.as_ref());
+        }
+        if let Some(finished) = self.finished.take() {
+            finished.run(code, report.as_ref());
+        }
+        if let (Some(target), Some(report)) = (&self.weighted, &report) {
+            target.record(report).await;
+        }
+    }
+
+    /// A code without trailers, as the tonic bridge learns it.
+    #[cfg(feature = "tonic")]
+    pub(crate) fn note_code(&mut self, code: crate::Code) {
+        self.outlier.record(code);
+        if let Some(finished) = self.finished.take() {
+            finished.run(code, None);
         }
     }
 
@@ -94,12 +132,65 @@ impl CallReports {
     }
 }
 
-/// Builds one LB policy's runtime from its parsed config. Only the
-/// name is needed for selection; runtimes live behind [`LbPolicy`].
+/// A load balancing policy that the service config can select by name.
+///
+/// ```
+/// use pbrs_grpc::Status;
+/// use pbrs_grpc::lb::{
+///     EndpointPicker, LbPolicyFactory, LoadBalancer, PickContext, PickResult,
+///     register_lb_policy_factory,
+/// };
+/// use pbrs_grpc::resolver::ResolvedEndpoint;
+/// use std::sync::Arc;
+///
+/// /// Sends the calls of one tenant to one backend while the set is stable.
+/// struct ByTenant;
+///
+/// struct Tenants(usize);
+///
+/// impl EndpointPicker for Tenants {
+///     fn pick(&self, call: &PickContext<'_>) -> PickResult {
+///         let metadata = call.metadata();
+///         let tenant = metadata.get("x-tenant").unwrap_or_default();
+///         let sum: usize = tenant.bytes().map(usize::from).sum();
+///         PickResult::endpoint(sum % self.0)
+///     }
+/// }
+///
+/// impl LoadBalancer for ByTenant {
+///     fn picker(&self, endpoints: &[ResolvedEndpoint]) -> Box<dyn EndpointPicker> {
+///         Box::new(Tenants(endpoints.len()))
+///     }
+/// }
+///
+/// impl LbPolicyFactory for ByTenant {
+///     fn name(&self) -> &str {
+///         "by_tenant"
+///     }
+///
+///     fn build(&self, _options: &str) -> Option<Result<Arc<dyn LoadBalancer>, Status>> {
+///         Some(Ok(Arc::new(ByTenant)))
+///     }
+/// }
+///
+/// register_lb_policy_factory(Arc::new(ByTenant));
+/// // Then select it: {"loadBalancingConfig": [{"by_tenant": {}}]}
+/// ```
 pub trait LbPolicyFactory: Send + Sync + 'static {
     /// Policy name as it appears in `loadBalancingConfig`
-    /// (`pick_first`, `round_robin`, …).
+    /// (`pick_first`, `round_robin`, …). A built-in name keeps its built-in
+    /// policy.
     fn name(&self) -> &str;
+
+    /// Create the policy from its options in the service config, as JSON.
+    ///
+    /// An error rejects the service config. This may run more often than the
+    /// policy is used, to validate a config or for each part of a channel.
+    /// The default, `None`, is for the policies built into this crate.
+    fn build(&self, options: &str) -> Option<Result<Arc<dyn LoadBalancer>, crate::Status>> {
+        let _ = options;
+        None
+    }
 }
 
 /// A selected policy: the winning entry plus its parsed config.
@@ -116,6 +207,7 @@ pub struct SelectedPolicy {
 /// because connection shapes differ (one sticky slot versus one
 /// subchannel per address).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum LbPolicy {
     /// One sticky connection with ordered failover.
     PickFirst(std::sync::Arc<PickFirst>),
@@ -133,6 +225,8 @@ pub enum LbPolicy {
     Priority(std::sync::Arc<Priority>),
     /// Heuristic ejection over a child policy.
     OutlierDetection(std::sync::Arc<OutlierDetection>),
+    /// A policy from outside this crate.
+    Custom(std::sync::Arc<CustomPolicy>),
 }
 
 /// Child connectivity as the priority policy observes it (A56).
@@ -183,6 +277,13 @@ pub(crate) fn instantiate(
         LbPolicyConfig::OutlierDetection(config) => Ok(LbPolicy::OutlierDetection(
             OutlierDetection::with_config(config)?,
         )),
+        LbPolicyConfig::Custom(config) => match build_custom(&config.name, &config.options) {
+            Some(balancer) => Ok(LbPolicy::Custom(CustomPolicy::new(&config.name, balancer?))),
+            None => Err(crate::status::Status::invalid_argument(format!(
+                "LB policy {:?} is no longer registered",
+                config.name
+            ))),
+        },
         LbPolicyConfig::Unknown(name) => Err(crate::status::Status::invalid_argument(format!(
             "LB policy {name:?} has no runtime in this build"
         ))),
@@ -202,6 +303,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.update_endpoints(endpoints).await,
             Self::Priority(policy) => policy.update_endpoints(endpoints).await,
             Self::OutlierDetection(policy) => policy.update_endpoints(endpoints).await,
+            Self::Custom(policy) => policy.update_endpoints(endpoints).await,
             Self::RoundRobin(_) | Self::WeightedRoundRobin(_) | Self::LeastRequest(_) => {
                 self.update(endpoints.into_iter().map(|e| e.address).collect())
                     .await;
@@ -246,6 +348,11 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.update(addresses).await,
             Self::Priority(policy) => policy.update(addresses).await,
             Self::OutlierDetection(policy) => policy.update(addresses).await,
+            Self::Custom(policy) => {
+                let endpoints = addresses.into_iter();
+                let endpoints = endpoints.map(crate::resolver::ResolvedEndpoint::new);
+                policy.update_endpoints(endpoints.collect()).await;
+            }
         }
     }
 
@@ -261,6 +368,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.watch(),
             Self::Priority(policy) => policy.watch(),
             Self::OutlierDetection(policy) => policy.watch(),
+            Self::Custom(policy) => policy.watch(),
         }
     }
 
@@ -276,6 +384,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_health_pending(addr).await,
             Self::Priority(policy) => policy.note_health_pending(addr).await,
             Self::OutlierDetection(policy) => policy.note_health_pending(addr).await,
+            Self::Custom(policy) => policy.note_health_pending(addr).await,
         }
     }
 
@@ -290,6 +399,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_health_gone(addr).await,
             Self::Priority(policy) => policy.note_health_gone(addr).await,
             Self::OutlierDetection(policy) => policy.note_health_gone(addr).await,
+            Self::Custom(policy) => policy.note_health_gone(addr).await,
         }
     }
 
@@ -304,6 +414,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_health(addr, signal).await,
             Self::Priority(policy) => policy.note_health(addr, signal).await,
             Self::OutlierDetection(policy) => policy.note_health(addr, signal).await,
+            Self::Custom(policy) => policy.note_health(addr, signal).await,
         }
     }
 
@@ -318,6 +429,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.health_of(addr).await,
             Self::Priority(policy) => policy.health_of(addr).await,
             Self::OutlierDetection(policy) => policy.health_of(addr).await,
+            Self::Custom(policy) => policy.health_of(addr).await,
         }
     }
 
@@ -339,7 +451,8 @@ impl LbPolicy {
             Self::PickFirst(_)
             | Self::RoundRobin(_)
             | Self::RingHash(_)
-            | Self::LeastRequest(_) => {}
+            | Self::LeastRequest(_)
+            | Self::Custom(_) => {}
         }
     }
 
@@ -356,7 +469,7 @@ impl LbPolicy {
     pub(crate) async fn pick_tracked(
         &self,
         hash: Option<u64>,
-        selection: Option<&mut Selection>,
+        selection: Option<&mut Selection<'_>>,
     ) -> Pick {
         match self {
             Self::RandomSubsetting(policy) => policy.pick_tracked(hash, selection).await,
@@ -368,7 +481,7 @@ impl LbPolicy {
 
     /// Wrapper children recurse at the type level. Box only those arms
     /// so ordinary selection and leaf delegation stay allocation-free.
-    async fn pick_child(&self, hash: Option<u64>, selection: Option<&mut Selection>) -> Pick {
+    async fn pick_child(&self, hash: Option<u64>, selection: Option<&mut Selection<'_>>) -> Pick {
         match self {
             Self::RandomSubsetting(_) | Self::Priority(_) | Self::OutlierDetection(_) => {
                 Box::pin(self.pick_tracked(hash, selection)).await
@@ -378,6 +491,7 @@ impl LbPolicy {
             Self::RoundRobin(policy) => policy.pick().await,
             Self::WeightedRoundRobin(policy) => policy.pick_tracked(selection).await,
             Self::LeastRequest(policy) => policy.pick_tracked(selection).await,
+            Self::Custom(policy) => policy.pick_tracked(selection).await,
         }
     }
 
@@ -394,6 +508,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => Box::pin(policy.readiness()).await,
             Self::Priority(policy) => Box::pin(policy.readiness()).await,
             Self::OutlierDetection(policy) => Box::pin(policy.readiness()).await,
+            Self::Custom(policy) => policy.readiness().await,
         }
     }
 
@@ -408,6 +523,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_success(addr).await,
             Self::Priority(policy) => policy.note_success(addr).await,
             Self::OutlierDetection(policy) => policy.note_success(addr).await,
+            Self::Custom(policy) => policy.note_success(addr).await,
         }
     }
 
@@ -427,6 +543,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_failure(addr, status).await,
             Self::Priority(policy) => policy.note_failure(addr, status).await,
             Self::OutlierDetection(policy) => policy.note_failure(addr, status).await,
+            Self::Custom(policy) => policy.note_failure(addr, status).await,
         }
     }
 
@@ -521,7 +638,8 @@ impl LbPolicy {
             | Self::RoundRobin(_)
             | Self::WeightedRoundRobin(_)
             | Self::RingHash(_)
-            | Self::LeastRequest(_) => {}
+            | Self::LeastRequest(_)
+            | Self::Custom(_) => {}
         }
     }
 
@@ -537,6 +655,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.readiness().await,
             Self::Priority(policy) => policy.readiness().await,
             Self::OutlierDetection(policy) => policy.readiness().await,
+            Self::Custom(policy) => policy.readiness().await,
         }
     }
 }
@@ -552,6 +671,17 @@ pub fn register_lb_policy_factory(factory: Arc<dyn LbPolicyFactory>) {
     if let Ok(mut guard) = registry().lock() {
         guard.insert(factory.name().to_owned(), factory);
     }
+}
+
+/// Build a policy from outside this crate. `None` when no such policy is
+/// registered.
+pub(crate) fn build_custom(
+    name: &str,
+    options: &str,
+) -> Option<Result<Arc<dyn LoadBalancer>, crate::Status>> {
+    // The factory runs without the lock, so it may use the registry itself.
+    let factory = registry().lock().ok()?.get(name).cloned()?;
+    factory.build(options)
 }
 
 /// Whether a factory is registered for `name`.

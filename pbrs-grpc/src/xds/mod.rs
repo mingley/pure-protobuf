@@ -27,6 +27,7 @@
 mod ads;
 mod bootstrap;
 mod driver;
+mod lrs;
 mod pattern;
 pub(crate) mod proto;
 mod resource;
@@ -37,5 +38,6 @@ mod tests;
 
 pub(crate) use bootstrap::Target;
 pub use bootstrap::XdsBootstrap;
+pub(crate) use lrs::CallLoad;
 pub(crate) use router::{Decision, InFlight, Routed, Router};
 pub(crate) use security::TlsSource;

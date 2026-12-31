@@ -86,16 +86,32 @@ pass. A cluster is also rejected if it asks for anything else this client
 cannot enforce, such as certificate hashes or a CRL. It is never contacted in
 plaintext instead.
 
+## Load reports
+
+A cluster with `lrs_server: {self: {}}` has its load reported to the server
+that sent it, at the interval that server asks for (at least one second). Each
+report has the calls per locality that were started, are in progress, succeeded
+and failed, and the requests dropped by overload policies and circuit breakers.
+A call that its caller cancels counts as failed.
+
+`lrs_report_endpoint_metrics` adds metrics that backends send in ORCA
+trailers: `cpu_utilization`, `mem_utilization`, `application_utilization`,
+`named_metrics.<name>` or `named_metrics.*`.
+
+Reports use a connection of their own. Losing it does not affect calls, and
+the counts go out when it comes back. A cluster removed in the meantime is not
+reported.
+
 ## Limits
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
   or invalid one is rejected, and the last good version stays in use.
-- Load is not reported to the control plane (LRS).
 - tonic clients cannot run over an `xds:` channel. Native clients can.
 - Clusters under one aggregate cluster must have the same TLS settings.
 - `auto_host_sni` works for LOGICAL_DNS clusters. EDS endpoints use `sni`.
 - `spiffe_trust_bundle_map_file` is not supported.
 - Circuit breaking and drops do not apply to aggregate clusters.
+- `lrs_server` can only be `self`. A cluster with another value is rejected.
 - LOGICAL_DNS clusters need DNS bounds from `ResolverConfig::with_dns`.
 - Servers cannot get their configuration from xDS.
 

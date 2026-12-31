@@ -158,6 +158,7 @@ fn compile_xds(proto_dir: &std::path::Path) {
         "envoy.extensions.load_balancing_policies.wrr_locality.v3",
         "envoy.extensions.transport_sockets.tls.v3",
         "envoy.service.discovery.v3",
+        "envoy.service.load_stats.v3",
         "envoy.type.matcher.v3",
         "envoy.type.v3",
         "udpa.type.v1",
