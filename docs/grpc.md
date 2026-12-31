@@ -163,7 +163,12 @@ On other targets, or to control certificates yourself, supply
 [application-owned configs](decisions/caller-rustls-config.md) through
 `ClientTls::from_rustls` and `ServerTls::from_rustls`. Callers manage
 verification, rotation and session policy in custom configs. Disabling
-verification is unsupported.
+verification is unsupported. The [TLS guide](guides/tls.md) covers certificates
+that change, SPIFFE and revocation.
+
+A custom config also chooses the crypto provider. `rustls-graviola` 0.4 encrypts
+large messages about 2.5 times faster than the built-in 0.2.1 on x86-64 CPUs
+with AVX-512 and VAES. It needs Rust 1.89 and no C compiler.
 
 A verified client certificate says who the caller is. It does not say what the
 caller may do. Check `Request::peer_identity`, or attach an

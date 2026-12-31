@@ -123,6 +123,84 @@ plaintext instead.
 
 <a id="load-reports"></a>
 
+## Keep a session on one backend
+
+A `stateful_session` filter in the listener sends all calls of a session to
+the backend that took the first one. The session lives in a cookie that the
+control plane names:
+
+```json
+{
+  "name": "envoy.filters.http.stateful_session",
+  "typed_config": {
+    "@type": "type.googleapis.com/envoy.extensions.filters.http.stateful_session.v3.StatefulSession",
+    "session_state": {
+      "name": "cookie",
+      "typed_config": {
+        "@type": "type.googleapis.com/envoy.extensions.http.stateful_session.cookie.v3.CookieBasedSessionState",
+        "cookie": {"name": "session", "path": "/shop.Cart", "ttl": "3600s"}
+      }
+    }
+  }
+}
+```
+
+The channel keeps no cookies itself. Take `set-cookie` from the response
+metadata, and send its `name=value` part as `cookie` with later calls:
+
+```rust,ignore
+let response = client.add_item(Request::new(item)).await?;
+if let Some(cookie) = response.metadata().get("set-cookie") {
+    let pair = cookie.split(';').next().unwrap_or_default();
+    session = Some(pair.to_owned());
+}
+
+let mut request = Request::new(item);
+if let Some(session) = &session {
+    request.metadata_mut().insert("cookie", session)?;
+}
+```
+
+A response has `set-cookie` only when the session is new or has moved. An
+error status from a backend has it too. All call types, retries and tonic
+clients follow the session. With weighted clusters, a session also stays in
+its cluster while the route still names that cluster.
+
+A session moves when its backend is removed, ejected or cannot be reached.
+`common_lb_config.override_host_status` lists the health states in which a
+backend keeps its sessions. The default is `UNKNOWN` and `HEALTHY`. Add
+`DRAINING` to let a backend finish its sessions while new ones go elsewhere.
+
+Routes, virtual hosts and weighted clusters can replace the filter's settings
+or disable it with `StatefulSessionPerRoute`.
+
+## Place endpoints on the hash ring
+
+`ring_hash` places each endpoint by its address. Give an endpoint a key to
+keep its share of the ring when its address changes:
+
+```json
+"metadata": {"filter_metadata": {"envoy.lb": {"hash_key": "shard-7"}}}
+```
+
+To ignore these keys, set the environment variable
+`GRPC_XDS_ENDPOINT_HASH_KEY_BACKWARD_COMPAT=true`.
+
+## Trust the control plane with more
+
+These `server_features` in the bootstrap document change what a server's
+resources can do:
+
+| Feature | Effect |
+| --- | --- |
+| `trusted_xds_server` | A route with `auto_host_rewrite` sends each endpoint's `hostname` as the `:authority`. |
+| `fail_on_data_errors` | A deleted resource, or a bad update to one, stops the calls that need it. Without this, a bad update leaves the last good version in place. |
+| `ignore_resource_deletion` | A deleted listener or cluster stays in use. `fail_on_data_errors` overrides this. |
+
+`Channel::origin` comes before `auto_host_rewrite`. If the application
+supplied the TLS settings, a `hostname` other than the name they verify fails
+the call.
+
 ## Report load
 
 A cluster with `lrs_server: {self: {}}` has its load reported to the server
@@ -231,6 +309,11 @@ provider. It covers every `xds:` channel and xDS server in the process.
 `connect_tls_uri`, or on `XdsServerConfig::fallback_tls`, also cover the
 connections whose TLS settings come from the control plane.
 
+`otel::Metrics` and `otel::channel::observe` can also name the cluster and the
+locality of each attempt and connection. Turn on the labels
+`grpc.lb.backend_service` and `grpc.lb.locality` as shown in
+[Use OpenTelemetry](operations.md#use-opentelemetry).
+
 ## Limits
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
@@ -239,9 +322,8 @@ connections whose TLS settings come from the control plane.
   most 4 MiB.
 - Clusters under one aggregate cluster must have the same TLS settings.
 - `auto_host_sni` works for LOGICAL_DNS clusters. EDS endpoints use `sni`.
-- Stateful session affinity and ring hash keys for endpoints are not
-  supported. See [known xDS gaps](../grfc.md#known-xds-gaps).
-- Circuit breaking and drops do not apply to aggregate clusters.
+- Circuit breaking and drops do not apply to aggregate clusters. The smallest
+  `per_host_thresholds.max_connections` of its members applies to all of them.
 - `lrs_server` can only be `self`. A cluster with another value is rejected.
 - LOGICAL_DNS clusters need DNS bounds from `ResolverConfig::with_dns`.
 

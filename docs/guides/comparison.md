@@ -125,10 +125,9 @@ is not finished, and its [support policy](../support-policy.md) is a proposal.
 
 **Load balancing.**
 
-- `Endpoint::balance_list` and `Endpoint::balance_channel` accept plaintext
+- `Endpoint::balance_list`, `balance_channel` and `balance_keyed` accept plaintext
   endpoints only. Use `Channel::connect_tls_uri` for balancing over TLS.
-- xDS has no session affinity, SPIFFE bundle maps or ring hash endpoint keys.
-  See [every xDS limit](xds.md#limits).
+- xDS is optional and has [some limits](xds.md#limits).
 
 **Security.**
 
@@ -168,7 +167,7 @@ gives the closest `pbrs-grpc` API and the behavior to check.
 |---|---|---|
 | `WithAuthority` | `Channel::origin` | Overrides HTTP/2 `:authority`. Configure the TLS verification name separately with `ClientTls`. |
 | `WithConnectParams` | `ChannelConfig::connect_timeout` | Bound each dial. A failed static connection redials on demand. `Channel::wait_for_ready` can retry the handshake within the RPC deadline. |
-| `WithContextDialer` | `Endpoint::connect_with_connector` | Supply a connector for one endpoint, or pass an established stream to `Channel::from_io`. |
+| `WithContextDialer` | `Endpoint::connect_with_redial` | The connector runs again for every reconnect. `connect_with_connector` and `Channel::from_io` use one connection. |
 | `WithNoProxy` | `Channel::connect` | TCP dials consult `HTTPS_PROXY` and `NO_PROXY`. Use an explicit connector when the application owns proxy selection. |
 | `WithInsecure` | `Channel::connect` | The direct TCP constructor uses cleartext HTTP/2. Use `Channel::connect_tls` for authenticated TLS. |
 | `WithIdleTimeout` | `ChannelConfig::max_connection_idle` | Idle time starts after the last outstanding RPC. Long-lived streams count as active. |
@@ -184,7 +183,7 @@ gives the closest `pbrs-grpc` API and the behavior to check.
 | `client_auth_optional` | `ServerTls::optional_mtls` | Verify a certificate when present. `ServerTls::mtls` requires one. |
 | `ServerTlsConfig::timeout` | `ServerConfig::handshake_timeout` | TLS accept and the HTTP/2 preface each get their own budget. The default is 20 seconds per stage. |
 | `use_key_log` | `ServerTls::key_log_file` | Key logging is off by default. Enable it only for controlled debugging. Protect `SSLKEYLOGFILE` as secret material. |
-| `trace_fn` | `Server::observer` | Receive call lifecycle events. Install tracing spans in application middleware. |
+| `trace_fn` | `Router::trace_fn` | Returns the `tracing` span in which a call runs. Use `Server::observer` for call lifecycle events. |
 
 <a id="7-feature-parity-with-tonic-tc-08"></a>
 

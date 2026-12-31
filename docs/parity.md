@@ -59,9 +59,9 @@ explains the runner's limits and the independent checks. The references are
 | `max_connection_age`, `_grace` | The same names, with jitter on the age | Same |
 | `concurrency_limit_per_connection` | `max_concurrent_streams` | Differs |
 | `load_shed` | `max_concurrent_rpcs` | Differs |
-| `timeout` | `ServerConfig::timeout` | Differs |
+| `timeout` | `ServerConfig::timeout`, also for one service | Differs |
 | `layer` | Wrap `Router::into_tower_service()` | Differs |
-| `trace_fn` | `Server::observer`, OpenTelemetry, binary logs | Differs |
+| `trace_fn` | The same name on `Router`, `Server` or one service | Same |
 | `accept_http1` | Tower and Hyper recipe | Differs |
 
 What differs:
@@ -74,11 +74,9 @@ What differs:
   they beat small fixed windows and lost to the larger fixed ones on loopback.
 - **`max_concurrent_rpcs`** counts calls across the whole server and rejects
   the excess with `RESOURCE_EXHAUSTED`. Tonic counts per connection.
-- **`timeout`** sets a gRPC deadline when the client sent none. Tonic drops the
-  service future.
+- **`timeout`** is a gRPC deadline. The earlier of it and the client's deadline
+  applies. Tonic drops the service future.
 - **Layers** wrap the whole router, not one service.
-- **`trace_fn`** has no exact equivalent. The observer reports call events, and
-  your middleware opens the spans.
 - **HTTP/1.1** works for gRPC-Web when you put `tonic_web::GrpcWebLayer`
   around the router. See the [decision](decisions/http1-grpc-web.md) and the
   [Axum example](../examples/axum-cohost/README.md).
@@ -109,12 +107,12 @@ Tests: [lifecycle](../pbrs-grpc/tests/lifecycle.rs) ·
 | `rate_limit`, `buffer_size` | Tower layers on `Channel::tower_*` | Differs |
 | `tcp_nodelay`, `tcp_keepalive*`, `local_address` | The same names | Same |
 | `http2_keep_alive_interval`, `keep_alive_timeout` | `keep_alive_interval`, `keep_alive_timeout` | Same |
-| `keep_alive_while_idle` | The same name | Differs |
+| `keep_alive_while_idle` | The same name, off by default | Same |
 | Window, frame and header limits | `ChannelConfig` setters | Same |
 | `http2_adaptive_window` | `adaptive_window(true)` | Differs |
 | `user_agent`, `origin` | The same names | Same |
 | `tls_config` | `connect_tls*` with a `ClientTls` | Differs |
-| `connect_with_connector` | The same name, for one connection | Differs |
+| `connect_with_connector`, `connect_with_connector_lazy` | `connect_with_redial`, `connect_with_connector_lazy` | Differs |
 | `balance_list`, `balance_channel` | On `Endpoint` | Differs |
 | `executor` | `Endpoint::executor` | Differs |
 
@@ -126,13 +124,13 @@ What differs:
 - **Tower layers** apply to one method at a time. For server-streaming and
   bidirectional calls, the service future ends at the response headers. Use
   deadlines and limits of the channel to cover the full stream.
-- **Idle PINGs** stay on by default once keepalive is enabled. Tonic turns
-  them off when no call is open.
 - **TLS** has no `assume_http2`. The peer must negotiate `h2`. A custom
   verifier goes through `ClientTls::from_rustls`.
-- **Custom connectors** open one connection. Reconnecting needs a resolver.
-- **Balancing** takes complete endpoint lists, where Tonic takes keyed
-  changes. It accepts plaintext endpoints with DNS names or IP addresses. TLS
+- **Custom connectors** are closures that return Tokio I/O. `connect_with_redial`
+  calls yours again after a disconnect. `connect_with_connector` uses one
+  connection.
+- **Balancing** uses `balance_keyed` for keyed changes, where Tonic uses
+  `balance_channel`. It accepts plaintext endpoints with DNS names or IP addresses. TLS
   balancing goes through a resolver. All endpoints share one connection
   configuration.
 - **Executors** run connection tasks and handlers. Tokio still runs I/O,
@@ -241,7 +239,7 @@ messages, and once with Prost messages.
 | Load balance | DNS resolver with `round_robin` instead of `balance_list` |
 | Dynamic load balance | Rebuilds channels after a DNS change |
 | JSON codec | `CodecMessage` on the message type |
-| Tracing | An observer counts calls. There is no span factory. |
+| Tracing | An observer counts calls. `trace_fn` opens spans. |
 | Authentication | Native interceptor types |
 | Cancellation | `Request::cancelled` instead of a Tokio token |
 | h2c | Prior knowledge only, no HTTP/1.1 upgrade |

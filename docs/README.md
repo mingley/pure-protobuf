@@ -34,6 +34,7 @@ The [gRPC home page](grpc.md) lists every task. The most common ones:
 | --- | --- |
 | Write unary and streaming methods | [Call shapes](guides/rpc-shapes.md) |
 | Go to production | [TLS, limits and shutdown](guides/production-service.md) |
+| Renew certificates, use SPIFFE or revocation lists | [TLS guide](guides/tls.md) |
 | Add authentication and metadata | [Interceptors](guides/interceptors.md) |
 | Add health checks, metrics and traces | [Operations](guides/operations.md) |
 | Configure retries and load balancing | [Service config](service-config.md) |

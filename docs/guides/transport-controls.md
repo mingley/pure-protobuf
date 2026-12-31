@@ -50,10 +50,11 @@ async fn connect() -> Result<Channel, Status> {
 | --- | --- | --- |
 | `keep_alive_interval` | Off | Sends a PING at this interval |
 | `keep_alive_timeout` | 20 s | Closes the connection if a PING is not acknowledged in time |
-| `keep_alive_while_idle` | `true` | Sends PINGs even with no active call. Client only. |
+| `keep_alive_while_idle` | `false` | Sends PINGs even with no active call. Client only. |
 
-Tonic defaults `keep_alive_while_idle` to `false`. An open response stream
-counts as an active call until it ends or you drop it.
+Releases up to 0.1.3 sent PINGs on idle connections. Many servers refuse
+them, so turn them on only for a server that permits them. An open response
+stream counts as an active call until it ends or you drop it.
 
 When a PING fails, the connection closes and a later call can dial again.
 Calls that were running follow the [retry rules](../retry-contract.md).
@@ -78,13 +79,36 @@ Some servers limit how often a client may ping. They close the connection with
 the message `too_many_pings`.
 
 Raise `keep_alive_interval` to at least the server's minimum. If the server
-does not allow pings on idle connections, set `keep_alive_while_idle(false)`.
+does not allow pings on idle connections, leave `keep_alive_while_idle` off.
 
 The client also backs off by itself. After such a warning, new connections use
 twice the interval of the one that was closed, and the client logs a `tracing`
 warning. Clones of a channel share the new interval. Separate channels do not.
 
 <a id="tcp-user-timeout"></a>
+
+## Limit the PINGs that clients send
+
+A server closes a connection whose client sends PINGs too often. The defaults
+are those of other gRPC servers: one PING every five minutes during a call,
+and one every two hours without a call. The third PING that comes early gets
+GOAWAY with `ENHANCE_YOUR_CALM` and `too_many_pings`, and calls on that
+connection fail. Response headers and messages in between start the count
+again.
+
+If your clients send keepalives more often, permit it before you upgrade:
+
+```rust
+use std::time::Duration;
+use pbrs_grpc::ServerConfig;
+
+let config = ServerConfig::new()
+    .permit_keep_alive_time(Duration::from_secs(20))
+    .permit_keep_alive_without_calls(true);
+```
+
+Choose a time a little below the clients' interval. `Duration::ZERO` permits
+any rate. [Check against grpc-go](../../tests/interop/README.md#keepalive-limits)
 
 ## Detect a dead peer sooner on Linux
 
@@ -101,6 +125,35 @@ The first of these that is set wins:
 Servers follow steps 2 to 4. Other platforms, Unix sockets, `Channel::from_io`
 and custom connectors skip this option. The behavior follows
 [gRFC A18](https://github.com/grpc/proposal/blob/master/A18-tcp-user-timeout.md).
+
+## Open more connections at the stream limit
+
+A server limits how many calls one connection carries at a time, often to
+100. More calls than that wait. Let the channel open more connections instead:
+
+```rust
+use pbrs_grpc::ChannelConfig;
+
+let config = ChannelConfig::new().max_connections_per_subchannel(4);
+```
+
+While calls wait, the channel dials one more connection to that backend at a
+time, up to four. Calls prefer the oldest connection with room, and waiting
+calls start in the order they came. An added connection closes after 30
+seconds without a call, or after `max_connection_idle` if that is set.
+
+This works for direct channels and for each backend of every load balancing
+policy. Weights and load balancing counts stay per backend, however many
+connections it has. For a direct channel the number includes
+[`connections`](operations.md), which are always open.
+
+The service that you call can choose the number instead, with
+`"connectionScaling": {"maxConnectionsPerSubchannel": 4}` in its
+[service config](../service-config.md#resolver-and-health-settings) or
+`per_host_thresholds.max_connections` in an xDS cluster.
+`max_connections_per_subchannel_limit` (10 by default) bounds what it can ask
+for. [gRFC A105](https://github.com/grpc/proposal/blob/master/A105-max-concurrent-streams-connection-scaling.md) ·
+[Tests](../../pbrs-grpc/tests/connection_scaling.rs)
 
 ## Use more connections or cores
 
