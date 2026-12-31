@@ -12,8 +12,6 @@ const ALIGN: usize = 8;
 const HEADER: usize = size_of::<Chunk>();
 const FIRST: usize = 512 - HEADER;
 const LARGEST: usize = 32 * 1024 - HEADER;
-// A thread's spare root keeps at most one chunk of this size.
-const KEEP: usize = 16 * 1024;
 
 struct Chunk {
     next: Option<NonNull<Chunk>>,
@@ -134,8 +132,10 @@ impl Bump {
         }
     }
 
-    /// Forget all contents. Keep the current chunk if it is small enough.
-    pub(super) fn reset(&mut self) {
+    /// Forget all contents. Keep the current chunk if it has at most `keep`
+    /// usable bytes.
+    #[inline]
+    pub(super) fn reset(&mut self, keep: usize) {
         let Some(head) = self.head.get() else {
             return;
         };
@@ -143,7 +143,7 @@ impl Bump {
         // only if it remains allocated.
         unsafe {
             let size = head.as_ref().size;
-            if size <= KEEP {
+            if size <= keep {
                 Self::release((*head.as_ptr()).next.take());
                 self.tail.set(Some(head));
                 self.free.set(head.cast::<u8>().add(HEADER));
@@ -179,6 +179,8 @@ impl Drop for Bump {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const KEEP: usize = 16 * 1024;
 
     fn put<T>(bump: &Bump, value: T) -> NonNull<T> {
         let place = bump.array::<T>(1);
@@ -229,13 +231,13 @@ mod tests {
             put(&bump, [1u64; 4]);
         }
         assert!(count(&bump) > 1);
-        bump.reset();
+        bump.reset(KEEP);
         assert_eq!(count(&bump), 1);
         let first = put(&bump, 5u8);
-        bump.reset();
+        bump.reset(KEEP);
         assert_eq!(put(&bump, 6u8), first);
         bump.array::<u64>(KEEP);
-        bump.reset();
+        bump.reset(KEEP);
         assert_eq!(count(&bump), 0);
         put(&bump, 1u8);
     }

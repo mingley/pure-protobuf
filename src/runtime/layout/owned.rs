@@ -316,6 +316,7 @@ impl State {
                 })
                 .0
             },
+            None => Arena::with_new_message(self.table).0,
             _ => self.build_root(),
         }
     }

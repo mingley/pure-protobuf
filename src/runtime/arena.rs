@@ -18,6 +18,7 @@ use std::rc::Rc;
 mod bump;
 mod place;
 mod root;
+mod spare;
 use bump::Bump;
 use place::Place;
 pub(super) use root::Root;
@@ -189,6 +190,11 @@ struct Overflow {
 }
 
 impl Overflow {
+    /// Whether any node of these lists lives in the arena's chunks.
+    fn has_nodes(&self) -> bool {
+        self.msgs.head.is_some() || self.arrays.head.is_some() || self.maps.head.is_some()
+    }
+
     fn is_empty(&self) -> bool {
         self.roots.is_empty()
             && self.msgs.head.is_none()
@@ -242,12 +248,17 @@ impl ArenaInner {
     }
 
     /// Point the collections stored here at the arena that now owns them.
-    fn bind(&self, owner: &std::rc::Weak<Self>) {
+    fn bind(&self, owner: &Rc<Self>) {
+        self.link(|| Rc::downgrade(owner));
+    }
+
+    #[inline(always)]
+    fn link(&self, owner: impl Fn() -> std::rc::Weak<Self>) {
         if let Some(array) = self.first_array() {
-            array.owner.set(owner.clone());
+            array.owner.set(owner());
         }
         if let Some(map) = self.first_map() {
-            map.owner.set(owner.clone());
+            map.owner.set(owner());
         }
     }
 
@@ -266,39 +277,26 @@ pub struct Arena {
     inner: Cell<Option<Rc<ArenaInner>>>,
 }
 
-thread_local! {
-    // At most one spare allocation per thread. All payload owners have
-    // been dropped. The unused storage is not scrubbed.
-    static SPARE: Cell<Option<Rc<ArenaInner>>> = const { Cell::new(None) };
-}
-
 impl Drop for Arena {
     fn drop(&mut self) {
-        let Some(mut owner) = self.inner.take() else {
+        let Some(owner) = self.inner.take() else {
             return;
         };
         if Rc::strong_count(&owner) == 1 {
             // Discard the arena's own weak links before testing
             // exclusivity. Never cache a still-observable arena.
-            owner.bind(&std::rc::Weak::new());
+            owner.link(std::rc::Weak::new);
             // Retire transferred roots and their private weak links before
             // checking whether anyone can still observe the empty arena.
             // The next user keeps the empty lists.
             if let Some(more) = owner.overflow.borrow_mut().as_deref_mut() {
                 if !more.is_empty() {
-                    *more = Overflow::default();
+                    let old = std::mem::take(more);
+                    more.roots = spare::recycle(old.roots);
                 }
             }
         }
-        let Some(spare) = Rc::get_mut(&mut owner) else {
-            return;
-        };
-        spare.message.empty();
-        spare.child.empty();
-        spare.array.empty();
-        spare.map.empty();
-        spare.bump.reset();
-        let _ = SPARE.try_with(|slot| slot.set(Some(owner)));
+        spare::put(owner);
     }
 }
 
@@ -354,6 +352,26 @@ impl Arena {
         unsafe { Self::with_root(mt, |to| to.write(FieldSlots::new(n))) }
     }
 
+    /// As above, for a message that is about to be filled in. A setter has
+    /// no arena to grow in.
+    pub(super) fn with_new_message(mt: MiniTablePtr) -> (Self, *mut MsgData) {
+        // SAFETY: the associated table outlives this message.
+        let n = unsafe { mt.0.as_ref() }.map_or(0, |t| t.fields.len());
+        if n > super::layout::DENSE_FIELDS {
+            return Self::with_message(mt);
+        }
+        let owner = spare::take().unwrap_or_default();
+        let slots = |to: *mut FieldSlots| {
+            let slots = FieldSlots::in_arena(n, |n| owner.bump.array(n));
+            // SAFETY: there is room for the slots.
+            unsafe { to.write(slots) }
+        };
+        // SAFETY: the place has room for a message, and this writes the
+        // slots of it.
+        let raw = unsafe { owner.message.fill(|to| Self::write_message(to, mt, slots)) };
+        (Self::from_owner(owner), raw)
+    }
+
     /// A new arena with a root message.
     ///
     /// # Safety
@@ -363,11 +381,7 @@ impl Arena {
         mt: MiniTablePtr,
         slots: impl FnOnce(*mut FieldSlots),
     ) -> (Self, *mut MsgData) {
-        let owner = SPARE
-            .try_with(Cell::take)
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+        let owner = spare::take().unwrap_or_default();
         // SAFETY: the place has room for a message, and `slots` writes the
         // slots of it.
         let raw = unsafe { owner.message.fill(|to| Self::write_message(to, mt, slots)) };
@@ -426,31 +440,44 @@ impl Arena {
             other.inner.set(Some(donor));
             return;
         }
-        let adopt = |array: &RawArrayInner| array.owner.set(Rc::downgrade(&target));
-        let mut dest = target.overflow_mut();
+        let mut source = donor.overflow.borrow_mut().take();
         // Flatten transferred owners. No donor remains reachable from the
         // emptied handle and drop never has to walk a recursive chain.
-        if let Some(mut source) = donor.overflow.borrow_mut().take() {
-            dest.msgs.append(&mut source.msgs);
-            dest.bytes.append(&mut source.bytes);
-            dest.arrays.transfer(&mut source.arrays, adopt);
-            dest.maps.transfer(&mut source.maps, |map| {
+        let lists = source.as_deref_mut().filter(|lists| !lists.is_empty());
+        let lists = lists.map(std::mem::take);
+        let mut slot = target.overflow.borrow_mut();
+        // Either side's empty lists do for the target.
+        let dest = slot.get_or_insert_with(|| source.take().unwrap_or_default());
+        let mut nodes = false;
+        if let Some(mut lists) = lists {
+            nodes = lists.has_nodes();
+            dest.msgs.append(&mut lists.msgs);
+            dest.bytes.append(&mut lists.bytes);
+            dest.arrays.transfer(&mut lists.arrays, |array| {
+                array.owner.set(Rc::downgrade(&target));
+            });
+            dest.maps.transfer(&mut lists.maps, |map| {
                 map.owner.set(Rc::downgrade(&target));
             });
-            for root in &source.roots {
-                root.bind(&Rc::downgrade(&target));
+            for root in &lists.roots {
+                root.bind(&target);
             }
-            if dest.roots.is_empty() {
-                dest.roots = source.roots;
+            if dest.roots.is_empty() && !lists.roots.is_empty() {
+                dest.roots = lists.roots;
             } else {
-                dest.roots.append(&mut source.roots);
+                dest.roots.append(&mut lists.roots);
             }
         }
-        // The nodes above and any field slots of the donor's root live in
-        // these chunks. Move them even if the donor's root stays behind.
-        target.bump.adopt(&donor.bump);
-        donor.bind(&Rc::downgrade(&target));
-        if donor.message.is_full() || donor.has_children() {
+        *donor.overflow.borrow_mut() = source;
+        donor.bind(&target);
+        let pinned = donor.message.is_full() || donor.has_children();
+        // The nodes above live in the donor's chunks and are dropped after
+        // its root. Everything else in the chunks belongs to values that the
+        // donor pins, so they can stay with it.
+        if nodes || !pinned {
+            target.bump.adopt(&donor.bump);
+        }
+        if pinned {
             dest.roots.push(donor)
         }
     }
