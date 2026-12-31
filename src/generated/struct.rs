@@ -821,6 +821,10 @@ mod __gen_google_protobuf_struct_proto {
                             while ip < d.len() {
                                 let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
                                 match (nn, ww) {
+                                    (1, ::pbrs::rt::WIRE_LEN) => {
+                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                        ::pbrs::rt::require_utf8(&d[s..e])?;
+                                    }
                                     (2, ::pbrs::rt::WIRE_LEN) => {
                                         if entry_depth >= ::pbrs::RECURSION_LIMIT {
                                             return ::core::result::Result::Err(

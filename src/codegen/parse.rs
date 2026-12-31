@@ -720,18 +720,38 @@ pub(crate) fn emit_validate_arm(
             src,
             "                    let entry_depth = depth + 1; let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut ip = 0; let w = wire.window(s, e); let d = w.as_slice();"
         );
+        // A lazy child is stored once this passes. Reading it later has no way
+        // to report an error, so check every string its decoder will check.
+        let mut arms = String::new();
+        for (number, ty) in [(1, map_key_ty(f)), (2, map_val_ty(f))] {
+            let entry_field = f.message.as_ref().and_then(|entry| entry.field(number));
+            let utf8 = f.utf8_validate || entry_field.is_some_and(|field| field.utf8_validate);
+            if ty == FieldType::String && utf8 {
+                let _ = write!(
+                    arms,
+                    "({number}, {runtime}::rt::WIRE_LEN) => {{ let (s, e) = {runtime}::rt::read_len_span(d, &mut ip)?; {runtime}::rt::require_utf8(&d[s..e])?; }}, "
+                );
+            }
+        }
         if matches!(map_val_ty(f), FieldType::Message | FieldType::Group) {
             let (_, value_type) = map_kv(f);
-            let _ = writeln!(
-                src,
-                "                    while ip < d.len() {{ let (nn, ww) = {runtime}::rt::decode_tag(d, &mut ip)?; match (nn, ww) {{ (2, {runtime}::rt::WIRE_LEN) => {{ if entry_depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let (vs, ve) = {runtime}::rt::read_len_span(d, &mut ip)?; let mut vp = 0; {value_type}::validate_inner(&w.window(vs, ve), &mut vp, entry_depth + 1)?; }}, _ => {runtime}::rt::skip_field_with_number_and_depth(d, &mut ip, nn, ww, entry_depth)?, }} }}{mark}"
-            );
-        } else {
-            let _ = writeln!(
-                src,
-                "                    while ip < d.len() {{ let (nn, ww) = {runtime}::rt::decode_tag(d, &mut ip)?; {runtime}::rt::skip_field_with_number_and_depth(d, &mut ip, nn, ww, entry_depth)?; }}{mark}"
+            let _ = write!(
+                arms,
+                "(2, {runtime}::rt::WIRE_LEN) => {{ if entry_depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let (vs, ve) = {runtime}::rt::read_len_span(d, &mut ip)?; let mut vp = 0; {value_type}::validate_inner(&w.window(vs, ve), &mut vp, entry_depth + 1)?; }}, "
             );
         }
+        let skip = format!(
+            "{runtime}::rt::skip_field_with_number_and_depth(d, &mut ip, nn, ww, entry_depth)?"
+        );
+        let body = if arms.is_empty() {
+            format!("{skip};")
+        } else {
+            format!("match (nn, ww) {{ {arms}_ => {skip}, }}")
+        };
+        let _ = writeln!(
+            src,
+            "                    while ip < d.len() {{ let (nn, ww) = {runtime}::rt::decode_tag(d, &mut ip)?; {body} }}{mark}"
+        );
         let _ = writeln!(src, "                }}");
         return;
     }

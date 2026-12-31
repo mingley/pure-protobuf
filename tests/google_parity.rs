@@ -1,0 +1,299 @@
+//! Regressions found by `fuzz/differential.py`, which compares generated and
+//! reflective messages with Google's runtime. Expected results are Google's.
+#![cfg(all(feature = "json", feature = "text"))]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests fail by panicking"
+)]
+
+use pbrs::gencode::{TestAllTypesProto2, TestAllTypesProto3, conformance_pool};
+use pbrs::{DynamicMessage, Parse, ParseError, Serialize};
+
+const PROTO2: &str = "protobuf_test_messages.proto2.TestAllTypesProto2";
+const PROTO3: &str = "protobuf_test_messages.proto3.TestAllTypesProto3";
+
+fn dynamic(
+    name: &str,
+    read: impl FnOnce(
+        std::sync::Arc<pbrs::MessageDescriptor>,
+        Option<std::sync::Arc<pbrs::DescriptorPool>>,
+    ) -> Result<DynamicMessage, ParseError>,
+) -> Result<DynamicMessage, ParseError> {
+    let pool = conformance_pool();
+    read(pool.get_message(name).unwrap(), Some(pool))
+}
+
+/// Canonical JSON for a proto3 JSON input, checked on both message kinds.
+fn json3(input: &str) -> Option<String> {
+    let reflective = dynamic(PROTO3, |desc, pool| {
+        DynamicMessage::from_json_with_pool(desc, pool, input, false)
+    })
+    .ok()
+    .map(|message| message.to_json().unwrap());
+    let generated = TestAllTypesProto3::from_json(input)
+        .ok()
+        .map(|message| message.to_json().unwrap());
+    assert_eq!(reflective, generated, "{input}");
+    reflective
+}
+
+fn json_field(name: &str, value: &str) -> Option<String> {
+    let out = json3(&format!("{{\"{name}\":{value}}}"))?;
+    let prefix = format!("{{\"{name}\":");
+    Some(match out.strip_prefix(&prefix) {
+        Some(rest) => rest.strip_suffix('}').unwrap().to_owned(),
+        None => out,
+    })
+}
+
+/// Canonical text for a text input, checked on both message kinds.
+fn text(name: &str, input: &str) -> Option<String> {
+    let reflective = dynamic(name, |desc, pool| {
+        DynamicMessage::from_text_with_pool(desc, pool, input)
+    })
+    .ok()
+    .map(|message| message.to_text().unwrap());
+    let generated = if name == PROTO3 {
+        TestAllTypesProto3::from_text(input)
+            .ok()
+            .map(|message| message.to_text().unwrap())
+    } else {
+        TestAllTypesProto2::from_text(input)
+            .ok()
+            .map(|message| message.to_text().unwrap())
+    };
+    assert_eq!(reflective, generated, "{input}");
+    reflective
+}
+
+fn accepted(value: &str) -> Option<String> {
+    Some(value.to_owned())
+}
+
+#[test]
+fn json_floats_print_shortest_and_accept_their_own_maximum() {
+    assert_eq!(json_field("optionalFloat", "0.1"), accepted("0.1"));
+    for spelling in ["3.4028235e+38", "\"3.4028235e38\""] {
+        assert_eq!(
+            json_field("optionalFloat", spelling),
+            accepted("3.4028235e+38")
+        );
+    }
+    assert_eq!(json_field("optionalFloat", "3.4028236e38"), None);
+}
+
+#[test]
+fn json_integers_are_exact_and_never_wrap() {
+    assert_eq!(
+        json_field("optionalInt64", "9.007199254740993e15"),
+        accepted("\"9007199254740993\"")
+    );
+    assert_eq!(
+        json_field("optionalInt64", "1e18"),
+        accepted("\"1000000000000000000\"")
+    );
+    assert_eq!(
+        json_field("optionalUint64", "\"18446744073709551615.0\""),
+        accepted("\"18446744073709551615\"")
+    );
+    assert_eq!(json_field("optionalUint64", "18446744073709551616"), None);
+    assert_eq!(json_field("optionalInt64", "1.5"), None);
+    assert_eq!(json_field("optionalInt32", "1e10000000000"), None);
+    assert_eq!(json_field("optionalInt32", "\".\""), None);
+    // 2^32 + 1 used to become 1.
+    assert_eq!(json_field("optionalNestedEnum", "4294967297"), None);
+    assert_eq!(json_field("optionalValue", "1e400"), None);
+}
+
+#[test]
+fn json_rejects_numbers_outside_a_closed_enum() {
+    let input = r#"{"optionalNestedEnum":99}"#;
+    assert!(TestAllTypesProto2::from_json(input).is_err());
+    let read = |ignore| {
+        dynamic(PROTO2, |desc, pool| {
+            DynamicMessage::from_json_with_pool(desc, pool, input, ignore)
+        })
+    };
+    assert!(read(false).is_err());
+    assert_eq!(read(true).unwrap().to_json().unwrap(), "{}");
+    assert_eq!(json_field("optionalNestedEnum", "99"), accepted("99"));
+}
+
+#[test]
+fn json_times_follow_the_documented_grammar() {
+    let time = |value: &str| json_field("optionalTimestamp", &format!("\"{value}\""));
+    for (value, expected) in [
+        ("2020-02-29T00:00:00Z", "\"2020-02-29T00:00:00Z\""),
+        ("1970-01-01T00:00:00.1Z", "\"1970-01-01T00:00:00.100Z\""),
+        ("1970-01-01T01:00:00+01:00", "\"1970-01-01T00:00:00Z\""),
+    ] {
+        assert_eq!(time(value), accepted(expected), "{value}");
+    }
+    for value in [
+        "2019-02-29T00:00:00Z",
+        "1900-02-29T00:00:00Z",
+        "2020-04-31T00:00:00Z",
+        "1970-1-1T0:0:0Z",
+        "1970-01-01T00:00:00.Z",
+        "1970-01-01T00:00:00.5xZ",
+        "1970-01-01T00:00:00.0000000001Z",
+        "1970-01-01T23:59:60Z",
+        "1970-01-01T00:00:00+24:00",
+        " 1970-01-01T00:00:00Z",
+        "9999-12-31T23:59:59-01:00",
+    ] {
+        assert_eq!(time(value), None, "{value}");
+    }
+    let duration = |value: &str| json_field("optionalDuration", &format!("\"{value}\""));
+    assert_eq!(duration("-0.5s"), accepted("\"-0.500s\""));
+    for value in ["1.-5s", "1.+5s", "1.s", "--1s", " 1s", "1.0000000001s", "s"] {
+        assert_eq!(duration(value), None, "{value}");
+    }
+}
+
+#[test]
+fn json_bytes_reject_padding_inside_the_data() {
+    assert_eq!(json_field("optionalBytes", "\"AA\""), accepted("\"AA==\""));
+    for value in [
+        "\"AA==AA==\"",
+        "\"AAAA====\"",
+        "\"AA=\"",
+        "\"A\"",
+        "\"A===\"",
+    ] {
+        assert_eq!(json_field("optionalBytes", value), None, "{value}");
+    }
+}
+
+#[test]
+fn json_any_never_drops_its_payload() {
+    let any = |value: &str| json_field("optionalAny", value);
+    assert_eq!(
+        any(r#"{"@type":"type.googleapis.com/google.protobuf.Duration","value":"1s"}"#),
+        accepted(r#"{"@type":"type.googleapis.com/google.protobuf.Duration","value":"1s"}"#)
+    );
+    assert_eq!(any("{}"), accepted("{}"));
+    for value in [
+        r#"{"@type":1}"#,
+        r#"{"@type":""}"#,
+        r#"{"@type":"type.googleapis.com/google.protobuf.Empty","value":1}"#,
+    ] {
+        assert_eq!(any(value), None, "{value}");
+    }
+    assert_eq!(json_field("repeatedEmpty", "[5]"), None);
+    // An unknown type, then a payload that is not a Duration.
+    for body in [
+        "optional_any { type_url: \"x/a.b.C\" value: \"\\010\\001\" }",
+        "optional_any { type_url: \"x/google.protobuf.Duration\" value: \"\\010\" }",
+    ] {
+        assert!(
+            TestAllTypesProto3::from_text(body)
+                .unwrap()
+                .to_json()
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn text_maps_inside_recursive_messages_stay_maps() {
+    let input = "recursive_message { map_bool_bool { key: false } }";
+    let message = dynamic(PROTO3, |desc, pool| {
+        DynamicMessage::from_text_with_pool(desc, pool, input)
+    })
+    .unwrap();
+    assert_eq!(
+        message.to_json().unwrap(),
+        r#"{"recursiveMessage":{"mapBoolBool":{"false":false}}}"#
+    );
+}
+
+#[test]
+fn text_states_each_singular_field_and_oneof_once() {
+    for (name, input) in [
+        (PROTO2, "optional_int32: 1 optional_int32: 1"),
+        (
+            PROTO2,
+            "optional_nested_message {} optional_nested_message {}",
+        ),
+        (PROTO2, "oneof_bool: false oneof_nested_message {}"),
+        (PROTO3, "optional_int32: 1 optional_int32: 2"),
+        (PROTO3, "oneof_uint32: 0 oneof_string: \"\""),
+    ] {
+        assert_eq!(text(name, input), None, "{input}");
+    }
+    assert_eq!(
+        text(PROTO3, "optional_int32: 0 optional_int32: 2"),
+        accepted("optional_int32: 2\n")
+    );
+}
+
+#[test]
+fn text_floats_reject_words_that_contain_an_e() {
+    for value in ["hello", "1e", "e", "1e+"] {
+        assert_eq!(text(PROTO3, &format!("optional_double: {value}")), None);
+    }
+    assert_eq!(
+        text(PROTO3, "optional_double: 1e99999999999999999999"),
+        accepted("optional_double: inf\n")
+    );
+}
+
+#[test]
+fn printing_deeply_nested_unknown_bytes_does_not_overflow_the_stack() {
+    // Each layer is an unknown length-delimited field 9999 around the last.
+    let mut data = Vec::new();
+    for _ in 0..4000 {
+        let mut layer = vec![0xfa, 0xf0, 0x04];
+        let mut len = data.len();
+        while len > 127 {
+            layer.push((len & 127) as u8 | 128);
+            len >>= 7;
+        }
+        layer.push(len as u8);
+        layer.extend_from_slice(&data);
+        data = layer;
+    }
+    let message = TestAllTypesProto3::parse(&data).unwrap();
+    let text = message.to_text_with_unknown().unwrap();
+    assert_eq!(text.matches("9999 {").count(), 10);
+}
+
+#[test]
+fn nested_map_strings_are_checked_before_a_lazy_child_is_stored() {
+    // recursive_message (27) holds map_string_string (69); then
+    // optional_struct (304) holds fields (1) with a message value.
+    let nested = |entry: &[u8]| {
+        let mut map = vec![0xaa, 0x04, entry.len() as u8];
+        map.extend_from_slice(entry);
+        let mut outer = vec![0xda, 0x01, map.len() as u8];
+        outer.extend_from_slice(&map);
+        outer
+    };
+    for entry in [
+        &b"\x0a\x01\xff"[..],
+        b"\x12\x01\xff",
+        b"\x12\x00\x0a\x01\xff",
+    ] {
+        assert!(TestAllTypesProto3::parse(&nested(entry)).is_err());
+        let reflective = dynamic(PROTO3, |desc, pool| {
+            DynamicMessage::parse_with_pool(desc, pool, &nested(entry))
+        });
+        assert!(reflective.is_err());
+        // Proto2 strings are not checked.
+        let mut proto2 = nested(entry);
+        proto2[0..2].copy_from_slice(&[0xda, 0x01]);
+        assert!(TestAllTypesProto2::parse(&proto2).is_ok());
+    }
+    let valid = nested(b"\x0a\x01a\x12\x01b");
+    assert_eq!(
+        TestAllTypesProto3::parse(&valid)
+            .unwrap()
+            .serialize()
+            .unwrap(),
+        valid
+    );
+    let bad_struct = b"\x82\x13\x09\x0a\x07\x0a\x01\xff\x12\x02\x08\x00";
+    assert!(TestAllTypesProto3::parse(bad_struct).is_err());
+}
