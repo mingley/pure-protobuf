@@ -137,18 +137,11 @@ fn uint32_forwarding_preserves_canonical_windows_and_invalidates_on_merge() {
     ] {
         let mut field = PackedU32::new();
         field.append_wire(wire).unwrap();
-        let stored = field
-            .inner
-            .as_ref()
-            .unwrap()
-            .wire
-            .as_ref()
-            .unwrap()
-            .as_slice();
+        let stored = field.inner.as_ref().unwrap().run.as_slice().unwrap();
         let encoded = field.packed_bytes().unwrap();
         assert_eq!(encoded, payload);
         assert_eq!(encoded.as_ptr(), stored.as_ptr());
-        assert!(field.inner.as_ref().unwrap().decoded.get().is_none());
+        assert!(field.inner.as_ref().unwrap().caches.decoded().is_none());
         let mut clone = field.clone();
         assert_eq!(clone.as_slice(), [0, 128, 0, u32::MAX]);
         assert_eq!(clone.packed_bytes().unwrap(), payload);
@@ -242,14 +235,16 @@ fn wide_varint_reuse_checks_block_boundaries_and_mutation() {
         bytes.extend_from_slice(&[0x80, 1, 0]);
         let wire = Wire::from_slice(&bytes);
         let mut packed = PackedI64::new();
-        packed.append_wire(wire.clone()).expect("canonical wire");
+        packed.append_wire(wire).expect("canonical wire");
+        // A short run moves into the field. Canonical bytes are reused there.
+        let stored = packed.inner.as_ref().unwrap().run.as_slice().unwrap();
         let encoded = packed.packed_bytes().expect("nonempty");
         assert_eq!(encoded, bytes);
-        assert_eq!(encoded.as_ptr(), wire.as_slice().as_ptr());
+        assert_eq!(encoded.as_ptr(), stored.as_ptr());
         assert_eq!(packed.iter().nth(prefix), Some(&128));
         assert_eq!(
             packed.packed_bytes().expect("cache hit").as_ptr(),
-            wire.as_slice().as_ptr()
+            stored.as_ptr()
         );
         let mut clone = packed.clone();
         clone.push(127);
@@ -353,8 +348,11 @@ fn fixed_appends_replace_cached_bytes_only_after_validation() {
 #[test]
 fn lazy_packed_runs_apply_the_root_frame_sharing_policy() {
     for (root_len, len, share) in [
-        (1024, 1, true),
-        (1025, 1, false),
+        // A payload that fits inline never holds on to its frame.
+        (1024, 1, false),
+        (1024, Run::INLINE, false),
+        (1024, Run::INLINE + 1, true),
+        (1025, Run::INLINE + 1, false),
         (4096, 1023, false),
         (4096, 1024, true),
         (65536, 4095, false),
@@ -371,22 +369,19 @@ fn lazy_packed_runs_apply_the_root_frame_sharing_policy() {
             .unwrap();
         for ids in [direct, parsed] {
             let inner = ids.inner.as_ref().unwrap();
-            assert!(inner.decoded.get().is_none());
-            let retained = inner.wire.as_ref().unwrap();
-            assert_eq!(retained.is_shared(), share, "root={root_len}, len={len}");
-            assert_eq!(retained.as_slice(), &root.as_slice()[2..len + 2]);
+            assert!(inner.caches.decoded().is_none());
+            let shared = matches!(&inner.run, Run::Wire(wire) if wire.is_shared());
+            assert_eq!(shared, share, "root={root_len}, len={len}");
+            assert_eq!(inner.run.as_slice().unwrap(), &root.as_slice()[2..len + 2]);
             assert!(ids.iter().copied().eq(std::iter::repeat_n(1, len)));
         }
     }
 
     let private = Wire::from_slice(&[1; 4096]);
     let mut ids = PackedI64::new();
-    ids.append_wire(private.window(5, 6)).unwrap();
-    let retained = ids.inner.as_ref().unwrap().wire.as_ref().unwrap();
-    assert_eq!(
-        retained.as_slice().as_ptr(),
-        private.as_slice()[5..].as_ptr()
-    );
+    ids.append_wire(private.window(5, 105)).unwrap();
+    let retained = ids.inner.as_ref().unwrap().run.as_slice().unwrap();
+    assert_eq!(retained.as_ptr(), private.as_slice()[5..].as_ptr());
 }
 
 #[test]
@@ -395,28 +390,23 @@ fn cloning_a_normalized_run_keeps_values_and_resets_output() {
     ids.append_bytes(&[0x81, 0]).unwrap();
     assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
     let cold = ids.clone();
-    assert!(cold.inner.as_ref().unwrap().decoded.get().is_none());
+    assert!(cold.inner.as_ref().unwrap().caches.decoded().is_none());
     assert_eq!(cold.as_slice(), [1]);
     assert_eq!(ids.as_slice(), [1]);
 
     // All three representations can be live after reading an overlong run.
     let source = ids.inner.as_deref().unwrap();
-    assert_eq!(source.wire.as_ref().unwrap().as_slice(), [0x81, 0]);
-    assert_eq!(source.encoded.get().unwrap(), &[1]);
-    assert_eq!(source.decoded.get().unwrap(), &[1]);
-    eprintln!(
-        "PackedI64 field {}, box {}, wire {}, decoded {}, encoded {}",
-        size_of_val(&ids),
-        size_of_val(source),
-        size_of_val(&source.wire),
-        size_of_val(&source.decoded),
-        size_of_val(&source.encoded),
-    );
+    assert_eq!(source.run.as_slice().unwrap(), [0x81, 0]);
+    assert_eq!(source.caches.encoded().unwrap(), &[1]);
+    assert_eq!(source.caches.decoded().unwrap(), &[1]);
+    // Every populated field pays for this box, so keep it in one place.
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!((size_of_val(source), Run::INLINE), (104, 46));
 
     let copy = ids.clone();
     let inner = copy.inner.as_deref().unwrap();
-    assert!(inner.encoded.get().is_none());
-    assert_eq!(inner.decoded.get().unwrap(), &[1]);
+    assert!(inner.caches.encoded().is_none());
+    assert_eq!(inner.caches.decoded().unwrap(), &[1]);
     ids.push(2);
     assert_eq!(copy.packed_bytes(), Some([1].as_slice()));
     assert_eq!(ids.packed_bytes(), Some([1, 2].as_slice()));
@@ -432,7 +422,7 @@ fn short_borrowed_runs_keep_lazy_storage_and_merge_only_after_validation() {
         data.fill(0);
         assert!(ids.append_bytes(&[0x80]).is_err());
         let inner = ids.inner.as_deref().unwrap();
-        assert!(inner.decoded.get().is_none());
+        assert!(inner.caches.decoded().is_none());
         let snapshot = ids.clone();
         ids.append_bytes(&[0x82, 0]).unwrap();
         assert!(
@@ -450,8 +440,8 @@ fn single_byte_storage_preserves_custom_payloads_and_checks_builtin_varints() {
         let mut custom = Packed::<Custom>::new();
         custom.append_bytes(&[byte]).unwrap();
         let inner = custom.inner.as_deref().unwrap();
-        assert!(inner.decoded.get().is_none());
-        assert_eq!(inner.wire.as_ref().unwrap().as_slice(), &[byte]);
+        assert!(inner.caches.decoded().is_none());
+        assert_eq!(inner.run.as_slice().unwrap(), &[byte]);
         assert_eq!(custom.as_slice(), &[byte % 2]);
 
         let mut ids = PackedI64::new();
@@ -473,8 +463,8 @@ fn nonfinal_single_byte_runs_validate_and_preserve_the_caller_wire() {
         let mut custom = Packed::<Custom>::new();
         custom.append_varint_run(&mut None, &data, 1, 2).unwrap();
         let inner = custom.inner.as_deref().unwrap();
-        assert!(inner.decoded.get().is_none());
-        assert_eq!(inner.wire.as_ref().unwrap().as_slice(), &[byte]);
+        assert!(inner.caches.decoded().is_none());
+        assert_eq!(inner.run.as_slice().unwrap(), &[byte]);
 
         for mut slot in [
             None,
@@ -487,7 +477,7 @@ fn nonfinal_single_byte_runs_validate_and_preserve_the_caller_wire() {
             assert_eq!(slot.as_ref().map(|w| w.as_slice().as_ptr()), ptr);
             if byte < 0x80 {
                 result.unwrap();
-                assert!(ids.inner.as_ref().unwrap().decoded.get().is_none());
+                assert!(ids.inner.as_ref().unwrap().caches.decoded().is_none());
                 assert_eq!(ids.as_slice(), &[i64::from(byte)]);
             } else {
                 assert!(result.is_err());
@@ -508,8 +498,8 @@ fn short_nonfinal_runs_preserve_width_and_normalize_only_on_write() {
     custom.append_varint_run(&mut slot, &data, 1, 3).unwrap();
     assert!(slot.is_none());
     assert_eq!(COUNTERS.with(std::cell::Cell::get), (2, 0, 0));
-    let wire = custom.inner.as_ref().unwrap().wire.as_ref().unwrap();
-    assert_eq!(wire.as_slice(), &[0xff, 0]);
+    let wire = custom.inner.as_ref().unwrap().run.as_slice().unwrap();
+    assert_eq!(wire, &[0xff, 0]);
 
     for (payload, values, canonical) in [
         ([0xac, 2], &[300_i64][..], &[0xac, 2][..]),
@@ -520,7 +510,7 @@ fn short_nonfinal_runs_preserve_width_and_normalize_only_on_write() {
         let data = [2, payload[0], payload[1], 8, 1];
         ids.append_varint_run(&mut slot, &data, 1, 3).unwrap();
         assert!(slot.is_none());
-        assert!(ids.inner.as_ref().unwrap().decoded.get().is_none());
+        assert!(ids.inner.as_ref().unwrap().caches.decoded().is_none());
         let mut copy = ids.clone();
         assert_eq!(ids.packed_bytes(), Some(canonical));
         assert_eq!(copy.as_slice(), values);
@@ -544,14 +534,14 @@ fn short_nonfinal_runs_preserve_width_and_normalize_only_on_write() {
 }
 
 #[test]
-fn varint_runs_keep_the_first_payload_lazy_and_reuse_shared_input() {
+fn varint_runs_keep_the_first_payload_lazy_and_detach_short_input() {
     let data = [0x0a, 2, 0x81, 0];
     let mut root = None;
     let mut ids = PackedI64::new();
     ids.append_varint_run(&mut root, &data, 2, data.len())
         .unwrap();
     assert!(root.is_none());
-    assert!(ids.inner.as_ref().unwrap().decoded.get().is_none());
+    assert!(ids.inner.as_ref().unwrap().caches.decoded().is_none());
     assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
 
     let shared = crate::rt::Bytes::copy_from_slice(&data);
@@ -560,9 +550,9 @@ fn varint_runs_keep_the_first_payload_lazy_and_reuse_shared_input() {
     ids.append_varint_run(&mut root, &shared, 2, shared.len())
         .unwrap();
     let inner = ids.inner.as_ref().unwrap();
-    assert!(inner.decoded.get().is_none());
-    let window = inner.wire.as_ref().unwrap();
-    assert_eq!(window.as_slice().as_ptr(), shared[2..].as_ptr());
+    assert!(inner.caches.decoded().is_none());
+    assert_eq!(inner.run.as_slice().unwrap(), &shared[2..]);
+    assert_ne!(inner.run.as_slice().unwrap().as_ptr(), shared[2..].as_ptr());
     assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
 
     // A later run has its own input and needs no parent backing.
@@ -585,7 +575,7 @@ fn fixed_runs_preserve_lazy_bytes_and_invalidate_caches_on_merge() {
     field.append_fixed_run(&first).unwrap();
     assert!(field.append_fixed_run(&second[..7]).is_err());
     assert_eq!(field.packed_bytes(), Some(first.as_slice()));
-    assert!(field.inner.as_ref().unwrap().decoded.get().is_none());
+    assert!(field.inner.as_ref().unwrap().caches.decoded().is_none());
 
     // Merge into the first wire run both before and after a getter.
     for read in [false, true] {
@@ -614,7 +604,7 @@ fn fixed_run_bytes_borrow_wire_or_initialized_values() {
     assert_eq!(field.fixed_run_bytes(), None);
     field.append_fixed_run(&nan).unwrap();
     assert_eq!(field.fixed_run_bytes(), Some(nan.as_slice()));
-    assert!(field.inner.as_ref().unwrap().decoded.get().is_none());
+    assert!(field.inner.as_ref().unwrap().caches.decoded().is_none());
 
     field.append_fixed_run(&minus_zero).unwrap();
     let bytes = field.fixed_run_bytes().unwrap();
@@ -622,7 +612,7 @@ fn fixed_run_bytes_borrow_wire_or_initialized_values() {
     #[cfg(target_endian = "little")]
     {
         assert_eq!(bytes.as_ptr(), field.as_slice().as_ptr().cast::<u8>());
-        assert!(field.inner.as_ref().unwrap().encoded.get().is_none());
+        assert!(field.inner.as_ref().unwrap().caches.encoded().is_none());
     }
     field.as_mut().set(1, 1.0);
     assert_eq!(
@@ -813,8 +803,8 @@ fn recovered_packed_field_detaches_a_short_shared_run() {
     let root = Wire::from_bytes(crate::rt::Bytes::from(vec![1; 4096]));
     packed.append_wire(root.window(5, 6)).unwrap();
     let inner = packed.inner.as_ref().unwrap();
-    assert!(inner.decoded.get().is_none());
-    assert!(!inner.wire.as_ref().unwrap().is_shared());
+    assert!(inner.caches.decoded().is_none());
+    assert!(matches!(inner.run, Run::Inline { .. }));
     assert_eq!(packed.as_slice(), &[1]);
 }
 
@@ -989,4 +979,59 @@ fn uint32_runs_preserve_supplied_storage() {
         assert_eq!(&out[1..], values);
         assert_eq!(out.capacity(), capacity);
     }
+}
+
+#[test]
+fn inline_runs_hold_every_length_and_reject_the_first_that_does_not_fit() {
+    let input: Vec<u8> = (1..=Run::INLINE as u8 + 1).collect();
+    for len in 1..=Run::INLINE {
+        for split in 0..=len {
+            let mut run = Run::None;
+            assert!(run.append_inline(&input[..split]));
+            assert!(run.append_inline(&input[split..len]));
+            assert_eq!(run.as_slice(), Some(&input[..len]));
+            assert!(!run.append_inline(&vec![9; Run::INLINE - len + 1]));
+            assert_eq!(run.as_slice(), Some(&input[..len]));
+        }
+    }
+    assert!(matches!(Run::detached(&input), Run::Wire(_)));
+}
+
+#[test]
+#[cfg(pbrs_std)]
+fn concurrent_first_reads_agree_on_one_vector() {
+    // Overlong encodings make both caches race. Every thread must see the
+    // same finished buffers, whichever one published them.
+    let rounds = if cfg!(miri) { 20 } else { 2_000 };
+    for round in 0..rounds {
+        let mut ids = PackedI64::new();
+        ids.append_bytes(&[0x81, 0, 0xac, 2, round as u8 & 0x7f])
+            .unwrap();
+        let expected = [1, 300, i64::from(round as u8 & 0x7f)];
+        let barrier = std::sync::Barrier::new(3);
+        let seen: Vec<_> = std::thread::scope(|scope| {
+            let readers: Vec<_> = (0..3)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        let values = ids.as_slice();
+                        assert_eq!(values, expected);
+                        let bytes = ids.packed_bytes().unwrap();
+                        assert_eq!(bytes[..3], [1, 0xac, 2]);
+                        (values.as_ptr() as usize, bytes.as_ptr() as usize)
+                    })
+                })
+                .collect();
+            readers.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert!(seen.iter().all(|pointers| *pointers == seen[0]));
+    }
+}
+
+#[test]
+fn packed_fields_stay_shareable_and_unwind_safe() {
+    fn check<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    check::<PackedI64>();
+    check::<PackedF32>();
+    check::<PackedBool>();
 }

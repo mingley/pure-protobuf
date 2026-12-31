@@ -206,19 +206,6 @@ impl Wire {
         Ok(w)
     }
 
-    #[inline]
-    pub(crate) fn single_inline_byte(&self) -> Option<&[u8]> {
-        if let WireInner::Inline {
-            buf,
-            start: 0,
-            end: 1,
-        } = &self.inner
-        {
-            return Some(core::slice::from_ref(&buf[0]));
-        }
-        None
-    }
-
     pub fn as_slice(&self) -> &[u8] {
         match &self.inner {
             WireInner::Inline { buf, start, end } => &buf[usize::from(*start)..usize::from(*end)],

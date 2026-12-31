@@ -1047,7 +1047,8 @@ fn coalesced_packed_runs_validate_each_input_and_clear_stale_output() -> Result<
 fn small_packed_runs_need_only_the_field_allocation() -> Result<(), pbrs::ParseError> {
     use pbrs::rt::{PackedFx32, PackedU64};
 
-    let inline = size_of::<pbrs::rt::Bytes>() + 2;
+    // Short runs fit beside the caches in the field's own box.
+    let inline = size_of::<pbrs::rt::Wire>() + 6;
     for n in 1..=inline + 4 {
         let input = vec![1; n];
         let mut values = PackedU64::new();
@@ -1071,11 +1072,15 @@ fn small_packed_runs_need_only_the_field_allocation() -> Result<(), pbrs::ParseE
 fn packed_int32_borrows_only_the_private_window() {
     use pbrs::rt::{PackedI32, Wire};
 
-    // Neither neighboring byte belongs to this run.
-    let frame = Wire::from_slice(&[99, 7, 0x80, 1, 9, 100]);
-    let expected = &frame.as_slice()[1..5];
+    // Neither neighboring byte belongs to this run. A shorter run would
+    // move into the field instead of borrowing.
+    let mut bytes = vec![99, 7, 0x80, 1, 9];
+    bytes.resize(61, 5);
+    bytes.push(100);
+    let frame = Wire::from_slice(&bytes);
+    let expected = &frame.as_slice()[1..61];
     let mut ids = PackedI32::new();
-    ids.append_wire(frame.window(1, 5)).unwrap();
+    ids.append_wire(frame.window(1, 61)).unwrap();
     let (first, calls, bytes) = measure_storage(|| black_box(&ids).packed_bytes().unwrap());
     assert_eq!((calls, bytes), (0, 0));
     assert!(std::ptr::eq(first, expected));
@@ -1085,8 +1090,8 @@ fn packed_int32_borrows_only_the_private_window() {
     assert!(std::ptr::eq(first, second));
     let mut copy = ids.clone();
     copy.push(42);
-    assert_eq!(copy.packed_bytes().unwrap(), &[7, 0x80, 1, 9, 42]);
-    assert!(ids.iter().copied().eq([7, 128, 9]));
+    assert_eq!(copy.packed_bytes().unwrap(), [expected, &[42]].concat());
+    assert!(ids.iter().copied().take(4).eq([7, 128, 9, 5]));
     assert_eq!(ids.packed_bytes().unwrap(), expected);
 }
 
@@ -1153,21 +1158,24 @@ fn packed_int32_reuses_a_shared_subrange_after_reading() {
     use pbrs::rt::{Bytes, PackedI32, Wire};
 
     // The surrounding frame bytes are outside the repeated field.
-    let frame = Bytes::from_static(&[99, 1, 0x80, 1, 3, 100]);
-    let payload = &frame[1..5];
+    let mut bytes = vec![99, 1, 0x80, 1];
+    bytes.resize(61, 3);
+    bytes.push(100);
+    let frame = Bytes::from(bytes);
+    let payload = &frame[1..61];
     let mut ids = PackedI32::new();
-    ids.append_wire(Wire::from_bytes(frame.clone()).window(1, 5))
+    ids.append_wire(Wire::from_bytes(frame.clone()).window(1, 61))
         .unwrap();
     let first = ids.packed_bytes().unwrap();
     assert!(std::ptr::eq(first, payload));
-    assert!(ids.iter().copied().eq([1, 128, 3]));
+    assert!(ids.iter().copied().take(3).eq([1, 128, 3]));
     let (again, calls) = measure(|| black_box(&ids).packed_bytes().unwrap());
     assert_eq!(calls, 0);
     assert!(std::ptr::eq(again, payload));
 
     let mut copy = ids.clone();
     copy.push(4);
-    assert_eq!(copy.packed_bytes().unwrap(), &[1, 0x80, 1, 3, 4]);
+    assert_eq!(copy.packed_bytes().unwrap(), [payload, &[4]].concat());
     assert!(std::ptr::eq(ids.packed_bytes().unwrap(), payload));
     ids.clear();
     assert_eq!(ids.packed_bytes(), None);
@@ -2209,15 +2217,17 @@ fn packed_int32_mut_releases_shared_input_before_cloning() -> Result<(), Box<dyn
     use pbrs::{Parse, Serialize};
     use std::sync::Arc;
 
-    // Field 75 contains an overlong 1. Reading or serializing it first
-    // already prepares the values needed by the mutable view.
+    // Field 75 contains an overlong 1 and enough zeros to share its input.
+    // Reading or serializing it first already prepares the values needed
+    // by the mutable view.
+    let zeros = [0; 60];
     for state in ["unread", "read", "serialized"] {
-        let input: Arc<[u8]> = [0xda, 4, 2, 0x81, 0].into();
+        let input: Arc<[u8]> = [&[0xda, 4, 62, 0x81, 0], &zeros[..]].concat().into();
         let owner = Arc::downgrade(&input);
         let mut original = TestAllTypesProto3::parse_bytes(Bytes::from_owner(input))?;
-        let canonical = [0xda, 4, 1, 1];
+        let canonical = [&[0xda, 4, 61, 1], &zeros[..]].concat();
         match state {
-            "read" => assert!(original.packed_int32().iter().eq([1])),
+            "read" => assert!(original.packed_int32().iter().sum::<i32>() == 1),
             "serialized" => assert_eq!(original.serialize()?, canonical),
             _ => {}
         }
@@ -2241,7 +2251,10 @@ fn packed_int32_mut_releases_shared_input_before_cloning() -> Result<(), Box<dyn
         assert_eq!(copy.serialize()?, canonical);
         let snapshot = copy.clone();
         copy.packed_int32_mut().push(7);
-        assert_eq!(copy.serialize()?, [0xda, 4, 2, 1, 7]);
+        assert_eq!(
+            copy.serialize()?,
+            [&[0xda, 4, 62, 1], &zeros[..], &[7]].concat()
+        );
         assert_eq!(snapshot.serialize()?, canonical);
     }
     Ok(())
@@ -2255,34 +2268,45 @@ fn packed_clones_keep_read_state_across_edits() -> Result<(), Box<dyn std::error
     use pbrs::{Parse, Serialize};
     use std::sync::Arc;
 
-    // Field 76 contains an overlong 1. A clone can keep the wire owner
-    // until the field is edited, even after decoding the original.
+    // Field 76 contains an overlong 1 and enough zeros to share its input.
+    // A clone can keep the wire owner until the field is edited, even after
+    // decoding the original.
+    let zeros = [0; 60];
     for read_first in [false, true] {
-        let input: Arc<[u8]> = [0xe2, 4, 2, 0x81, 0].into();
+        let input: Arc<[u8]> = [&[0xe2, 4, 62, 0x81, 0], &zeros[..]].concat().into();
         let owner = Arc::downgrade(&input);
         let original = TestAllTypesProto3::parse_bytes(Bytes::from_owner(input))?;
         if read_first {
-            assert!(original.packed_int64().iter().eq([1]));
+            assert!(original.packed_int64().iter().sum::<i64>() == 1);
         }
         let mut copy = original.clone();
         if !read_first {
-            assert!(original.packed_int64().iter().eq([1]));
+            assert!(original.packed_int64().iter().sum::<i64>() == 1);
         }
         drop(original);
         assert!(owner.upgrade().is_some());
         let (sum, calls) = measure(|| black_box(&copy).packed_int64().iter().sum::<i64>());
         assert_eq!(sum, 1);
         assert!(calls <= usize::from(!read_first));
-        assert_eq!(copy.serialize()?, [0xe2, 4, 1, 1]);
+        assert_eq!(copy.serialize()?, [&[0xe2, 4, 61, 1], &zeros[..]].concat());
 
         assert!(owner.upgrade().is_some());
         copy.packed_int64_mut().set(0, 128);
         assert!(owner.upgrade().is_none());
-        assert_eq!(copy.serialize()?, [0xe2, 4, 2, 0x80, 1]);
+        assert_eq!(
+            copy.serialize()?,
+            [&[0xe2, 4, 62, 0x80, 1], &zeros[..]].concat()
+        );
         let mut edited = copy.clone();
         edited.packed_int64_mut().push(7);
-        assert_eq!(edited.serialize()?, [0xe2, 4, 3, 0x80, 1, 7]);
-        assert_eq!(copy.serialize()?, [0xe2, 4, 2, 0x80, 1]);
+        assert_eq!(
+            edited.serialize()?,
+            [&[0xe2, 4, 63, 0x80, 1], &zeros[..], &[7]].concat()
+        );
+        assert_eq!(
+            copy.serialize()?,
+            [&[0xe2, 4, 62, 0x80, 1], &zeros[..]].concat()
+        );
     }
     Ok(())
 }

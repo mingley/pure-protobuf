@@ -8,7 +8,6 @@
 use crate::error::ParseError;
 use crate::lazy::Wire;
 use crate::repeated::{Repeated, RepeatedMut, RepeatedView};
-use crate::rt::MemoCell as OnceLock;
 use crate::wire::{
     Spare, bulk_decode_varints, decode_varint, decode_zigzag32, decode_zigzag64, encode_varint,
     encode_zigzag32, encode_zigzag64,
@@ -16,9 +15,13 @@ use crate::wire::{
 #[cfg(not(pbrs_std))]
 use alloc::{boxed::Box, vec::Vec};
 
+#[path = "packed/store.rs"]
+mod store;
 #[cfg(test)]
 #[path = "packed/wire_tests.rs"]
 mod wire_tests;
+
+use store::{Caches, Run};
 
 pub trait PackedCodec: Sized {
     type Elem: Copy + Default + PartialEq;
@@ -664,9 +667,9 @@ macro_rules! fixed_codec {
                 #[cfg(target_endian = "little")]
                 {
                     let inner = self.inner.as_deref()?;
-                    let bytes = match &inner.wire {
-                        Some(wire) => wire.as_slice(),
-                        None => $name::le_bytes(inner.decoded.get()?),
+                    let bytes = match inner.run.as_slice() {
+                        Some(wire) => wire,
+                        None => $name::le_bytes(inner.caches.decoded()?),
                     };
                     (!bytes.is_empty()).then_some(bytes)
                 }
@@ -705,27 +708,28 @@ macro_rules! fixed_codec {
                     return Ok(());
                 }
                 let Some(inner) = self.inner.as_mut() else {
-                    self.inner = Some(PackedInner::from_run(Wire::detached(buf)));
+                    self.inner = Some(PackedInner::from_run(Run::detached(buf)));
                     return Ok(());
                 };
                 // Retain the offset limit even when we skip building a Wire.
                 u32::try_from(buf.len()).expect("Wire offset exceeds u32");
-                if let Some(items) = inner.decoded.get_mut() {
-                    inner.wire = None;
-                    inner.encoded = OnceLock::new();
+                if inner.caches.decoded().is_some() {
+                    inner.run = Run::None;
+                    inner.caches.clear_encoded();
+                    let items = inner.caches.decoded_mut().expect("packed decoded");
                     return $name::decode(buf, items);
                 }
-                let Some(first) = inner.wire.take() else {
-                    inner.wire = Some(Wire::detached(buf));
+                let first = inner.run.take();
+                let Some(first) = first.as_slice() else {
+                    inner.run = Run::detached(buf);
                     return Ok(());
                 };
                 // Both inputs are valid fixed-width payloads. Divide before
                 // adding so the sum fits even on 32-bit targets.
-                let first = first.as_slice();
                 let mut items = Vec::with_capacity(first.len() / $width + buf.len() / $width);
                 $name::decode(first, &mut items)?;
                 $name::decode(buf, &mut items)?;
-                inner.decoded = OnceLock::from(items);
+                inner.caches.set_decoded(items);
                 Ok(())
             }
         }
@@ -765,21 +769,9 @@ pub type PackedF32 = Packed<Ieee32>;
 pub type PackedF64 = Packed<Ieee64>;
 pub type PackedBool = Packed<Bools>;
 
-// A bounded shared frame can remain a window. Sparse spans detach
-// just their payload, using the same inline storage as a borrowed input.
-fn retained_run(wire: Wire) -> Wire {
-    let payload = wire.as_slice();
-    if wire.should_window_span(payload.len()) {
-        wire
-    } else {
-        Wire::detached(payload)
-    }
-}
-
 struct PackedInner<C: PackedCodec> {
-    wire: Option<Wire>,
-    decoded: OnceLock<Vec<C::Elem>>,
-    encoded: OnceLock<Vec<u8>>,
+    run: Run,
+    caches: Caches<C::Elem>,
 }
 
 /// Packed repeated scalars. Empty is a null pointer (8 bytes, zero-valid).
@@ -820,18 +812,17 @@ impl<C: PackedCodec> Packed<C> {
 
     pub fn packed_bytes(&self) -> Option<&[u8]> {
         let inner = self.inner.as_ref()?;
-        if let Some(wire) = &inner.wire {
-            let bytes = wire.as_slice();
+        if let Some(bytes) = inner.run.as_slice() {
             if C::MEMCPY_SAFE {
                 return Some(bytes);
             }
             if can_reuse_varints::<C>() {
                 if (!C::REUSE_CANONICAL_BOOL && bytes.len() == 1)
-                    || (bytes.len() <= Wire::INLINE && canonical_single_bytes::<C>(bytes))
+                    || (bytes.len() <= Run::INLINE && canonical_single_bytes::<C>(bytes))
                 {
                     return Some(bytes);
                 }
-                let normalized = inner.encoded.get_or_init(|| normalize_varints(self, bytes));
+                let normalized = inner.caches.encode_with(|| normalize_varints(self, bytes));
                 return Some(if normalized.is_empty() {
                     bytes
                 } else {
@@ -842,7 +833,7 @@ impl<C: PackedCodec> Packed<C> {
         if self.is_empty() {
             return None;
         }
-        Some(inner.encoded.get_or_init(|| self.encode_values()))
+        Some(inner.caches.encode_with(|| self.encode_values()))
     }
 
     fn encode_values(&self) -> Vec<u8> {
@@ -856,10 +847,10 @@ impl<C: PackedCodec> Packed<C> {
         let Some(i) = self.inner.as_ref() else {
             return true;
         };
-        if let Some(v) = i.decoded.get() {
+        if let Some(v) = i.caches.decoded() {
             v.is_empty()
         } else {
-            i.wire.as_ref().is_none_or(|w| w.as_slice().is_empty())
+            i.run.as_slice().is_none_or(<[u8]>::is_empty)
         }
     }
 
@@ -879,7 +870,8 @@ impl<C: PackedCodec> Packed<C> {
             return self.append_wire(Wire::ensure(wire, data).window(start, end));
         }
         if self.inner.is_some()
-            || (wire.is_none() && (end == data.len() || end - start <= Wire::INLINE))
+            || end - start <= Run::INLINE
+            || (wire.is_none() && end == data.len())
         {
             return self.append_bytes(&data[start..end]);
         }
@@ -898,9 +890,9 @@ impl<C: PackedCodec> Packed<C> {
         C::validate(payload)?;
         if !payload.is_empty() {
             let run = if parent.should_window_span(payload.len()) {
-                parent.window(start, end)
+                Run::Wire(parent.window(start, end))
             } else {
-                Wire::detached(payload)
+                Run::detached(payload)
             };
             self.inner = Some(PackedInner::from_run(run));
         }
@@ -925,10 +917,15 @@ impl<C: PackedCodec> Packed<C> {
             // Retain Wire's length bound even on a merge with no copy.
             u32::try_from(buf.len()).expect("Wire offset exceeds u32");
         }
+        if !C::MEMCPY_SAFE && self.inner.is_none() && buf.len() > Run::INLINE {
+            // Copy the payload before making the box, so the box is written once.
+            self.inner = Some(PackedInner::from_run(Run::Wire(Wire::from_slice(buf))));
+            return Ok(());
+        }
         let inner = self.inner.get_or_insert_default();
-        if !C::MEMCPY_SAFE && inner.wire.is_none() && inner.decoded.get_mut().is_none() {
-            if !Wire::append_inline(&mut inner.wire, buf) {
-                inner.wire = Some(Wire::from_slice(buf));
+        if !C::MEMCPY_SAFE && inner.run.is_none() && inner.caches.decoded_mut().is_none() {
+            if !inner.run.append_inline(buf) {
+                inner.run = Run::Wire(Wire::from_slice(buf));
             }
             return Ok(());
         }
@@ -965,10 +962,10 @@ impl<C: PackedCodec> Packed<C> {
         }
         match self.inner.as_mut() {
             None => {
-                self.inner = Some(PackedInner::from_run(retained_run(w)));
+                self.inner = Some(PackedInner::from_run(Run::retain(w)));
             }
-            Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
-                i.wire = Some(retained_run(w));
+            Some(i) if i.caches.decoded().is_none() && i.run.is_none() => {
+                i.run = Run::retain(w);
             }
             Some(inner) => return inner.append_validated(w.as_slice()),
         }
@@ -1028,7 +1025,7 @@ impl<C: PackedCodec> Packed<C> {
         let Some(i) = self.inner.as_ref() else {
             return &[];
         };
-        if let Some(values) = i.decoded.get() {
+        if let Some(values) = i.caches.decoded() {
             return values;
         }
         i.first_slice()
@@ -1040,11 +1037,11 @@ impl<C: PackedCodec> Packed<C> {
             Some(i) => {
                 // Fixed-width writers often borrow decoded values directly.
                 // Discard any cached bytes without rebuilding an empty cell.
-                drop(i.encoded.take());
+                i.caches.clear_encoded();
                 // Repeated writes can keep using the decoded vector, even
                 // after serializing it. Only a lazy or missing vector needs
                 // preparation before the first edit.
-                if i.wire.is_some() || i.decoded.get_mut().is_none() {
+                if !i.run.is_none() || i.caches.decoded_mut().is_none() {
                     i.materialize_for_write();
                 }
                 i
@@ -1053,20 +1050,19 @@ impl<C: PackedCodec> Packed<C> {
             // its empty vector in place, just as for a collected setter.
             empty @ None => {
                 let inner = empty.insert(Box::default());
-                inner.decoded = OnceLock::from(Vec::new());
+                inner.caches.set_decoded(Vec::new());
                 inner
             }
         };
-        i.decoded.get_mut().expect("packed decoded")
+        i.caches.decoded_mut().expect("packed decoded")
     }
 }
 
 impl<C: PackedCodec> Default for PackedInner<C> {
     fn default() -> Self {
         Self {
-            wire: None,
-            decoded: OnceLock::new(),
-            encoded: OnceLock::new(),
+            run: Run::None,
+            caches: Caches::default(),
         }
     }
 }
@@ -1075,12 +1071,7 @@ impl<C: PackedCodec> PackedInner<C> {
     // Keep cache initialization outside the caller's reduction loop.
     #[inline(never)]
     fn first_slice(&self) -> &[C::Elem] {
-        if let Some(view) = self
-            .wire
-            .as_ref()
-            .and_then(Wire::single_inline_byte)
-            .and_then(C::borrowed_values)
-        {
+        if let Some(view) = self.run.single_byte().and_then(C::borrowed_values) {
             return view;
         }
         self.read_run()
@@ -1088,12 +1079,12 @@ impl<C: PackedCodec> PackedInner<C> {
 
     #[inline(never)]
     fn read_run(&self) -> &[C::Elem] {
-        let wire = self.wire.as_ref().map(Wire::as_slice);
+        let wire = self.run.as_slice();
         if let Some(view) = wire.and_then(C::borrowed_values) {
             return view;
         }
-        self.decoded
-            .get_or_init(|| wire.map_or_else(Vec::new, |buf| C::decode_validated(buf, false)))
+        self.caches
+            .decode_with(|| wire.map_or_else(Vec::new, |buf| C::decode_validated(buf, false)))
     }
 
     // The complete vector is still private. Initialize its cache directly,
@@ -1103,13 +1094,13 @@ impl<C: PackedCodec> PackedInner<C> {
         // Box::default can initialize the empty caches in place and
         // avoid staging the entire field on the stack.
         let mut inner = Box::<Self>::default();
-        inner.decoded = OnceLock::from(values);
+        inner.caches.set_decoded(values);
         inner
     }
 
-    fn from_run(run: Wire) -> Box<Self> {
+    fn from_run(run: Run) -> Box<Self> {
         let mut inner = Box::<Self>::default();
-        inner.wire = Some(run);
+        inner.run = run;
         inner
     }
 
@@ -1118,40 +1109,42 @@ impl<C: PackedCodec> PackedInner<C> {
     // prefix and then fail or panic.
     #[inline(never)]
     fn append_validated(&mut self, buf: &[u8]) -> Result<(), ParseError> {
-        self.encoded = OnceLock::new();
+        self.caches.clear_encoded();
         // Complete validated varints can stay on the wire while the
         // combined payload fits. Other codecs keep per-run decoding.
         if can_reuse_varints::<C>()
-            && self.decoded.get_mut().is_none()
-            && Wire::append_inline(&mut self.wire, buf)
+            && self.caches.decoded_mut().is_none()
+            && self.run.append_inline(buf)
         {
             return Ok(());
         }
-        let mut items = if let Some(v) = self.decoded.take() {
-            self.wire = None;
+        let mut items = if let Some(v) = self.caches.take_decoded() {
+            self.run = Run::None;
             v
-        } else if let Some(w) = self.wire.take() {
+        } else if let Some(first) = self.run.take().as_slice() {
             let mut v = Vec::new();
-            C::decode(w.as_slice(), &mut v)?;
+            C::decode(first, &mut v)?;
             v
         } else {
             Vec::new()
         };
         C::decode(buf, &mut items)?;
-        self.decoded = OnceLock::from(items);
+        self.caches.set_decoded(items);
         Ok(())
     }
 
     // Keep lazy decoding out of the common edit path.
     #[inline(never)]
     fn materialize_for_write(&mut self) {
-        if self.decoded.get_mut().is_none() {
+        if self.caches.decoded_mut().is_none() {
             // A failed append can leave neither a wire value nor a vector.
-            let wire = self.wire.take();
-            let v = wire.map_or_else(Vec::new, |w| C::decode_validated(w.as_slice(), true));
-            self.decoded = OnceLock::from(v);
+            let run = self.run.take();
+            let v = run
+                .as_slice()
+                .map_or_else(Vec::new, |buf| C::decode_validated(buf, true));
+            self.caches.set_decoded(v);
         } else {
-            self.wire = None;
+            self.run = Run::None;
         }
     }
 
@@ -1159,14 +1152,13 @@ impl<C: PackedCodec> PackedInner<C> {
     #[inline(never)]
     fn clone_boxed(&self) -> Box<Self> {
         let mut copy = Box::new(Self {
-            wire: self.wire.clone(),
-            decoded: OnceLock::new(),
-            encoded: OnceLock::new(),
+            run: self.run.clone(),
+            caches: Caches::default(),
         });
         // An unread run stays lazy. The new cache is still private, so
         // existing values can initialize it directly.
-        if let Some(values) = self.decoded.get() {
-            copy.decoded = OnceLock::from(values.clone());
+        if let Some(values) = self.caches.decoded() {
+            copy.caches.set_decoded(values.clone());
         }
         copy
     }
@@ -1207,11 +1199,11 @@ mod tests {
             let mut field = Packed::<C>::new();
             field.append_wire(Wire::from_slice(bytes)).unwrap();
             let inner = field.inner.as_ref().unwrap();
-            let input = inner.wire.as_ref().unwrap().as_slice();
+            let input = inner.run.as_slice().unwrap();
             let output = field.packed_bytes().unwrap();
             assert_eq!(output, bytes);
             assert!(core::ptr::eq(input, output));
-            assert!(inner.decoded.get().is_none());
+            assert!(inner.caches.decoded().is_none());
         }
         for len in [19, 20, 21, 35, 36, 37] {
             let mut bytes = vec![1; len - 6];

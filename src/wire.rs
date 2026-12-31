@@ -331,11 +331,10 @@ fn cont_mask16(chunk: &[u8; 16]) -> u16 {
 /// shorten the tail at known value boundaries.
 #[inline]
 pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
-    let mut tail = if buf.len() >= 16 {
-        &buf[validate_bulk_16(buf)?..]
-    } else {
-        buf
-    };
+    if buf.len() >= 16 {
+        return validate_long(buf);
+    }
+    let mut tail = buf;
     while let Some((ten, rest)) = tail.split_first_chunk::<10>() {
         if ten[9] <= 1 {
             // Whether this is one value or several, all ten bytes fit.
@@ -360,7 +359,12 @@ fn validate_tenths(chunk: &[u8], mask: u64) -> Result<(), ParseError> {
     let pairs = mask & (mask << 1);
     let fours = pairs & (pairs << 2);
     let eights = fours & (fours << 4);
-    let mut tenths = (eights << 1) & (mask << 9);
+    check_tenths(chunk, (eights << 1) & (mask << 9))
+}
+
+/// Each marked byte must end its varint with payload zero or one.
+#[inline(always)]
+fn check_tenths(chunk: &[u8], mut tenths: u64) -> Result<(), ParseError> {
     while tenths != 0 {
         if chunk
             .get(tenths.trailing_zeros() as usize)
@@ -374,41 +378,23 @@ fn validate_tenths(chunk: &[u8], mask: u64) -> Result<(), ParseError> {
     Ok(())
 }
 
-/// Check mixed-width runs in overlapping windows. The first window starts
-/// at a value boundary. Each subsequent window includes the previous nine
-/// bytes, so we can check every possible tenth byte without carrying state.
-#[inline(never)]
-fn validate_mixed_runs(mut buf: &[u8]) -> Result<&[u8], ParseError> {
-    const WINDOW: usize = 64;
-    const STEP: usize = WINDOW - 9;
-    while let Some(chunk) = buf.first_chunk::<WINDOW>() {
-        let mut mask = 0_u64;
-        for (i, part) in chunk.chunks_exact(16).enumerate() {
-            mask |= u64::from(cont_mask16(part.try_into().unwrap())) << (16 * i);
-        }
-
-        validate_tenths(chunk, mask)?;
-        if buf.len() < WINDOW + STEP {
-            // Only the last window needs to find a value boundary.
-            // Recheck the unfinished suffix with the ordinary tail.
-            return Ok(&buf[WINDOW - mask.leading_ones() as usize..]);
-        }
-        buf = &buf[STEP..];
-    }
-    Ok(buf)
-}
-
-/// SIMD bulk validation over the 16-byte-chunk portion of `buf` starting
-/// at a varint boundary. Returns the next boundary with fewer than
-/// 16 bytes left. A terminator at the end of each eight-byte half proves
-/// that no varint in the chunk reaches the tenth byte where overflow is
-/// possible. Otherwise handle a leading nine- or ten-byte value directly,
-/// switch to overlapping windows for longer mixed runs, or check the
-/// run across the middle and advance to the last terminator.
+/// Check 16 or more bytes that begin at a value boundary.
+///
+/// A varint overflows only if nine continuations precede a tenth byte above
+/// one. Find every such tenth byte with a few shifts per 64-byte window, and
+/// carry the shifted-out bits into the next window. Unlike a scan from value
+/// to value, no step waits for the position where the last one ended.
+///
 /// Out-of-line by design: one call per field keeps the `validate_varints`
-/// shell (and its inlining) unchanged for short buffers.
+/// shell (and its inlining) small.
 #[inline(never)]
-fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
+fn validate_long(buf: &[u8]) -> Result<(), ParseError> {
+    let truncated = || {
+        if buf[buf.len() - 1] >= 128 {
+            return Err(ParseError::new("truncated varint"));
+        }
+        Ok(())
+    };
     if buf.len() <= WINDOW {
         let mask = if buf.len() <= 32 {
             u64::from(cont_mask32(buf))
@@ -416,62 +402,49 @@ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
             cont_mask_short(buf)
         };
         validate_tenths(buf, mask)?;
-        if buf[buf.len() - 1] >= 128 {
-            return Err(ParseError::new("truncated varint"));
-        }
-        return Ok(buf.len());
+        return truncated();
     }
-    let mut remaining = buf;
-    while let Some((chunk, tail)) = remaining.split_first_chunk::<16>() {
-        let mask = cont_mask16(chunk);
-        // Bits 7 and 15 are the continuation flags of bytes 8 and 16.
-        if mask & 0x8080 == 0 {
-            remaining = tail;
-            continue;
-        }
-        // Nine continuations require a tenth byte of 0 or 1. This
-        // includes negative int32 and int64 values on the wire.
-        if mask & 0x01ff == 0x01ff {
-            if chunk[9] > 1 {
-                return Err(ParseError::new("varint overflow"));
-            }
-            remaining = &remaining[10..];
-            // At a value boundary, ten bytes ending in 0 or 1 are
-            // always valid. Any earlier terminator makes every value
-            // shorter than ten bytes. A larger last byte is inconclusive.
-            while let Some((next, rest)) = remaining.split_first_chunk::<10>() {
-                if next[9] > 1 {
-                    break;
-                }
-                remaining = rest;
-            }
-            continue;
-        }
-        if remaining.len() >= 64 {
-            remaining = validate_mixed_runs(remaining)?;
-            continue;
-        }
-        // Eight leading continuations now prove a nine-byte value.
-        if mask & 0x00ff == 0x00ff {
-            remaining = &remaining[9..];
-            continue;
-        }
-        // A run of nine continuation bits must span bits 7 and 8.
-        // Its start is just after the last terminator in the low byte.
-        // At offset 7 the tenth byte is outside the window, so leave
-        // that value for the next iteration or the scalar tail.
-        if mask & 0x0180 == 0x0180 {
-            let start = 8 - (mask as u8).leading_ones() as usize;
-            if start < 7 && (mask >> start) & 0x01ff == 0x01ff && chunk[start + 9] > 1 {
-                return Err(ParseError::new("varint overflow"));
-            }
-        }
-        // The low byte has a terminator. Invert the 16-bit mask before
-        // widening so its highest set bit is the last terminator.
-        let end = (u32::BITS - u32::from(!mask).leading_zeros()) as usize;
-        remaining = &remaining[end..];
+    let mut runs = Runs::default();
+    let mut rest = buf;
+    while let Some((window, tail)) = rest.split_first_chunk::<WINDOW>() {
+        check_tenths(window, runs.tenths(cont_mask64(window)))?;
+        rest = tail;
     }
-    Ok(buf.len() - remaining.len())
+    if !rest.is_empty() {
+        let last = buf.last_chunk::<WINDOW>().unwrap();
+        let mask = cont_mask64(last) >> (WINDOW - rest.len());
+        check_tenths(rest, runs.tenths(mask))?;
+    }
+    truncated()
+}
+
+/// Continuation runs that reach the end of the previous window. Field `n`
+/// marks the last byte of every run of `n` bytes.
+#[derive(Default)]
+struct Runs {
+    one: u64,
+    two: u64,
+    four: u64,
+    eight: u64,
+}
+
+impl Runs {
+    /// Mark each byte that follows nine continuations.
+    #[inline(always)]
+    fn tenths(&mut self, one: u64) -> u64 {
+        let shift = |now: u64, before: u64, by: u32| (now << by) | (before >> (64 - by));
+        let two = one & shift(one, self.one, 1);
+        let four = two & shift(two, self.two, 2);
+        let eight = four & shift(four, self.four, 4);
+        let tenths = shift(eight, self.eight, 1) & shift(one, self.one, 9);
+        *self = Self {
+            one,
+            two,
+            four,
+            eight,
+        };
+        tenths
+    }
 }
 
 /// Continuations for 16 to 32 bytes. Both loads stay in the slice.
@@ -1763,13 +1736,6 @@ mod tests {
                         *byte = 0xff;
                     }
                 }
-                // Even a rejected field may have a valid prefix. After
-                // one full window, the loop must leave any unfinished
-                // value at its starting byte for the next step.
-                if let Ok(end) = validate_bulk_16(&bytes[..16]) {
-                    assert!((1..=16).contains(&end));
-                    assert!(validate_varints_reference(&bytes[..end]).is_ok());
-                }
                 for input in [&bytes[..16], &bytes[..]] {
                     assert_eq!(
                         validate_varints(input),
@@ -1782,8 +1748,7 @@ mod tests {
     }
 
     #[test]
-    fn varint_validation_checks_tenths_across_overlapping_windows() {
-        // A two-byte value across byte 7 forces the mixed-width path.
+    fn varint_validation_carries_runs_across_windows() {
         // Vary both the alignment of the long value and the available tail.
         let step = if cfg!(miri) { 23 } else { 1 };
         for start in (9..=184).step_by(step) {
@@ -1805,10 +1770,6 @@ mod tests {
                     bytes.len(),
                 ] {
                     let input = &bytes[..len];
-                    if let Ok(end) = validate_bulk_16(input) {
-                        assert!(input.len() - end < 16);
-                        assert!(validate_varints_reference(&input[..end]).is_ok());
-                    }
                     assert_eq!(
                         validate_varints(input),
                         validate_varints_reference(input),
@@ -2312,7 +2273,8 @@ mod tests {
         // behind prefixes that take each window path: mostly single bytes,
         // mostly short values, mixed widths and a uniform run. The suffix
         // has set payload bits that must not leak into the value.
-        let step = if cfg!(miri) { 23 } else { 1 };
+        // Miri is slow, so give it only a few window edges.
+        let (step, widths) = if cfg!(miri) { (61, 9) } else { (1, 1) };
         let prefixes: [&[u8]; 5] = [
             &[1],
             &[0x81, 2],
@@ -2322,7 +2284,7 @@ mod tests {
         ];
         for prefix in prefixes {
             for start in (0..140).step_by(step) {
-                for width in 1..=10 {
+                for width in widths..=10 {
                     let mut bytes: Vec<u8> = prefix.iter().copied().cycle().take(start).collect();
                     if let Some(last) = bytes.last_mut() {
                         *last &= 0x7f;
@@ -2331,6 +2293,9 @@ mod tests {
                     bytes.push(if width == 10 { 1 } else { 0x7f });
                     let end = bytes.len();
                     for suffix in [0, 1, 7, 9, 40, 80] {
+                        if cfg!(miri) && suffix != 9 {
+                            continue;
+                        }
                         bytes.truncate(end);
                         bytes.extend([0xff, 0x7f, 0x81, 0x92, 0x7f].iter().cycle().take(suffix));
                         check_one_varint_input(&bytes);
@@ -2349,10 +2314,13 @@ mod tests {
 
     #[test]
     fn packed_uniform_runs_end_at_the_first_different_width() {
-        for width in 1..=10usize {
+        for width in (1..=10usize).step_by(if cfg!(miri) { 3 } else { 1 }) {
             let mut group = vec![0x80 | width as u8; width];
             group[width - 1] = 1;
             for count in [1, 6, 7, 8, 31, 32, 33, 64, 65, 129] {
+                if cfg!(miri) && count != 33 {
+                    continue;
+                }
                 for next in [&[][..], &[7], &[0x80, 1], &[0xff; 9], &[0xff; 10]] {
                     let mut bytes = group.repeat(count);
                     bytes.extend_from_slice(next);

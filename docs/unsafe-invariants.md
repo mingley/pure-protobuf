@@ -310,6 +310,13 @@ affected caches, including enclosing messages, before returning a mutator
 or changing fields, unknowns or packed values. Keep cache state out of
 equality.
 
+In `std` builds, the [packed caches](../src/packed/store.rs) hold two vectors
+inline. Both are valid in every state and have no allocation until ready. A
+reader finishes its vector, then moves the state from empty to moving with
+one compare-exchange. Only that thread writes the slot, runs no other code
+and stores ready with Release. The others drop theirs and wait for ready
+with Acquire. Edits need exclusive access. `Sync` requires `E: Send + Sync`.
+
 In the [alloc-only publication cell](../src/alloc_cell.rs), concurrent and
 reentrant constructors may run more than once. Publish a fully initialized
 box with a Release compare-exchange. Readers and losing publishers acquire
@@ -515,16 +522,10 @@ operations stay in registers. The NEON weight constant and vector have the
 same size and all bit patterns are valid. Other architectures use scalar
 code. Bit `i` always records byte `i`'s continuation flag.
 
-- Begin at a value boundary. Terminators at bytes 8 and 16 bound every
-  value in the block to eight bytes. Nine consecutive continuations require
-  a tenth byte of 0 or 1. A ten-byte group ending in either is valid even
-  with earlier terminators. A larger final byte requires ordinary validation.
-- In a 16-byte block any nine continuations cross the middle. Check the
-  possible tenth byte and advance only through a terminator. Mixed 64-byte
-  windows overlap by nine bytes so every possible tenth byte is checked.
-  Revisit the unfinished suffix at a known value boundary. Fewer than
-  ten bytes cannot overflow a `u64`. A nonempty tail must still end with
-  a terminator.
+- Begin at a value boundary. A varint overflows only if nine continuations
+  precede a tenth byte above one. Each 64-byte window marks every such
+  tenth byte and carries its last runs of one, two, four and eight
+  continuations into the next. A nonempty input must end with a terminator.
 - Decode only values whose terminator is in the 64-byte window. Check every
   possible tenth byte in the window before appending any of its values. On
   overflow stop at the start of the window. The scalar loop then appends
