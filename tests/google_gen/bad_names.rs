@@ -560,6 +560,38 @@ mod __gen_rust_test_bad_names_proto {
             let _ = enforce;
             self.cached_size.dirty();
             while *pos < data.len() {
+                if prevalidated
+                    && self.set_x_2.is_none()
+                    && depth < ::pbrs::RECURSION_LIMIT
+                    && data[*pos] == 18
+                {
+                    *pos += 1;
+                    let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                    self.set_x_2.fill(::pbrs::rt::LazyMsg::read_child(
+                        wire,
+                        data,
+                        s..e,
+                        depth + 1,
+                        SetX::merge_inner,
+                    )?);
+                    continue;
+                }
+                if prevalidated
+                    && self.x.is_none()
+                    && depth < ::pbrs::RECURSION_LIMIT
+                    && data[*pos] == 26
+                {
+                    *pos += 1;
+                    let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                    self.x.fill(::pbrs::rt::LazyMsg::read_child(
+                        wire,
+                        data,
+                        s..e,
+                        depth + 1,
+                        X::merge_inner,
+                    )?);
+                    continue;
+                }
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
                     if w == ::pbrs::rt::WIRE_EGROUP {
@@ -645,15 +677,25 @@ mod __gen_rust_test_bad_names_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            self.set_x_2 = ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                wire,
-                                data,
-                                s..e,
-                                depth + 1,
-                                prevalidated,
-                                SetX::validate_inner,
-                                SetX::merge_bytes,
-                            )?;
+                            if prevalidated {
+                                self.set_x_2 = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    SetX::merge_inner,
+                                )?;
+                            } else {
+                                self.set_x_2 = ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    SetX::validate_inner,
+                                    SetX::merge_bytes,
+                                )?;
+                            }
                         }
                     }
                     _ => self
@@ -683,15 +725,25 @@ mod __gen_rust_test_bad_names_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            self.x = ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                wire,
-                                data,
-                                s..e,
-                                depth + 1,
-                                prevalidated,
-                                X::validate_inner,
-                                X::merge_bytes,
-                            )?;
+                            if prevalidated {
+                                self.x = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    X::merge_inner,
+                                )?;
+                            } else {
+                                self.x = ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    X::validate_inner,
+                                    X::merge_bytes,
+                                )?;
+                            }
                         }
                     }
                     _ => self
@@ -746,7 +798,9 @@ mod __gen_rust_test_bad_names_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            SetX::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                SetX::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -754,7 +808,9 @@ mod __gen_rust_test_bad_names_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            X::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                X::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -2619,15 +2675,25 @@ mod __gen_rust_test_bad_names_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            self.cold_mut().self_ = ::pbrs::rt::LazyMsg::parse_child::<false>(
-                                wire,
-                                data,
-                                s..e,
-                                depth + 1,
-                                prevalidated,
-                                Self_::validate_inner,
-                                Self_::merge_bytes,
-                            )?;
+                            if prevalidated {
+                                self.cold_mut().self_ = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    Self_::__pbrs_merge_prevalidated,
+                                )?;
+                            } else {
+                                self.cold_mut().self_ = ::pbrs::rt::LazyMsg::parse_child::<false>(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    prevalidated,
+                                    Self_::validate_inner,
+                                    Self_::merge_bytes,
+                                )?;
+                            }
                         }
                     }
                     _ => self
@@ -2711,7 +2777,7 @@ mod __gen_rust_test_bad_names_proto {
             fn __pbrs_validate_self(
                 data: &[u8],
                 pos: &mut usize,
-                depth: u32,
+                mut depth: u32,
                 until: ::core::option::Option<u32>,
             ) -> ::core::result::Result<(), ::pbrs::ParseError> {
                 if depth > ::pbrs::RECURSION_LIMIT {
@@ -2720,6 +2786,39 @@ mod __gen_rust_test_bad_names_proto {
                     ));
                 }
                 while *pos < data.len() {
+                    if ::pbrs::rt::short_varint(data, pos, 8).is_some() {
+                        continue;
+                    }
+                    if data[*pos] == 18 {
+                        *pos += 1;
+                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                        if e == data.len() && until.is_none() {
+                            if depth >= ::pbrs::RECURSION_LIMIT {
+                                return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                    "recursion limit exceeded",
+                                ));
+                            }
+                            *pos = s;
+                            depth += 1;
+                            continue;
+                        }
+                        __pbrs_validate_self(
+                            &data[s..e],
+                            &mut 0,
+                            depth + 1,
+                            ::core::option::Option::None,
+                        )?;
+                        continue;
+                    }
+                    if ::pbrs::rt::short_varint(data, pos, 24).is_some() {
+                        continue;
+                    }
+                    if ::pbrs::rt::short_varint(data, pos, 48).is_some() {
+                        continue;
+                    }
+                    if ::pbrs::rt::short_varint(data, pos, 56).is_some() {
+                        continue;
+                    }
                     let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                     if let ::core::option::Option::Some(g) = until {
                         if w == ::pbrs::rt::WIRE_EGROUP {

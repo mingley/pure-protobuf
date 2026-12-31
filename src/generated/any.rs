@@ -253,8 +253,9 @@ mod __gen_google_protobuf_any_proto {
         }
         /// Sets the value of `type_url`.
         pub fn set_type_url(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoString>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.type_url = ::pbrs::rt::LazyStr::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.type_url = ::pbrs::rt::LazyStr::owned(v);
         }
         /// Holds a Protobuf serialization of the type described by type_url.
         ///
@@ -266,8 +267,9 @@ mod __gen_google_protobuf_any_proto {
         }
         /// Sets the value of `value`.
         pub fn set_value(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoBytes>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.value = ::pbrs::rt::LazyBytes::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.value = ::pbrs::rt::LazyBytes::owned(v);
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {

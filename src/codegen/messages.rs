@@ -1070,9 +1070,14 @@ pub(crate) fn emit_accessors(
                 "    pub fn {id}(&self) -> &{runtime}::ProtoStr {{ {read_view}.unwrap_or_else(|| {runtime}::ProtoStr::from_bytes({fallback})) }}"
             );
             emit_set_doc(src, desc, f);
+            let skip = if cold.stored_cold(f) {
+                "if v.is_empty() && self.cold.is_none() { return; } "
+            } else {
+                ""
+            };
             let _ = writeln!(
                 src,
-                "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::ProtoString>) {{ self.cached_size.dirty(); {st} = {runtime}::rt::LazyStr::owned(v.into_proxied({runtime}::__internal::Private)); }}"
+                "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::ProtoString>) {{ let v = v.into_proxied({runtime}::__internal::Private); {skip}self.cached_size.dirty(); {st} = {runtime}::rt::LazyStr::owned(v); }}"
             );
         }
         return;
@@ -1134,9 +1139,14 @@ pub(crate) fn emit_accessors(
                 "    pub fn {id}(&self) -> &[u8] {{ {read_bytes}.unwrap_or({fallback}) }}"
             );
             emit_set_doc(src, desc, f);
+            let skip = if cold.stored_cold(f) {
+                "if v.is_empty() && self.cold.is_none() { return; } "
+            } else {
+                ""
+            };
             let _ = writeln!(
                 src,
-                "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::ProtoBytes>) {{ self.cached_size.dirty(); {st} = {runtime}::rt::LazyBytes::owned(v.into_proxied({runtime}::__internal::Private)); }}"
+                "    pub fn set_{m}(&mut self, v: impl {runtime}::IntoProxied<{runtime}::ProtoBytes>) {{ let v = v.into_proxied({runtime}::__internal::Private); {skip}self.cached_size.dirty(); {st} = {runtime}::rt::LazyBytes::owned(v); }}"
             );
         }
         return;

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run from a pure-protobuf checkout with third_party/protobuf, the pinned Rust, protoc and CMake.
 set -euo pipefail
-before=7926ba6b
-current=c67513d3
+# Pass two revisions to compare others.
+before=${1:-7926ba6b}
+current=${2:-c67513d3}
 here=$(cd "$(dirname "$0")" && pwd)
 driver=tests/proof/codec_benchmark
 run=$(mktemp -d)

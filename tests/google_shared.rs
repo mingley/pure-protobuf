@@ -867,3 +867,46 @@ fn proto3_clear_and_parse_on_mut() {
     assert_eq!(msg2.optional_int64(), 42);
     assert!(!msg2.optional_bool());
 }
+
+/// Small checked children are read together with their parent and keep no
+/// input of their own. Every edit has to reach the output all the same.
+#[test]
+fn edits_below_a_read_child_are_serialized() {
+    use pbrs::{Parse, Serialize};
+    use unittest::TestRecursiveMessage;
+
+    // Each level holds the next one, `i` and an unknown field 15.
+    let mut wire = vec![16, 6, 120, 6];
+    for level in (1..6u8).rev() {
+        let mut outer = vec![10, u8::try_from(wire.len()).unwrap()];
+        outer.append(&mut wire);
+        outer.extend([16, level, 120, level]);
+        wire = outer;
+    }
+    for edited in 0..6 {
+        let mut message = TestRecursiveMessage::parse(&wire).unwrap();
+        // Read the whole tree first, so that every level is cached.
+        assert_eq!(message.a().a().a().a().a().i(), 6);
+        let copy = message.clone();
+        let mut at = &mut message;
+        for _ in 0..edited {
+            at = at.a_mut().0;
+        }
+        at.set_i(100);
+        let bytes = message.serialize().unwrap();
+        // The new value fits one byte, so only that byte may differ.
+        let changed = wire.iter().zip(&bytes).filter(|(a, b)| a != b).count();
+        assert_eq!((bytes.len(), changed), (wire.len(), 1), "level {edited}");
+        assert_eq!(copy.serialize().unwrap(), wire);
+
+        let again = TestRecursiveMessage::parse(&bytes).unwrap();
+        let mut at = &again;
+        for level in 0..6 {
+            let expected = if level == edited { 100 } else { level + 1 };
+            assert_eq!(at.i(), expected);
+            if level < 5 {
+                at = at.a().0;
+            }
+        }
+    }
+}

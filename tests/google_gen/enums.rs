@@ -697,24 +697,30 @@ mod __gen_rust_test_enums_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
+                                        }
                                     }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
