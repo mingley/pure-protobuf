@@ -183,6 +183,11 @@ struct Records {
     decoded: MemoCell<Box<Decoded>>,
 }
 
+// The records are plain data and a decoded value is only published once
+// complete, so a panic can't leave either half written.
+impl core::panic::UnwindSafe for Records {}
+impl core::panic::RefUnwindSafe for Records {}
+
 /// One decoded extension, in a list that only grows while the fields are
 /// borrowed. Each type that reads a number gets its own entry.
 struct Decoded {

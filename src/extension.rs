@@ -25,7 +25,7 @@ mod sealed {
     }
 }
 
-/// Scalar values supported by native typed extensions.
+/// Scalar values that [`Extension`] supports.
 ///
 /// The identifier selects the protobuf encoding. For example, `int32`,
 /// `sint32` and `sfixed32` all use Rust `i32`.
@@ -98,7 +98,8 @@ scalar_extension!(bool, Varint, |v| v != 0, u64::from);
 scalar_extension!(f32, Fixed32, f32::from_bits, f32::to_bits);
 scalar_extension!(f64, Fixed64, f64::from_bits, f64::to_bits);
 
-/// A generated extension identifier, bound to its owned message and value type.
+/// The identifier in bindings generated before 0.3. New bindings use
+/// [`ExtensionId`](crate::ExtensionId), which covers every field type.
 ///
 /// Reads scan existing unknown records without changing their order or
 /// encoding. A getter returns the last matching value, or the declared default

@@ -67,6 +67,8 @@ required-features = ["conformance"]
 method_requires_different_generic_type_params = "allow"
 # `Utf8Error` carries the position of the error.
 unit_struct_changed_kind = "allow"
+# `UnknownField::Edited` holds an extension that was set through its identifier.
+enum_variant_added = "allow"
 
 [features]
 default = ["std", "codegen", "conformance", "json", "reflect", "text"]

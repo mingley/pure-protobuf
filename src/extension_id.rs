@@ -222,6 +222,10 @@ impl<T: Clone + Send + Sync + 'static> EditedValue for Edited<T> {
 #[doc(hidden)]
 pub struct EditedExtension(Box<dyn EditedValue>);
 
+// Messages are plain data, and so are the edited ones held here.
+impl core::panic::UnwindSafe for EditedExtension {}
+impl core::panic::RefUnwindSafe for EditedExtension {}
+
 impl EditedExtension {
     pub(crate) fn bytes(&self) -> &[u8] {
         self.0.bytes()

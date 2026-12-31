@@ -77,7 +77,8 @@ pub use crate::dynamic::{
 pub const RECURSION_LIMIT: u32 = 100;
 pub use crate::error::{ParseError, SerializeError};
 #[doc(hidden)]
-pub use crate::extension::{Extension, ExtensionHost, ExtensionValue};
+pub use crate::extension::ExtensionHost;
+pub use crate::extension::{Extension, ExtensionValue};
 pub use crate::extension_id::ExtensionId;
 pub use crate::map::{Map, MapIter, MapKey, MapMut, MapQuery, MapValue, MapView};
 pub use crate::message::{
@@ -132,7 +133,6 @@ pub mod wkt {
         any::*, duration::*, empty::*, field_mask::*, pb_struct::*, timestamp::*, wrappers::*,
     };
     // The names of `Value` before 0.3.
-    #[doc(hidden)]
     pub use crate::generated::pb_struct::{
         Value as PbValue, ValueMut as PbValueMut, ValueView as PbValueView, value as pb_value,
     };

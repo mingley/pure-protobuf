@@ -26,7 +26,7 @@ pub use crate::generated::any::Any;
 pub use crate::generated::duration::Duration;
 pub use crate::generated::empty::Empty;
 pub use crate::generated::field_mask::FieldMask;
-#[doc(hidden)]
+/// The name of [`Value`] before 0.3.
 pub use crate::generated::pb_struct::Value as PbValue;
 pub use crate::generated::pb_struct::{ListValue, Struct, Value};
 pub use crate::generated::timestamp::Timestamp;
