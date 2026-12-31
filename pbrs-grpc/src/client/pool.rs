@@ -1056,7 +1056,7 @@ impl ChannelInner {
                         socket_id_of(&slot),
                     )
                 } else {
-                    let slot = slot_mutex.lock().await;
+                    let slot = dials::lock_direct(slot_mutex).await;
                     let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                     (
                         slot.send.clone(),
@@ -1188,7 +1188,7 @@ impl ChannelInner {
                 continue;
             }
             let tried = plan.len();
-            let Some(dials) = Dials::current(sticky, r#gen).await else {
+            let Some(dials) = Dials::current(&mut *sticky.lock().await, r#gen) else {
                 continue;
             };
             let dial = async {
@@ -1374,7 +1374,7 @@ impl ChannelInner {
             }
             drop(lease);
             let dial_start = tokio::time::Instant::now();
-            let Some(dials) = Dials::current(&entry, r#gen).await else {
+            let Some(dials) = Dials::current(&mut *entry.lock().await, r#gen) else {
                 continue;
             };
             let dial = async {
@@ -1591,7 +1591,7 @@ impl ChannelInner {
         let old = match route {
             ConnectionRoute::Direct { index, generation } => {
                 let Ok(slot) = self.slot(*index) else { return };
-                discard_slot(slot, *generation).await
+                discard_locked(&mut *dials::lock_direct(slot).await, *generation)
             }
             ConnectionRoute::Resolved { entry, generation } => {
                 let Some(slot) = entry.upgrade() else { return };
@@ -1621,11 +1621,14 @@ impl ChannelInner {
 }
 
 async fn discard_slot(lock: &Mutex<ConnSlot>, r#gen: u64) -> Option<Displaced> {
-    let mut slot = lock.lock().await;
+    discard_locked(&mut *lock.lock().await, r#gen)
+}
+
+fn discard_locked(slot: &mut ConnSlot, r#gen: u64) -> Option<Displaced> {
     if slot.r#gen != r#gen {
         return None;
     }
-    retire_slot(&mut slot)
+    retire_slot(slot)
 }
 
 fn retire_slot(slot: &mut ConnSlot) -> Option<Displaced> {
@@ -1787,7 +1790,7 @@ fn drive_direct_redial<'a>(
             Ok(slot) => slot,
             Err(status) => return DirectRedial::Failed(status),
         };
-        let Some(dials) = Dials::current(slot, generation).await else {
+        let Some(dials) = Dials::current(&mut *dials::lock_direct(slot).await, generation) else {
             return DirectRedial::Retry { attempt };
         };
         let dial_start = tokio::time::Instant::now();
@@ -1805,7 +1808,7 @@ fn drive_direct_redial<'a>(
         else {
             return DirectRedial::Retry { attempt };
         };
-        let mut slot = slot.lock().await;
+        let mut slot = dials::lock_direct(slot).await;
         if slot.r#gen != generation {
             if let Ok(dialed) = result {
                 dialed.stop.send(true).ok();

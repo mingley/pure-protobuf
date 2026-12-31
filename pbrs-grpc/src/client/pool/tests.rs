@@ -247,7 +247,7 @@ fn preface(socket: tokio::net::TcpStream) -> AbortBackoffPeer {
 async fn an_idle_dial_group_bounds_work_and_wakes_waiters_on_release_or_install() {
     use crate::client::call::poll_now;
     let slot = super::empty_slot();
-    let dials = super::Dials::current(&slot, 0).await.expect("current");
+    let dials = super::Dials::current(&mut *slot.lock().await, 0).expect("current");
     let attempts = std::sync::atomic::AtomicUsize::new(0);
     let limit = Duration::from_secs(2);
     let start = || {
@@ -279,8 +279,50 @@ async fn an_idle_dial_group_bounds_work_and_wakes_waiters_on_release_or_install(
     assert!(queued.await.is_none());
     assert!(waiting.await.is_none());
     assert!(start().await.is_none());
-    assert!(super::Dials::current(&slot, 0).await.is_none());
+    assert!(super::Dials::current(&mut *slot.lock().await, 0).is_none());
     assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 3);
+}
+
+/// A caller can stop polling its call and keep it, as `select!` does. Two
+/// such calls whose handshakes are ready must not block every later one.
+#[tokio::test]
+async fn calls_parked_with_a_finished_handshake_do_not_block_the_next_call() {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let channel = Channel::connect_lazy(addr).expect("lazy");
+        let acquire = || Box::pin(channel.inner.acquire(true, None, None, None));
+        let mut parked = [acquire(), acquire()];
+        let mut peers = Vec::new();
+        for call in &mut parked {
+            tokio::select! {
+                peer = listener.accept() => peers.push(preface(peer.expect("parked TCP").0)),
+                _ = call => panic!("handshake finished without SETTINGS"),
+            }
+        }
+        let next = acquire();
+        let serve = async {
+            peers.push(preface(listener.accept().await.expect("next TCP").0));
+            std::future::pending::<()>().await;
+        };
+        let next = tokio::select! {
+            next = tokio::time::timeout(Duration::from_secs(5), next) => next,
+            () = serve => unreachable!(),
+        };
+        let next = next
+            .expect("parked calls blocked the next one")
+            .expect("connection");
+        let driver = next.driver.expect("driver");
+        // The parked calls resume on the connection the new one installed.
+        for call in parked {
+            let resumed = call.await.expect("resumed").driver.expect("driver");
+            assert!(resumed.same_channel(&driver));
+        }
+    })
+    .await
+    .expect("bounded test");
 }
 
 #[tokio::test]

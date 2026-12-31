@@ -95,6 +95,10 @@ The adapters expose `pbrs` types, so they need new versions too.
 - A method `timeout` in the service config now also limits requests that set a
   longer timeout of their own, as in other gRPC implementations. The request's
   timeout used to win.
+- Calls that a caller stopped polling while they were connecting, as
+  `select!` can, no longer block later calls on the same channel. Two such
+  calls used to hold both connection attempts, so a wait-for-ready call
+  could hang.
 - `xds:` channels report load to the control plane (LRS) for clusters that ask
   for it, including the ORCA metrics the cluster selects.
 - xDS circuit breakers count requests from every channel in the process.
