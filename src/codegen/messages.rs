@@ -1914,7 +1914,8 @@ fn emit_view_accessors(src: &mut String, view: &str, accessors: &str) {
             .replace("'_", "'msg")
             .replace("&[u8]", "&'msg [u8]")
             .replace("&::", "&'msg ::")
-            .replace("&crate::", "&'msg crate::");
+            .replace("&crate::", "&'msg crate::")
+            .replace("&super::", "&'msg super::");
         let args = signature
             .split_once(") ->")
             .map_or("", |(params, _)| params.trim_start_matches(", "))

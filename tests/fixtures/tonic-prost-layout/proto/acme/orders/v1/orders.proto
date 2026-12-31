@@ -1,0 +1,41 @@
+syntax = "proto3";
+package acme.orders.v1;
+
+import "acme/common/v1/common.proto";
+import "acme/orders/v1/status.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Every call shape, with `Empty` on both sides.
+service OrderService {
+  rpc GetOrder(GetOrderRequest) returns (Order);
+  rpc ListOrders(GetOrderRequest) returns (stream Order);
+  rpc UploadOrders(stream Order) returns (google.protobuf.Empty);
+  rpc Track(stream GetOrderRequest) returns (stream Order);
+  rpc Ping(google.protobuf.Empty) returns (google.protobuf.Empty);
+  rpc Total(google.protobuf.Empty) returns (acme.common.v1.Money);
+}
+
+// Names that prost-build and the default output spell differently.
+service HTTPEcho {
+  rpc GetURL(GetOrderRequest) returns (Order);
+  rpc Type(GetOrderRequest) returns (Order);
+}
+
+message GetOrderRequest {
+  string id = 1;
+}
+
+message Order {
+  message Line {
+    acme.common.v1.Money price = 1;
+  }
+  string id = 1;
+  OrderStatus status = 2;
+  repeated Line lines = 3;
+  oneof payment {
+    string card = 4;
+    acme.common.v1.Money credit = 5;
+  }
+  google.protobuf.Timestamp created_at = 6;
+}
