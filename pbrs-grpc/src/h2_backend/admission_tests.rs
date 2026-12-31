@@ -327,6 +327,48 @@ async fn waiting_requests_open_streams_in_arrival_order() {
     driver.abort();
 }
 
+#[tokio::test(start_paused = true)]
+async fn high_turnover_keeps_the_peer_limit_and_arrival_order() {
+    const LIMIT: u32 = 16;
+    let (send, driver, mut peer) = connection(Some(LIMIT)).await;
+    let finished = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut calls = Vec::new();
+    for n in 0..600 {
+        let mut send = send.clone();
+        let finished = finished.clone();
+        calls.push(tokio::spawn(async move {
+            let opened = send.send_request_when_ready(request(), true).await.unwrap();
+            finished.lock().unwrap().push(n);
+            let _reset = opened.0.await;
+        }));
+        tokio::task::yield_now().await;
+    }
+    let mut next = 1;
+    let mut closed = 1;
+    while next < 1200 {
+        while next < 1200 && next - closed < 2 * LIMIT {
+            assert_eq!(headers(&mut peer).await, next);
+            next += 2;
+        }
+        // Every slot is taken. A request queued ahead must stay off the wire.
+        assert!(
+            tokio::time::timeout(Duration::from_micros(900), headers(&mut peer))
+                .await
+                .is_err()
+        );
+        while closed < next {
+            reset(&mut peer, closed).await;
+            closed += 2;
+        }
+    }
+    for call in calls {
+        call.await.unwrap();
+    }
+    let order = finished.lock().unwrap();
+    assert!(order.is_sorted(), "requests opened out of order: {order:?}");
+    driver.abort();
+}
+
 /// Register with a task that is never scheduled again.
 fn park(pending: Pin<&mut impl Future>) {
     let mut cx = Context::from_waker(Waker::noop());

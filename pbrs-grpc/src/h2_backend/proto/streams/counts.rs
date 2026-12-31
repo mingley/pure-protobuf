@@ -263,8 +263,15 @@ pub(super) struct Counts {
     pub(super) wakes: WakeBatch,
     send_capacity_waiters: Option<Arc<Admissions>>,
     has_admissions: bool,
-    /// Set while a slot is held for a woken request. The client driver then
-    /// runs the grace timer.
+    /// Requests that may queue on the connection ahead of a free slot. The
+    /// driver can then open the next stream in the poll that closes one,
+    /// with no task wakeup in between. Follows recent turnover, so requests
+    /// never commit behind streams that are not finishing.
+    deck: usize,
+    /// Local streams closed since the last grace tick.
+    closes: usize,
+    /// Set while a slot is held for a woken request or `deck` is in use. The
+    /// client driver then runs the grace timer.
     grants_live: Arc<AtomicBool>,
     /// The first grant may come from a caller. Wake the driver to arm its timer.
     pub(super) arm_grace: bool,
@@ -350,6 +357,8 @@ impl Counts {
             wakes: WakeBatch::default(),
             send_capacity_waiters: None,
             has_admissions: false,
+            deck: 0,
+            closes: 0,
             grants_live: Arc::new(AtomicBool::new(false)),
             arm_grace: false,
             peer,
@@ -587,10 +596,7 @@ impl Counts {
     }
 
     pub fn can_reserve_send_stream(&self) -> bool {
-        self.max_send_streams
-            > self
-                .num_send_streams
-                .saturating_add(self.num_pending_send_streams)
+        self.free_send_streams() != 0
     }
 
     pub fn inc_pending_send_streams(&mut self) {
@@ -603,7 +609,7 @@ impl Counts {
     }
 
     fn free_send_streams(&self) -> usize {
-        self.max_send_streams.saturating_sub(
+        self.max_send_streams.saturating_add(self.deck).saturating_sub(
             self.num_send_streams
                 .saturating_add(self.num_pending_send_streams),
         )
@@ -714,6 +720,7 @@ impl Counts {
         }
         if entries.grants != 0 && !self.grants_live.swap(true, Ordering::AcqRel) {
             self.arm_grace = true;
+            self.closes = 0;
             super::clear_buffer_idle(&self.buffer_idle);
         }
     }
@@ -723,8 +730,8 @@ impl Counts {
     }
 
     /// Advance the grace clock. A request that has left its slot unused for a
-    /// full period loses it to the next waiter. Returns true while any slot
-    /// is still held.
+    /// full period loses it to the next waiter. Returns true while the clock
+    /// is still needed.
     pub(super) fn expire_grants(&mut self) -> bool {
         if let Some(queue) = self.send_capacity_waiters.as_ref() {
             let mut guard = queue.lock().unwrap();
@@ -741,11 +748,16 @@ impl Counts {
                 entries.slots[index].turn = Turn::Expired;
             }
         }
+        // About a tenth of a period's closes, so a queued request expects to
+        // open within a millisecond.
+        self.deck = (self.closes / 10).min(self.max_send_streams / 8);
+        self.closes = 0;
         self.offer_send_capacity();
-        let live = self
+        let held = self
             .send_capacity_waiters
             .as_ref()
             .is_some_and(|queue| queue.lock().unwrap().grants != 0);
+        let live = held || self.deck != 0;
         self.grants_live.store(live, Ordering::Release);
         live
     }
@@ -853,6 +865,7 @@ impl Counts {
             None if is_initial => self.max_send_streams = usize::MAX,
             None => {}
         }
+        self.deck = self.deck.min(self.max_send_streams / 8);
         self.offer_send_capacity();
     }
 
@@ -997,6 +1010,7 @@ impl Counts {
         if self.peer.is_local_init(id) {
             assert!(self.num_send_streams > 0);
             self.num_send_streams -= 1;
+            self.closes += 1;
             // SAFETY: the caller resolved this live slot under exclusive stream-store
             // access; no insertion or removal occurs before this field access.
             unsafe { (*slot).is_counted = false };
@@ -1142,6 +1156,34 @@ mod tests {
         batch.run();
         assert_eq!(task.0.load(Ordering::Relaxed), 1);
         assert_eq!(Arc::strong_count(&task), 2);
+    }
+
+    #[test]
+    fn requests_queue_ahead_only_while_streams_keep_finishing() {
+        let mut counts = counts();
+        counts.max_send_streams = 256;
+        counts.num_send_streams = 256;
+        counts.closes = 200;
+        assert!(counts.expire_grants());
+        assert_eq!(counts.free_send_streams(), 20);
+        counts.closes = 1_000_000;
+        assert!(counts.expire_grants());
+        assert_eq!(counts.free_send_streams(), 32);
+
+        // A lower peer limit applies at once.
+        let mut settings = frame::Settings::default();
+        settings.set_max_concurrent_streams(Some(16));
+        counts.apply_remote_settings(&settings, false);
+        assert_eq!(counts.deck, 2);
+        assert!(!counts.can_reserve_send_stream());
+
+        // Nothing finished for a period, so nothing may queue ahead.
+        assert!(!counts.expire_grants());
+        assert_eq!(counts.deck, 0);
+        counts.max_send_streams = 1;
+        counts.closes = 1_000_000;
+        assert!(!counts.expire_grants());
+        counts.num_send_streams = 0;
     }
 
     #[test]
