@@ -79,9 +79,25 @@ def codec(path, block="block"):
     return runs
 
 
+class BestRuns(Runs):
+    """Compare each workload with the build that does best against `ours`."""
+
+    def best(self, key):
+        builds = [Runs(self.ours, peer) for peer in self.peer]
+        for build in builds:
+            build.data = self.data
+        return min(builds, key=lambda build: build.ratio(key))
+
+    def ratios(self, key):
+        return self.best(key).ratios(key)
+
+    def peer_value(self, key):
+        return self.value(key, self.best(key).peer)
+
+
 def kernel():
-    runs = Runs("current", "upb-fast")
-    for row in rows("kernel-short-20261231/kernel.csv.gz"):
+    runs = BestRuns("current", ("upb-fast", "upb-35", "upb-36", "upb-main"))
+    for row in rows("kernel-peers-20261231/kernel.csv.gz"):
         runs.add((row["case"], row["operation"]), row["block"], row["role"],
                  int(row["cpu_ns"]) / (256 * int(row["batch"])))
     return runs
@@ -374,10 +390,10 @@ def kernel_vs_upb():
     values = KERNEL.all()
     chart = Chart(f"Google kernel vs C upb: {tally(values)} cases ahead",
                   ["One dot per case. Upright bars mark medians. Right: cases ahead."],
-                  f"Dot plot of {len(values)} cases against C upb with FASTTABLE on a log scale. " + " ".join(
+                  f"Dot plot of {len(values)} cases against the best of four C upb builds on a log scale. " + " ".join(
                       f"{label}: ahead in {tally(KERNEL.all(op))}." for _, work in KERNEL_WORK for op, label in work))
-    strips(chart, Axis(236, 545, .25, 400), [.25, 1, 4, 16, 64, 256], KERNEL_WORK, KERNEL, "C upb", 212, 31, 3)
-    chart.notes(["Log scale. C upb v35.1 with FASTTABLE. Medians of ten paired blocks,",
+    strips(chart, Axis(236, 545, .125, 400), [.25, 1, 4, 16, 64, 256], KERNEL_WORK, KERNEL, "C upb", 212, 31, 3)
+    chart.notes(["Log scale. Best of C upb 35.1 (gcc and clang), 36.2 and main. Medians of 14 blocks,",
                  "December 31, 2026, x86-64. Clones share data in pbrs and copy it in C upb."])
     return chart
 
@@ -487,7 +503,7 @@ def kernel_table():
              ("response_typical", "edit_child", "gRPC response, edit a child"),
              ("request_tiny", "edit_all", "4-byte gRPC request, edit every part")]
     return table(["CPU ns per operation", "pbrs kernel", "C upb", "pbrs speed"],
-                 [[label, ns(KERNEL.value((case, op), "current")), ns(KERNEL.value((case, op), "upb-fast")),
+                 [[label, ns(KERNEL.value((case, op), "current")), ns(KERNEL.peer_value((case, op))),
                    times(KERNEL.ratio((case, op)))] for case, op, label in picks])
 
 

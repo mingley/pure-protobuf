@@ -33,7 +33,7 @@ for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed-windows-20261231/$suite.csv" --blocks 8 --cases
 done
 # Google kernel against C upb
-python3 bench/tables.py kernel "$data/kernel-short-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel "$data/kernel-peers-20261231/kernel.csv.gz" --cases
 # gRPC against Tonic
 for codec in prost pbrs; do
   python3 bench/tables.py rpc "$data/scheduling-20261219/readers/$codec.csv" --blocks 6
@@ -41,7 +41,7 @@ done
 python3 -B "$data/slot-order-20261231/run.py" "$data/slot-order-20261231/ahead.jsonl.gz"
 ```
 
-In the packed and kernel tables, `before` or `base` is the previous pbrs
+In the packed and older kernel tables, `before` or `base` is the previous pbrs
 revision.
 
 ### Print older studies
@@ -116,6 +116,8 @@ The [driver](../../bench/kernel.sh) uses the same schema and benchmark
 source for both Rust kernels, adapting each with its own proxy hooks.
 It also builds Google Rust upb, C upb from that crate and the pinned
 v35.1 C upb FASTTABLE decoder. Both C builds use `-O3 -DNDEBUG`.
+Set `PEERS` to a clang 22 command to add
+[newer C upb releases](../evidence/kernel-peers-20261231/#replay).
 
 ```sh
 git worktree add --detach "$run/wire" 3d7b081a2875b8d0c5a945ed710df6961032a6d3

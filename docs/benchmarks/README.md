@@ -48,37 +48,36 @@ loss](protobuf.md)
 
 This is for programs that use Google's official Rust API. An experimental
 pbrs kernel can replace [upb](https://github.com/protocolbuffers/protobuf/tree/main/upb),
-the C library underneath. The peer here is upb with FASTTABLE, its optional
-fast parser.
+the C library underneath. Each case is compared with the best of four C upb
+builds: versions 35.1, 36.2 and the main branch, with their fast parser.
 
 **Parsing, forwarding and copying are faster. Rewriting a whole message is
 often slower.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/kernel-vs-upb-dark.svg">
-  <img src="charts/kernel-vs-upb.svg" width="760" alt="Dot plot of 310 kernel cases against C upb by operation. Parsing, writing and copying mostly favor pbrs. Reading through mutable access and editing every part mostly favor C upb.">
+  <img src="charts/kernel-vs-upb.svg" width="760" alt="Dot plot of 310 kernel cases against C upb by operation. Parsing, writing and copying mostly favor pbrs. Scanning lists, reading through mutable access and editing every part mostly favor C upb.">
 </picture>
 
 <!-- charts.py kernel -->
 | CPU ns per operation | pbrs kernel | C upb | pbrs speed |
 | --- | ---: | ---: | ---: |
-| GoogleMessage2, parse and forward | 697.9 | 2,761 | 3.88× |
-| GoogleMessage2, edit one field | 819.1 | 2,681 | 3.24× |
-| GoogleMessage1, edit every part | 1,600 | 2,002 | 1.22× |
-| GoogleMessage2, edit every part | 3,543 | 3,041 | 0.86× |
-| gRPC request, edit one field | 202.4 | 572.6 | 2.74× |
-| gRPC response, edit a child | 237.8 | 193.8 | 0.82× |
-| 4-byte gRPC request, edit every part | 682.1 | 449.1 | 0.66× |
+| GoogleMessage2, parse and forward | 428.0 | 1,723 | 3.89× |
+| GoogleMessage2, edit one field | 585.1 | 2,233 | 3.23× |
+| GoogleMessage1, edit every part | 1,882 | 1,946 | 1.05× |
+| GoogleMessage2, edit every part | 2,197 | 1,914 | 0.83× |
+| gRPC request, edit one field | 251.4 | 488.6 | 1.95× |
+| gRPC response, edit a child | 241.7 | 173.6 | 0.71× |
+| 4-byte gRPC request, edit every part | 719.4 | 360.0 | 0.51× |
 <!-- end -->
 
-**Where we lose:** seven of ten cases that change every part, five of ten that
-read one field through mutable access, eight of 22 scans, and edits of
-tiny messages and short lists. The peer is C upb v35.1. Newer versions and
-clang builds are [faster](google-kernel.md#terms), and pbrs leads fewer cases against
-them. Clones win by the most
-because pbrs shares the data and upb copies it. Without the 94 clone cases,
-pbrs leads 184 of 216. [Full tables](google-kernel.md) ·
-[Cause of each loss](../evidence/kernel-short-20261231/#what-c-upb-still-wins)
+**Where we lose:** all 22 scans of a parsed list, eight of ten cases that
+change every part, nine of ten that read one field through mutable access,
+and edits of tiny messages and short lists. Clones win by the most because
+pbrs shares the data and upb copies it. Without the 94 clone cases, pbrs
+leads 160 of 216. When C reuses one memory block for every message, pbrs leads
+234 of 310 instead of 250. [Full tables](google-kernel.md) ·
+[Every loss and its cause](../evidence/kernel-peers-20261231/#what-c-upb-still-wins)
 
 <a id="grpc-with-the-same-codec"></a>
 
