@@ -19,7 +19,9 @@ use super::{
     DecodeContext, FieldKind, FieldType, MiniTablePtr, MsgData, WIRE_EGROUP, decode_field,
     decode_varint, decode_zigzag32, decode_zigzag64,
 };
-use crate::runtime::{ByteRun, RawArrayInner, byte_run::ArrayItems, canonical, usage};
+use crate::runtime::{
+    Arena, ByteRun, RawArrayInner, byte_run::ArrayItems, canonical, list::Slots, usage,
+};
 use std::sync::Arc;
 
 pub(super) fn build(
@@ -104,7 +106,8 @@ fn message<'a, const CHECK: bool>(
         at = match slot.kind() {
             Kind::Bool | Kind::I32 | Kind::U32 | Kind::Wide | Kind::Fixed32 | Kind::Fixed64 => {
                 if slot.repeats() {
-                    let (items, next) = scalars::<CHECK>(slot.ty(), start, value, input)?;
+                    let (items, next) =
+                        scalars::<CHECK>(slot.ty(), start, value, input, context.arena)?;
                     let array = context.arena.place_array(|| items.into());
                     // SAFETY: the target slot is writable.
                     unsafe { target.write(FieldKind::Repeated(array)) };
@@ -181,7 +184,7 @@ fn message<'a, const CHECK: bool>(
                 let (first, mut next) =
                     child::<CHECK>(sub, slot, tag >> 3, input, value, context, depth)?;
                 let value = if slot.repeats() {
-                    let mut items = Vec::with_capacity(4);
+                    let mut items = context.arena.list_slots();
                     items.push(FieldKind::Msg(first));
                     while let Some(value) = same_tag(input, start, value, next) {
                         let (item, after) =
@@ -277,9 +280,14 @@ fn strings<'a>(
     }
     let bytes = input.rest(start);
     let mut pos = value.addr() - start.addr();
-    let (result, run) = parse_byte_run(number, bytes, &mut pos, text);
+    let mut run = ByteRun::EMPTY;
+    let (result, any) = parse_byte_run(number, bytes, &mut pos, text, &mut run);
     result.ok()?;
-    let items = run.map_or_else(|| Vec::new().into(), ArrayItems::parsed);
+    let items = if any {
+        ArrayItems::parsed(run)
+    } else {
+        ArrayItems::default()
+    };
     let array = context.arena.alloc_array_storage(items);
     Some((array, input.split(start, pos)?.1))
 }
@@ -484,17 +492,15 @@ fn scalars<'a, const CHECK: bool>(
     start: Cursor<'a>,
     value: Cursor<'a>,
     input: Input<'a>,
-) -> Option<(Vec<FieldKind>, Cursor<'a>)> {
-    let mut items: Vec<FieldKind> = Vec::with_capacity(4);
+    arena: &Arena,
+) -> Option<(Slots, Cursor<'a>)> {
+    let mut items = arena.list_slots();
     let mut at = value;
     loop {
-        items.reserve(1);
-        let n = items.len();
-        // SAFETY: there is room for one more item. It is initialized
-        // before it becomes part of the vector.
+        // SAFETY: the next slot is initialized before it is counted.
         unsafe {
-            at = scalar::<CHECK>(ty, at, input, items.as_mut_ptr().add(n))?;
-            items.set_len(n + 1);
+            at = scalar::<CHECK>(ty, at, input, items.next().as_ptr())?;
+            items.added();
         }
         match same_tag(input, start, value, at) {
             Some(next) => at = next,

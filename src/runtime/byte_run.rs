@@ -1,7 +1,10 @@
 use super::FieldKind;
-use super::slots::SharedSlots;
+use super::arena::ArenaInner;
+use super::list::{Edits, List, ListMut, ListRef, Slots};
+use std::mem::{ManuallyDrop, MaybeUninit};
 use std::ops::Range;
-use std::sync::{Arc, OnceLock, RwLockReadGuard, RwLockWriteGuard};
+use std::rc::Rc;
+use std::sync::Arc;
 
 // The decoder validates LEN and any required UTF-8 before copying exactly
 // this field's run. Fixed records include their canonical wire headers.
@@ -9,34 +12,36 @@ use std::sync::{Arc, OnceLock, RwLockReadGuard, RwLockWriteGuard};
 #[derive(Debug, Clone)]
 pub(crate) struct ByteRun(Run);
 
+// `ByteRun::inline` depends on this representation and field order.
 #[derive(Debug, Clone)]
+#[repr(u8)]
 enum Run {
     Inline {
-        wire: [u8; 20],
         len: u8,
         width: u8,
         prefix: u8,
-    },
+        wire: [u8; 20],
+    } = 0,
     Fixed {
-        wire: Arc<[u8]>,
-        count: u32,
-        width: u16,
         prefix: u8,
+        width: u16,
+        count: u32,
+        wire: Arc<[u8]>,
     },
     // A real payload starts after its tag and LEN, even if empty.
     // A zero start marks an unused slot, leaving room for the flag.
     Short {
-        wire: Arc<[u8]>,
-        ranges: [Range<u8>; 3],
         canonical: bool,
+        ranges: [Range<u8>; 3],
+        wire: Arc<[u8]>,
     },
     // The same layout as a short run, inside a frame that its message
     // already holds. One pointer keeps every run at 24 bytes, because a
     // parsed message carries a run inline.
     Window {
-        frame: SharedFrame,
-        start: u32,
         ranges: [Range<u8>; 3],
+        start: u32,
+        frame: SharedFrame,
     },
     Variable(Arc<Variable>),
 }
@@ -59,21 +64,59 @@ impl ByteRun {
         debug_assert!(width <= u16::MAX as usize && prefix <= 3);
         debug_assert!(wire.len() <= u32::MAX as usize && wire.len() == count * width);
         if wire.len() <= 20 {
-            let mut bytes = [0; 20];
-            bytes[..wire.len()].copy_from_slice(wire);
-            return Self(Run::Inline {
-                wire: bytes,
-                len: wire.len() as u8,
-                width: width as u8,
-                prefix: prefix as u8,
-            });
+            return Self::inline(wire, prefix, width);
         }
         Self(Run::Fixed {
-            wire: Arc::from(wire),
-            count: count as u32,
-            width: width as u16,
             prefix: prefix as u8,
+            width: width as u16,
+            count: count as u32,
+            wire: Arc::from(wire),
         })
+    }
+
+    /// Assembled in registers. A run is moved as a block of 16 bytes and
+    /// one of 8, and each load has to match one earlier store.
+    #[inline(always)]
+    fn inline(wire: &[u8], prefix: usize, width: usize) -> Self {
+        let (first, more) = wire.split_at(wire.len().min(4));
+        let (middle, last) = more.split_at(more.len().min(8));
+        let word = |bytes: &[u8]| super::short::block(bytes) as u64;
+        let head = (wire.len() as u64) << 8 | (width as u64) << 16 | (prefix as u64) << 24;
+        let head = head | word(first) << 32;
+        let low = u128::from(head) | u128::from(word(middle)) << 64;
+        let mut run = MaybeUninit::<Self>::uninit();
+        // SAFETY: an enum with this representation is laid out like a C
+        // struct of its tag, zero here, and the variant's fields in order.
+        // Those are bytes, all of which are written.
+        unsafe {
+            let to = run.as_mut_ptr().cast::<u8>();
+            to.cast::<[u8; 16]>().write(low.to_le_bytes());
+            to.add(16).cast::<[u8; 8]>().write(word(last).to_le_bytes());
+            run.assume_init()
+        }
+    }
+
+    /// Owns nothing, so it can be overwritten.
+    pub(super) const EMPTY: Self = Self(Run::Inline {
+        len: 0,
+        width: 1,
+        prefix: 0,
+        wire: [0; 20],
+    });
+
+    /// Move this run into the place of an empty one, in the blocks above.
+    #[inline(always)]
+    pub(super) fn settle(self, to: &mut Self) {
+        debug_assert!(matches!(to.0, Run::Inline { .. }));
+        let from = ManuallyDrop::new(self);
+        // SAFETY: both are whole runs, and only the copy is used again.
+        unsafe {
+            let from = std::ptr::from_ref(&from).cast::<MaybeUninit<[u8; 8]>>();
+            let to = std::ptr::from_mut(to).cast::<MaybeUninit<[u8; 8]>>();
+            let low = from.cast::<MaybeUninit<[u8; 16]>>().read();
+            to.cast::<MaybeUninit<[u8; 16]>>().write(low);
+            to.add(2).write(from.add(2).read());
+        }
     }
 
     // Interleaved fields often keep the same payload width. Reuse the
@@ -139,9 +182,9 @@ impl ByteRun {
     ) -> Self {
         let end = ranges[count - 1].end as usize;
         Self(Run::Short {
-            wire: Arc::from(&wire[..end]),
-            ranges,
             canonical,
+            ranges,
+            wire: Arc::from(&wire[..end]),
         })
     }
 
@@ -319,16 +362,27 @@ pub struct ArrayItems(Storage);
 
 #[derive(Debug)]
 enum Storage {
-    Plain(SharedSlots<FieldKind>),
-    Parsed {
-        run: ByteRun,
-        edits: OnceLock<Box<SharedSlots<FieldKind>>>,
-    },
+    Plain(List),
+    Parsed { run: ByteRun, edits: Edits },
+}
+
+impl Default for ArrayItems {
+    #[inline]
+    fn default() -> Self {
+        Self(Storage::Plain(Slots::default().into()))
+    }
 }
 
 impl From<Vec<FieldKind>> for ArrayItems {
     fn from(items: Vec<FieldKind>) -> Self {
-        Self(Storage::Plain(items.into()))
+        Slots::from(items).into()
+    }
+}
+
+impl From<Slots> for ArrayItems {
+    #[inline]
+    fn from(slots: Slots) -> Self {
+        Self(Storage::Plain(slots.into()))
     }
 }
 
@@ -376,7 +430,7 @@ impl ArrayItems {
     pub(super) fn parsed(run: ByteRun) -> Self {
         Self(Storage::Parsed {
             run,
-            edits: OnceLock::new(),
+            edits: Edits::none(),
         })
     }
 
@@ -388,12 +442,10 @@ impl ArrayItems {
         }
     }
 
-    fn identity(slots: &SharedSlots<FieldKind>) -> usize {
-        std::ptr::from_ref(slots).addr()
-    }
     pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&[u8]> {
         match &self.0 {
-            Storage::Parsed { run, edits } if owner == Self::identity(edits.get()?) => {
+            // An untouched run has no owner, and no slot names it.
+            Storage::Parsed { run, edits } if owner == edits.owner() && owner != 0 => {
                 run.get(index as usize)
             }
             _ => None,
@@ -407,33 +459,31 @@ impl ArrayItems {
         if let Some(run) = self.untouched() {
             return Self::parsed(run.clone());
         }
-        let source_slots = self.slots();
-        let source = source_slots.borrow();
+        let source = self.borrow();
         if matches!(source.first(), Some(FieldKind::Bytes(_))) {
             if let Some(copy) = Self::from_headers(&source) {
                 return copy;
             }
         }
         let mut items = copy_slots(&source);
-        if let Storage::Parsed { run, .. } = &self.0 {
-            if items
-                .iter()
-                .any(|item| matches!(item, FieldKind::ByteIndex { .. }))
-            {
-                let old = Self::identity(source_slots);
-                let slots = Box::new(SharedSlots::from(Vec::new()));
-                let new = Self::identity(&slots);
-                for item in &mut items {
-                    if let FieldKind::ByteIndex { owner, .. } = item {
-                        if *owner == old {
-                            *owner = new;
+        if let Storage::Parsed { run, edits } = &self.0 {
+            let old = edits.owner();
+            let own = |item: &FieldKind| matches!(item, FieldKind::ByteIndex { .. });
+            if items.iter().any(own) {
+                let copy = Edits::none();
+                copy.publish(|new| {
+                    for item in &mut items {
+                        if let FieldKind::ByteIndex { owner, .. } = item {
+                            if *owner == old {
+                                *owner = new;
+                            }
                         }
                     }
-                }
-                *slots.borrow_mut() = items;
+                    items.into()
+                });
                 return Self(Storage::Parsed {
                     run: run.clone(),
-                    edits: OnceLock::from(slots),
+                    edits: copy,
                 });
             }
         }
@@ -444,46 +494,83 @@ impl ArrayItems {
     pub(crate) fn len(&self) -> usize {
         match self.untouched() {
             Some(run) => run.len(),
-            None => self.borrow().len(),
+            None => self.list().len(),
         }
     }
 
     pub(crate) fn clear(&self) {
         match &self.0 {
-            Storage::Plain(slots) => slots.borrow_mut().clear(),
-            Storage::Parsed { edits, .. } => edits
-                .get_or_init(|| Box::new(Vec::new().into()))
-                .borrow_mut()
-                .clear(),
+            Storage::Plain(list) => list.borrow_mut().clear(),
+            Storage::Parsed { edits, .. } => {
+                let list = edits
+                    .get()
+                    .unwrap_or_else(|| edits.publish(|_| Slots::default()));
+                list.borrow_mut().clear();
+            }
         }
     }
 
-    fn slots(&self) -> &SharedSlots<FieldKind> {
+    fn list(&self) -> &List {
         match &self.0 {
-            Storage::Plain(slots) => slots,
-            Storage::Parsed { run, edits } => edits.get_or_init(|| {
-                let slots = Box::new(SharedSlots::from(Vec::new()));
-                let owner = Self::identity(&slots);
-                // Each entry consumes at least one byte. The entire run
-                // was checked to fit in u32 before constructing the index.
-                // Most edits of a short run add to it.
-                let mut items = Vec::with_capacity(run.len().next_multiple_of(4) + 4);
-                items.extend((0..run.len()).map(|index| FieldKind::ByteIndex {
-                    owner,
-                    index: index as u32,
-                }));
-                *slots.borrow_mut() = items;
-                slots
+            Storage::Plain(list) => list,
+            Storage::Parsed { run, edits } => edits.get().unwrap_or_else(|| {
+                edits.publish(|owner| {
+                    // Each entry consumes at least one byte. The entire run
+                    // was checked to fit in u32 before constructing the index.
+                    let index = |index| FieldKind::ByteIndex { owner, index };
+                    let items: Vec<_> = (0..run.len() as u32).map(index).collect();
+                    items.into()
+                })
             }),
         }
     }
 
-    pub fn borrow(&self) -> RwLockReadGuard<'_, Vec<FieldKind>> {
-        self.slots().borrow()
+    pub fn borrow(&self) -> ListRef<'_> {
+        self.list().borrow()
     }
 
-    pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, Vec<FieldKind>> {
-        self.slots().borrow_mut()
+    pub fn borrow_mut(&self) -> ListMut<'_> {
+        self.list().borrow_mut()
+    }
+
+    /// Read the slots without counting the borrow.
+    ///
+    /// # Safety
+    /// Nobody may write to this list while the result is in use.
+    #[inline]
+    pub(super) unsafe fn shared(&self) -> &Slots {
+        // SAFETY: guaranteed by the caller.
+        unsafe { self.list().shared() }
+    }
+
+    /// Edit the slots without counting the borrow. New slots go into the
+    /// arena that `owner` finds.
+    ///
+    /// # Safety
+    /// Nobody else may use this list while the result is in use, and the
+    /// owner must be the arena that holds it.
+    #[inline]
+    #[expect(clippy::mut_from_ref, reason = "the caller has exclusive access")]
+    pub(super) unsafe fn exclusive(
+        &self,
+        owner: impl FnOnce() -> Option<Rc<ArenaInner>>,
+    ) -> &mut Slots {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            match &self.0 {
+                Storage::Plain(list) => list.exclusive_room(owner),
+                Storage::Parsed { run, edits } => {
+                    let list = match edits.get() {
+                        Some(list) => list,
+                        None => match owner() {
+                            Some(arena) => edits.publish_inside(&arena, 0..run.len() as u32),
+                            None => self.list(),
+                        },
+                    };
+                    list.exclusive()
+                }
+            }
+        }
     }
 }
 
@@ -550,6 +637,62 @@ mod replay_tests {
         assert_eq!(copy.canonical(2), None);
         drop(copy);
         assert_eq!(owner.strong_count(), 0);
+    }
+
+    #[test]
+    fn inline_runs_keep_every_byte_and_field() {
+        for width in 2..=20 {
+            for count in 1..=20 / width {
+                let record: Vec<u8> = (100..).take(width).collect();
+                let wire = record.repeat(count);
+                let mut moved = ByteRun::EMPTY;
+                ByteRun::fixed(&wire, 2, width, count).settle(&mut moved);
+                assert!(matches!(moved.0, Run::Inline { .. }));
+                assert_eq!(moved.fixed_records(), Some((&wire[..], width as u16, 2)));
+                assert_eq!(moved.len(), count);
+                for index in 0..count {
+                    assert_eq!(moved.get(index), Some(&record[2..]));
+                }
+                assert_eq!(moved.get(count), None);
+            }
+        }
+        // The other variants move through the same function.
+        let wire = [7; 63];
+        let mut moved = ByteRun::EMPTY;
+        ByteRun::fixed(&wire, 2, 21, 3).settle(&mut moved);
+        assert_eq!(moved.fixed_records(), Some((&wire[..], 21, 2)));
+    }
+
+    #[test]
+    fn parsed_lists_grow_inside_their_arena_and_after_fusion() {
+        use crate::runtime::{Arena, kernel_array_push};
+        let run = || ByteRun::short(&[10, 1, 1, 10, 0], [2..3, 5..5, 0..0], 2, true);
+        for before in [false, true] {
+            let target = Arena::new();
+            let source = Arena::new();
+            let list = source.alloc_array_storage(ArrayItems::parsed(run()));
+            let push = |arena: &Arena, value: u8| {
+                let value = crate::ProtoBytes::from(&[value; 3]);
+                kernel_array_push(list, value, Some(arena), None);
+            };
+            if before {
+                push(&source, 9);
+            }
+            // SAFETY: only this test uses either arena, and the list is
+            // reached through the target from here on.
+            unsafe { target.fuse(&source) };
+            drop(source);
+            (0..40).for_each(|value| push(&target, value));
+            // SAFETY: the target keeps the list, and nobody edits it now.
+            let view = unsafe { crate::RepeatedView::<crate::ProtoBytes>::from_raw_ptr(list) };
+            let mut expected = vec![vec![1], vec![]];
+            expected.extend(before.then(|| vec![9; 3]));
+            expected.extend((0..40).map(|value| vec![value; 3]));
+            assert_eq!(view.len(), expected.len());
+            for (index, want) in expected.iter().enumerate() {
+                assert_eq!(view.get(index), Some(&want[..]));
+            }
+        }
     }
 
     #[test]

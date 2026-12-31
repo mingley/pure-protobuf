@@ -190,7 +190,7 @@ fn cloned_items(src: &Arena, dst: &Arena, items: Vec<FieldKind>) -> Vec<FieldKin
     let raw = src.alloc_array();
     let len = items.len();
     // SAFETY: the fresh array is exclusively held and src owns all live handles.
-    unsafe { *(*raw).items.borrow_mut() = items };
+    unsafe { *(*raw).items.borrow_mut() = items.into() };
     let FieldKind::Repeated(copy) = clone_field_kind(FieldKind::Repeated(raw), dst) else {
         panic!("expected a cloned array");
     };
@@ -200,7 +200,7 @@ fn cloned_items(src: &Arena, dst: &Arena, items: Vec<FieldKind>) -> Vec<FieldKin
     assert!(Rc::ptr_eq(&array.owner().unwrap(), &dst.storage()));
     let slots = array.items.borrow();
     assert_eq!(slots.len(), len);
-    slots.clone()
+    slots.to_vec()
 }
 
 #[test]

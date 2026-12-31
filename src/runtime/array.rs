@@ -76,9 +76,13 @@ fn write_array_value<T: 'static>(
     // its exclusive borrow throughout the update.
     unsafe {
         let arr = &*raw;
-        let mut items = arr.items.borrow_mut();
+        // Converting a value can run user code, such as the destructor of
+        // an external owner. Look up the slots again after that.
+        let items = || arr.items.exclusive(|| arr.owner());
         // Check bounds before converting an enum or adopting a child arena.
-        let mut slot = index.map(|i| &mut items[i]);
+        if let Some(i) = index {
+            assert!(i < items().len(), "index {i} is out of bounds");
+        }
         let item = super::collection::store(
             value,
             kernel_codec,
@@ -86,16 +90,16 @@ fn write_array_value<T: 'static>(
             || arr.owner(),
             |bytes| {
                 // Free the old header before a replacement can grow the vector.
-                if let Some(old) = slot.as_deref_mut() {
-                    release_bytes(&arr.strs, std::mem::replace(old, FieldKind::Empty));
+                if let Some(i) = index {
+                    let old = std::mem::replace(&mut items()[i], FieldKind::Empty);
+                    release_bytes(&arr.strs, old);
                 }
                 store_bytes(arr, bytes)
             },
         );
-        if let Some(slot) = slot {
-            *slot = item;
-        } else {
-            items.push(item);
+        match index {
+            Some(i) => items()[i] = item,
+            None => items().push(item),
         }
     }
 }
@@ -123,8 +127,8 @@ unsafe fn get_slot<'msg, T: crate::proxied::Proxied + 'static>(
     index: usize,
     kernel_codec: Option<super::KernelCodec<'_, T>>,
 ) -> Option<crate::proxied::View<'msg, T>> {
-    let items = array.items.borrow();
-    let slot = items.get(index)?;
+    // SAFETY: the view excludes writers for 'msg.
+    let slot = unsafe { array.items.shared() }.get(index)?;
     if let Some(bytes) = slot_bytes(&array.items, slot) {
         return super::reflect::bytes_to_view::<T>(bytes);
     }
@@ -146,7 +150,8 @@ pub(crate) unsafe fn kernel_repeated_get_mut<'msg, T: crate::proxied::MutProxied
     arena: &'msg Arena,
     kernel_codec: Option<super::KernelCodec<'_, T>>,
 ) -> Option<crate::proxied::Mut<'msg, T>> {
-    let items = unsafe { (*raw).items.borrow() };
+    // SAFETY: the typed raw repeated mutator owns the exclusive borrow.
+    let items = unsafe { (*raw).items.shared() };
     let FieldKind::Msg(p) = *items.get(index)? else {
         return None;
     };

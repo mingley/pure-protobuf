@@ -7,6 +7,7 @@
 
 use super::byte_run::ArrayItems;
 use super::layout::{Deferred, FieldSlots};
+use super::list::Slots;
 use crate::wire::UnknownFields;
 use std::cell::{Cell, RefCell, RefMut};
 use std::fmt::Debug;
@@ -21,7 +22,7 @@ use bump::Bump;
 use place::Place;
 pub(super) use root::Root;
 
-use super::{FieldKind, MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
+use super::{MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
 
 struct MessageNode {
     data: MsgData,
@@ -221,6 +222,12 @@ impl ArenaInner {
     fn first_map(&self) -> Option<&RawMapInner> {
         // SAFETY: as for an array.
         self.map.get().map(|p| unsafe { &*p })
+    }
+
+    /// Uninitialized room that lasts until every list has dropped its nodes.
+    #[inline]
+    pub(super) fn slot_room<T>(&self, n: usize) -> NonNull<T> {
+        self.bump.array(n)
     }
 
     fn has_children(&self) -> bool {
@@ -518,13 +525,19 @@ impl Arena {
         })
     }
 
+    /// The first slots of a list that will be stored here.
+    #[inline]
+    pub(super) fn list_slots(&self) -> Slots {
+        self.with(|owner| Slots::inside(owner, super::list::FIRST))
+    }
+
     pub(crate) fn alloc_array(&self) -> *const RawArrayInner {
-        self.alloc_array_with_items(Vec::new())
+        self.place_array(ArrayItems::default)
     }
 
     #[inline]
-    pub(super) fn alloc_array_with_items(&self, items: Vec<FieldKind>) -> *const RawArrayInner {
-        self.alloc_array_storage(items.into())
+    pub(super) fn alloc_array_with_items(&self, items: impl Into<Slots>) -> *const RawArrayInner {
+        self.alloc_array_storage(items.into().into())
     }
 
     pub(super) fn alloc_array_storage(&self, items: ArrayItems) -> *const RawArrayInner {

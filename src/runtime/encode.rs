@@ -196,11 +196,12 @@ fn repeated_len(
             })
             .sum();
     }
-    let items = array.items.borrow();
+    // SAFETY: serialization reads a message that nobody edits.
+    let items = unsafe { array.items.shared() };
     if field.packed {
         let payload = match fixed_packing(field.ty) {
             Some(width) => width as u64 * items.len() as u64,
-            None => packed_varint_len(field.ty, &items),
+            None => packed_varint_len(field.ty, items),
         };
         return Ok(if payload == 0 {
             0
@@ -655,7 +656,12 @@ impl<'a> Encoder<'a> {
             }
             let table = &*d.mt.0;
             if self.out.is_empty() {
-                self.out.reserve(initial_capacity(&d.slots));
+                // A parsed message rarely grows by more than an eighth.
+                let parsed = d.strs.frame_len();
+                self.out.reserve(match parsed {
+                    0 => initial_capacity(&d.slots),
+                    _ => parsed + parsed / 8 + 32,
+                });
             }
             for (field, slot) in table.fields.iter().zip(d.slots.iter()) {
                 match slot {
@@ -732,19 +738,23 @@ impl<'a> Encoder<'a> {
                         encode_variable_run(self.out, f.number, run)?;
                     }
                 } else if f.packed {
-                    encode_packed(f, &(*p).items.borrow(), self.out);
+                    encode_packed(f, (*p).items.shared(), self.out);
                 } else {
                     let element = MiniField {
                         repeated: false,
                         packed: false,
                         ..*f
                     };
-                    for item in (*p).items.borrow().iter() {
+                    for item in (*p).items.shared().iter() {
                         if let FieldKind::ByteIndex { owner, index } = *item {
                             let bytes = (*p).items.indexed(owner, index).ok_or_else(|| {
                                 SerializeError::new("invalid repeated byte range")
                             })?;
                             encode_len_field(self.out, f.number, bytes);
+                            continue;
+                        }
+                        if let FieldKind::Inline(bytes) = item {
+                            encode_len_field(self.out, f.number, bytes.as_slice());
                             continue;
                         }
                         self.slot(&element, item, remaining)?;

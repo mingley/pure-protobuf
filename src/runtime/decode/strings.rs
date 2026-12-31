@@ -167,8 +167,9 @@ fn empty_run(buf: &[u8], tag: u8) -> usize {
 // length are UTF-8 boundaries, so adjacent payloads cannot complete an
 // invalid string. Multi-byte lengths need individual validation because
 // their high-bit bytes are not UTF-8 boundaries. Fall back on any error.
+// Returns the header's length, the record's width and the number of records.
 #[inline]
-fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)> {
+fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, usize, usize)> {
     let header = match wire {
         [t, len @ 0..=127, ..] if *t == tag => (2, usize::from(*len)),
         [t, lo @ 128..=255, hi @ 1..=127, ..] if *t == tag && !verify => {
@@ -206,7 +207,7 @@ fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)>
     if verify && len != 0 && simdutf8::basic::from_utf8(payload).is_err() {
         return None;
     }
-    Some((end, ByteRun::fixed(&wire[..end], prefix, width, n)))
+    Some((prefix, width, n))
 }
 
 pub(super) fn decode_repeated_strings(
@@ -228,7 +229,9 @@ pub(super) fn decode_repeated_strings(
         let mut items = unsafe { (*arr).items.borrow_mut() };
         return append_owned_strings(&mut items, arena, field.number, buf, pos, verify);
     }
-    let (result, run) = parse_byte_run(field.number, buf, pos, verify);
+    let mut run = ByteRun::EMPTY;
+    let (result, any) = parse_byte_run(field.number, buf, pos, verify, &mut run);
+    let run = any.then_some(run);
     // Verified records for one field are contiguous. Ordinary input
     // can resume the same run after a different field.
     let items = match (run, pending) {
@@ -265,12 +268,16 @@ pub(in crate::runtime) fn parse_byte_run(
     buf: &[u8],
     pos: &mut usize,
     verify_utf8: bool,
-) -> (Result<(), ParseError>, Option<ByteRun>) {
+    run: &mut ByteRun,
+) -> (Result<(), ParseError>, bool) {
     let tag = (number << 3) | WIRE_LEN;
     if tag < 128 {
-        if let Some((used, bytes)) = uniform_bytes(tag as u8, &buf[*pos - 1..], verify_utf8) {
+        let wire = &buf[*pos - 1..];
+        if let Some((prefix, width, count)) = uniform_bytes(tag as u8, wire, verify_utf8) {
+            let used = width * count;
             *pos += used - 1;
-            return (Ok(()), Some(bytes));
+            ByteRun::fixed(&wire[..used], prefix, width, count).settle(run);
+            return (Ok(()), true);
         }
     }
     // The first key has already been decoded and checked for overflow.
@@ -321,14 +328,18 @@ pub(in crate::runtime) fn parse_byte_run(
             std::num::NonZeroU32::new(if canonical { number } else { 0 }),
         )
     };
-    (result, bytes)
+    let any = bytes.is_some();
+    if let Some(bytes) = bytes {
+        bytes.settle(run);
+    }
+    (result, any)
 }
 
 // Merging into an existing array must keep its raw handle stable. These
 // mutable slots own independent headers instead of offsets into this frame.
 #[inline(never)]
 fn append_owned_strings(
-    items: &mut Vec<FieldKind>,
+    items: &mut crate::runtime::list::Slots,
     arena: &Arena,
     number: u32,
     buf: &[u8],
@@ -345,7 +356,9 @@ fn append_owned_strings(
                 0
             };
             *pos += 2 * more;
-            items.resize(items.len() + 1 + more, FieldKind::Bytes(&EMPTY_BYTES));
+            for _ in 0..=more {
+                items.push(FieldKind::Bytes(&EMPTY_BYTES));
+            }
         } else {
             items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
         }

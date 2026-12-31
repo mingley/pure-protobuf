@@ -294,7 +294,7 @@ fn packed_int64_size_matches_writing_decoded_and_edited_slots() {
     // SAFETY: the arena retains this array until the end of the test.
     let items = unsafe { &(*raw).items };
     for n in [0, 1, 127, 128, 16_383, 16_384] {
-        *items.borrow_mut() = vec![I64(1); n];
+        *items.borrow_mut() = vec![I64(1); n].into();
         for extra in [
             None,
             Some(I64(i64::MIN)),

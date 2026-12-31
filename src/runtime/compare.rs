@@ -134,8 +134,8 @@ fn item(items: &ArrayItems, index: usize) -> Option<Item<'_>> {
     if let Some(run) = items.untouched() {
         return run.get(index).map(Item::Bytes);
     }
-    let slots = items.borrow();
-    let slot = slots.get(index)?;
+    // SAFETY: a comparison excludes writers to both messages.
+    let slot = unsafe { items.shared() }.get(index)?;
     Some(match slot_bytes(items, slot) {
         Some(bytes) => Item::Bytes(bytes),
         None => Item::Slot(*slot),

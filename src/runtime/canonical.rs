@@ -62,9 +62,23 @@ impl Wire {
         }
     }
 
+    /// Keep the run that `fill` writes, if it accepts the input.
     #[inline(always)]
-    fn keep_run(&mut self, field: u16, run: super::ByteRun) {
+    fn keep_run(
+        &mut self,
+        field: u16,
+        fill: impl FnOnce(&mut super::ByteRun) -> Option<bool>,
+    ) -> Option<bool> {
+        let run = super::ByteRun::EMPTY;
         self.keep(Some(Frame::Repeated { field, run }));
+        let Some(Frame::Repeated { run, .. }) = &mut **self else {
+            return None;
+        };
+        let kept = fill(run);
+        if kept != Some(true) {
+            **self = None;
+        }
+        kept
     }
 }
 
@@ -159,7 +173,7 @@ impl Frame {
     }
 }
 
-/// Keep `bytes` in `wire` if they pass.
+/// Keep `bytes` in `wire`, which belongs to a new message, if they pass.
 #[inline]
 pub(super) fn verify(table: MiniTablePtr, bytes: &[u8], wire: &mut Wire) -> Option<()> {
     if bytes.len() > u32::MAX as usize {
@@ -184,19 +198,25 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8], wire: &mut Wire) -> Opti
                             if text && simdutf8::basic::from_utf8(value).is_err() {
                                 return None;
                             }
-                            let run = super::ByteRun::fixed(bytes, 2, bytes.len(), 1);
-                            wire.keep_run(field, run);
+                            wire.keep_run(field, |run| {
+                                super::ByteRun::fixed(bytes, 2, bytes.len(), 1).settle(run);
+                                Some(true)
+                            })?;
                             return Some(());
                         }
                     }
-                    let mut end = 1;
-                    let (ok, run) =
-                        super::decode::strings::parse_byte_run(number, bytes, &mut end, text);
-                    ok.ok()?;
-                    if end == bytes.len() {
-                        let run = run?;
-                        run.canonical(number)?;
-                        wire.keep_run(field, run);
+                    let whole = wire.keep_run(field, |run| {
+                        let mut end = 1;
+                        let (ok, any) = super::decode::strings::parse_byte_run(
+                            number, bytes, &mut end, text, run,
+                        );
+                        ok.ok()?;
+                        if end < bytes.len() {
+                            return Some(false);
+                        }
+                        (any && run.canonical(number).is_some()).then_some(true)
+                    })?;
+                    if whole {
                         return Some(());
                     }
                     // Other fields follow this list.

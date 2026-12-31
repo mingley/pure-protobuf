@@ -12,6 +12,7 @@ mod decode;
 mod encode;
 mod extension;
 mod layout;
+mod list;
 mod map;
 mod mini_table;
 mod reflect;

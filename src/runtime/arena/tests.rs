@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::{RawArrayInner, kernel_array_push};
+use crate::runtime::{FieldKind, RawArrayInner, kernel_array_push};
 
 #[test]
 fn map_addresses_and_owners_survive_growth_and_fusion() {

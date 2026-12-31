@@ -1,10 +1,11 @@
 //! Decode packed primitive values directly into the destination slots.
 use super::{FieldKind, FieldType, ParseError, decode_varint, decode_zigzag32, decode_zigzag64};
+use crate::runtime::list::Slots;
 
 // Match the geometric growth of individual pushes. Reserving exactly
 // seven slots, for example, makes an eighth value in a later wire run
 // grow the array to fourteen slots instead of eight.
-pub(super) fn reserve_packed(items: &mut Vec<FieldKind>, additional: usize) {
+pub(super) fn reserve_packed(items: &mut Slots, additional: usize) {
     let total = items.len() + additional;
     if total > items.capacity() {
         items.reserve(total.next_power_of_two() - items.len());
@@ -14,7 +15,7 @@ pub(super) fn reserve_packed(items: &mut Vec<FieldKind>, additional: usize) {
 // A fixed-width payload gives the exact number of slots. Vec can
 // grow once for the whole run, even after earlier occurrences of the field.
 pub(super) fn append_fixed<const N: usize>(
-    items: &mut Vec<FieldKind>,
+    items: &mut Slots,
     payload: &[u8],
     decode: impl Fn([u8; N]) -> FieldKind,
 ) -> Result<(), ParseError> {
@@ -42,7 +43,7 @@ pub(super) fn append_fixed<const N: usize>(
 #[inline(never)]
 pub(super) fn append_packed_varints(
     ty: FieldType,
-    items: &mut Vec<FieldKind>,
+    items: &mut Slots,
     payload: &[u8],
 ) -> Result<(), ParseError> {
     // Nine terminators prove at least nine values, enough to avoid
@@ -73,7 +74,7 @@ pub(super) fn append_packed_varints(
 
 #[inline]
 fn append_varints(
-    items: &mut Vec<FieldKind>,
+    items: &mut Slots,
     payload: &[u8],
     convert: impl Fn(u64) -> FieldKind,
 ) -> Result<(), ParseError> {

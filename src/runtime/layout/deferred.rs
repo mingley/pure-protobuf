@@ -20,6 +20,7 @@ use super::{
 };
 use crate::error::SerializeError;
 use crate::runtime::encode::ROOT_BUDGET;
+use crate::runtime::list::Slots;
 use crate::runtime::{
     FieldType,
     canonical::{self, Frame, Wire},
@@ -476,7 +477,7 @@ impl Deferred {
         }
         // Each child is a part of the same frame and can stay deferred.
         let wire = self.wire();
-        let mut children = Vec::new();
+        let mut children = Slots::default();
         let mut rest = &wire[at..];
         while !rest.is_empty() {
             let (number, kind, value) = canonical::next(rest)?;
@@ -498,7 +499,7 @@ impl Deferred {
                 return Some(FieldKind::Msg(child));
             }
             if children.is_empty() {
-                children.reserve(4);
+                children = arena.list_slots();
             }
             children.push(FieldKind::Msg(child));
             rest = after;

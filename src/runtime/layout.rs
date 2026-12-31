@@ -498,6 +498,15 @@ impl StringOwners {
 
     /// Hold a frame for `live` new windows into it. The owner must not have
     /// a frame yet. Values that were stored before keep their own storage.
+    /// The length of the frame that this message came from, if it kept it.
+    #[inline]
+    pub(super) fn frame_len(&self) -> usize {
+        match self {
+            Self::Shared { bytes, .. } => bytes.len(),
+            _ => 0,
+        }
+    }
+
     pub(super) fn share(&mut self, bytes: &Arc<[u8]>, live: u32) {
         debug_assert!(!matches!(self, Self::Shared { .. }));
         let writes = (!self.is_empty()).then(|| Box::new(std::mem::take(self)));
