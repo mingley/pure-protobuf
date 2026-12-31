@@ -24,7 +24,7 @@ where
     type Encoder = BeforeEncoder<E>;
     type Decoder = BeforeDecoder<D>;
     fn encoder(&mut self) -> Self::Encoder {
-        BeforeEncoder(PhantomData)
+        BeforeEncoder::new()
     }
     fn decoder(&mut self) -> Self::Decoder {
         BeforeDecoder(PhantomData)
@@ -32,6 +32,11 @@ where
 }
 
 pub struct BeforeEncoder<T>(PhantomData<fn() -> T>);
+impl<T> BeforeEncoder<T> {
+    pub fn new() -> Self {
+        Self(PhantomData)
+    }
+}
 impl<T: Serialize> Encoder for BeforeEncoder<T> {
     type Item = T;
     type Error = Status;
