@@ -7,11 +7,11 @@
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::panic,
+    clippy::cast_possible_truncation,
     unreachable_pub,
     reason = "integration tests"
 )]
 
-#[allow(dead_code, reason = "shared helpers")]
 mod common;
 
 use common::{Echo, name_of, name_of_request, reply, req};
@@ -546,7 +546,7 @@ async fn a_complete_greeter_stays_short() {
 
     fn check_token(rpc: &mut Rpc) -> Result<(), Status> {
         match rpc.metadata().get("authorization") {
-            Some(token) if token == "Bearer secret" => Ok(()),
+            Some("Bearer secret") => Ok(()),
             _ => Err(Status::unauthenticated("missing or wrong token")),
         }
     }
