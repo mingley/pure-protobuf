@@ -1083,6 +1083,7 @@ pub(crate) struct CallGuard {
     channelz: Arc<crate::channelz::ChannelEntry>,
     /// Allocated only once an observed call sends another attempt.
     retries: Option<Box<CallRetries>>,
+    end_hooks: Option<crate::interceptor::EndHooks>,
 }
 
 impl CallGuard {
@@ -1101,7 +1102,13 @@ impl CallGuard {
             cancelled: false,
             channelz,
             retries: None,
+            end_hooks: None,
         }
+    }
+
+    /// Hooks to run with the final status of this call.
+    pub(crate) fn on_end(&mut self, hooks: Option<crate::interceptor::EndHooks>) {
+        self.end_hooks = hooks;
     }
 
     /// Record another attempt for [`LifecycleObserver::on_call_retries`].
@@ -1143,6 +1150,9 @@ impl CallGuard {
                     obs.on_call_retries(&labels.as_borrowed(), retries);
                 }
                 obs.on_call_end(&labels.as_borrowed(), status, self.start.elapsed());
+            }
+            if let Some(hooks) = self.end_hooks.take() {
+                hooks.run(status);
             }
         }
     }

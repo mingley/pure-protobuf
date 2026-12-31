@@ -24,11 +24,11 @@ to `Cargo.toml`. Keep the build dependency and runtime on matching versions.
 
 ```toml
 [dependencies]
-pbrs = "0.2"
-pbrs-grpc = "0.1"
+pbrs = "0.3"
+pbrs-grpc = "0.2"
 
 [build-dependencies]
-pbrs = "0.2"
+pbrs = "0.3"
 ```
 
 Create `build.rs` next to `Cargo.toml`. Pass input files first, then the
@@ -85,8 +85,8 @@ Keep the `pbrs` build dependency. Tonic stubs reference `http` and
 
 ```toml
 [dependencies]
-pbrs = "0.2"
-protobuf-tonic = "0.1"
+pbrs = "0.3"
+protobuf-tonic = "0.2"
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router"] }
 http = "1"
 tokio-stream = "0.1"
@@ -107,14 +107,14 @@ Add the runtime for your chosen service mode if needed.
 
 ```toml
 [dependencies]
-pbrs = { version = "0.2", default-features = false, features = ["json", "text"] }
+pbrs = { version = "0.3", default-features = false, features = ["json", "text"] }
 
 [build-dependencies]
-pbrs = { version = "0.2", default-features = false, features = ["codegen"] }
+pbrs = { version = "0.3", default-features = false, features = ["codegen"] }
 ```
 
 `json` and `text` each enable `reflect`. For binary messages alone, use
-`pbrs = { version = "0.2", default-features = false }` at runtime and
+`pbrs = { version = "0.3", default-features = false }` at runtime and
 turn off generated descriptor and format helpers.
 
 ```rust
@@ -661,7 +661,7 @@ on the runtime. The default features already include it.
 
 ```toml
 [dependencies]
-pbrs = { version = "0.2", default-features = false, features = ["reflect"] }
+pbrs = { version = "0.3", default-features = false, features = ["reflect"] }
 ```
 
 To edit [`example.Person.name`](../../proto/person.proto), use the generated

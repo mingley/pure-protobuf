@@ -9,7 +9,7 @@
 )]
 
 use pbrs::gencode::{TestAllTypesProto2, TestAllTypesProto3, conformance_pool};
-use pbrs::{DynamicMessage, Parse, ParseError, Serialize};
+use pbrs::{DynamicMessage, MergeFrom, Parse, ParseError, Serialize};
 
 const PROTO2: &str = "protobuf_test_messages.proto2.TestAllTypesProto2";
 const PROTO3: &str = "protobuf_test_messages.proto3.TestAllTypesProto3";
@@ -297,4 +297,26 @@ fn nested_map_strings_are_checked_before_a_lazy_child_is_stored() {
     );
     let bad_struct = b"\x82\x13\x09\x0a\x07\x0a\x01\xff\x12\x02\x08\x00";
     assert!(TestAllTypesProto3::parse(bad_struct).is_err());
+}
+
+/// Google's maps hold one entry per key, so repeated merges cannot grow them.
+/// Native maps append while parsing and drop shadowed entries as they grow.
+#[test]
+fn repeated_merges_do_not_accumulate_map_entries() {
+    for keys in [1, 3, 20, 300] {
+        let mut update = TestAllTypesProto3::new();
+        for key in 0..keys {
+            update.map_int32_int32_mut().insert(key, key);
+            update
+                .recursive_message_mut()
+                .map_string_string_mut()
+                .insert(key.to_string().as_str(), "value");
+        }
+        let mut state = TestAllTypesProto3::new();
+        for _ in 0..100 {
+            state.merge_from(&update);
+        }
+        assert_eq!(state, update);
+        assert!(state.serialized_len() <= 4 * update.serialized_len() + 64);
+    }
 }

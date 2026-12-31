@@ -23,12 +23,12 @@ Replace the dependencies section in `Cargo.toml` with the following.
 
 ```toml
 [dependencies]
-pbrs = "0.2"
-pbrs-grpc = "0.1"
+pbrs = "0.3"
+pbrs-grpc = "0.2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [build-dependencies]
-pbrs = "0.2"
+pbrs = "0.3"
 ```
 
 ## Quickstart

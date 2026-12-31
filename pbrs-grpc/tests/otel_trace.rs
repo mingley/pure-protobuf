@@ -30,7 +30,7 @@ use opentelemetry::trace::{
 };
 use opentelemetry::{Context, InstrumentationScope, KeyValue, Value};
 use pbrs_grpc::hello::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest};
-use pbrs_grpc::otel::trace::{ClientTracing, ServerTracing, W3CPropagator, attr};
+use pbrs_grpc::otel::trace::{ClientSpans, ClientTracing, ServerTracing, W3CPropagator, attr};
 use pbrs_grpc::{Metadata, Request, Response, Router, Status, Streaming};
 use std::borrow::Cow;
 use std::net::SocketAddr;
@@ -338,7 +338,7 @@ async fn trace_parenting_end_to_end() {
         .expect("unary");
     assert_eq!(name_of(&resp.into_inner()), "ada");
 
-    let spans = provider.finished();
+    let spans = finished(&provider, 1).await;
     assert_eq!(spans.len(), 1, "one server span");
     let span = &spans[0];
     assert_eq!(span.name, "helloworld.Greeter/SayHello");
@@ -379,7 +379,7 @@ async fn server_combines_tracestate_fields_in_wire_order() {
         .insert("tracestate", "9a-_*/@sys-name=left~right~,last=~")
         .expect("second");
     client.say_hello(request).await.expect("reply");
-    let spans = provider.finished();
+    let spans = finished(&provider, 1).await;
     assert_eq!(spans.len(), 1);
     assert!(spans[0].parent.is_remote());
     assert_eq!(
@@ -732,10 +732,9 @@ fn trace_inject_round_trip() {
     assert_eq!(md.get("traceparent"), None);
 }
 
-/// Handler errors still end the span (without a status attribute: the
-/// success hook never runs, so the drop fallback cannot see the code).
+/// Handler errors end the span with their code, and no message.
 #[tokio::test]
-async fn trace_error_span_still_ends() {
+async fn trace_error_span_has_the_status() {
     let provider = MemProvider::default();
     let (addr, _guard) = serve(&provider).await;
     let channel = pbrs_grpc::Channel::connect_lazy(addr)
@@ -749,11 +748,11 @@ async fn trace_error_span_still_ends() {
         .expect_err("boom fails");
     assert_eq!(err.code(), pbrs_grpc::Code::InvalidArgument);
 
-    let spans = provider.finished();
+    let spans = finished(&provider, 1).await;
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].name, "helloworld.Greeter/SayHello");
-    assert_eq!(i64_attr(&spans[0], attr::RPC_GRPC_STATUS_CODE), None);
-    assert!(matches!(spans[0].status, SpanStatus::Unset));
+    assert_eq!(i64_attr(&spans[0], attr::RPC_GRPC_STATUS_CODE), Some(3));
+    assert_eq!(spans[0].status, SpanStatus::error("INVALID_ARGUMENT"));
 }
 
 /// Safe by default: only the four RPC attributes exist, and neither
@@ -778,7 +777,7 @@ async fn trace_safe_attributes() {
         .expect("cookie");
     client.say_hello(request).await.expect("unary");
 
-    let spans = provider.finished();
+    let spans = finished(&provider, 1).await;
     assert_eq!(spans.len(), 1);
     for kv in &spans[0].attributes {
         assert!(
@@ -827,7 +826,7 @@ async fn trace_untraced_client_stays_root() {
         .expect("unary");
 
     assert_eq!(*seen.lock().expect("seen"), vec![None]);
-    let spans = provider.finished();
+    let spans = finished(&provider, 1).await;
     assert_eq!(spans.len(), 1);
     assert!(!spans[0].parent.is_valid(), "server span is a root");
 }
@@ -920,5 +919,140 @@ struct MetadataInjector<'a>(&'a mut Metadata);
 impl opentelemetry::propagation::Injector for MetadataInjector<'_> {
     fn set(&mut self, key: &str, value: String) {
         self.0.set(key, value).ok();
+    }
+}
+
+async fn finished(provider: &MemProvider, count: usize) -> Vec<FinishedSpan> {
+    for _ in 0..400 {
+        let spans = provider.finished();
+        if spans.len() >= count {
+            return spans;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("expected {count} spans, got {:?}", provider.finished());
+}
+
+fn by_kind(spans: &[FinishedSpan], kind: &SpanKind) -> FinishedSpan {
+    let mut found = spans.iter().filter(|span| span.kind == *kind);
+    let span = found.next().expect("span").clone();
+    assert!(found.next().is_none(), "one {kind:?} span per call");
+    span
+}
+
+/// Every call shape records one client span under the ambient span, and the
+/// server span is its child. Both end with the call.
+#[tokio::test]
+async fn client_spans_for_all_call_shapes() {
+    for shape in ["unary", "client", "server", "bidi"] {
+        let provider = MemProvider::default();
+        let (addr, _guard) = serve(&provider).await;
+        let channel = pbrs_grpc::Channel::connect_lazy(addr)
+            .expect("lazy")
+            .intercept(ClientSpans::new(provider.tracer("client")));
+        let client = GreeterClient::new(channel);
+        let ambient = SpanContext::new(
+            TraceId::from(77_u128),
+            SpanId::from(78),
+            TraceFlags::SAMPLED,
+            false,
+            TraceState::NONE,
+        );
+        let guard = Context::new()
+            .with_remote_span_context(ambient.clone())
+            .attach();
+        match shape {
+            "unary" => {
+                let call = client.say_hello(Request::new(req("ada")));
+                drop(guard);
+                call.await.unwrap();
+            }
+            "client" => {
+                let (tx, call) = client.client_hello(Request::new(()));
+                drop(guard);
+                tx.send(req("ada")).await.unwrap();
+                tx.close();
+                call.await.unwrap();
+            }
+            "server" => {
+                let call = client.server_hello(Request::new(req("a,b")));
+                drop(guard);
+                let mut stream = call.await.unwrap().into_inner();
+                assert!(
+                    !provider
+                        .finished()
+                        .iter()
+                        .any(|span| span.kind == SpanKind::Client),
+                    "headers do not end the span"
+                );
+                while stream.message().await.unwrap().is_some() {}
+            }
+            _ => {
+                let (tx, call) = client.stream_hello(Request::new(()));
+                drop(guard);
+                tx.send(req("ada")).await.unwrap();
+                tx.close();
+                let mut stream = call.await.unwrap().into_inner();
+                while stream.message().await.unwrap().is_some() {}
+            }
+        }
+        let spans = finished(&provider, 2).await;
+        let client_span = by_kind(&spans, &SpanKind::Client);
+        let server_span = by_kind(&spans, &SpanKind::Server);
+        assert_eq!(client_span.parent.span_id(), ambient.span_id(), "{shape}");
+        assert_eq!(server_span.parent.span_id(), client_span.context.span_id());
+        assert_eq!(server_span.context.trace_id(), ambient.trace_id());
+        for span in [client_span, server_span] {
+            assert_eq!(span.status, SpanStatus::Ok, "{shape}");
+            assert_eq!(i64_attr(&span, attr::RPC_GRPC_STATUS_CODE), Some(0));
+            assert_eq!(
+                str_attr(&span, attr::RPC_SERVICE).as_deref(),
+                Some("helloworld.Greeter")
+            );
+        }
+    }
+}
+
+/// Retries share a span that carries the last status. A dropped stream is a
+/// cancellation on both sides.
+#[tokio::test]
+async fn client_spans_report_retries_and_cancellation() {
+    let provider = MemProvider::default();
+    let (addr, _guard) = serve(&provider).await;
+    let channel = pbrs_grpc::Channel::connect_lazy(addr)
+        .expect("lazy")
+        .service_config(
+            r#"{"methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":3,
+            "initialBackoff":"0.001s","maxBackoff":"0.001s","backoffMultiplier":1,
+            "retryableStatusCodes":["INVALID_ARGUMENT"]}}]}"#,
+        )
+        .expect("config")
+        .intercept(ClientSpans::new(provider.tracer("client")));
+    let client = GreeterClient::new(channel);
+    client
+        .say_hello(Request::new(req("boom")))
+        .await
+        .unwrap_err();
+    let spans = finished(&provider, 4).await;
+    let client_span = by_kind(&spans, &SpanKind::Client);
+    assert_eq!(client_span.status, SpanStatus::error("INVALID_ARGUMENT"));
+    assert_eq!(i64_attr(&client_span, attr::RPC_GRPC_STATUS_CODE), Some(3));
+    let servers: Vec<_> = spans
+        .iter()
+        .filter(|span| span.kind == SpanKind::Server)
+        .collect();
+    assert_eq!(servers.len(), 3);
+    for span in servers {
+        assert_eq!(span.parent.span_id(), client_span.context.span_id());
+    }
+
+    let (tx, call) = client.stream_hello(Request::new(()));
+    tx.send(req("ada")).await.unwrap();
+    let stream = call.await.unwrap();
+    drop(stream);
+    let spans = finished(&provider, 6).await;
+    for kind in [SpanKind::Client, SpanKind::Server] {
+        let span = spans.iter().rev().find(|span| span.kind == kind).unwrap();
+        assert_eq!(span.status, SpanStatus::error("CANCELLED"), "{kind:?}");
     }
 }

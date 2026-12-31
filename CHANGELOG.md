@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The next release is `pbrs` 0.3.0 with `pbrs-grpc` and `protobuf-tonic` 0.2.0.
+The adapters expose `pbrs` types, so they need new versions too.
+
 ### pbrs
 
 - **Native bindings now match Google's protobuf v4 Rust API.** Google's own
@@ -89,6 +92,10 @@
 
 ### pbrs-grpc
 
+- `otel::trace::ClientSpans` records a client span for each call.
+  `ServerTracing` spans now end with the call instead of the handler, and
+  carry the status code of failed calls. `Outgoing::on_end` and `Rpc::on_end`
+  let other interceptors run code with the final status.
 - Client observers, channelz and OpenTelemetry now end a server-streaming or
   bidirectional call when its response stream ends. They reported `OK` as
   soon as headers arrived, so later failures and early drops were invisible.
@@ -107,6 +114,10 @@
 - `Channel::call_credentials` adds per-call credentials to every call shape.
   `BearerCredentials` caches a token, shares one fetch between calls and renews
   it early. It can read JWT files. Tokens are never sent without TLS.
+- The server writes output from concurrently ready streams together. On one
+  saturated core this raised throughput for eight ping-pongs per call by
+  [about 46%](docs/evidence/server-gather-20261231/README.md). With idle
+  cores the same workload lost about 1.5%.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

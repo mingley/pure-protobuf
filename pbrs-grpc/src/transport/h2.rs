@@ -1173,7 +1173,8 @@ impl ServerBuilder {
         let adaptive = self.adaptive;
         let io = Box::new(io);
         async move {
-            let inner = builder.handshake::<IO, DataBuf>(*io).await.map_err(Error)?;
+            let mut inner = builder.handshake::<IO, DataBuf>(*io).await.map_err(Error)?;
+            inner.gather_output();
             let mut conn = ServerConnection::new(inner);
             if let Some(config) = adaptive {
                 if let Some(ping_pong) = conn.inner.ping_pong().map(PingPong) {

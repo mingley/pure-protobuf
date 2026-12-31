@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+import tomllib
 import unittest
 
 
@@ -291,6 +292,21 @@ class ReleaseWorkflowWiringTest(unittest.TestCase):
                 for name, version in versions
             ],
         )
+
+    def test_disabled_semver_lints_need_a_breaking_version(self):
+        # A disabled lint covers the whole crate, so the version must already
+        # tell users that the release is breaking.
+        step = workflow_step("Compare public APIs with the published releases", "ci.yml")
+        published = dict(re.findall(r"--package ([\w-]+) --baseline-version ([\d.]+)", step))
+        for name, manifest in (("pbrs", "Cargo.toml"), ("pbrs-grpc", "pbrs-grpc/Cargo.toml"),
+                               ("protobuf-tonic", "protobuf-tonic/Cargo.toml")):
+            package = tomllib.loads((ROOT / manifest).read_text())["package"]
+            lints = package.get("metadata", {}).get("cargo-semver-checks", {}).get("lints", {})
+            if lints:
+                # Before 1.0 a new minor version is breaking.
+                with self.subTest(package=name):
+                    self.assertNotEqual(package["version"].split(".")[:2],
+                                        published[name].split(".")[:2])
 
     def test_upstream_ci_policy_has_no_conditional_or_tolerated_required_jobs(self):
         path = ROOT / ".github/workflows/ci.yml"

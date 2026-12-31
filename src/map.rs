@@ -181,7 +181,6 @@ fn drop_shadowed<K, V>(entries: &mut Vec<(K, V)>, index: LastWinsIndex) {
 
 /// Compact a small map in place while preserving last-occurrence order.
 /// The caller releases any external storage associated with each old value.
-#[cfg(pbrs_std)]
 pub(crate) fn retain_last_keys<K, V>(
     entries: &mut Vec<(K, V)>,
     mut release: impl FnMut(V),
@@ -546,6 +545,30 @@ struct MapInner<K: MapKey, V: MapValue> {
     index: LastWins,
 }
 
+impl<K: MapKey, V: MapValue> MapInner<K, V> {
+    /// Repeated merges append the same keys again. Without this, the map and
+    /// its serialized form would grow with every merge.
+    ///
+    /// Distinct keys cost one scan for the newest key each time the vector
+    /// doubles. Only when that key is a duplicate is the map compacted.
+    #[cold]
+    #[inline(never)]
+    fn drop_shadowed_before_growth(&mut self) {
+        let Some(((newest, _), older)) = self.entries.split_last() else {
+            return;
+        };
+        if older.iter().all(|(key, _)| key != newest) {
+            return;
+        }
+        if is_indexed::<K>(self.entries.len()) {
+            let index = LastWinsIndex::new(&self.entries, self.entries.len());
+            drop_shadowed(&mut self.entries, index);
+        } else if self.entries.len() < INDEX_THRESHOLD {
+            retain_last_keys(&mut self.entries, drop, PartialEq::eq);
+        }
+    }
+}
+
 /// Adopt a vector of entries in protobuf wire order, reusing its allocation.
 /// Duplicate keys behave like entries added with [`Map::push_entry`]: only the
 /// last value is visible. An empty vector uses the ordinary empty map
@@ -640,6 +663,9 @@ impl<K: MapKey, V: MapValue> Map<K, V> {
         let inner = self.ensure();
         // A lookup during parsing is rare. Rebuild after it, not on every push.
         inner.index = OnceLock::new();
+        if inner.entries.len() == inner.entries.capacity() {
+            inner.drop_shadowed_before_growth();
+        }
         inner.entries.push((key, value));
     }
 
@@ -2371,7 +2397,12 @@ mod tests {
                 m.push_entry(*k, *v);
             }
             let (unique, order) = oracle_last_wins(&wire);
-            assert_eq!(m.pairs(), wire.as_slice(), "pairs keep wire order (n={n})");
+            // Growth may drop shadowed entries but never visible ones.
+            assert_eq!(
+                oracle_last_wins(m.pairs()).1,
+                order,
+                "pairs keep wire order (n={n})"
+            );
             assert_eq!(m.len(), unique, "len (n={n})");
             assert_eq!(m.as_view().len(), unique, "view len (n={n})");
             for (k, v) in &order {

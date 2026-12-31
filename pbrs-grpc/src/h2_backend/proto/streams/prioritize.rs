@@ -27,6 +27,9 @@ pub(super) struct Prioritize {
     /// Queue of streams waiting for socket capacity to send a frame.
     pending_send: store::Queue<stream::NextSend>,
 
+    /// Frames made ready to send since the connection opened. Wraps.
+    frames_queued: u32,
+
     /// Queue of streams waiting for window capacity to produce data.
     pending_capacity: store::Queue<stream::NextSendCapacity>,
 
@@ -168,6 +171,7 @@ impl Prioritize {
 
         Prioritize {
             pending_send: store::Queue::new(),
+            frames_queued: 0,
             pending_capacity: store::Queue::new(),
             pending_open: store::Queue::new(),
             flow,
@@ -220,6 +224,9 @@ impl Prioritize {
         super::clear_buffer_idle(&self.buffer_idle);
         // `push` would index this same slot again for the queued flag.
         self.pending_send.push_resolved(stream, sp);
+        // Capacity assignment may have scheduled this stream already, so
+        // count the frame and not the push.
+        self.frames_queued = self.frames_queued.wrapping_add(1);
         counts.wakes.push(task.take());
     }
 
@@ -631,6 +638,10 @@ impl Prioritize {
                 self.pending_send.push_resolved(stream, sp);
             }
         }
+    }
+
+    pub(super) fn frames_queued(&self) -> u32 {
+        self.frames_queued
     }
 
     /// No queued frame and no data frame sitting in the codec.

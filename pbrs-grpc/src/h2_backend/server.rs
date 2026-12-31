@@ -559,6 +559,18 @@ where
         Poll::Pending
     }
 
+    /// Let the output of concurrently ready streams share a socket write.
+    ///
+    /// A write may then wait for one scheduler turn after it is queued.
+    pub(crate) fn gather_output(&mut self) {
+        self.connection.gather_output();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn frames_queued(&self) -> u32 {
+        self.connection.frames_queued()
+    }
+
     /// Sets the target window size for the whole connection.
     ///
     /// If `size` is greater than the current value, then a `WINDOW_UPDATE`

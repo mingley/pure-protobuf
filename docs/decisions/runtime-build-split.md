@@ -23,10 +23,10 @@ Two non-default profiles matter:
 
 ```toml
 # Runtime using only the core binary wire API.
-pbrs = { version = "0.2", default-features = false }
+pbrs = { version = "0.3", default-features = false }
 
 # Runtime for current generated files without build-time codegen/conformance.
-pbrs = { version = "0.2", default-features = false, features = ["json", "text"] }
+pbrs = { version = "0.3", default-features = false, features = ["json", "text"] }
 ```
 
 Build scripts that call the generator can keep that cost in
@@ -34,7 +34,7 @@ Build scripts that call the generator can keep that cost in
 
 ```toml
 [build-dependencies]
-pbrs = { version = "0.2", default-features = false, features = ["codegen"] }
+pbrs = { version = "0.3", default-features = false, features = ["codegen"] }
 ```
 
 ## Rejected options

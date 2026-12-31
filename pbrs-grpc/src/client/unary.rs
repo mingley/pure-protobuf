@@ -628,6 +628,7 @@ impl super::Channel {
         }
         let state = self.local.service_config.get();
         let prepared = self.prepare_outbound(path, &mut req, state.as_deref());
+        let end_hooks = req.take_end_hooks();
         let cancel = crate::rpc_cancel::RpcCancel::new_unary(self.local.binlog.is_some());
         let cancel_rx = cancel.clone();
         let channel = self.clone();
@@ -666,6 +667,7 @@ impl super::Channel {
                     channel.inner.channelz.entry(),
                 );
 
+                call_guard.on_end(end_hooks);
                 if let Err(status) = prepared {
                     call_guard.reject(RejectionReason::ClientInterceptor, &status);
                     return Err(status);

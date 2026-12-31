@@ -672,3 +672,32 @@ mod tests {
         assert!(crate::Response::new(0u32).send_buffer_size().is_none());
     }
 }
+
+/// Runs once with the final status of a call.
+type EndHook = Box<dyn FnOnce(&Status) + Send>;
+
+/// End hooks of one client call, carried in its request extensions until the
+/// call starts. Extensions need `Clone`; every clone shares the same hooks.
+#[derive(Clone, Default)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "brief pushes and one take; hooks run after unlocking"
+)]
+pub(crate) struct EndHooks(Arc<std::sync::Mutex<Vec<EndHook>>>);
+
+impl EndHooks {
+    pub(crate) fn push(&self, hook: impl FnOnce(&Status) + Send + 'static) {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(Box::new(hook));
+    }
+
+    /// Run the hooks, last added first, so that wrappers nest.
+    pub(crate) fn run(&self, status: &Status) {
+        let hooks = std::mem::take(&mut *self.0.lock().unwrap_or_else(|p| p.into_inner()));
+        for hook in hooks.into_iter().rev() {
+            hook(status);
+        }
+    }
+}

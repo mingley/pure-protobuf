@@ -1,0 +1,33 @@
+# saturated, 6 blocks, scale 0.8
+bidi 8 tonic rps 11488 cpu_us 91.2 p50 4797 p99 12948 first50 0 util s1.05 c2.20 sys0.46 vs tonic 1.000 [1.00-1.00] wins 0/6
+bidi 8 base rps 15263 cpu_us 67.5 p50 3595 p99 11645 first50 0 util s1.03 c2.47 sys0.48 vs tonic 1.305 [1.10-1.36] wins 6/6
+bidi 8 gather rps 22284 cpu_us 48.8 p50 2309 p99 10231 first50 0 util s1.08 c2.87 sys0.36 vs tonic 1.925 [1.89-2.00] wins 6/6
+server_stream 2 tonic rps 40184 cpu_us 24.2 p50 1260 p99 5728 first50 1247 util s0.99 c2.01 sys0.39 vs tonic 1.000 [1.00-1.00] wins 0/6
+server_stream 2 base rps 65437 cpu_us 15.1 p50 761 p99 4312 first50 757 util s0.98 c2.54 sys0.34 vs tonic 1.619 [1.59-1.84] wins 6/6
+server_stream 2 gather rps 66343 cpu_us 14.8 p50 790 p99 4119 first50 787 util s0.97 c2.54 sys0.33 vs tonic 1.681 [1.42-1.74] wins 6/6
+server_stream 4 tonic rps 36757 cpu_us 26.6 p50 1379 p99 6313 first50 1366 util s0.98 c2.01 sys0.34 vs tonic 1.000 [1.00-1.00] wins 0/6
+server_stream 4 base rps 57148 cpu_us 17.2 p50 887 p99 4680 first50 882 util s0.98 c2.51 sys0.35 vs tonic 1.579 [1.48-1.70] wins 6/6
+server_stream 4 gather rps 60444 cpu_us 16.3 p50 836 p99 4556 first50 831 util s0.98 c2.53 sys0.35 vs tonic 1.705 [1.38-1.75] wins 6/6
+unary 1 tonic rps 54406 cpu_us 17.7 p50 928 p99 4893 first50 0 util s0.97 c2.31 sys0.37 vs tonic 1.000 [1.00-1.00] wins 0/6
+unary 1 base rps 76465 cpu_us 11.5 p50 781 p99 2152 first50 0 util s0.88 c2.65 sys0.36 vs tonic 1.429 [1.34-1.69] wins 6/6
+unary 1 gather rps 79706 cpu_us 10.8 p50 766 p99 1701 first50 0 util s0.86 c2.66 sys0.36 vs tonic 1.477 [1.35-1.93] wins 6/6
+client_stream 8 tonic rps 50139 cpu_us 18.0 p50 1165 p99 3743 first50 0 util s0.91 c2.42 sys0.31 vs tonic 1.000 [1.00-1.00] wins 0/6
+client_stream 8 base rps 52001 cpu_us 14.1 p50 1183 p99 2501 first50 0 util s0.75 c2.50 sys0.39 vs tonic 1.030 [0.98-1.12] wins 5/6
+client_stream 8 gather rps 49419 cpu_us 15.2 p50 1245 p99 2698 first50 0 util s0.75 c2.48 sys0.36 vs tonic 1.010 [0.88-1.09] wins 3/6
+
+# idle, 10 blocks, scale 0.6
+bidi 8 base rps 6177 cpu_us 211.7 p50 1277 p99 1786 first50 0 util s1.30 c1.44 sys0.52 vs base 1.000 [1.00-1.00] wins 0/10
+bidi 8 gather rps 5974 cpu_us 213.3 p50 1309 p99 1866 first50 0 util s1.28 c1.40 sys0.48 vs base 0.985 [0.95-0.99] wins 0/10
+bidi 8 tonic rps 6158 cpu_us 220.0 p50 1274 p99 1811 first50 0 util s1.35 c1.43 sys0.50 vs base 1.008 [0.95-1.03] wins 5/10
+server_stream 2 base rps 26318 cpu_us 48.6 p50 291 p99 619 first50 285 util s1.27 c1.47 sys0.43 vs base 1.000 [1.00-1.00] wins 0/10
+server_stream 2 gather rps 25962 cpu_us 48.6 p50 293 p99 603 first50 288 util s1.26 c1.47 sys0.45 vs base 1.005 [0.94-1.09] wins 6/10
+server_stream 2 tonic rps 25739 cpu_us 51.4 p50 298 p99 620 first50 287 util s1.32 c1.45 sys0.43 vs base 0.973 [0.88-1.09] wins 3/10
+server_stream 4 base rps 26638 cpu_us 49.2 p50 287 p99 621 first50 281 util s1.30 c1.51 sys0.43 vs base 1.000 [1.00-1.00] wins 0/10
+server_stream 4 gather rps 26115 cpu_us 49.2 p50 291 p99 644 first50 285 util s1.29 c1.48 sys0.42 vs base 0.977 [0.89-1.02] wins 3/10
+server_stream 4 tonic rps 25186 cpu_us 52.5 p50 303 p99 615 first50 294 util s1.33 c1.44 sys0.42 vs base 0.940 [0.81-1.00] wins 1/10
+unary 1 base rps 28706 cpu_us 35.6 p50 271 p99 497 first50 0 util s1.02 c1.44 sys0.43 vs base 1.000 [1.00-1.00] wins 0/10
+unary 1 gather rps 28770 cpu_us 35.8 p50 271 p99 492 first50 0 util s1.04 c1.43 sys0.46 vs base 1.007 [0.96-1.05] wins 6/10
+unary 1 tonic rps 27175 cpu_us 48.3 p50 283 p99 556 first50 0 util s1.31 c1.47 sys0.42 vs base 0.954 [0.91-0.99] wins 0/10
+client_stream 8 base rps 25325 cpu_us 38.5 p50 302 p99 606 first50 0 util s0.98 c1.47 sys0.43 vs base 1.000 [1.00-1.00] wins 0/10
+client_stream 8 gather rps 25373 cpu_us 38.5 p50 303 p99 599 first50 0 util s0.98 c1.45 sys0.47 vs base 1.007 [0.94-1.07] wins 7/10
+client_stream 8 tonic rps 25836 cpu_us 48.4 p50 298 p99 595 first50 0 util s1.25 c1.48 sys0.39 vs base 1.020 [0.91-1.09] wins 8/10

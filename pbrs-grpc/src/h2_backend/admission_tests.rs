@@ -582,3 +582,133 @@ async fn graceful_shutdown_services_the_socket_even_with_ready_requests() {
     .await
     .expect("shutdown stalled");
 }
+
+/// Counts socket writes made by a connection.
+struct CountWrites {
+    io: DuplexStream,
+    writes: Arc<AtomicUsize>,
+}
+
+impl tokio::io::AsyncRead for CountWrites {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.io).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for CountWrites {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        self.writes
+            .fetch_add(1, Ordering::Relaxed);
+        Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.io).poll_shutdown(cx)
+    }
+}
+
+/// Wake `count` response tasks together on a one-worker runtime. Return the
+/// number of socket writes their replies took.
+fn writes_for_ready_replies(gather: bool, count: u8) -> usize {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let work = runtime.spawn(async move {
+        let (io, mut peer) = tokio::io::duplex(65536);
+        let mut request = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        request.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+        let block = b"\x83\x86\x84\x01\x09localhost";
+        for i in 0..count {
+            let len = u8::try_from(block.len()).unwrap();
+            request.extend_from_slice(&[0, 0, len, 1, 5, 0, 0, 0, i * 2 + 1]);
+            request.extend_from_slice(block);
+        }
+        peer.write_all(&request).await.unwrap();
+        let writes = Arc::new(AtomicUsize::new(0));
+        let io = CountWrites {
+            io,
+            writes: Arc::clone(&writes),
+        };
+        let mut conn: h2::server::Connection<_, Bytes> = h2::server::handshake(io).await.unwrap();
+        if gather {
+            conn.gather_output();
+        }
+        let go = Arc::new(tokio::sync::Notify::new());
+        for _ in 0..count {
+            let (_, mut respond) = conn.accept().await.unwrap().unwrap();
+            let go = Arc::clone(&go);
+            tokio::spawn(async move {
+                go.notified().await;
+                let mut body = respond
+                    .send_response(http::Response::new(()), false)
+                    .unwrap();
+                body.send_data(Bytes::from_static(b"reply"), true).unwrap();
+            });
+        }
+        let driver = tokio::spawn(async move { while conn.accept().await.is_some() {} });
+        // Let the driver write its SETTINGS and every responder park.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let before = writes.load(Ordering::Relaxed);
+        go.notify_waiters();
+        let mut replies = 0;
+        while replies < count {
+            replies += u8::from(frame(&mut peer).await.kind == 0);
+        }
+        let used = writes.load(Ordering::Relaxed) - before;
+        driver.abort();
+        used
+    });
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), work)
+            .await
+            .expect("gathered replies stalled")
+            .unwrap()
+    })
+}
+
+#[test]
+fn ready_replies_share_a_write_on_a_busy_worker() {
+    assert_eq!(writes_for_ready_replies(true, 6), 1);
+    // The turn is what joins them. A lone reply never needs one.
+    assert!(writes_for_ready_replies(false, 6) > 1);
+    assert_eq!(writes_for_ready_replies(true, 1), 1);
+}
+
+#[tokio::test]
+async fn queued_data_counts_as_joined_output() {
+    let (mut conn, _peer) = server_burst(2).await;
+    let mut bodies = Vec::new();
+    for _ in 0..2 {
+        let (_, mut respond) = conn.accept().await.unwrap().unwrap();
+        bodies.push(
+            respond
+                .send_response(http::Response::new(()), false)
+                .unwrap(),
+        );
+    }
+    let mark = conn.frames_queued();
+    for body in &mut bodies {
+        body.send_data(Bytes::from_static(b"reply"), false).unwrap();
+    }
+    assert_eq!(conn.frames_queued().wrapping_sub(mark), 2);
+}

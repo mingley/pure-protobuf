@@ -7,7 +7,7 @@ and can change them while the channel is in use.
 Enable the feature:
 
 ```toml
-pbrs-grpc = { version = "0.1", features = ["xds"] }
+pbrs-grpc = { version = "0.2", features = ["xds"] }
 ```
 
 The feature adds one dependency, the pure Rust `regex` crate. Without it, `xds:` targets are rejected.
