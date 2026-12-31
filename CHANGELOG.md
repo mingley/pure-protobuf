@@ -16,9 +16,12 @@
   repeated bytes and strings. Interleaved fields reuse the pending runs
   between short tags. Editing a verified single-field message can reuse
   the field boundaries from parsing.
-- The first mutable access to a parsed Google message builds its fields in
-  shared arena chunks instead of many small allocations. Short repeated
-  strings can share the parsed input until they are edited.
+- A parsed Google message can be edited without decoding all of its fields.
+  Up to eight changed fields, including children and collections, are kept
+  next to the parsed input and merged into it when serializing. Reading a
+  child or collection after an edit, or setting a oneof, still decodes the
+  whole message. Its fields share arena chunks instead of many small
+  allocations. `FieldSlots` has new variants for raw kernel users.
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation

@@ -13,6 +13,7 @@ use crate::wire::{
     encode_varint,
 };
 
+use super::layout::{Deferred, Edit};
 use super::{FieldKind, FieldType, MiniField, MiniTablePtr, MsgData, UpbGetMessagePtr};
 
 fn delimited_len(number: u32, payload: u64) -> u64 {
@@ -73,16 +74,32 @@ fn map_key_len(ty: FieldType, key: &[u8]) -> u64 {
 
 // upb starts at 100 and rejects a present submessage when decrement reaches
 // zero. Map-entry framing and repeated containers do not consume a level.
-const ROOT_BUDGET: u32 = crate::RECURSION_LIMIT - 1;
+pub(super) const ROOT_BUDGET: u32 = crate::RECURSION_LIMIT - 1;
 fn child_budget(remaining: u32) -> Result<u32, SerializeError> {
     remaining
         .checked_sub(1)
         .ok_or_else(|| SerializeError::new("maximum encoding depth exceeded"))
 }
 
-fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeError> {
+pub(super) fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeError> {
     // SAFETY: serialization's caller owns the live message and linked tables.
     let data = unsafe { &*data };
+    if let Some(frame) = data.deferred().filter(|frame| frame.fits(remaining)) {
+        let mut length = 0;
+        frame.parts(
+            &mut length,
+            |length, bytes| *length += bytes.len() as u64,
+            |length, field, edit| {
+                *length += match edit {
+                    Edit::Slot(value) => slot_len(field, *value, remaining)?,
+                    Edit::Long(bytes) => delimited_len(field.number, bytes.len() as u64),
+                };
+                Ok(())
+            },
+        )?;
+        return Ok(length);
+    }
+    let data = data.resolved();
     let Some(table) = (unsafe { data.mt.0.as_ref() }) else {
         return Ok(0);
     };
@@ -324,7 +341,7 @@ fn write_bytes(out: &mut Vec<u8>, number: u32, payload: &[u8]) {
     crate::wire::WireOut::put_slice(out, payload);
 }
 
-fn encode_msg(
+pub(super) fn encode_msg(
     data: *const MsgData,
     out: &mut Vec<u8>,
     remaining: u32,
@@ -572,6 +589,10 @@ impl<'a> Encoder<'a> {
         // SAFETY: the caller keeps this message and its linked table alive.
         unsafe {
             let d = &*data;
+            if let Some(frame) = d.deferred().filter(|frame| frame.fits(remaining)) {
+                return self.frame(frame, remaining);
+            }
+            let d = d.resolved();
             if d.mt.0.is_null() {
                 return Ok(());
             }
@@ -597,6 +618,22 @@ impl<'a> Encoder<'a> {
             d.unknown.encode(self.out);
         }
         Ok(())
+    }
+
+    #[inline(never)]
+    fn frame(&mut self, frame: &Deferred, remaining: u32) -> Result<(), SerializeError> {
+        self.out.reserve(frame.len_hint());
+        frame.parts(
+            self,
+            |encoder, bytes| encoder.out.extend_from_slice(bytes),
+            |encoder, field, edit| {
+                match edit {
+                    Edit::Slot(value) => encoder.slot(field, *value, remaining)?,
+                    Edit::Long(bytes) => encode_bytes(encoder.out, field.number, bytes),
+                }
+                Ok(())
+            },
+        )
     }
 
     fn slot(

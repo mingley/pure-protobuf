@@ -6,8 +6,8 @@
 //! Once published, the arena is authoritative for subsequent operations.
 
 use super::{
-    Arena, ArrayItems, AssociatedMiniTable, FieldKind, MessagePtr, MiniTablePtr, MsgData,
-    RawMessage, StringView,
+    Arena, ArrayItems, AssociatedMiniTable, Deferred, FieldKind, FieldSlots, MessagePtr,
+    MiniTablePtr, MsgData, RawMessage, StringView,
 };
 use crate::runtime::{
     FieldType,
@@ -68,13 +68,22 @@ impl<T> OwnedMessageInner<T> {
     #[doc(hidden)]
     #[inline]
     pub fn clone_wire(&self) -> Option<Self> {
-        if self.state.root.get().is_some() {
-            return None;
-        }
+        let wire = match self.state.root.get() {
+            // An edit is still possible, but none was made.
+            Some((ptr, _)) => {
+                let buf = ptr.local().deferred()?.whole_frame()?;
+                Frame::Shared {
+                    field: u16::MAX,
+                    start: 0,
+                    buf: buf.clone(),
+                }
+            }
+            None => self.state.wire.as_ref()?.clone(),
+        };
         Some(Self {
             state: State {
                 table: self.state.table,
-                wire: Some(self.state.wire.as_ref()?.clone()),
+                wire: Some(wire),
                 root: OnceLock::new(),
             },
             _phantom: PhantomData,
@@ -90,7 +99,7 @@ impl<T> OwnedMessageInner<T> {
                 // must be independent even when the arena cache is empty.
                 (*ptr, *arena) = State::empty_root(self.state.table);
             } else {
-                ptr.data_mut().clear();
+                ptr.local_mut().clear();
             }
         }
     }
@@ -210,7 +219,7 @@ impl<T> OwnedMessageInner<T> {
         // Install an initialized lock directly instead of running the
         // synchronization protocol needed by shared getters.
         if self.state.root.get().is_none() {
-            self.state.root = OnceLock::from(self.state.build_root());
+            self.state.root = OnceLock::from(self.state.open_root());
         }
         self.state.wire = None;
         let (ptr, arena) = self.state.root.get().expect("materialized");
@@ -239,6 +248,19 @@ impl<T> OwnedMessageInner<T> {
     }
 }
 
+impl<T> MessagePtr<T> {
+    // The bytes of a tree that was opened for edits, but not changed yet.
+    fn verified<'a>(self) -> Option<(MiniTablePtr, &'a [u8])>
+    where
+        T: 'a,
+    {
+        // SAFETY: the callers bind the result to a shared borrow of the
+        // message, which owns the frame and excludes any edit.
+        let data = unsafe { &*self.raw };
+        data.deferred()?.unedited()
+    }
+}
+
 impl State {
     fn empty_root(table: MiniTablePtr) -> (MessagePtr<()>, Arena) {
         let (arena, raw) = Arena::with_message(table);
@@ -252,14 +274,30 @@ impl State {
     }
 
     fn verified(&self) -> Option<(MiniTablePtr, &[u8])> {
-        if self.root.get().is_some() {
-            return None;
+        match self.root.get() {
+            Some((ptr, _)) => ptr.verified(),
+            None => Some((self.table, self.wire.as_ref()?.bytes())),
         }
-        Some((self.table, self.wire.as_ref()?.bytes()))
     }
     #[inline]
     fn root(&self) -> &(MessagePtr<()>, Arena) {
         self.root.get_or_init(|| self.build_root())
+    }
+
+    // The root for an exclusive user, who may edit only a few fields.
+    fn open_root(&self) -> (MessagePtr<()>, Arena) {
+        if let Some(Frame::Shared {
+            field: u16::MAX,
+            buf,
+            ..
+        }) = &self.wire
+        {
+            let (ptr, arena) = Self::empty_root(self.table);
+            let frame = Deferred::new(self.table, buf.clone());
+            ptr.local_mut().slots = FieldSlots::Deferred(frame);
+            return (ptr, arena);
+        }
+        self.build_root()
     }
 
     fn build_root(&self) -> (MessagePtr<()>, Arena) {
@@ -300,7 +338,7 @@ impl State {
             Some(frame) => {
                 // The whole frame was checked for required fields.
                 // Merges still validate the complete edited tree.
-                decode::materialize(ptr.raw, frame, &arena).expect("verified message");
+                decode::materialize_frame(ptr.raw, frame, &arena).expect("verified message");
             }
         }
         (ptr, arena)
@@ -405,7 +443,7 @@ impl<'msg, T> MessageViewInner<'msg, T> {
     #[doc(hidden)]
     pub fn verified(&self) -> Option<(MiniTablePtr, &[u8])> {
         match self.0 {
-            ViewSource::Tree(_) => None,
+            ViewSource::Tree(ptr) => ptr.verified(),
             ViewSource::Owner(state) => state.verified(),
             ViewSource::Child { table, bytes, .. } => Some((table, bytes)),
         }

@@ -5,7 +5,10 @@
     reason = "null MiniTable/MessagePtr is a rust_out kernel invariant, not a user Result"
 )]
 
+mod deferred;
 mod owned;
+pub use deferred::Deferred;
+pub(super) use deferred::{Edit, resolve};
 pub use owned::{ChildMutPtr, MessageMutInner, MessageViewInner, OwnedMessageInner};
 
 use super::byte_run::ArrayItems;
@@ -29,8 +32,8 @@ use super::arena::EMPTY_BYTES;
 use super::arena::{BYTE_BLOCK, MIN_BYTE_RUN};
 use super::map::MapStorage;
 use super::{
-    Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
-    UpbGetMessagePtrMut,
+    Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTable, MiniTablePtr, UpbGetArena,
+    UpbGetMessagePtr, UpbGetMessagePtrMut,
 };
 
 pub type RawMessage = NonNull<MsgData>;
@@ -268,6 +271,8 @@ pub enum FieldSlots {
     },
     Arena(ArenaSlots),
     Heap(Vec<FieldKind>),
+    /// A verified frame and a few edits in place of slots.
+    Deferred(Deferred),
 }
 
 /// Initialized slots in the chunks of the message's own arena. Fusion moves
@@ -323,7 +328,7 @@ impl FieldSlots {
                 *len = size;
             }
             Self::Arena(slots) if size <= slots.len => slots.len = size,
-            Self::Inline { .. } | Self::Arena(_) => {
+            Self::Inline { .. } | Self::Arena(_) | Self::Deferred(_) => {
                 let mut values = Vec::with_capacity(size);
                 values.extend_from_slice(self);
                 values.resize(size, FieldKind::Empty);
@@ -387,6 +392,9 @@ impl Deref for FieldSlots {
             // both the slots and the message holding this borrow.
             Self::Arena(slots) => unsafe { slice::from_raw_parts(slots.ptr.as_ptr(), slots.len) },
             Self::Heap(values) => values,
+            // Kernel code resolves the message first, because its strings
+            // and unknown fields live in the tree as well.
+            Self::Deferred(frame) => &frame.tree_root().slots,
         }
     }
 }
@@ -401,6 +409,7 @@ impl DerefMut for FieldSlots {
                 slice::from_raw_parts_mut(slots.ptr.as_ptr(), slots.len)
             },
             Self::Heap(values) => values,
+            Self::Deferred(frame) => &mut frame.tree_root_mut().slots,
         }
     }
 }
@@ -584,9 +593,19 @@ pub struct MsgData {
 
 impl MsgData {
     fn clear(&mut self) {
+        self.reset_deferred();
         self.slots.fill(FieldKind::Empty);
         self.strs.clear();
         self.unknown.clear();
+    }
+
+    // Drop a frame along with any tree built from it.
+    fn reset_deferred(&mut self) {
+        if matches!(self.slots, FieldSlots::Deferred(_)) {
+            // SAFETY: the linked table outlives this message.
+            let fields = unsafe { self.mt.0.as_ref() }.map_or(0, |t| t.fields.len());
+            self.slots = FieldSlots::new(fields);
+        }
     }
 
     pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&[u8]> {
@@ -664,7 +683,8 @@ impl<T> MessagePtr<T> {
 
     #[inline]
     pub(crate) fn data(&self) -> &MsgData {
-        unsafe { &*self.raw }
+        // SAFETY: the pointer designates a live message.
+        unsafe { (*self.raw).resolved() }
     }
 
     #[expect(
@@ -672,6 +692,22 @@ impl<T> MessagePtr<T> {
         reason = "MessagePtr::as_mut matches the 4.35.1-release kernel ABI"
     )]
     pub(crate) fn data_mut(&self) -> &mut MsgData {
+        // SAFETY: the caller has exclusive access to a live message, which
+        // extends to the tree of a deferred one.
+        unsafe { &mut *resolve(self.raw) }
+    }
+
+    /// The message itself, which may still be deferred.
+    #[inline(always)]
+    fn local(&self) -> &MsgData {
+        // SAFETY: the pointer designates a live message.
+        unsafe { &*self.raw }
+    }
+
+    #[inline(always)]
+    #[expect(clippy::mut_from_ref, reason = "as for data_mut")]
+    fn local_mut(&self) -> &mut MsgData {
+        // SAFETY: the caller has exclusive access to a live message.
         unsafe { &mut *self.raw }
     }
 
@@ -687,7 +723,7 @@ impl<T> MessagePtr<T> {
     }
 
     pub unsafe fn clear(self) {
-        self.data_mut().clear();
+        self.local_mut().clear();
     }
 
     pub unsafe fn deep_copy(self, src: Self, arena: &Arena) -> bool {
@@ -794,6 +830,11 @@ impl<T> MessagePtr<T> {
     pub unsafe fn get_string_at_index(self, index: u32, default_value: StringView) -> StringView {
         // A view into a short value must refer to the message slot, never
         // a temporary copy of FieldKind.
+        if let Some(frame) = self.local().deferred() {
+            if let Some(value) = frame.bytes(index) {
+                return value.map_or(default_value, StringView::from);
+            }
+        }
         let data = self.data();
         data.slots
             .get(index as usize)
@@ -801,7 +842,13 @@ impl<T> MessagePtr<T> {
             .map_or(default_value, StringView::from)
     }
     pub unsafe fn set_base_field_string_at_index(self, index: u32, value: StringView) {
-        let value = StringValue::from(unsafe { value.as_ref() });
+        let mut value = StringValue::from(unsafe { value.as_ref() });
+        if let FieldSlots::Deferred(frame) = &mut self.local_mut().slots {
+            match frame.record(index, value.into()) {
+                Ok(()) => return,
+                Err(edit) => value = edit.into(),
+            }
+        }
         self.set_slot(index, self.store_string(index, value));
     }
 
@@ -814,6 +861,11 @@ impl<T> MessagePtr<T> {
     }
 
     pub unsafe fn has_field_at_index(self, index: u32) -> bool {
+        if let Some(frame) = self.local().deferred() {
+            if let Some(present) = frame.has(index) {
+                return present;
+            }
+        }
         self.data().has(index as usize)
     }
 
@@ -851,6 +903,7 @@ impl<T> MessagePtr<T> {
     where
         ChildT: AssociatedMiniTable,
     {
+        self.settle_for(index, arena);
         if let Some(p) = unsafe { self.get_message_at_index::<ChildT>(index) } {
             return Some(ChildMutPtr(p));
         }
@@ -876,6 +929,7 @@ impl<T> MessagePtr<T> {
         index: u32,
         arena: &Arena,
     ) -> Option<RawRepeatedField> {
+        self.settle_for(index, arena);
         if let Some(p) = unsafe { self.get_array_at_index(index) } {
             return Some(p);
         }
@@ -906,6 +960,7 @@ impl<T> MessagePtr<T> {
         index: u32,
         arena: &Arena,
     ) -> Option<RawMap> {
+        self.settle_for(index, arena);
         if let Some(p) = unsafe { self.get_map_at_index(index) } {
             return Some(p);
         }
@@ -915,6 +970,11 @@ impl<T> MessagePtr<T> {
     }
 
     pub(crate) fn slot(self, index: u32) -> FieldKind {
+        if let Some(frame) = self.local().deferred() {
+            if let Some(value) = frame.peek(index) {
+                return value;
+            }
+        }
         self.data()
             .slots
             .get(index as usize)
@@ -925,7 +985,7 @@ impl<T> MessagePtr<T> {
     // The table cached a non-oneof scalar with the expected wire kind.
     #[inline(always)]
     pub(super) fn set_scalar(self, index: usize, implicit: bool, value: FieldKind) {
-        let data = self.data_mut();
+        let data = self.local_mut();
         if index >= data.slots.len() {
             self.set_slot(index as u32, value);
             return;
@@ -943,7 +1003,7 @@ impl<T> MessagePtr<T> {
     #[inline]
     pub(crate) fn set_decoded_slot(self, index: usize, field: &MiniField, value: FieldKind) {
         if field.oneof_group == 0 {
-            let data = self.data_mut();
+            let data = self.local_mut();
             if index < data.slots.len() {
                 data.assign(index, value.singular(field));
                 return;
@@ -953,6 +1013,11 @@ impl<T> MessagePtr<T> {
     }
 
     fn set_slot(self, index: u32, mut value: FieldKind) {
+        if let FieldSlots::Deferred(frame) = &mut self.local_mut().slots {
+            if frame.record(index, Edit::Slot(value)).is_ok() {
+                return;
+            }
+        }
         let data = self.data_mut();
         let i = index as usize;
         // SAFETY: the associated table lives at least as long as the message.
@@ -1033,8 +1098,20 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
     // schema throughout the copy. The destination is exclusively borrowed.
     // Only the unchanged source supplies payload pointers during cloning.
     unsafe {
-        let s = &*src;
+        if let Some(frame) = (*src).deferred() {
+            let slots = FieldSlots::Deferred(frame.copy(arena));
+            let d = &mut *dst;
+            d.slots = slots;
+            d.strs.clear();
+            d.unknown.fields.clear();
+            return;
+        }
+        let s = (*src).resolved();
         let d = &mut *dst;
+        if matches!(d.slots, FieldSlots::Deferred(_)) {
+            d.reset_deferred();
+            d.strs.clear();
+        }
         if s.unknown.fields.is_empty() {
             d.unknown.fields.clear();
         } else {

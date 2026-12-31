@@ -288,7 +288,10 @@ fn child<'a>(
         return Some((data, end));
     }
     let (bytes, next) = payload(input, at)?;
-    let (value, _) = input.child(Cursor::at(bytes), bytes.len())?;
+    // A cursor made from the payload could not read ahead past its end.
+    let prefix = next.addr() - at.addr() - bytes.len();
+    let (_, start) = input.split(at, prefix)?;
+    let (value, _) = input.child(start, bytes.len())?;
     let end = message(data, value, 0, context, depth)?;
     value.is_end(end).then_some((data, next))
 }

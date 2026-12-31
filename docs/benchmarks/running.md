@@ -76,9 +76,12 @@ and cached pages.
 Batch `parse_edit` replaces the first bytes value with the empty string,
 including an already empty value on `empty1024`. Drivers check the edited
 serialization before timing. `scan` visits every payload byte on a reused
-message. For mixed records, `read` visits one selected field, `tree` requests
-mutable access, `eq` compares materialized messages, `view` compares fresh
-messages and `forward` parses and serializes in one iteration.
+message. For mixed records, `read` visits one selected field, `eq` compares
+materialized messages, `view` compares fresh messages and `forward` parses
+and serializes in one iteration. `tree` requests mutable access and then
+reads a nested field, which needs every field in memory. `edit` parses,
+changes one field and serializes. `edit_child` does the same inside a child,
+or appends to the repeated group of GoogleMessage2.
 
 For [repeated byte edits](README.md#repeated-byte-edits), use the
 [promotion](../evidence/kernel-short-owners/sparse/promotion/) and

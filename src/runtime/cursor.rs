@@ -119,15 +119,6 @@ impl<'a> Input<'a> {
 }
 
 impl<'a> Cursor<'a> {
-    /// Move to the start of a suffix returned for this same input.
-    #[inline(always)]
-    pub(super) fn at(rest: &'a [u8]) -> Self {
-        Self {
-            next: rest.as_ptr(),
-            _bytes: PhantomData,
-        }
-    }
-
     /// # Safety
     /// The result must stay within the input or one past its end.
     #[inline(always)]

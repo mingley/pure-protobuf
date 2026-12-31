@@ -155,11 +155,30 @@ and required-field checks only for the original schema and a fresh target.
 It writes values straight into slots. Refresh the slot pointers after
 anything that can grow or borrow the message. The
 [cursor](../src/runtime/cursor.rs) reads up to 16 bytes at once, so test
-`has_window` first. It may read past the current message, but never past
+`has_window` first. Derive every cursor from the whole input, never from a
+narrower slice. It may read past the current message, but never past
 the input. Compare the final position with the message's end.
 Verified repeated records are contiguous. Ordinary merges must still
 [handle interleaving](../src/runtime/decode/strings.rs) and retain
 complete fields before a parse error.
+
+#### Deferred messages
+
+After mutable access, a parsed message can keep its verified frame and
+[a short list of edits](../src/runtime/layout/deferred.rs) in place of slots.
+Children opened for edits are parts of the same frame. Follow these rules:
+
+- Reach slots, strings and unknown fields through `resolved`, `resolve`,
+  `data` or `data_mut`. A deferred message has none of its own.
+- Building in place needs exclusive access and the owning arena. A shared
+  reader publishes a private arena through `OnceLock` instead. It must never
+  allocate in the message's arena, whose counts are not atomic. The private
+  tree stays authoritative and lives as long as the message.
+- Views into the frame or an edit stay valid while readers build the tree.
+  Only exclusive access changes the list or drops the frame.
+- Encode from the frame only with at least as many levels left as its
+  verification allowed. Deeper children go through the tree.
+- Oneofs always use the tree, because setting one clears its siblings.
 
 Readers can use an untouched run directly. `OnceLock` materializes edit
 slots on demand. A `ByteIndex` stores an address solely as an identity token.

@@ -50,6 +50,7 @@ fn bench<T: Parse + Clone + Serialize>(
     n: usize,
     equal: fn(&T, &T) -> bool,
     take_mut: fn(&mut T),
+    edits: [fn(&mut T); 2],
     read: fn(&T) -> &[u8],
     has_maps: bool,
 ) {
@@ -88,7 +89,27 @@ fn bench<T: Parse + Clone + Serialize>(
         let bytes = read(message);
         bytes.len() as u64 + bytes.iter().map(|&b| u64::from(b)).sum::<u64>()
     };
+    let edited = |edit: fn(&mut T)| {
+        let mut value = parse();
+        edit(&mut value);
+        value.serialize().unwrap()
+    };
+    // An edit has to survive the round trip and match the same edit of a
+    // message whose fields are all in memory.
+    for edit in edits {
+        let bytes = edited(edit);
+        let mut tree = mutable(parse());
+        edit(&mut tree);
+        assert_ne!(bytes, wire);
+        assert!(equal(&tree, &T::parse(&bytes).unwrap()));
+    }
     match op {
+        "edit" => measure(n, || {
+            black_box(edited(edits[0]));
+        }),
+        "edit_child" => measure(n, || {
+            black_box(edited(edits[1]));
+        }),
         "parse" => measure(n, || {
             black_box(&parse());
         }),
@@ -138,28 +159,66 @@ fn main() {
     let wire = std::fs::read(&args[3]).unwrap();
     let n = args[4].parse().unwrap();
     macro_rules! run {
-        ($msg:ty, $read:expr) => {
+        ($msg:ty, $child:expr, $edit:expr, $edit_child:expr, $read:expr) => {
             bench::<$msg>(
                 &args[2],
                 &wire,
                 n,
                 |a, b| protobuf::message_eq(&a.as_view(), &b.as_view()),
-                // Mutable access builds the editable representation. Read-only
-                // equality may reuse verified bytes. Both are timed separately.
+                // Reading a nested field after mutable access needs every
+                // field in memory. Read-only equality and small edits may
+                // reuse verified bytes. All of them are timed separately.
                 |message| {
                     black_box(message.as_mut());
+                    black_box($child(message));
                 },
+                [$edit, $edit_child],
                 $read,
                 args[1] == "request",
             )
         };
     }
     match args[1].as_str() {
-        "gm1_proto2" => run!(gm1_proto2::GoogleMessage1, |m| m.field1().as_bytes()),
-        "gm1_proto3" => run!(gm1_proto3::GoogleMessage1, |m| m.field1().as_bytes()),
-        "gm2" => run!(gm2::GoogleMessage2, |m| m.field1().as_bytes()),
-        "request" => run!(grpc::SimpleRequest, |m| m.payload().body()),
-        "response" => run!(grpc::SimpleResponse, |m| m.payload().body()),
+        "gm1_proto2" => run!(
+            gm1_proto2::GoogleMessage1,
+            |m: &mut gm1_proto2::GoogleMessage1| m.field15().field1(),
+            |m| m.set_field2(7),
+            |m| m.field15_mut().set_field1(7),
+            |m| m.field1().as_bytes()
+        ),
+        "gm1_proto3" => run!(
+            gm1_proto3::GoogleMessage1,
+            |m: &mut gm1_proto3::GoogleMessage1| m.field15().field1(),
+            |m| m.set_field2(7),
+            |m| m.field15_mut().set_field1(7),
+            |m| m.field1().as_bytes()
+        ),
+        "gm2" => run!(
+            gm2::GoogleMessage2,
+            |m: &mut gm2::GoogleMessage2| m.group1().len(),
+            |m| m.set_field3(7),
+            |m| {
+                let mut group = gm2::google_message2::Group1::new();
+                group.set_field11(7.0);
+                group.set_field15(7);
+                m.group1_mut().push(group);
+            },
+            |m| m.field1().as_bytes()
+        ),
+        "request" => run!(
+            grpc::SimpleRequest,
+            |m: &mut grpc::SimpleRequest| m.payload().body().len(),
+            |m| m.set_response_size(7),
+            |m| m.payload_mut().set_body(b"edited"),
+            |m| m.payload().body()
+        ),
+        "response" => run!(
+            grpc::SimpleResponse,
+            |m: &mut grpc::SimpleResponse| m.payload().body().len(),
+            |m| m.set_username("edited"),
+            |m| m.payload_mut().set_body(b"edited"),
+            |m| m.payload().body()
+        ),
         _ => panic!("unknown schema"),
     }
 }

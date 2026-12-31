@@ -5,6 +5,7 @@ use super::{FieldKind, FieldType, MiniField, MsgData, ParseError, descend};
 /// oneof cases and map entries. Map-value frame checks also run while decoding.
 /// The walk uses existing arena storage and allocates no temporary tree.
 pub(super) fn check_initialized(data: &MsgData, depth: u32) -> Result<(), ParseError> {
+    let data = data.resolved();
     // SAFETY: linked MiniTables outlive their arena messages and are immutable.
     let Some(table) = (unsafe { data.mt.0.as_ref() }) else {
         return Ok(());
@@ -100,6 +101,7 @@ pub(super) fn check_map_child(
             let Some(child) = (unsafe { raw.as_ref() }) else {
                 return Ok(());
             };
+            let child = child.resolved();
             if entry_depth < crate::RECURSION_LIMIT
                 || child.slots.iter().any(FieldKind::is_present)
                 || !child.unknown.fields.is_empty()

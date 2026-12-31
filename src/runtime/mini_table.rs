@@ -240,6 +240,13 @@ impl Slot {
     }
 }
 impl MiniTable {
+    /// A hand-built table that can verify frames like a generated one.
+    #[cfg(test)]
+    pub(super) fn planned(mut self) -> Self {
+        self.plan = Some(DecodePlan::new(&self, &[]));
+        self
+    }
+
     // Field numbers use 29 bits. Keep verified numbers unchanged for older
     // bindings and sort unchecked declarations after them in the same slice.
     #[cfg(any(feature = "codegen", feature = "rust-out-extensions"))]

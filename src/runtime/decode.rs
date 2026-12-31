@@ -71,33 +71,84 @@ fn field_wire_type(ty: FieldType) -> u32 {
     }
 }
 
-pub(super) fn materialize(
+pub(super) fn materialize_frame(
     data: *mut MsgData,
     frame: &super::canonical::Frame,
     arena: &Arena,
 ) -> Result<(), ParseError> {
-    let mut context = DecodeContext::new(arena, false);
-    if let super::canonical::Frame::Shared { buf, .. } = frame {
-        context.frame = Some(buf);
-        // Slots and nodes usually need about four times the wire size.
-        // Reserve them together instead of growing through small chunks.
-        arena.expect(buf.len().saturating_mul(4));
+    match frame {
+        super::canonical::Frame::Shared { buf, .. } => materialize(data, buf, 0..buf.len(), arena),
+        other => {
+            let mut context = DecodeContext::new(arena, false);
+            build_verified(data, other.bytes(), &mut context)
+        }
     }
+}
+
+pub(super) fn materialize(
+    data: *mut MsgData,
+    buf: &std::sync::Arc<[u8]>,
+    part: std::ops::Range<usize>,
+    arena: &Arena,
+) -> Result<(), ParseError> {
+    let mut context = DecodeContext::new(arena, false);
+    context.frame = Some(buf);
+    let bytes = &buf[part];
+    // Slots and nodes usually need about four times the wire size.
+    // Reserve them together instead of growing through small chunks.
+    arena.expect(bytes.len().saturating_mul(4));
+    build_verified(data, bytes, &mut context)
+}
+
+/// Build one field from its own records in a verified frame.
+pub(super) fn materialize_field(
+    table: MiniTablePtr,
+    index: usize,
+    frame: &std::sync::Arc<[u8]>,
+    records: std::ops::Range<usize>,
+    arena: &Arena,
+) -> Option<FieldKind> {
+    let mut context = DecodeContext::new(arena, false);
+    context.frame = Some(frame);
+    let bytes = frame.get(records)?;
+    arena.expect(bytes.len().saturating_mul(4));
+    // Only this slot is written. Children and collections own everything
+    // they refer to, so nothing depends on this temporary parent.
+    let mut parent = MsgData {
+        slots: vec![FieldKind::Empty; index + 1].into(),
+        strs: Default::default(),
+        unknown: Default::default(),
+        mt: table,
+    };
+    build_verified(&raw mut parent, bytes, &mut context).ok()?;
+    parent.slots.get(index).copied()
+}
+
+fn build_verified(
+    data: *mut MsgData,
+    bytes: &[u8],
+    context: &mut DecodeContext<'_>,
+) -> Result<(), ParseError> {
     // The fresh target cannot contain a map from a previous merge.
     // Verification already established unique, contiguous map entries.
-    verified::build(data, Input::from(frame.bytes()), &mut context)
+    verified::build(data, Input::from(bytes), context)
         .ok_or_else(|| ParseError::new("unverified frame"))?;
     debug_assert!(context.maps.is_empty());
     Ok(())
 }
 
-fn parse_into(
+pub(super) fn parse_into(
     data: *mut MsgData,
     buf: &[u8],
     arena: &Arena,
     enforce_required: bool,
     depth: u32,
 ) -> Result<(), ParseError> {
+    MessagePtr::<()> {
+        raw: data,
+        _phantom: PhantomData,
+    }
+    .settle(arena);
     if buf.is_empty() && depth == 0 {
         // SAFETY: the caller owns the retained message and its linked tables.
         return if enforce_required {
@@ -209,6 +260,9 @@ fn decode_fields<const VERIFIED: bool>(
     context: &mut DecodeContext<'_>,
     depth: u32,
 ) -> Result<(), ParseError> {
+    // SAFETY: the decoder owns this message. An adopted child can still have
+    // its fields in a frame or in a tree of its own.
+    let data = unsafe { super::layout::resolve(data) };
     // SAFETY: the decoder owns this arena-backed message and its linked table
     // throughout decoding. A null table still requires valid group framing.
     let table = unsafe { (*data).mt.0.as_ref() };
@@ -527,7 +581,11 @@ fn read_string_bytes<'a>(
 }
 
 #[inline(always)]
-fn decode_scalar(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<FieldKind, ParseError> {
+pub(super) fn decode_scalar(
+    ty: FieldType,
+    buf: &[u8],
+    pos: &mut usize,
+) -> Result<FieldKind, ParseError> {
     match ty {
         FieldType::Int32 | FieldType::Enum => Ok(FieldKind::I32(decode_varint(buf, pos)? as i32)),
         FieldType::Int64 => Ok(FieldKind::I64(decode_varint(buf, pos)? as i64)),

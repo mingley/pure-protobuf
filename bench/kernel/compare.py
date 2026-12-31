@@ -72,7 +72,8 @@ def record_inputs():
                 n = max(8, min(512, 32768 // path.stat().st_size))
                 for op in ("parse", "clone", "parse_read", "clone_read", "parse_eq",
                            "clone_eq", "parse_tree", "clone_tree", "encode_tree",
-                           "parse_view", "clone_view", "encode", "forward"):
+                           "parse_view", "clone_view", "encode", "forward",
+                           "edit", "edit_child"):
                     yield f"{schema}_{tier}", op, n, [schema, op, str(path), str(n)]
 
 

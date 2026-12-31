@@ -33,6 +33,8 @@ The [decoder](../src/runtime/decode.rs) uses the linked schema for scalar
 dispatch. [Packed values](../src/runtime/decode/packed.rs),
 [repeated strings](../src/runtime/decode/strings.rs) and
 [required fields](../src/runtime/decode/required.rs) have separate checks.
+A parsed message that is only edited in places [stays deferred](../src/runtime/layout/deferred.rs).
+It keeps its verified input and merges the edits when encoding.
 The [arena](../src/runtime/arena.rs) owns the data behind generated pointers.
 Following Bonwick's object caching principle (*The Slab Allocator*, USENIX
 1994), a thread can reuse one empty root allocation. The

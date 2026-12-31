@@ -5,8 +5,10 @@ the [benchmarks](docs/benchmarks/README.md) for measured gaps.
 
 ## Current priorities
 
-1. Reduce the cost of storing and copying independent byte strings in the
-   [Google kernel](src/runtime/layout.rs). Test edits, clears and arena fusion.
+1. Build the full editable tree of a [Google message](src/runtime/decode/verified.rs)
+   faster. Small edits [avoid it](src/runtime/layout/deferred.rs), but reading
+   a child after an edit still needs it. Small messages and repeated byte
+   edits also trail C upb. Test edits, clears and arena fusion.
 2. Reduce the cost of short [server streams](pbrs-grpc/src/server/rpc.rs).
    Hold the client fixed and compare first reply and completion latency.
 3. Repeat the [client stream limit comparison](docs/evidence/slot-order-20261231/)

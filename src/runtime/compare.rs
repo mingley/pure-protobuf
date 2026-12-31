@@ -27,16 +27,28 @@ fn compare<const CHECK_UNKNOWN: bool, T: UpbGetMessagePtr>(a: &T, b: &T) -> bool
         }
     }
     messages::<CHECK_UNKNOWN>(
-        a.get_ptr(Private).data(),
-        b.get_ptr(Private).data(),
+        // SAFETY: both borrowed messages own live roots.
+        unsafe { &*a.get_ptr(Private).raw },
+        // SAFETY: as above.
+        unsafe { &*b.get_ptr(Private).raw },
         crate::RECURSION_LIMIT,
     )
 }
 
-fn messages<const CHECK_UNKNOWN: bool>(a: &MsgData, b: &MsgData, remaining: u32) -> bool {
+pub(super) fn messages<const CHECK_UNKNOWN: bool>(
+    a: &MsgData,
+    b: &MsgData,
+    remaining: u32,
+) -> bool {
     let Some(depth) = remaining.checked_sub(1) else {
         return false;
     };
+    if let (Some(a), Some(b)) = (a.deferred(), b.deferred()) {
+        if a.same_frame(b) {
+            return true;
+        }
+    }
+    let (a, b) = (a.resolved(), b.resolved());
     if CHECK_UNKNOWN && a.unknown != b.unknown {
         return false;
     }

@@ -182,6 +182,53 @@ fn editing_a_verified_tree_preserves_sparse_slots_and_merge_semantics() {
 }
 
 #[test]
+fn a_few_edits_leave_the_rest_of_the_frame_alone() {
+    let child = |n| [scalar(1, n), len(15, &[b'c'; 60])].concat();
+    let wire = [
+        len(1, &[b'a'; 48]),
+        scalar(2, 5),
+        len(5, &[1; 16]),
+        len(15, &child(9)),
+        len(129, &[b'z'; 72]),
+    ]
+    .concat();
+    let mut msg = New::parse(&wire).unwrap();
+    // Asking for mutable access changes nothing by itself.
+    let _ = protobuf::AsMut::as_mut(&mut msg);
+    assert!(pending(&msg) && pending(&msg.clone()));
+    msg.field15_mut().set_field1(300);
+    msg.set_field2(0);
+    msg.set_field9("new");
+    let copy = msg.clone();
+    msg.field15_mut().set_field1(0);
+    msg.set_field129("");
+    let expect = |child: &[u8], tail: &[u8]| {
+        let head = [len(1, &[b'a'; 48]), len(5, &[1; 16]), len(9, b"new")].concat();
+        [&head, &len(15, child), tail].concat()
+    };
+    exact(&copy, &expect(&child(300), &len(129, &[b'z'; 72])));
+    exact(&msg, &expect(&len(15, &[b'c'; 60]), b""));
+    // Readers see the edits together with the untouched fields.
+    let view = msg.as_view();
+    assert_eq!((view.field2(), view.field9().as_bytes()), (0, &b"new"[..]));
+    assert_eq!(view.field15().field15().as_bytes(), [b'c'; 60]);
+    assert!(view.field5().iter().eq([0x0101_0101_0101_0101; 2]));
+    assert!(view.field129().as_bytes().is_empty());
+    // An edited message can move into another one, or be replaced.
+    let mut parent = New::parse(&wire).unwrap();
+    parent.set_field15(copy.field15());
+    assert_eq!(parent.field15().field1(), 300);
+    msg.copy_from(&parent);
+    drop(parent);
+    assert_eq!(msg.field15().field1(), 300);
+    msg.clear_and_parse(&wire).unwrap();
+    exact(&msg, &wire);
+    msg.field15_mut().set_field1(1);
+    msg.clear();
+    exact(&msg, b"");
+}
+
+#[test]
 fn sorted_nested_and_sparse_fields() {
     let mut msg = Old::new();
     msg.set_field1("ok");
