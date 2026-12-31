@@ -178,7 +178,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [consumers-onboarding, consumers-build, rest-core, rest-grpc]
+        shard: [consumers-onboarding, consumers-build, slow-grpc, rest-core, rest-grpc]
     steps:
       - uses: actions/checkout@v4
         with:

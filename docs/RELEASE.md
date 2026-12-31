@@ -173,7 +173,7 @@ tag or an explicit rehearsal. All required jobs must pass.
 |---|---|
 | `semver` | Pinned `cargo-semver-checks` compares each crate with its [latest published archive](release-readiness.md#published-versions) under `--release-type minor`. A failed check blocks publication. |
 | `test` | fmt, strict Clippy for core and gRPC/tonic/example targets, fail-closed Python interop/benchmark/publisher and checked Edition 2024/v4 benchmark binding integrity contracts, serial standalone rpc-bench/tonic-bench correctness tests (not performance gates), docs `-D warnings` |
-| `workspace` | `cargo test --workspace`, split into parallel shards by [ci-test-shard.py](../scripts/ci-test-shard.py) |
+| `workspace` | `cargo test --workspace`, split into parallel shards by [ci-test-shard.py](../scripts/ci-test-shard.py). `--list` prints a shard's tests without running them |
 | `fuzz-smoke` | Builds and briefly runs the HTTP/2 frame fuzz target |
 | `grpc-web` | Native gRPC-Web protocol integration tests with the `grpc-web` feature enabled. |
 | `grpc-interop` | pinned grpc-go and Go toolchain (version from `go.mod`), native directions, eight HTTP/2 negative-case adapters, and server framing/TLS probes; required matrix rows must pass |

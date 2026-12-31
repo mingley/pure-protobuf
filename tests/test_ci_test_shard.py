@@ -14,18 +14,21 @@ class ShardCoverage(unittest.TestCase):
         self.tests = shard.workspace_tests()
         self.commands = {name: shard.commands(name, self.tests) for name in shard.SHARDS}
 
-    def test_each_core_test_runs_in_exactly_one_shard(self):
+    def test_each_test_target_runs_in_exactly_one_shard(self):
         ran = [command[i + 1] for commands in self.commands.values() for command in commands
                for i, arg in enumerate(command) if arg == "--test"]
-        self.assertEqual(sorted(ran), self.tests["pbrs"])
+        self.assertEqual(sorted(ran), sorted({n for names in self.tests.values() for n in names}))
 
-    def test_other_targets_and_packages_are_covered(self):
+    def test_other_targets_are_covered(self):
         targets, doctests = self.commands["rest-core"]
         self.assertLessEqual({"--lib", "--bins", "--examples"}, set(targets))
         self.assertIn("--doc", doctests)
-        # An unfiltered command keeps lib, bin, example, test and doc targets.
-        self.assertEqual(self.commands["rest-grpc"],
-                         [["cargo", "test", "--locked", "--no-fail-fast", "--workspace", "--exclude", "pbrs"]])
+
+    def test_every_command_keeps_the_workspace_features(self):
+        for commands in self.commands.values():
+            for command in commands:
+                self.assertIn("--workspace", command)
+                self.assertFalse({"-p", "--package", "--exclude"} & set(command))
 
     def test_a_renamed_slow_test_is_an_error(self):
         renamed = {**self.tests, "pbrs": [n for n in self.tests["pbrs"] if n != "onboarding"]}
