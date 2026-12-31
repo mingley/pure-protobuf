@@ -131,9 +131,7 @@ impl Shape {
         debug_assert!(f.is(Field::MAP));
         // SAFETY: a map field has the table of its entries, with two fields.
         let fields = unsafe { f.table() }.fields;
-        let [key, value] = fields else {
-            unreachable!("a map entry has two fields")
-        };
+        let (key, value) = (&fields[0], &fields[1]);
         let (k, v) = (key.kind, value.kind);
         let offset = k.width().next_multiple_of(v.align());
         let align = if k.align() > v.align() {

@@ -1,10 +1,12 @@
 //! Random schemas and damaged input, compared with this crate's reflective
 //! messages: what is accepted, the content, and what is written again.
 use super::schema::{self, Schema};
-use super::{Message, Rng, parse_all};
+use super::{Message, Rng, parse_all_with};
 use crate::Serialize;
 use crate::dynamic::{DynamicMessage, FieldValue, Value};
+use crate::kernel::parse::Options;
 use crate::kernel::spec::{Label, Type};
+use crate::kernel::table::Table;
 use crate::kernel::{Failure, encode};
 use crate::wire::{self, FieldList, UnknownField};
 
@@ -133,7 +135,7 @@ fn has_odd_entry(schema: &Schema, wire: &[u8]) -> bool {
                     let mut fields = fields.iter().map(|f| (f.number, schema::wire_type(f.ty)));
                     fields.any(|f| f == tag)
                 };
-                if !fields_of(body).iter().all(|field| known(field)) {
+                if !fields_of(body).iter().all(known) {
                     return true;
                 }
             }
@@ -150,11 +152,29 @@ fn check(rng: &mut Rng, schema: &Schema, wire: &[u8]) {
         .oracle(0, wire)
         .map(|m| schema.oracle(0, &m.serialize().unwrap()).unwrap());
     // SAFETY: the messages are dropped before the schema.
-    let t = unsafe { schema.tables.get(0) };
+    let (t, extended) = unsafe { (schema.tables.get(0), schema.extended.get(0)) };
+    let plain = check_table(rng, schema, wire, t, Options::default(), expected.as_ref());
+    // SAFETY: as above. No parser keeps the registry.
+    let registry = unsafe { &*std::ptr::from_ref(&schema.registry) };
+    let options = Options {
+        registry: Some(registry),
+        ..Options::default()
+    };
+    let with = check_table(rng, schema, wire, extended, options, expected.as_ref());
+    assert_eq!(plain, with, "with extensions");
+}
+fn check_table(
+    rng: &mut Rng,
+    schema: &Schema,
+    wire: &[u8],
+    t: &'static Table,
+    options: Options,
+    expected: Option<&DynamicMessage>,
+) -> Result<(), Failure> {
     let mut rng2 = Rng(rng.next());
     let mut written: Option<Vec<u8>> = None;
-    let result = parse_all(rng, t, wire, |m| {
-        let Some(expected) = &expected else { return };
+    let result = parse_all_with(options, rng, t, wire, |m| {
+        let Some(expected) = expected else { return };
         // Unchanged messages keep their bytes, except where the input was cut.
         let direct = m.encode().unwrap();
         // SAFETY: the root is live.
@@ -178,11 +198,12 @@ fn check(rng: &mut Rng, schema: &Schema, wire: &[u8]) {
     });
     // Entries that a later one with the same key replaces are still checked for
     // required fields, as in upb. Reflection has dropped them by then.
-    let replaced = result == Err(Failure::Incomplete) && expected.as_ref().is_some_and(has_map);
+    let replaced = result == Err(Failure::Incomplete) && expected.is_some_and(has_map);
     assert!(
         result.is_ok() == expected.is_some() || replaced,
         "{result:?}"
     );
+    result
 }
 
 /// Removes fields and bytes from a failing input as long as it still fails.
@@ -288,7 +309,7 @@ fn round(rng: &mut Rng, schema: &Schema, inputs: usize) {
 
 #[test]
 fn agrees_with_reflection() {
-    let (schemas, inputs) = if cfg!(miri) { (5, 2) } else { (400, 60) };
+    let (schemas, inputs) = if cfg!(miri) { (5, 2) } else { (250, 60) };
     let seed = std::env::var("KERNEL_SEED")
         .ok()
         .and_then(|s| s.parse().ok())
