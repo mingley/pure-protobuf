@@ -216,7 +216,7 @@ repository publishes no latency ranking for calls sent on a schedule.
 | --- | --- | --- | --- |
 | [Compile cost](compile-cost.md) | Sep 2026 | What makes generated code slow to build? Mostly its volume. Turning off default features cut a clean 100-message check from 17.4 to 9.5 seconds. | Earlier |
 | [Numbered type names](naming-cursors-20261105/) | Nov 5 | Can schemas with many colliding names generate faster? Yes, in about 54% of the time. Ordinary schemas showed no clear change. | Kept |
-| [Google generated code interface](rust-out-abi.md) | Undated | Which parts of Google's generated code interface does the kernel provide? A generated inventory with the known stubs. | Diagnostic |
+| [Google generated code interface](rust-out-abi.md) | Undated | Which parts of Google's generated code interface do both kernels provide? A generated inventory with the known stubs. | Diagnostic |
 
 ## Rejected trials
 

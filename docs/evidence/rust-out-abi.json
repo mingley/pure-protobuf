@@ -1,7 +1,13 @@
 {
  "compile_errors": {
-  "v35": [],
-  "v36": []
+  "default": {
+   "v35": [],
+   "v36": []
+  },
+  "fixed": {
+   "v35": [],
+   "v36": []
+  }
  },
  "gen_runs": [
   {
@@ -1981,14 +1987,27 @@
  ],
  "items": [
   {
-   "evidence": [
-    "src/runtime/arena.rs",
-    41
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/arena.rs",
+      276
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      76
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "Arena",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 4,
@@ -3193,14 +3212,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    24
-   ],
-   "kind": "trait",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      22
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mod.rs",
+      77
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "AssociatedMiniTable",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 3,
@@ -4405,14 +4437,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    32
-   ],
-   "kind": "trait",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      35
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mod.rs",
+      101
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "AssociatedMiniTableEnum",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 48,
@@ -4647,25 +4692,51 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/extension.rs",
-    10
-   ],
-   "kind": "type",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/extension.rs",
+      2
+     ],
+     "kind": "type",
+     "reason": "curated: type alias only; no extension registry",
+     "status": "stub"
+    },
+    "fixed": {
+     "evidence": [
+      "src/runtime/extension.rs",
+      2
+     ],
+     "kind": "type",
+     "reason": "curated: type alias only; no extension registry",
+     "status": "stub"
+    }
+   },
    "name": "ExtensionRegistryPtr",
-   "reason": "curated: type alias only; no extension registry",
-   "status": "stub",
    "used_by": []
   },
   {
-   "evidence": [
-    "src/runtime/map.rs",
-    23
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/map.rs",
+      26
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/map.rs",
+      47
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "InnerMapMut::new",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 4,
@@ -4820,14 +4891,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/array.rs",
-    23
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/array.rs",
+      24
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/array.rs",
+      45
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "InnerRepeatedMut::new",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -5302,14 +5386,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    522
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      384
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      494
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessageMutInner",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 10,
@@ -6514,14 +6611,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    534
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      399
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      535
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessageMutInner::from_parent",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -7206,14 +7316,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    528
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      390
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      516
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessageMutInner::mut_of_owned",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 4,
@@ -8418,14 +8541,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    120
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout.rs",
+      694
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      91
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessagePtr",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 10,
@@ -9630,14 +9766,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    574
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      443
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      588
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessageViewInner",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 6,
@@ -10842,14 +10991,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    612
-   ],
-   "kind": "trait-impl-fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      540
+     ],
+     "kind": "trait-impl-fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      606
+     ],
+     "kind": "trait-impl-fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessageViewInner::default",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -12054,14 +12216,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    593
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      474
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      624
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessageViewInner::view_of_owned",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -13266,14 +13441,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    587
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      471
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      617
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MessageViewInner::wrap",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 3,
@@ -13958,36 +14146,75 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    71
-   ],
-   "kind": "trait-fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/interop.rs",
+      23
+     ],
+     "kind": "trait-fn",
+     "reason": "curated: unimplemented! default",
+     "status": "stub"
+    },
+    "fixed": {
+     "evidence": [
+      "src/runtime/interop.rs",
+      23
+     ],
+     "kind": "trait-fn",
+     "reason": "curated: unimplemented! default",
+     "status": "stub"
+    }
+   },
    "name": "MessageViewInterop::__unstable_wrap_raw_message",
-   "reason": "curated: unimplemented! default",
-   "status": "stub",
    "used_by": []
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    77
-   ],
-   "kind": "trait-fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/interop.rs",
+      29
+     ],
+     "kind": "trait-fn",
+     "reason": "curated: unimplemented! default",
+     "status": "stub"
+    },
+    "fixed": {
+     "evidence": [
+      "src/runtime/interop.rs",
+      29
+     ],
+     "kind": "trait-fn",
+     "reason": "curated: unimplemented! default",
+     "status": "stub"
+    }
+   },
    "name": "MessageViewInterop::__unstable_wrap_raw_message_unchecked_lifetime",
-   "reason": "curated: unimplemented! default",
-   "status": "stub",
    "used_by": []
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    13
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      20
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      58
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MiniTableEnumInitPtr",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 40,
@@ -14212,14 +14439,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    10
-   ],
-   "kind": "type",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      10
+     ],
+     "kind": "type",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      9
+     ],
+     "kind": "type",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MiniTableEnumPtr",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 20,
@@ -14444,25 +14684,51 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/extension.rs",
-    8
-   ],
-   "kind": "type",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/extension.rs",
+      1
+     ],
+     "kind": "type",
+     "reason": "curated: type alias only; no extension table/link support",
+     "status": "stub"
+    },
+    "fixed": {
+     "evidence": [
+      "src/runtime/extension.rs",
+      1
+     ],
+     "kind": "type",
+     "reason": "curated: type alias only; no extension table/link support",
+     "status": "stub"
+    }
+   },
    "name": "MiniTableExtensionPtr",
-   "reason": "curated: type alias only; no extension table/link support",
-   "status": "stub",
    "used_by": []
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    24
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      31
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      56
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MiniTableInitPtr",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 8,
@@ -15667,14 +15933,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    29
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      36
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      45
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MiniTablePtr",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -16879,14 +17158,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    34
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      41
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      51
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "MiniTablePtr::dangling",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -18091,14 +18383,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    488
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      21
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      363
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "OwnedMessageInner",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -19303,14 +19608,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/layout.rs",
-    500
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/layout/owned.rs",
+      42
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/message.rs",
+      381
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "OwnedMessageInner::new",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -20515,14 +20833,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    42
-   ],
-   "kind": "trait",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      45
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mod.rs",
+      114
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "UpbGetArena",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 4,
@@ -21727,14 +22058,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    50
-   ],
-   "kind": "trait",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      53
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mod.rs",
+      122
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "UpbGetMessagePtr",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 6,
@@ -22939,14 +23283,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    59
-   ],
-   "kind": "trait",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      68
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mod.rs",
+      141
+     ],
+     "kind": "trait",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "UpbGetMessagePtrMut",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 4,
@@ -24151,14 +24508,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    82
-   ],
-   "kind": "struct",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      360
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      108
+     ],
+     "kind": "struct",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "__unstable::DescriptorInfo",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -25573,14 +25943,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    155
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      461
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      89
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "build_enum_mini_table",
-   "reason": "curated: returns null; enum tables unimplemented (link_mini_table also ignores _subenums)",
-   "status": "stub",
    "used_by": [
     {
      "count": 20,
@@ -25805,14 +26188,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    150
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      428
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      72
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "build_mini_table",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -27017,14 +27413,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    137
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/interop.rs",
+      89
+     ],
+     "kind": "fn",
+     "reason": "curated: constant \"<msg>\"",
+     "status": "stub"
+    },
+    "fixed": {
+     "evidence": [
+      "src/runtime/interop.rs",
+      89
+     ],
+     "kind": "fn",
+     "reason": "curated: constant \"<msg>\"",
+     "status": "stub"
+    }
+   },
    "name": "debug_string",
-   "reason": "curated: constant \"<msg>\"",
-   "status": "stub",
    "used_by": [
     {
      "count": 6,
@@ -28229,14 +28638,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/array.rs",
-    28
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/array.rs",
+      29
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/array.rs",
+      51
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "empty_array",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 3,
@@ -28711,14 +29133,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/map.rs",
-    28
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/map.rs",
+      31
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/map.rs",
+      52
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "empty_map",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 6,
@@ -28873,14 +29308,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/mini_table.rs",
-    159
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/mini_table.rs",
+      509
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mini_table.rs",
+      95
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "link_mini_table",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -30085,25 +30533,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    434
-   ],
-   "kind": "fn",
-   "name": "message_eq",
-   "reason": "curated: constant false",
-   "status": "stub",
-   "used_by": []
-  },
-  {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    365
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      276
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mod.rs",
+      0
+     ],
+     "kind": "reexport",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "message_set_bytes_field",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -30328,14 +30778,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    414
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      342
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/access.rs",
+      133
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "message_set_map_field",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 4,
@@ -30490,14 +30953,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    395
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      308
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/access.rs",
+      112
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "message_set_repeated_field",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -30972,14 +31448,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    352
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      263
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/mod.rs",
+      0
+     ],
+     "kind": "reexport",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "message_set_string_field",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 20,
@@ -31604,14 +32093,27 @@
    ]
   },
   {
-   "evidence": [
-    "src/runtime/reflect.rs",
-    378
-   ],
-   "kind": "fn",
+   "kernels": {
+    "default": {
+     "evidence": [
+      "src/runtime/reflect.rs",
+      289
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    },
+    "fixed": {
+     "evidence": [
+      "src/facade/access.rs",
+      81
+     ],
+     "kind": "fn",
+     "reason": "",
+     "status": "implemented"
+    }
+   },
    "name": "message_set_sub_message",
-   "reason": "",
-   "status": "implemented",
    "used_by": [
     {
      "count": 2,
@@ -32294,30 +32796,17 @@
      "protoc": "v36"
     }
    ]
-  },
-  {
-   "evidence": [
-    "src/runtime/decode.rs",
-    23
-   ],
-   "kind": "fn (private)",
-   "name": "parse_into",
-   "reason": "curated: private kernel parser drops unknown fields via skip_field instead of retaining them (decode.rs)",
-   "status": "stub",
-   "used_by": []
   }
  ],
  "protoc": {
   "v35": {
-   "path": "/Users/mingley/dev/pure-protobuf/target/pinned-protoc-build/protoc",
    "version": "libprotoc 35.1"
   },
   "v36": {
-   "path": "protoc",
-   "version": "libprotoc 36.1"
+   "version": "libprotoc 36.2"
   }
  },
- "schema": "uk01/1",
+ "schema": "uk01/2",
  "sets": {
   "google-messages": {
    "roots": 3
