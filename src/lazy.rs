@@ -1556,6 +1556,19 @@ impl<T: Clone> Clone for LazyMsg<T> {
     }
 }
 
+impl<T> crate::rt::MergeStorage for LazyMsg<T>
+where
+    T: MergeBytes + Clone + crate::MergeFrom + crate::Proxied + crate::AsView<Proxied = T>,
+{
+    fn merge_storage(&mut self, from: &Self) {
+        if self.is_none() {
+            *self = from.clone();
+        } else if let Some(from) = from.as_deref() {
+            self.get_or_insert().merge_from(from.as_view());
+        }
+    }
+}
+
 impl<T: MergeBytes + PartialEq> PartialEq for LazyMsg<T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_deref() == other.as_deref()

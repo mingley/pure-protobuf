@@ -345,3 +345,103 @@ fn merging_into_an_empty_message_keeps_deep_trees() {
     assert_eq!(depth(&merged), 150);
     assert_eq!(merged.oneof_uint32(), 1);
 }
+
+fn nested(levels: usize, leaf: TestAllTypesProto3) -> TestAllTypesProto3 {
+    (0..levels).fold(leaf, |child, _| {
+        let mut parent = TestAllTypesProto3::new();
+        parent.set_recursive_message(child);
+        parent
+    })
+}
+
+#[test]
+fn merging_into_a_populated_message_keeps_deep_trees() {
+    let mut source_leaf = TestAllTypesProto3::new();
+    source_leaf.set_optional_int32(7);
+    source_leaf.repeated_int32_mut().push(2);
+    let mut target_leaf = TestAllTypesProto3::new();
+    target_leaf.set_optional_string("kept");
+    target_leaf.repeated_int32_mut().push(1);
+    let source = nested(150, source_leaf);
+    for target_levels in [0, 1, 99, 150] {
+        let mut merged = nested(target_levels, target_leaf.clone());
+        merged.merge_from(&source);
+        let mut message = merged.as_view();
+        let mut levels = 0;
+        while message.has_recursive_message() {
+            message = message.recursive_message();
+            levels += 1;
+        }
+        assert_eq!(levels, 150, "target of {target_levels} levels");
+        assert_eq!(message.optional_int32(), 7);
+        let values: Vec<i32> = message.repeated_int32().iter().collect();
+        if target_levels == 150 {
+            assert_eq!(message.optional_string(), "kept");
+            assert_eq!(values, [1, 2]);
+        } else {
+            assert_eq!(values, [2]);
+        }
+    }
+}
+
+/// Merging must equal parsing the two serialized messages back to back.
+#[test]
+fn merging_matches_concatenated_wire_for_every_kind_of_field() {
+    let proto3 = [
+        r#"{}"#,
+        r#"{"optionalInt32":1,"optionalString":"a","repeatedInt32":[1,2],"repeatedString":["x"],
+            "mapInt32Int32":{"1":1,"2":2},"mapStringNestedMessage":{"k":{"a":1}},
+            "optionalNestedMessage":{"a":4,"corecursive":{"optionalInt32":3,"repeatedInt32":[5]}},
+            "repeatedNestedMessage":[{"a":1}],"oneofString":"s","optionalNestedEnum":"BAZ",
+            "optionalBoolWrapper":false,"repeatedNestedEnum":["BAR"]}"#,
+        r#"{"optionalInt64":"9","optionalBytes":"AQI=","repeatedInt32":[3],"repeatedString":["y"],
+            "mapInt32Int32":{"2":3,"4":4},"mapStringNestedMessage":{"k":{"corecursive":{}}},
+            "optionalNestedMessage":{"corecursive":{"optionalInt64":"8","repeatedInt32":[6]}},
+            "repeatedNestedMessage":[{}],"oneofNestedMessage":{"a":1},"optionalFloat":-0.0,
+            "optionalInt32Wrapper":0,"optionalStruct":{"f":[1,null]}}"#,
+        r#"{"oneofNestedMessage":{"corecursive":{"oneofUint32":0}},"optionalStruct":{"g":true},
+            "optionalNestedMessage":{},"packedDouble":[1.5],"unpackedInt32":[0]}"#,
+        r#"{"oneofUint32":0,"recursiveMessage":{"recursiveMessage":{}}}"#,
+    ];
+    let unknown: &[u8] = &[0xba, 0xe2, 0x09, 0x01, 0x07];
+    for a in proto3 {
+        for b in proto3 {
+            let mut left = TestAllTypesProto3::from_json(a).unwrap();
+            let mut wire = TestAllTypesProto3::from_json(b)
+                .unwrap()
+                .serialize()
+                .unwrap();
+            wire.extend_from_slice(unknown);
+            let right = TestAllTypesProto3::parse(&wire).unwrap();
+            let joined = [left.serialize().unwrap(), wire].concat();
+            left.merge_from(&right);
+            let expected = TestAllTypesProto3::parse(&joined).unwrap();
+            assert_eq!(left, expected, "{a} + {b}");
+            assert_eq!(
+                TestAllTypesProto3::parse(&left.serialize().unwrap()).unwrap(),
+                expected,
+                "{a} + {b}"
+            );
+        }
+    }
+    let proto2 = [
+        r#"{}"#,
+        r#"{"optionalInt32":0,"data":{"groupInt32":1},"defaultInt32":5,"oneofString":""}"#,
+        r#"{"data":{"groupUint32":2},"optionalString":"","oneofUint32":0,
+            "messageSetCorrect":{}, "mapStringString":{"a":"b"}}"#,
+        r#"{"data":{},"optionalNestedEnum":"FOO","optionalNestedMessage":{}}"#,
+    ];
+    for a in proto2 {
+        for b in proto2 {
+            let mut left = TestAllTypesProto2::from_json(a).unwrap();
+            let right = TestAllTypesProto2::from_json(b).unwrap();
+            let joined = [left.serialize().unwrap(), right.serialize().unwrap()].concat();
+            left.merge_from(&right);
+            assert_eq!(
+                left,
+                TestAllTypesProto2::parse(&joined).unwrap(),
+                "{a} + {b}"
+            );
+        }
+    }
+}

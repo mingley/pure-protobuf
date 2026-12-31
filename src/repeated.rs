@@ -18,6 +18,14 @@ use core::ops::{Deref, DerefMut};
 #[derive(Clone)]
 pub struct Repeated<T>(Option<Box<Vec<T>>>);
 
+impl<T: Clone> crate::rt::MergeStorage for Repeated<T> {
+    fn merge_storage(&mut self, from: &Self) {
+        if !from.is_empty() {
+            self.ensure().extend_from_slice(from.as_slice());
+        }
+    }
+}
+
 impl<T> Default for Repeated<T> {
     #[inline]
     fn default() -> Self {

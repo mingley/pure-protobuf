@@ -303,6 +303,12 @@ mod __gen_google_protobuf_empty_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -390,7 +396,7 @@ mod __gen_google_protobuf_empty_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Empty, EmptyView, EmptyMut);
+    ::pbrs::impl_typed_message!(Empty, EmptyView, EmptyMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_empty_proto::*;

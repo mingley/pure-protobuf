@@ -21,6 +21,13 @@ impl<K: MapKey, V: MapValue> Default for TreeMap<K, V> {
         Self(None)
     }
 }
+impl<K: MapKey, V: MapValue> crate::rt::MergeStorage for TreeMap<K, V> {
+    fn merge_storage(&mut self, from: &Self) {
+        for (key, value) in from.pairs() {
+            self.push_entry(key.clone(), value.clone());
+        }
+    }
+}
 impl<K: MapKey, V: MapValue + PartialEq> PartialEq for TreeMap<K, V> {
     fn eq(&self, other: &Self) -> bool {
         self.pairs().eq(other.pairs())

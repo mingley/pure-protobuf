@@ -199,6 +199,25 @@ impl OptBool {
     }
 }
 
+/// Append one stored field to another with protobuf merge semantics.
+#[doc(hidden)]
+pub trait MergeStorage {
+    fn merge_storage(&mut self, from: &Self);
+}
+
+/// Merge a boxed child message, copying it if the destination has none.
+#[doc(hidden)]
+pub fn merge_boxed<T>(slot: &mut Option<Box<T>>, from: &Option<Box<T>>)
+where
+    T: Clone + crate::MergeFrom + crate::Proxied + crate::AsView<Proxied = T>,
+{
+    match (slot, from) {
+        (Some(child), Some(from)) => child.merge_from(from.as_view()),
+        (slot @ None, Some(_)) => slot.clone_from(from),
+        (_, None) => {}
+    }
+}
+
 /// `T` is a generated message whose every field is zero-valid.
 ///
 /// # Safety

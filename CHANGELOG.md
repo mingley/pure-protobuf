@@ -7,6 +7,10 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 ### pbrs
 
+- **Merging native messages no longer loses deeply nested data.** `merge_from`
+  copies field by field instead of through the wire format, so a source nested
+  over 100 levels merges completely. Regenerate bindings to get this; older
+  bindings compile and merge as before.
 - **Native bindings now match Google's protobuf v4 Rust API.** Google's own
   API test suites compile and pass without edits. Regenerate bindings, then
   update code that relied on these differences:

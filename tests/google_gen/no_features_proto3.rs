@@ -355,6 +355,16 @@ mod __gen_utf8_no_features_proto3_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.my_field.is_some() {
+                self.my_field = ::core::clone::Clone::clone(&from.my_field);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NoFeaturesProto2View<'msg> {
         pub fn has_my_field(self) -> bool {
@@ -367,7 +377,7 @@ mod __gen_utf8_no_features_proto3_proto {
             self.0.my_field_opt()
         }
     }
-    ::pbrs::impl_typed_message!(NoFeaturesProto2, NoFeaturesProto2View, NoFeaturesProto2Mut);
+    ::pbrs::impl_typed_message!(NoFeaturesProto2, NoFeaturesProto2View, NoFeaturesProto2Mut ~ __pbrs_merge_message);
     /// The `utf8.NoFeaturesProto3` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NoFeaturesProto3 {
@@ -610,6 +620,16 @@ mod __gen_utf8_no_features_proto3_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.my_field.is_some() {
+                self.my_field = ::core::clone::Clone::clone(&from.my_field);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NoFeaturesProto3View<'msg> {
         pub fn has_my_field(self) -> bool {
@@ -622,7 +642,7 @@ mod __gen_utf8_no_features_proto3_proto {
             self.0.my_field_opt()
         }
     }
-    ::pbrs::impl_typed_message!(NoFeaturesProto3, NoFeaturesProto3View, NoFeaturesProto3Mut);
+    ::pbrs::impl_typed_message!(NoFeaturesProto3, NoFeaturesProto3View, NoFeaturesProto3Mut ~ __pbrs_merge_message);
     /// The `utf8.Verify` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Verify {
@@ -865,6 +885,16 @@ mod __gen_utf8_no_features_proto3_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.my_field.is_some() {
+                self.my_field = ::core::clone::Clone::clone(&from.my_field);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> VerifyView<'msg> {
         pub fn has_my_field(self) -> bool {
@@ -877,7 +907,7 @@ mod __gen_utf8_no_features_proto3_proto {
             self.0.my_field_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Verify, VerifyView, VerifyMut);
+    ::pbrs::impl_typed_message!(Verify, VerifyView, VerifyMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_utf8_no_features_proto3_proto::*;

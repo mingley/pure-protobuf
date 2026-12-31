@@ -1217,6 +1217,16 @@ impl<C: PackedCodec> Clone for Packed<C> {
     }
 }
 
+impl<C: PackedCodec> crate::rt::MergeStorage for Packed<C> {
+    fn merge_storage(&mut self, from: &Self) {
+        if self.is_empty() {
+            *self = from.clone();
+        } else {
+            self.force_vec().extend_from_slice(from.as_slice());
+        }
+    }
+}
+
 impl<C: PackedCodec> PartialEq for Packed<C> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()

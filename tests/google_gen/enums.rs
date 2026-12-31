@@ -757,17 +757,23 @@ mod __gen_rust_test_enums_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.string_map.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.string_map, &from.string_map);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMapWithNestedEnumView<'msg> {
         pub fn string_map(self) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, NestedEnum> {
             self.0.string_map()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestMapWithNestedEnum,
-        TestMapWithNestedEnumView,
-        TestMapWithNestedEnumMut
-    );
+    ::pbrs::impl_typed_message!(TestMapWithNestedEnum, TestMapWithNestedEnumView, TestMapWithNestedEnumMut ~ __pbrs_merge_message);
     fn decode_map_entry_TestMapWithNestedEnum_string_map_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -981,8 +987,14 @@ mod __gen_rust_test_enums_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(InnerNested, InnerNestedView, InnerNestedMut);
+    ::pbrs::impl_typed_message!(InnerNested, InnerNestedView, InnerNestedMut ~ __pbrs_merge_message);
     pub mod test_map_with_nested_enum {
         pub use super::InnerNested;
         pub use super::InnerNestedMut;

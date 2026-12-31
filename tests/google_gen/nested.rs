@@ -524,6 +524,16 @@ mod __gen_rust_test_nested_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.num.is_some() {
+                self.num = ::core::clone::Clone::clone(&from.num);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NotInsideView<'msg> {
         pub fn has_num(self) -> bool {
@@ -536,7 +546,7 @@ mod __gen_rust_test_nested_proto {
             self.0.num_opt()
         }
     }
-    ::pbrs::impl_typed_message!(NotInside, NotInsideView, NotInsideMut);
+    ::pbrs::impl_typed_message!(NotInside, NotInsideView, NotInsideMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct OuterCold {
         inner: ::pbrs::rt::LazyMsg<Inner>,
@@ -1186,6 +1196,33 @@ mod __gen_rust_test_nested_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.deep_enum.is_some() {
+                self.deep_enum = ::core::clone::Clone::clone(&from.deep_enum);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.inner.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().inner,
+                        &from.inner,
+                    );
+                }
+                if from.deep.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(&mut self.cold_mut().deep, &from.deep);
+                }
+                if from.notinside.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().notinside,
+                        &from.notinside,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> OuterView<'msg> {
         pub fn has_inner(self) -> bool {
@@ -1234,7 +1271,7 @@ mod __gen_rust_test_nested_proto {
             self.0.deep_enum_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Outer, OuterView, OuterMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Outer, OuterView, OuterMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `nest.Outer.Inner` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Inner {
@@ -2726,6 +2763,79 @@ mod __gen_rust_test_nested_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.double.is_some() {
+                self.double = ::core::clone::Clone::clone(&from.double);
+            }
+            if from.float.is_some() {
+                self.float = ::core::clone::Clone::clone(&from.float);
+            }
+            if from.int32.is_some() {
+                self.int32 = ::core::clone::Clone::clone(&from.int32);
+            }
+            if from.int64.is_some() {
+                self.int64 = ::core::clone::Clone::clone(&from.int64);
+            }
+            if from.uint32.is_some() {
+                self.uint32 = ::core::clone::Clone::clone(&from.uint32);
+            }
+            if from.uint64.is_some() {
+                self.uint64 = ::core::clone::Clone::clone(&from.uint64);
+            }
+            if from.sint32.is_some() {
+                self.sint32 = ::core::clone::Clone::clone(&from.sint32);
+            }
+            if from.sint64.is_some() {
+                self.sint64 = ::core::clone::Clone::clone(&from.sint64);
+            }
+            if from.fixed32.is_some() {
+                self.fixed32 = ::core::clone::Clone::clone(&from.fixed32);
+            }
+            if from.fixed64.is_some() {
+                self.fixed64 = ::core::clone::Clone::clone(&from.fixed64);
+            }
+            if from.sfixed32.is_some() {
+                self.sfixed32 = ::core::clone::Clone::clone(&from.sfixed32);
+            }
+            if from.sfixed64.is_some() {
+                self.sfixed64 = ::core::clone::Clone::clone(&from.sfixed64);
+            }
+            if from.bool.is_some() {
+                self.bool = ::core::clone::Clone::clone(&from.bool);
+            }
+            if from.string.is_some() {
+                self.string = ::core::clone::Clone::clone(&from.string);
+            }
+            if from.bytes.is_some() {
+                self.bytes = ::core::clone::Clone::clone(&from.bytes);
+            }
+            if from.inner_submsg.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.inner_submsg, &from.inner_submsg);
+            }
+            if from.inner_enum.is_some() {
+                self.inner_enum = ::core::clone::Clone::clone(&from.inner_enum);
+            }
+            if !from.repeated_int32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_int32,
+                    &from.repeated_int32,
+                );
+            }
+            if !from.repeated_inner_submsg.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_inner_submsg,
+                    &from.repeated_inner_submsg,
+                );
+            }
+            if !from.string_map.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.string_map, &from.string_map);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> InnerView<'msg> {
         pub fn has_double(self) -> bool {
@@ -2894,7 +3004,7 @@ mod __gen_rust_test_nested_proto {
             self.0.string_map()
         }
     }
-    ::pbrs::impl_typed_message!(Inner, InnerView, InnerMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Inner, InnerView, InnerMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_Inner_string_map_20(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -3175,6 +3285,16 @@ mod __gen_rust_test_nested_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.flag.is_some() {
+                self.flag = ::core::clone::Clone::clone(&from.flag);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> InnerSubMsgView<'msg> {
         pub fn has_flag(self) -> bool {
@@ -3187,7 +3307,7 @@ mod __gen_rust_test_nested_proto {
             self.0.flag_opt()
         }
     }
-    ::pbrs::impl_typed_message!(InnerSubMsg, InnerSubMsgView, InnerSubMsgMut);
+    ::pbrs::impl_typed_message!(InnerSubMsg, InnerSubMsgView, InnerSubMsgMut ~ __pbrs_merge_message);
     /// The `nest.Outer.Inner.SuperInner` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct SuperInner {
@@ -3364,8 +3484,14 @@ mod __gen_rust_test_nested_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(SuperInner, SuperInnerView, SuperInnerMut);
+    ::pbrs::impl_typed_message!(SuperInner, SuperInnerView, SuperInnerMut ~ __pbrs_merge_message);
     /// The `nest.Outer.Inner.SuperInner.DuperInner` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct DuperInner {
@@ -3542,8 +3668,14 @@ mod __gen_rust_test_nested_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(DuperInner, DuperInnerView, DuperInnerMut);
+    ::pbrs::impl_typed_message!(DuperInner, DuperInnerView, DuperInnerMut ~ __pbrs_merge_message);
     /// The `nest.Outer.Inner.SuperInner.DuperInner.EvenMoreInner` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct EvenMoreInner {
@@ -3720,8 +3852,14 @@ mod __gen_rust_test_nested_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(EvenMoreInner, EvenMoreInnerView, EvenMoreInnerMut);
+    ::pbrs::impl_typed_message!(EvenMoreInner, EvenMoreInnerView, EvenMoreInnerMut ~ __pbrs_merge_message);
     /// The `nest.Outer.Inner.SuperInner.DuperInner.EvenMoreInner.CantBelieveItsSoInner` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct CantBelieveItsSoInner {
@@ -3961,6 +4099,16 @@ mod __gen_rust_test_nested_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.num.is_some() {
+                self.num = ::core::clone::Clone::clone(&from.num);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> CantBelieveItsSoInnerView<'msg> {
         pub fn has_num(self) -> bool {
@@ -3973,11 +4121,7 @@ mod __gen_rust_test_nested_proto {
             self.0.num_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        CantBelieveItsSoInner,
-        CantBelieveItsSoInnerView,
-        CantBelieveItsSoInnerMut
-    );
+    ::pbrs::impl_typed_message!(CantBelieveItsSoInner, CantBelieveItsSoInnerView, CantBelieveItsSoInnerMut ~ __pbrs_merge_message);
     /// The `nest.Recursive` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Recursive {
@@ -4385,6 +4529,19 @@ mod __gen_rust_test_nested_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.rec.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.rec, &from.rec);
+            }
+            if from.num.is_some() {
+                self.num = ::core::clone::Clone::clone(&from.num);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> RecursiveView<'msg> {
         pub fn has_rec(self) -> bool {
@@ -4409,7 +4566,7 @@ mod __gen_rust_test_nested_proto {
             self.0.num_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Recursive, RecursiveView, RecursiveMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Recursive, RecursiveView, RecursiveMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     pub mod outer {
         pub use super::Inner;
         pub use super::InnerMut;

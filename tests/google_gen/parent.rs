@@ -290,8 +290,14 @@ mod __gen_rust_test_parent_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(Parent, ParentView, ParentMut);
+    ::pbrs::impl_typed_message!(Parent, ParentView, ParentMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_rust_test_parent_proto::*;

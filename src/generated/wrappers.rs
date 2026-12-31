@@ -362,6 +362,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.value {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -474,9 +484,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut => from {
-        value: from.value,
-    });
+    ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut ~ __pbrs_merge_message);
     /// Wrapper message for `bytes`.
     ///
     /// The JSON representation for `BytesValue` is JSON string.
@@ -720,6 +728,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.value.is_empty() {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -832,7 +850,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len @single(value, 10, ::pbrs::rt::LazyBytes::from_borrowed, false));
+    ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len @single(value, 10, ::pbrs::rt::LazyBytes::from_borrowed, false) ~ __pbrs_merge_message);
     /// Wrapper message for `double`.
     ///
     /// The JSON representation for `DoubleValue` is JSON number.
@@ -1076,6 +1094,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.value.to_bits() != 0 {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -1188,9 +1216,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut => from {
-        value: from.value.to_bits() != 0,
-    });
+    ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut ~ __pbrs_merge_message);
     /// Wrapper message for `float`.
     ///
     /// The JSON representation for `FloatValue` is JSON number.
@@ -1434,6 +1460,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.value.to_bits() != 0 {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -1546,9 +1582,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut => from {
-        value: from.value.to_bits() != 0,
-    });
+    ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut ~ __pbrs_merge_message);
     /// Wrapper message for `int32`.
     ///
     /// The JSON representation for `Int32Value` is JSON number.
@@ -1793,6 +1827,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.value != 0 {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -1905,9 +1949,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut => from {
-        value: from.value != 0,
-    });
+    ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut ~ __pbrs_merge_message);
     /// Wrapper message for `int64`.
     ///
     /// The JSON representation for `Int64Value` is JSON string.
@@ -2152,6 +2194,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.value != 0 {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -2264,9 +2316,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut => from {
-        value: from.value != 0,
-    });
+    ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut ~ __pbrs_merge_message);
     /// Wrapper message for `string`.
     ///
     /// The JSON representation for `StringValue` is JSON string.
@@ -2506,6 +2556,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.value.is_empty() {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -2618,7 +2678,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut @single(value, 10, ::pbrs::rt::LazyStr::from_bytes, true));
+    ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut @single(value, 10, ::pbrs::rt::LazyStr::from_bytes, true) ~ __pbrs_merge_message);
     /// Wrapper message for `uint32`.
     ///
     /// The JSON representation for `UInt32Value` is JSON number.
@@ -2863,6 +2923,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.value != 0 {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -2975,9 +3045,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut => from {
-        value: from.value != 0,
-    });
+    ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut ~ __pbrs_merge_message);
     /// Wrapper message for `uint64`.
     ///
     /// The JSON representation for `UInt64Value` is JSON string.
@@ -3222,6 +3290,16 @@ mod __gen_google_protobuf_wrappers_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.value != 0 {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -3334,9 +3412,7 @@ mod __gen_google_protobuf_wrappers_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut => from {
-        value: from.value != 0,
-    });
+    ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_wrappers_proto::*;

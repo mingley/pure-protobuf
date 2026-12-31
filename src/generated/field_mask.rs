@@ -549,6 +549,16 @@ mod __gen_google_protobuf_field_mask_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.paths.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.paths, &from.paths);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -668,7 +678,7 @@ mod __gen_google_protobuf_field_mask_proto {
             self.0.paths()
         }
     }
-    ::pbrs::impl_typed_message!(FieldMask, FieldMaskView, FieldMaskMut);
+    ::pbrs::impl_typed_message!(FieldMask, FieldMaskView, FieldMaskMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_field_mask_proto::*;

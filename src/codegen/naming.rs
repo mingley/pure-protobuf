@@ -473,6 +473,7 @@ pub(crate) fn is_reserved_accessor(name: &str) -> bool {
             | "merge_bytes"
             | "merge_bytes_dont_enforce"
             | "merge_inner"
+            | "__pbrs_merge_message"
             | "__pbrs_merge_mode"
             | "__pbrs_merge_prevalidated"
             | "__pbrs_merge_heavy"
