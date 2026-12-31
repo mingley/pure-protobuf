@@ -19,6 +19,17 @@ connects these feature rows to SDK parity and production tests.
 - **planned:** tracked without a shipping implementation;
 - **boundary:** deliberately not in the kernel, with the reason recorded.
 
+### Known xDS gaps
+
+Three parts of xDS that grpc-go has are missing here:
+
+- **Stateful session affinity** (A55, A60): keeping one client on one backend
+  with a cookie or header.
+- **SPIFFE bundle maps** (A87): choosing the trusted certificates by the
+  peer's SPIFFE trust domain.
+- **Ring hash endpoint keys** (A76): placing an endpoint on the ring by a key
+  from the control plane instead of its address.
+
 ## Core RPC behavior
 
 | gRFC | Title | Status | Notes |
@@ -82,7 +93,7 @@ connects these feature rows to SDK parity and production tests.
 | A40 | CSDS support | shipped | `XdsStatusService` reports each resource of every `xds:` channel and xDS server, with version, contents, state and last rejection. `node_matchers` are rejected. [Service](../pbrs-grpc/src/xds/status.rs) · [Guide](guides/xds.md#see-the-current-configuration) |
 | A59 | Audit logging | shipped | `authz::{AuditEvent, AuditLogger, AuditLoggerFactory, StdoutAuditLogger}` + `register_audit_logger_factory`; `audit_logging_options` (NONE/ON_DENY/ON_ALLOW/ON_DENY_AND_ALLOW, `is_optional`); records are exactly the five A59 fields + timestamp, no metadata (OB-03). |
 | A66 | OTel stats | shipped | Optional `otel` feature: `otel::Metrics` observer records every A66 per-call instrument, including the four compressed message-size histograms, with the recommended bucket boundaries (`tests/otel.rs`). Calls and attempts with a response stream end when the stream does. Unregistered server methods are not yet collapsed to `other`. [Instrument inventory](../pbrs-grpc/src/otel/mod.rs) · [A66 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A66-otel-stats.md) |
-| A72 | OpenTelemetry tracing | partial | `ClientTracing` injects W3C context and `ServerTracing` extracts repeated `tracestate` fields in wire order. Both preserve a valid trace parent when a vendor key repeats among the first 32 supported members. OpenTelemetry Rust 0.31 cannot represent a 14-byte system ID. `ClientSpans` records one client span for each call. Client and server spans end with the call or its response stream and carry the final status. Attempt spans, message events and `grpc-trace-bin` propagation remain open. [Native TCP tests](../pbrs-grpc/tests/otel_trace.rs) · [grpcio wire order](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-w3c-tracestate-20261207/grpcio-native/README.md) · [Duplicate keys, direct injection and 33-member controls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-w3c-tracestate-20261207/duplicates/README.md) |
+| A72 | OpenTelemetry tracing | partial | `ClientTracing` injects W3C context and `ServerTracing` extracts repeated `tracestate` fields in wire order. Both preserve a valid trace parent when a vendor key repeats among the first 32 supported members. OpenTelemetry Rust 0.31 cannot represent a 14-byte system ID. `ClientSpans` records one client span for each call and an `Attempt.` span for each retry or hedge under it, with `previous-rpc-attempts` and `transparent-retry`. The server span is a child of its attempt. Spans end with the call, attempt or response stream and carry the final status. A stream that is opened again and a hedged attempt that is sent again stay in one attempt span. Message events, delay events and `grpc-trace-bin` propagation remain open. [Native TCP tests](../pbrs-grpc/tests/otel_trace.rs) · [grpcio wire order](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-w3c-tracestate-20261207/grpcio-native/README.md) · [Duplicate keys, direct injection and 33-member controls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-w3c-tracestate-20261207/duplicates/README.md) |
 | A78 | gRPC metrics for WRR/PF/xDS | partial | WRR hooks ship: `weights_snapshot` + `WrrStats` (accepted/ignored/rebuilds) for polling (CH-06). `otel::xds::observe` records every `grpc.xds_client.*` instrument for all xDS clients of the process. OTel instruments for WRR and the optional locality label remain open. [xDS instruments](../pbrs-grpc/src/otel/xds.rs) · [Guide](guides/xds.md#metrics) |
 | A79 | Non-per-call metrics architecture | planned | With the OTel bridge. |
 | A80 | TCP telemetry | partial | Per-connection socket addrs + handshake timing ride the TLS handshake observer (`TcpStats` in `tls.rs`, GF-06). Kernel TCP_INFO (RTT/cwnd/retransmits) is a boundary: no safe API in `socket2` 0.6 and `tls.rs` is `forbid(unsafe_code)`. |
@@ -120,7 +131,7 @@ connects these feature rows to SDK parity and production tests.
 | A52 | xDS custom LB policies | partial | `load_balancing_policy` with round robin, locality, least request, ring hash, pick first, weighted round robin and `TypedStruct` for registered policies. |
 | A53 | xDS ignore resource deletion | shipped | `ignore_resource_deletion` in bootstrap `server_features`. |
 | A54 | Restrict control-plane status codes | shipped | Every failure caused by the control plane reaches the application as `UNAVAILABLE`. Injected faults keep their configured code. |
-| A55/A60 | xDS stateful session affinity | planned | With the xDS client. |
+| A55/A60 | xDS stateful session affinity | planned | A listener that marks the session filter as optional works without affinity. One that requires the filter is rejected. See [known xDS gaps](#known-xds-gaps). |
 | A57 | xDS client failure-mode behavior | shipped | Cached resources outlive a lost stream. A stream that ends after a response is not an error. |
 | A63 | xDS string matcher in header matching | shipped | Exact, prefix, suffix and contains with `ignore_case`, and `safe_regex` with a 1 MiB limit on each compiled pattern. |
 | A64/A85 | LRS custom metrics | shipped | `lrs_report_endpoint_metrics` selects the ORCA metrics that go into load reports: CPU, memory and application utilization, and named metrics. Up to 1,000 names per locality and report. [Code](../pbrs-grpc/src/xds/lrs.rs) |

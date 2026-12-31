@@ -20,17 +20,21 @@
 //! final status. Status messages stay out of spans because they can hold
 //! application data.
 //!
-//! Retries share one client span. There are no attempt spans or message
-//! events, and `grpc-trace-bin` is not propagated.
+//! Each attempt of the call has a child span, named
+//! `Attempt.{service}.{method}` as in A72, and the server's span is a child
+//! of that. A stream that is opened again, or a hedged attempt that is sent
+//! again, because the server never processed it stays in one attempt span.
+//! There are no message events, and `grpc-trace-bin` is not propagated.
 
 use crate::{ClientInterceptor, Interceptor, Metadata, Outgoing, Rpc, Status};
 use opentelemetry::propagation::text_map_propagator::FieldIter;
 use opentelemetry::propagation::{Extractor, Injector, TextMapPropagator};
 use opentelemetry::trace::{
-    Span, SpanId, SpanKind, TraceContextExt, TraceFlags, TraceId, TraceState, Tracer,
+    Span, SpanBuilder, SpanId, SpanKind, TraceContextExt, TraceFlags, TraceId, TraceState, Tracer,
 };
 use opentelemetry::{Context, KeyValue};
 use std::fmt::Write;
+use std::sync::Arc;
 
 /// W3C Trace Context header names.
 pub mod header {
@@ -50,6 +54,12 @@ pub mod attr {
     pub const RPC_METHOD: &str = "rpc.method";
     /// Numeric gRPC status code.
     pub const RPC_GRPC_STATUS_CODE: &str = "rpc.grpc.status_code";
+    /// Attempts before this one, on attempt spans. Transparent retries do
+    /// not count (A72).
+    pub const PREVIOUS_RPC_ATTEMPTS: &str = "previous-rpc-attempts";
+    /// Whether an attempt resends a request that the server never processed,
+    /// on attempt spans (A72).
+    pub const TRANSPARENT_RETRY: &str = "transparent-retry";
 }
 
 /// `rpc.system` value recorded on every span.
@@ -339,7 +349,8 @@ impl ClientInterceptor for ClientTracing {
 }
 
 /// Client-side tracing: record one client span per call, as a child of the
-/// ambient [`Context`], and propagate it to the server.
+/// ambient [`Context`], with one internal span per attempt under it. The
+/// server receives the attempt's span as its parent.
 ///
 /// Install with [`Channel::intercept`](crate::Channel::intercept) in place of
 /// [`ClientTracing`]. The span starts when the call is created, and ends with
@@ -358,8 +369,7 @@ impl ClientInterceptor for ClientTracing {
 /// # }
 /// ```
 pub struct ClientSpans<T> {
-    tracer: T,
-    propagator: W3CPropagator,
+    shared: Arc<(T, W3CPropagator)>,
 }
 
 impl<T: Tracer> ClientSpans<T> {
@@ -367,17 +377,15 @@ impl<T: Tracer> ClientSpans<T> {
     #[must_use]
     pub fn new(tracer: T) -> Self {
         Self {
-            tracer,
-            propagator: W3CPropagator::new(),
+            shared: Arc::new((tracer, W3CPropagator::new())),
         }
     }
 }
 
-impl<T: Clone> Clone for ClientSpans<T> {
+impl<T> Clone for ClientSpans<T> {
     fn clone(&self) -> Self {
         Self {
-            tracer: self.tracer.clone(),
-            propagator: self.propagator.clone(),
+            shared: Arc::clone(&self.shared),
         }
     }
 }
@@ -395,38 +403,47 @@ where
 {
     fn intercept(&self, call: &mut Outgoing<'_>) -> Result<(), Status> {
         let parent = Context::current();
-        let span = start_span(
-            &self.tracer,
+        let (service, method) = (call.service().to_owned(), call.method().to_owned());
+        let builder = span_builder(
+            format!("{service}/{method}"),
             SpanKind::Client,
-            call.service(),
-            call.method(),
-            &parent,
+            &service,
+            &method,
         );
-        let context = parent.with_remote_span_context(span.span_context().clone());
-        self.propagator
-            .inject_context(&context, &mut MetadataInjector(call.metadata_mut()));
+        let span = self.shared.0.build_with_context(builder, &parent);
+        let parent = parent.with_remote_span_context(span.span_context().clone());
+        let shared = Arc::clone(&self.shared);
+        call.on_attempt(move |attempt, metadata| {
+            let (tracer, propagator) = &*shared;
+            let mut builder = span_builder(
+                format!("Attempt.{service}.{method}"),
+                SpanKind::Internal,
+                &service,
+                &method,
+            );
+            builder.attributes.get_or_insert_default().extend([
+                KeyValue::new(attr::PREVIOUS_RPC_ATTEMPTS, i64::from(attempt.previous)),
+                KeyValue::new(attr::TRANSPARENT_RETRY, attempt.transparent),
+            ]);
+            let span = tracer.build_with_context(builder, &parent);
+            let context = parent.with_remote_span_context(span.span_context().clone());
+            propagator.inject_context(&context, &mut MetadataInjector(metadata));
+            move |status: &Status| end_span(span, status)
+        });
         call.on_end(move |status| end_span(span, status));
         Ok(())
     }
 }
 
-/// Start a span with the RPC semantic-convention name and attributes.
-fn start_span<T: Tracer>(
-    tracer: &T,
-    kind: SpanKind,
-    service: &str,
-    method: &str,
-    parent: &Context,
-) -> T::Span {
-    let builder = tracer
-        .span_builder(format!("{service}/{method}"))
+/// A span with the attributes of the RPC semantic conventions.
+fn span_builder(name: String, kind: SpanKind, service: &str, method: &str) -> SpanBuilder {
+    SpanBuilder::from_name(name)
         .with_kind(kind)
         .with_attributes([
             KeyValue::new(attr::RPC_SYSTEM, RPC_SYSTEM_GRPC),
             KeyValue::new(attr::RPC_SERVICE, service.to_owned()),
             KeyValue::new(attr::RPC_METHOD, method.to_owned()),
-        ]);
-    tracer.build_with_context(builder, parent)
+        ])
 }
 
 /// End a span with the call's status. Only the code name describes an error.
@@ -488,13 +505,10 @@ where
 {
     fn intercept(&self, rpc: &mut Rpc) -> Result<(), Status> {
         let parent = self.propagator.extract(&MetadataExtractor(rpc.metadata()));
-        let span = start_span(
-            &self.tracer,
-            SpanKind::Server,
-            rpc.service(),
-            rpc.method(),
-            &parent,
-        );
+        let (service, method) = (rpc.service(), rpc.method());
+        let name = format!("{service}/{method}");
+        let builder = span_builder(name, SpanKind::Server, service, method);
+        let span = self.tracer.build_with_context(builder, &parent);
         rpc.on_end(move |status| end_span(span, status));
         Ok(())
     }

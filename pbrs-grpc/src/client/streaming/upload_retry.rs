@@ -2,20 +2,21 @@
 //! envelopes first, then resume the same live sender for either response shape.
 
 use super::{
-    AttemptGuard, AttemptLabels, ByteBudgetTracker, BytePermit, Bytes, CallGuard, CallLogger,
-    CancellationReason, Code, CodecMessage, HeaderValue, OutBatch, PolicyDecision,
-    PolicyRetryDispatch, RejectionReason, ResetSend, Response, SegFrame, Status, Wire, backend,
-    cancel_attempt, charge_upload_failure, checked_budget_frame_len, finish_attempt, finish_unary,
-    first_of, note_client_stream_end, policy_retry_delay, prefer_deadline, reject_attempt,
-    remaining_timeout, response_commits, retry_exhausted, upload_failure_status, upload_timed_out,
+    AttemptGuard, ByteBudgetTracker, BytePermit, Bytes, CallGuard, CallLogger, CancellationReason,
+    Code, CodecMessage, HeaderValue, OutBatch, PolicyDecision, PolicyRetryDispatch,
+    RejectionReason, ResetSend, Response, SegFrame, Status, Wire, backend, cancel_attempt,
+    charge_upload_failure, checked_budget_frame_len, finish_attempt, finish_unary, first_of,
+    note_client_stream_end, policy_retry_delay, prefer_deadline, reject_attempt, remaining_timeout,
+    response_commits, retry_exhausted, upload_failure_status, upload_timed_out,
 };
-use crate::client::call::meter_attempt;
+use crate::client::call::{attempt_metadata, meter_attempt};
 use crate::client::{
     Channel,
     call::Opened,
     retry::{POLICY_REPLAY_BYTES, PolicyAttempt, RetryWindow},
 };
 use crate::codec::HEADER_LEN;
+use crate::interceptor::AttemptStart;
 use crate::rpc_cancel::RpcCancel;
 use crate::service_config::{CallRetryThrottle, RetryPolicy, RetryThrottler};
 use crate::stream::{Item, Streaming};
@@ -730,18 +731,11 @@ where
         if let Err(status) = remaining_timeout(deadline) {
             break Err(status);
         }
-        let mut guard = observer
-            .as_ref()
-            .zip(labels.as_deref())
-            .map(|(obs, labels)| {
-                obs.on_attempt_start(&AttemptLabels::new(labels.as_borrowed(), attempts));
-                AttemptGuard::new(
-                    observer.clone(),
-                    Some(Box::new(labels.clone())),
-                    attempts,
-                    std::time::Instant::now(),
-                )
-            });
+        let start = AttemptStart {
+            previous: attempts - 1,
+            transparent: false,
+        };
+        let mut guard = call.start_attempt(attempts, &start, md);
         let attempt_tap = meter_attempt(guard.as_ref(), tap.as_ref());
         let queued = observer.as_ref().map(|_| Instant::now());
         let opened = channel
@@ -751,7 +745,7 @@ where
                 deadline,
                 wait,
                 path,
-                md,
+                attempt_metadata(guard.as_ref(), md),
                 compress,
                 user_agent,
                 tap.as_ref(),

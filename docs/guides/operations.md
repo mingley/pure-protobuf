@@ -274,8 +274,12 @@ configuration and installs those observers explicitly.
 Enable the `pbrs-grpc` feature `otel`, install `otel::trace::ClientTracing`
 on the channel and `otel::trace::ServerTracing` on the server. The client forwards the
 active context. To record a client span for each call as well, install
-`otel::trace::ClientSpans` instead of `ClientTracing`. Retries share that
-span. Both sides end their span with the final status, after any response stream. The server reads all `tracestate` metadata fields in arrival
+`otel::trace::ClientSpans` instead of `ClientTracing`. Each attempt, including
+retries and hedges, gets a child span named `Attempt.{service}.{method}`, and
+the server's span is a child of that. Spans end with the final status, after
+any response stream.
+
+The server reads all `tracestate` metadata fields in arrival
 order and keeps up to 32 supported members. For example, two fields
 containing `first=one` and `last=~` propagate as `first=one,last=~`.
 If a vendor key repeats among the retained entries, the server keeps the

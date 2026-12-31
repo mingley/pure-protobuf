@@ -1,9 +1,11 @@
 //! Policy retry and hedging execution.
 
 use super::Channel;
+use super::call::attempt_metadata;
 use super::unary::{UnaryFailure, run_unary_frame};
 use crate::codec::CodecMessage;
 use crate::config::Wire;
+use crate::interceptor::AttemptStart;
 use crate::request::Response;
 use crate::service_config::{CallRetryThrottle, HedgingPolicy, RetryPolicy, retry_backoff};
 use crate::status::Status;
@@ -664,6 +666,7 @@ fn spawn_hedge_attempt<Resp>(
     let observer = req.observer.clone();
     let owned_labels = req.owned_labels.clone();
     let tap = req.binlog.clone();
+    let hooks = req.call_guard.hooks().cloned();
     drop(handles.spawn(async move {
         if commit.has_lost(attempt) {
             return (attempt, None);
@@ -673,7 +676,14 @@ fn spawn_hedge_attempt<Resp>(
             owned_labels.clone(),
             attempt,
             std::time::Instant::now(),
-        );
+        )
+        .traced(hooks.and_then(|hooks| {
+            let start = AttemptStart {
+                previous: attempt - 1,
+                transparent: false,
+            };
+            hooks.start_attempt(&start, &md)
+        }));
         if let (Some(obs), Some(call)) = (&observer, &owned_labels) {
             let borrowed = call.as_borrowed();
             obs.on_attempt_start(&AttemptLabels::new(borrowed, attempt));
@@ -739,7 +749,7 @@ fn spawn_hedge_attempt<Resp>(
                 live.send,
                 &routing,
                 path,
-                &md,
+                attempt_metadata(Some(&attempt_guard), &md),
                 req_timeout,
                 deadline,
                 compress,

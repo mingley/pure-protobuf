@@ -996,13 +996,17 @@ async fn client_spans_for_all_call_shapes() {
                 while stream.message().await.unwrap().is_some() {}
             }
         }
-        let spans = finished(&provider, 2).await;
+        let spans = finished(&provider, 3).await;
         let client_span = by_kind(&spans, &SpanKind::Client);
+        let attempt = by_kind(&spans, &SpanKind::Internal);
         let server_span = by_kind(&spans, &SpanKind::Server);
         assert_eq!(client_span.parent.span_id(), ambient.span_id(), "{shape}");
-        assert_eq!(server_span.parent.span_id(), client_span.context.span_id());
+        assert_eq!(attempt.parent.span_id(), client_span.context.span_id());
+        assert_eq!(server_span.parent.span_id(), attempt.context.span_id());
+        assert!(attempt.name.starts_with("Attempt.helloworld.Greeter."));
+        assert_eq!(i64_attr(&attempt, attr::PREVIOUS_RPC_ATTEMPTS), Some(0));
         assert_eq!(server_span.context.trace_id(), ambient.trace_id());
-        for span in [client_span, server_span] {
+        for span in [client_span, attempt, server_span] {
             assert_eq!(span.status, SpanStatus::Ok, "{shape}");
             assert_eq!(i64_attr(&span, attr::RPC_GRPC_STATUS_CODE), Some(0));
             assert_eq!(
@@ -1033,26 +1037,116 @@ async fn client_spans_report_retries_and_cancellation() {
         .say_hello(Request::new(req("boom")))
         .await
         .unwrap_err();
-    let spans = finished(&provider, 4).await;
+    let spans = finished(&provider, 7).await;
     let client_span = by_kind(&spans, &SpanKind::Client);
     assert_eq!(client_span.status, SpanStatus::error("INVALID_ARGUMENT"));
     assert_eq!(i64_attr(&client_span, attr::RPC_GRPC_STATUS_CODE), Some(3));
-    let servers: Vec<_> = spans
-        .iter()
-        .filter(|span| span.kind == SpanKind::Server)
-        .collect();
-    assert_eq!(servers.len(), 3);
-    for span in servers {
-        assert_eq!(span.parent.span_id(), client_span.context.span_id());
+    for previous in 0..3 {
+        let attempt = spans
+            .iter()
+            .find(|span| i64_attr(span, attr::PREVIOUS_RPC_ATTEMPTS) == Some(previous))
+            .expect("an attempt span");
+        assert_eq!(attempt.name, "Attempt.helloworld.Greeter.SayHello");
+        assert_eq!(attempt.parent.span_id(), client_span.context.span_id());
+        assert_eq!(attempt.status, SpanStatus::error("INVALID_ARGUMENT"));
+        let resent = KeyValue::new(attr::TRANSPARENT_RETRY, false);
+        assert!(attempt.attributes.contains(&resent));
+        let server = spans
+            .iter()
+            .find(|span| span.parent.span_id() == attempt.context.span_id())
+            .expect("the attempt's server span");
+        assert_eq!(server.kind, SpanKind::Server);
     }
 
     let (tx, call) = client.stream_hello(Request::new(()));
     tx.send(req("ada")).await.unwrap();
     let stream = call.await.unwrap();
     drop(stream);
-    let spans = finished(&provider, 6).await;
-    for kind in [SpanKind::Client, SpanKind::Server] {
+    let spans = finished(&provider, 10).await;
+    for kind in [SpanKind::Client, SpanKind::Internal, SpanKind::Server] {
         let span = spans.iter().rev().find(|span| span.kind == kind).unwrap();
         assert_eq!(span.status, SpanStatus::error("CANCELLED"), "{kind:?}");
+    }
+}
+
+/// Every other way to send more than one attempt.
+#[tokio::test]
+async fn attempt_spans_cover_uploads_streams_and_hedges() {
+    for (shape, policy) in [
+        ("SayHello", "hedging"),
+        ("ServerHello", "retry"),
+        ("ClientHello", "retry"),
+        ("StreamHello", "retry"),
+    ] {
+        let provider = MemProvider::default();
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let tracing = ServerTracing::new(provider.tracer("server"));
+        let task = tokio::spawn(async move {
+            Router::new()
+                .add_service(GreeterServer::new(TraceEcho))
+                .intercept(tracing)
+                .intercept(|_: &mut pbrs_grpc::Rpc| Err(Status::unavailable("closed")))
+                .serve_listener(listener)
+                .await
+                .ok();
+        });
+        let policy = if policy == "retry" {
+            r#""retryPolicy":{"maxAttempts":2,"initialBackoff":"0.001s",
+                "maxBackoff":"0.001s","backoffMultiplier":1,
+                "retryableStatusCodes":["UNAVAILABLE"]}"#
+        } else {
+            r#""hedgingPolicy":{"maxAttempts":2,"hedgingDelay":"5s",
+                "nonFatalStatusCodes":["UNAVAILABLE"]}"#
+        };
+        let config = format!(
+            r#"{{"methodConfig":[{{"name":[{{"service":"helloworld.Greeter"}}],{policy}}}]}}"#
+        );
+        let channel = pbrs_grpc::Channel::connect_lazy(addr)
+            .expect("lazy")
+            .service_config(&config)
+            .expect("config")
+            .intercept(ClientSpans::new(provider.tracer("client")));
+        let client = GreeterClient::new(channel);
+        let status = match shape {
+            "SayHello" => client.say_hello(Request::new(req("a"))).await.map(drop),
+            "ServerHello" => client.server_hello(Request::new(req("a"))).await.map(drop),
+            "ClientHello" => {
+                let (tx, call) = client.client_hello(Request::new(()));
+                tx.close();
+                call.await.map(drop)
+            }
+            _ => {
+                let (tx, call) = client.stream_hello(Request::new(()));
+                tx.close();
+                call.await.map(drop)
+            }
+        };
+        assert_eq!(
+            status.expect_err(shape).code(),
+            pbrs_grpc::Code::Unavailable
+        );
+        let spans = finished(&provider, 5).await;
+        let call = by_kind(&spans, &SpanKind::Client);
+        let attempts: Vec<_> = spans
+            .iter()
+            .filter(|span| span.kind == SpanKind::Internal)
+            .collect();
+        let mut previous: Vec<_> = attempts
+            .iter()
+            .map(|span| i64_attr(span, attr::PREVIOUS_RPC_ATTEMPTS))
+            .collect();
+        previous.sort_unstable();
+        assert_eq!(previous, [Some(0), Some(1)], "{shape}");
+        for attempt in attempts {
+            assert_eq!(attempt.name, format!("Attempt.helloworld.Greeter.{shape}"));
+            assert_eq!(attempt.parent.span_id(), call.context.span_id());
+            assert_eq!(attempt.status, SpanStatus::error("UNAVAILABLE"), "{shape}");
+            let children = spans
+                .iter()
+                .filter(|span| span.parent.span_id() == attempt.context.span_id());
+            assert_eq!(children.count(), 1, "{shape}");
+        }
+        task.abort();
     }
 }

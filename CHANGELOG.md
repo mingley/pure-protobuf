@@ -175,7 +175,8 @@ The adapters expose `pbrs` types, so they need new versions too.
 - `xds:` channels report load to the control plane (LRS) for clusters that ask
   for it, including the ORCA metrics the cluster selects.
 - xDS circuit breakers count requests from every channel in the process.
-- `otel::trace::ClientSpans` records a client span for each call.
+- `otel::trace::ClientSpans` records a client span for each call, with a child
+  span for each attempt.
   `ServerTracing` spans now end with the call instead of the handler, and
   carry the status code of failed calls. `Outgoing::on_end` and `Rpc::on_end`
   let other interceptors run code with the final status.
