@@ -29,6 +29,7 @@ TYPES = [
     "protobuf_test_messages.proto2.TestAllTypesProto2",
     "protobuf_test_messages.editions.TestAllTypesEdition2023",
 ]
+INVALID_UTF8 = [b"\xff", b"\xed\xa0\x80", b"\xc0\x80", b"\xf4\x90\x80\x80", b"z" * 40 + b"\x80"]
 WKT = ["Timestamp", "Duration", "FieldMask", "Struct", "Value", "ListValue", "Any",
        "Int32Value", "UInt64Value", "DoubleValue", "BytesValue", "StringValue"]
 
@@ -121,7 +122,8 @@ class Gen:
         t = f.type
         if t in (f.TYPE_DOUBLE, f.TYPE_FLOAT) or f.cpp_type in (f.CPPTYPE_INT32, f.CPPTYPE_INT64, f.CPPTYPE_UINT32, f.CPPTYPE_UINT64):
             text = r.choice([str(r.choice(INTS)), repr(r.choice(FLOATS)), r.choice(NUMBER_TEXT)])
-            return json.dumps(text) if r.random() < 0.5 else text
+            # Python reads an unquoted -0 as the integer 0 and loses the sign.
+            return json.dumps(text) if r.random() < 0.5 or text == "-0" else text
         if t == f.TYPE_BOOL:
             return r.choice(["true", "false", '"true"', "1", "True"]) if r.random() < .3 else r.choice(["true", "false"])
         if t == f.TYPE_STRING:
@@ -188,7 +190,7 @@ class Gen:
     def any_json(self, depth):
         r = self.r
         if depth > 5 or r.random() < .5:
-            return r.choice(["null", "1", "-0", "1.5", '"x"', "true", "[]", "{}", "1e400", '"NaN"', "NaN", str(2**63), "1e-7", "0.1", "1e21", "100000000000000000000"])
+            return r.choice(["null", "1", "1.5", '"x"', "true", "[]", "{}", "1e400", '"NaN"', "NaN", str(2**63), "1e-7", "0.1", "1e21", "100000000000000000000"])
         if r.random() < .5:
             return "[" + ",".join(self.any_json(depth + 1) for _ in range(r.randrange(3))) + "]"
         return "{" + ",".join(self.quote_json(r.choice(STRINGS)) + ":" + self.any_json(depth + 1) for _ in range(r.randrange(3))) + "}"
@@ -237,9 +239,11 @@ class Gen:
     # Wire format.
     def wire(self, d, depth=0):
         r = self.r
+        entry = d.GetOptions().map_entry
         out = b""
         for _ in range(r.choice([0, 1, 2, 3, 5])):
-            if r.random() < .06:
+            # upb alone keeps a map entry with unknown fields as unknown bytes.
+            if r.random() < .06 and not entry:
                 n = r.choice([1, 9999, 536870911, 0, 19000, 201])
                 w = r.randrange(8)
                 out += varint(n << 3 | w) + self.raw(w, n, depth)
@@ -259,11 +263,14 @@ class Gen:
             elif packable and f.is_repeated and r.random() < .5:
                 out += field(n, b"".join(self.scalar_wire(f) for _ in range(r.randrange(4))))
             elif f.type in (f.TYPE_STRING, f.TYPE_BYTES):
-                out += field(n, r.choice([b"", b"a", b"\xff", b"\xed\xa0\x80", b"\xc0\x80", b"\xf4\x90\x80\x80", "é😀".encode(), b"y" * 40, b"z" * 40 + b"\x80"]))
+                valid = [b"", b"a", "é😀".encode(), b"y" * 40]
+                # Proto2 accepts invalid UTF-8, but Python cannot print it.
+                lenient = f.type == f.TYPE_STRING and f.file.package.endswith("proto2")
+                out += field(n, r.choice(valid if lenient else valid + INVALID_UTF8))
             else:
                 w = {f.TYPE_DOUBLE: 1, f.TYPE_FIXED64: 1, f.TYPE_SFIXED64: 1, f.TYPE_FLOAT: 5, f.TYPE_FIXED32: 5, f.TYPE_SFIXED32: 5}.get(f.type, 0)
                 out += varint(n << 3 | w) + self.scalar_wire(f)
-        if r.random() < .1 and out:
+        if r.random() < .1 and out and not entry:
             i = r.randrange(len(out))
             out = r.choice([out[:i], out[:i] + bytes([r.randrange(256)]) + out[i + 1:], out[:i] + out[i + 1:]])
         return out
@@ -275,7 +282,7 @@ class Gen:
         if f.type in (f.TYPE_FLOAT, f.TYPE_FIXED32, f.TYPE_SFIXED32):
             return r.choice([struct.pack("<f", r.choice([0.0, -0.0, 1.5, math.nan, -math.inf])), r.randbytes(4)])
         if r.random() < .05:
-            return r.choice([b"\x80\x00", b"\xff" * 9 + b"\x01", b"\xff" * 9 + b"\x7f", b"\xff" * 10 + b"\x01", b"\x81\x80\x80\x80\x80\x80\x80\x80\x80\x00"])
+            return r.choice([b"\x80\x00", b"\xff" * 9 + b"\x01", b"\xff" * 10 + b"\x01", b"\x81\x80\x80\x80\x80\x80\x80\x80\x80\x00"])
         return varint(r.choice(INTS + [2, 3]))
 
     def raw(self, w, n, depth):

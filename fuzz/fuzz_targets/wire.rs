@@ -1,12 +1,69 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pbrs::gencode::TestAllTypesProto3;
+use pbrs::gencode::{TestAllTypesEdition2023, TestAllTypesProto2, TestAllTypesProto3};
 use pbrs::testdata::Person;
-use pbrs::{DescriptorPool, DynamicMessage, MessageDescriptor, Parse, Serialize};
+use pbrs::{DescriptorPool, DynamicMessage, MergeFrom, MessageDescriptor, Parse, Serialize};
 use std::sync::{Arc, OnceLock};
 
 const MAX_FUZZ_INPUT_BYTES: usize = 64 * 1024; // 64 KiB
+
+/// Generated and dynamic parsing must agree, printing must never panic, and
+/// merging two inputs must equal parsing their concatenation when fields track
+/// presence.
+macro_rules! check_against_dynamic {
+    ($ty:ty, $name:literal, $data:expr, $same_values:expr, $merges:expr) => {{
+        static DESC: OnceLock<Arc<MessageDescriptor>> = OnceLock::new();
+        let pool = pbrs::gencode::conformance_pool();
+        let desc = DESC.get_or_init(|| pool.get_message($name).expect("conformance message"));
+        let dynamic = |bytes: &[u8]| {
+            DynamicMessage::parse_with_pool(desc.clone(), Some(pool.clone()), bytes)
+        };
+        let data: &[u8] = $data;
+        let generated = <$ty>::parse(data);
+        let reflected = dynamic(data);
+        assert_eq!(
+            generated.is_ok(),
+            reflected.is_ok(),
+            "generated and dynamic parsing disagree on {}",
+            $name
+        );
+        if let (Ok(generated), Ok(reflected)) = (generated, reflected) {
+            let bytes = generated.serialize().expect("serialize generated");
+            let again = dynamic(&bytes).expect("dynamic parse of generated output");
+            if $same_values {
+                assert_eq!(
+                    again.serialize().expect("serialize dynamic"),
+                    reflected.serialize().expect("serialize dynamic"),
+                    "generated and dynamic values disagree on {}",
+                    $name
+                );
+            }
+            let _ = generated.to_json();
+            let _ = generated.to_text();
+            let _ = format!("{generated:?}");
+            let _ = reflected.to_json();
+            let _ = reflected.to_text_with_unknown();
+
+            // Where both halves are valid, merge them.
+            let split = data.len() / 2;
+            if let (true, Ok(mut head), Ok(tail)) = (
+                $merges,
+                <$ty>::parse(&data[..split]),
+                <$ty>::parse(&data[split..]),
+            ) {
+                head.merge_from(&tail);
+                let merged = head.serialize().expect("serialize merged");
+                assert_eq!(
+                    dynamic(&merged).expect("parse merged").serialize().unwrap(),
+                    again.serialize().unwrap(),
+                    "merge disagrees with concatenation on {}",
+                    $name
+                );
+            }
+        }
+    }};
+}
 
 pub fn fuzz_wire(data: &[u8]) {
     let data = if data.len() > MAX_FUZZ_INPUT_BYTES {
@@ -33,6 +90,32 @@ pub fn fuzz_wire(data: &[u8]) {
             }
         }
     }
+
+    // A default in the second half overwrites the first in a concatenation but
+    // not in a merge, because proto3 scalars have no presence.
+    check_against_dynamic!(
+        TestAllTypesProto3,
+        "protobuf_test_messages.proto3.TestAllTypesProto3",
+        data,
+        true,
+        false
+    );
+    // Generated repeated closed enums keep unknown numbers in the field, while
+    // dynamic messages move them to the unknown fields.
+    check_against_dynamic!(
+        TestAllTypesProto2,
+        "protobuf_test_messages.proto2.TestAllTypesProto2",
+        data,
+        false,
+        true
+    );
+    check_against_dynamic!(
+        TestAllTypesEdition2023,
+        "protobuf_test_messages.editions.TestAllTypesEdition2023",
+        data,
+        true,
+        true
+    );
 
     // 2. Hand-written Person: covers v4 accessor shape and nested messages
     if let Ok(msg) = Person::parse(data) {
