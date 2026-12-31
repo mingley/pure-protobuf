@@ -320,7 +320,7 @@ fn maps_own_their_messages() {
 #[gtest]
 fn threads_read_one_fresh_message() {
     let wire = bytes(&tree(10));
-    for _ in 0..200 {
+    for _ in 0..if cfg!(miri) { 3 } else { 200 } {
         // Nothing has read the message yet, so all threads race for the first read.
         let m = NestedTestAllTypes::parse(&wire).unwrap();
         let start = std::sync::Barrier::new(4);
@@ -377,7 +377,7 @@ fn messages_die_on_other_threads() {
         }
         held
     });
-    for _ in 0..100 {
+    for _ in 0..if cfg!(miri) { 3 } else { 100 } {
         for m in forms(10) {
             // The clone dies here while the reader takes the original apart.
             let copy = m.clone();

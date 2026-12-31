@@ -212,7 +212,10 @@ macro_rules! __message_layout {
                 <$name as $crate::runtime::AssociatedMiniTable>::FIELDS;
             static SECOND: [$crate::runtime::layout::Entry; 1 << (32 - $shift)] =
                 $crate::runtime::layout::second_level(FIELDS, 0, $mul, $shift);
-            static REQUIRED: [u64; $crate::runtime::layout::presence_words(FIELDS.len())] =
+            // Counted without `FIELDS`: Rust 1.85 reports a cycle when the type of
+            // a static depends on a type that contains itself.
+            const COUNT: usize = <[u32]>::len(&[$($number),*]);
+            static REQUIRED: [u64; $crate::runtime::layout::presence_words(COUNT)] =
                 $crate::runtime::layout::required_words(FIELDS);
             static TABLE: $crate::runtime::layout::Table =
                 $crate::runtime::layout::table(FIELDS, &SECOND, &REQUIRED, $mul, $shift, encode);

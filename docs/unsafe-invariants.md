@@ -291,6 +291,23 @@ Otherwise the caller must prove the full range lies in one live allocation,
 contains initialized bytes, fits `isize::MAX` and stays immutable for the
 chosen lifetime. The raw pair carries no lifetime of its own.
 
+### 2.7 The fixed kernel
+
+With the `fixed-kernel` feature, the [facade](../src/facade/mod.rs) replaces
+the runtime above, and only this section applies to it.
+
+- `message_layout!` is the only source of a type's `FIELDS` and `TABLE`.
+  Accessors index `FIELDS` with the numbers that protoc wrote, and trust its
+  kinds and offsets.
+- An owner is one pointer to a counted block. Clones share it. Take mutable
+  pointers only from an owner that is unique, which `edit` sees to.
+- `edit` can move the message. While generated code holds a pointer to a child,
+  use `edit_in_place`.
+- A string, list or child that is adopted keeps its block alive through the
+  block of its new parent. Never store a pointer without that link.
+- Copies of up to 32 bytes read 32. Pass them the stored pointer, not one from
+  a slice, and only to memory of a block, which has padding at its end.
+
 ## 3. Strings
 
 [ProtoStr](../src/string.rs) is transparent over `[u8]`. Reinterpreting
@@ -474,6 +491,9 @@ PROTOC="$PWD/target/pinned-protoc-build/protoc" \
 PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   cargo miri test --locked --manifest-path rust_out_shared/Cargo.toml \
   --lib --test accessors_map_test --test accessors_repeated_test --test message_copy_merge_test
+PROTOC="$PWD/target/pinned-protoc-build/protoc" \
+  cargo miri test --locked --manifest-path v4_parity/rust_out/Cargo.toml \
+  --features fixed-kernel --test suites message_copy_merge_test
 ```
 
 ## 7. Native gRPC and HTTP/2

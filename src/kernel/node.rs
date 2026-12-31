@@ -512,6 +512,12 @@ pub(super) fn capacity_overflow() -> ! {
 
 /// The runs of unknown fields, oldest first.
 pub unsafe fn unknown_runs<'a>(m: *const Node) -> impl Iterator<Item = &'a [u8]> {
+    // SAFETY: the bytes live as long as the message.
+    unsafe { unknown_items(m).map(|(run, len)| std::slice::from_raw_parts(run, len)) }
+}
+/// As [`unknown_runs`], with pointers that may be read past the end of a run,
+/// for the padding there.
+pub(super) unsafe fn unknown_items(m: *const Node) -> impl Iterator<Item = (*const u8, usize)> {
     // SAFETY: bit 63 gates the ring. Its runs are live as long as the message.
     unsafe {
         let mut last = if (*m).has & UNKNOWN != 0 {
@@ -536,7 +542,7 @@ pub unsafe fn unknown_runs<'a>(m: *const Node) -> impl Iterator<Item = &'a [u8]>
             } else {
                 (*run).next
             };
-            Some(std::slice::from_raw_parts((*run).ptr, (*run).len))
+            Some(((*run).ptr, (*run).len))
         })
     }
 }

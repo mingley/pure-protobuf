@@ -13,7 +13,7 @@
 //! was written, so that the caller can write small values without a test.
 //! `depth` is the number of open slots.
 use super::block::SLACK;
-use super::node::{List, Node, Str, unknown_runs};
+use super::node::{List, Node, Str, unknown_items};
 use super::table::Tag;
 use super::{DEPTH, Failure};
 use std::mem::MaybeUninit;
@@ -400,8 +400,8 @@ impl Out {
         // SAFETY: by the contract.
         unsafe {
             p = super::extension::encode_items(p, m, self, room, depth);
-            for run in unknown_runs(m) {
-                p = self.put(p, run.as_ptr(), run.len(), room, depth);
+            for (run, len) in unknown_items(m) {
+                p = self.put(p, run, len, room, depth);
             }
             p
         }

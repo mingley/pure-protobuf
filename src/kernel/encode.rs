@@ -383,8 +383,8 @@ pub unsafe fn repeated(
             _ if f.is(Field::MAP) => return map(p, f, list, w, depth),
             _ if list.is_run() => {
                 // The run starts with its first tag.
-                let run = list.run_bytes();
-                return w.put(p, run.as_ptr(), run.len(), ROOM, depth);
+                let (run, len) = (list.ptr.sub(super::list::RUN_HEAD), list.run_bytes().len());
+                return w.put(p, run, len, ROOM, depth);
             }
             Kind::Msg => {
                 let t = f.table();
