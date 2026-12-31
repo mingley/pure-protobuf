@@ -6,7 +6,7 @@ Before is [7926ba6b](https://github.com/mingley/pure-protobuf/commit/7926ba6b).
 pbrs is [c67513d3](https://github.com/mingley/pure-protobuf/commit/c67513d3), the
 next commit. The timed binaries came from the same two versions of the `pbrs`
 crate, before a rebase over changes to `pbrs-grpc` only. Peers are Prost
-0.14.4 and C upb from the [pinned protobuf release](../../../third_party/protobuf),
+0.14.4 and C upb from the pinned protobuf release,
 built with and without FASTTABLE. Eight randomized blocks ran on one core of
 a shared Intel Xeon virtual machine (family 6, model 207) with glibc malloc.
 

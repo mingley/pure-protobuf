@@ -4,10 +4,11 @@
 use super::{ChannelInner, ConnSlot, retire_slot, socket_id_of};
 use crate::ChannelConfig;
 use crate::keepalive::Busy;
+use crate::short_lock::Mutex;
 use std::future::pending;
 use std::sync::Weak;
 use std::time::Duration;
-use tokio::sync::{Mutex, oneshot, watch};
+use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
 /// A timer owns neither the channel nor a retired address.

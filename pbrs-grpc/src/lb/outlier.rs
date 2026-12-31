@@ -21,12 +21,13 @@ use super::locality::LocalitySplit;
 use super::{HealthSignal, LbPolicyFactory, LrTrack, Pick, Readiness, register_lb_policy_factory};
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::OutlierDetectionConfig;
+use crate::short_lock::Mutex;
 use crate::status::{Code, Status};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 /// A50 default ejection cap when `maxEjectionTime` is unset: 300s or

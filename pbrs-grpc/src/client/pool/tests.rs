@@ -4,6 +4,8 @@ use super::{Channel, ConnSlot, RrTable, reconcile_rr};
 use crate::resolver::Resolution;
 use crate::resolver::ResolvedAddress;
 use crate::status::Code;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -210,7 +212,7 @@ impl crate::Greeter for StreamPeer {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pick_waiting_for_the_table_does_not_reinsert_a_removed_address() {
     let channel = test_channel(
         "127.0.0.1:1".parse().expect("test address"),
@@ -225,13 +227,22 @@ async fn a_pick_waiting_for_the_table_does_not_reinsert_a_removed_address() {
     };
     let picker = picker.borrow().clone().expect("picker");
     let entries = picker.table.conns.lock().await;
-    let mut pending = std::pin::pin!(channel.inner.acquire(false, None, None, None));
-    assert!(crate::client::call::poll_now(pending.as_mut()).is_none());
+    let started = Arc::new(std::sync::Barrier::new(2));
+    let pending = tokio::spawn({
+        let (inner, started) = (Arc::clone(&channel.inner), Arc::clone(&started));
+        async move {
+            started.wait();
+            inner.acquire(false, None, None, None).await.map(|_| ())
+        }
+    });
+    started.wait();
+    // Let the other thread reach the table lock. It has no signal for that.
+    tokio::time::sleep(Duration::from_millis(50)).await;
     // Model the resolver publishing its empty snapshot while it
     // owns the table and before the waiting acquisition can resume.
     picker.policy.update(Vec::new()).await;
     drop(entries);
-    assert!(pending.await.is_err());
+    assert!(pending.await.expect("join").is_err());
     assert!(picker.table.conns.lock().await.is_empty());
 }
 
@@ -281,6 +292,104 @@ async fn an_idle_dial_group_bounds_work_and_wakes_waiters_on_release_or_install(
     assert!(start().await.is_none());
     assert!(super::Dials::current(&mut *slot.lock().await, 0).is_none());
     assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 3);
+}
+
+/// Accept connections and complete their HTTP/2 handshakes.
+fn accept_all(listener: tokio::net::TcpListener) -> AbortBackoffPeer {
+    AbortBackoffPeer(tokio::spawn(async move {
+        let mut peers = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            peers.push(preface(socket));
+        }
+    }))
+}
+
+/// Poll `call` at most `polls` times and let it take one tokio resource per
+/// poll, so that successive counts stop it at every point where it can wait.
+/// Returns whether it finished.
+async fn stop_after<F: Future + Unpin>(call: &mut F, polls: usize) -> bool {
+    use std::task::Poll;
+    let mut done = 0;
+    // The caller may have used part of this turn's budget.
+    tokio::task::yield_now().await;
+    std::future::poll_fn(|cx| {
+        if done == polls {
+            return Poll::Ready(false);
+        }
+        done += 1;
+        // Tokio gives a task 128 units each time it runs.
+        for _ in 0..127 {
+            let unit = std::pin::pin!(tokio::task::consume_budget());
+            assert!(unit.poll(cx).is_ready(), "a fresh budget");
+        }
+        Pin::new(&mut *call).poll(cx).map(|_| true)
+    })
+    .await
+}
+
+/// A call that its caller stops polling must not keep a lock that later
+/// calls need, wherever it stops.
+#[tokio::test]
+async fn a_call_parked_at_any_point_does_not_block_the_next_call() {
+    for mode in [
+        "direct",
+        "balanced",
+        "sticky",
+        "round_robin",
+        "least_request",
+        "outlier",
+    ] {
+        for warm in [false, true] {
+            let mut stops = 0;
+            loop {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind");
+                let addr = listener.local_addr().expect("address");
+                let _peer = accept_all(listener);
+                let config = crate::ChannelConfig::new();
+                let policy = match mode {
+                    "round_robin" => r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#,
+                    "least_request" => {
+                        r#"{"loadBalancingConfig":[{"least_request_experimental":{}}]}"#
+                    }
+                    "outlier" => {
+                        r#"{"loadBalancingConfig":[{"outlier_detection":{"childPolicy":[{"round_robin":{}}]}}]}"#
+                    }
+                    _ => "{}",
+                };
+                let channel = match mode {
+                    "direct" => Channel::connect_lazy(addr).expect("lazy"),
+                    "balanced" => {
+                        let endpoint = crate::Endpoint::from_shared(format!("http://{addr}/park"))
+                            .expect("endpoint");
+                        crate::Endpoint::balance_list([endpoint], config)
+                            .await
+                            .expect("balanced")
+                    }
+                    _ => test_channel(addr, config, policy, true, mode).await,
+                };
+                let acquire = || Box::pin(channel.inner.acquire(true, None, None, None));
+                if warm {
+                    acquire().await.expect("warm connection");
+                }
+                let mut parked = acquire();
+                let finished = stop_after(&mut parked, stops).await;
+                tokio::time::timeout(Duration::from_secs(3), acquire())
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("{mode}, warm {warm}: blocked by a call stopped after {stops} polls")
+                    })
+                    .expect("next call");
+                if finished {
+                    break;
+                }
+                parked.await.expect("the parked call resumes");
+                stops += 1;
+                assert!(stops < 200, "{mode} never finished");
+            }
+        }
+    }
 }
 
 /// A caller can stop polling its call and keep it, as `select!` does. Two
@@ -768,7 +877,7 @@ async fn late_timer_start_cannot_attach_to_a_replacement_driver() {
     let config = crate::ChannelConfig::new().max_connection_age(Duration::from_secs(1));
     let (driver, mut old) = tokio::sync::watch::channel(false);
     let (next, current) = tokio::sync::watch::channel(false);
-    let entry = Arc::new(tokio::sync::Mutex::new(ConnSlot {
+    let entry = Arc::new(crate::short_lock::Mutex::new(ConnSlot {
         busy: Some(crate::keepalive::Busy::new()),
         stop: Some(driver),
         ..ConnSlot::default()
@@ -855,7 +964,7 @@ async fn late_watch_updates_cannot_replace_a_new_drivers_first_report() {
     let addr = tcp(1);
     policy.update(vec![addr.clone()]).await;
     let (driver, old) = tokio::sync::watch::channel(false);
-    let entry = Arc::new(tokio::sync::Mutex::new(ConnSlot {
+    let entry = Arc::new(crate::short_lock::Mutex::new(ConnSlot {
         address: Some(addr.clone()),
         stop: Some(driver.clone()),
         ..ConnSlot::default()
@@ -915,9 +1024,9 @@ async fn watch_admission_rejects_old_slot_owner_before_and_after_new_watch() {
     policy.update(vec![tcp(1)]).await;
     let (_old_driver, old) = tokio::sync::watch::channel(false);
     let (new_driver, new) = tokio::sync::watch::channel(false);
-    let entries = tokio::sync::Mutex::new(std::collections::HashMap::from([(
+    let entries = crate::short_lock::Mutex::new(std::collections::HashMap::from([(
         tcp(1),
-        Arc::new(tokio::sync::Mutex::new(ConnSlot {
+        Arc::new(crate::short_lock::Mutex::new(ConnSlot {
             r#gen: 1,
             stop: Some(new_driver.clone()),
             address: Some(tcp(1)),
@@ -963,7 +1072,7 @@ async fn reconcile_drops_removed_and_stops_live_conns() {
         let mut conns = table.conns.lock().await;
         conns.insert(
             tcp(1),
-            Arc::new(tokio::sync::Mutex::new(ConnSlot {
+            Arc::new(crate::short_lock::Mutex::new(ConnSlot {
                 r#gen: 3,
                 stop: Some(stop_tx),
                 address: Some(tcp(1)),
@@ -972,7 +1081,7 @@ async fn reconcile_drops_removed_and_stops_live_conns() {
         );
         conns.insert(
             tcp(2),
-            Arc::new(tokio::sync::Mutex::new(ConnSlot {
+            Arc::new(crate::short_lock::Mutex::new(ConnSlot {
                 address: Some(tcp(2)),
                 ..ConnSlot::default()
             })),
@@ -1006,7 +1115,7 @@ async fn reconcile_ignores_never_connected_entries() {
         let mut conns = table.conns.lock().await;
         conns.insert(
             tcp(9),
-            Arc::new(tokio::sync::Mutex::new(ConnSlot {
+            Arc::new(crate::short_lock::Mutex::new(ConnSlot {
                 address: Some(tcp(9)),
                 ..ConnSlot::default()
             })),

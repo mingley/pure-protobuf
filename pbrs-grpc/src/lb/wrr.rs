@@ -18,12 +18,13 @@ use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_f
 use crate::orca::OrcaLoadReport;
 use crate::resolver::ResolvedAddress;
 use crate::service_config::WeightedRoundRobinConfig;
+use crate::short_lock::Mutex;
 use crate::status::Status;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 /// Floor for `weight_update_period` (A58: values below 100ms cap at 100ms).

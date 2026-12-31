@@ -16,10 +16,11 @@ use super::backoff::DialBackoffs;
 use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::RingHashConfig;
+use crate::short_lock::Mutex;
 use crate::status::Status;
 use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 /// XXH64 (seeded) for ring entries, request hashes, and rendezvous
