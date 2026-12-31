@@ -17841,6 +17841,51 @@
     "1,081 library tests, strict Miri and 189,962 fuzz inputs passed.",
     "docs/evidence/kernel-mixed-20261231/README.md"
    ]
+  },  {
+   "id": "UK-07bc",
+   "title": "Edit lists without locks and keep their slots in the arena",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "bench/kernel/",
+    "docs/evidence/kernel-lists-20261231/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Edit lists without locks and keep their slots in the arena.",
+   "accept": [
+    "Take no lock for a generated list edit, win back parsing of byte lists, and name the cause of each case C upb still wins."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07bb"
+   ],
+   "status": "done",
+   "implementer": "Claude / kernel edits",
+   "evidence": [
+    "e6925240 · python3 bench/tables.py kernel docs/evidence/kernel-lists-20261231/kernel.csv.gz --cases. pbrs led FASTTABLE in 279 of 310 cases. The study lists the other 31 with their causes.",
+    "1,089 library tests, strict Miri and 170,453 fuzz inputs passed.",
+    "docs/evidence/kernel-lists-20261231/README.md"
+   ]
   },
   {
    "id": "UK-08",

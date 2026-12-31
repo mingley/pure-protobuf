@@ -81,9 +81,9 @@ at 1,024 concurrent calls on a later host, the native client led Tonic by
 [streams in arrival order](docs/evidence/slot-order-20261231/). None of the scheduled runs qualified for
 a latency comparison.
 
-The experimental Google kernel led FASTTABLE in 278 of 310 cases in a
-[later run](docs/evidence/kernel-mixed-20261231/) on December 31, which
-also supplies the GoogleMessage2 rows. FASTTABLE still won six of
+The experimental Google kernel led FASTTABLE in 279 of 310 cases in a
+[later run](docs/evidence/kernel-lists-20261231/) on December 31, which
+also supplies the GoogleMessage2 rows. FASTTABLE still won seven of
 ten mixed-record cases that change every part of a message. The native decoder
 led Prost in all 24 [packed full reads](docs/evidence/packed-windows-20261231/)
 on one Intel host. On [36 other inputs](docs/evidence/native-nested-20261231/)

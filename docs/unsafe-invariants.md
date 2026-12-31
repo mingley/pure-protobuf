@@ -195,8 +195,10 @@ Children opened for edits are parts of the same frame. Follow these rules:
   it uses a slot's index, because an absent field accepts wire type seven.
   A child that stays deferred still needs its own verification.
 
-Readers can use an untouched run directly. `OnceLock` materializes edit
-slots on demand. A `ByteIndex` stores an address solely as an identity token.
+Readers can use an untouched run directly. [Edits](../src/runtime/list.rs)
+publishes edit slots on demand, once, through an atomic pointer. A racing
+reader that loses drops its own copy. Exclusive access may publish slots
+that live in the arena. A `ByteIndex` stores an address solely as an identity token.
 Match it against the retained run and check the index before lookup. Never
 cast it back to a pointer. Clones can share the run, but need independent
 edits and must retain the run while any index refers to it.
@@ -213,8 +215,15 @@ comparing the full key. The first edit or raw borrow publishes a separate
 vector through `OnceLock`. Subsequent lookups use this vector. Preserve
 the original keys until arena drop for outstanding readers.
 
-[SharedSlots](../src/runtime/slots.rs) protects raw repeated slots and map
-entries with `RwLock<Vec<_>>`. Concurrent immutable reads use `try_read`.
+[List](../src/runtime/list.rs) holds repeated slots. Its first slots may lie
+in the arena, and it moves to the heap when it outgrows them. Find that arena
+through the list's owner, which fusion updates, and only with exclusive
+access. Slots need no destructor. Raw access counts borrows and panics on a
+conflict. Generated proxies hold exclusive or shared access already, so they
+skip the count. Do not keep a pointer to a slot across a push or a value
+conversion, which can run user code that grows the list.
+
+[SharedSlots](../src/runtime/slots.rs) protects map entries with `RwLock<Vec<_>>`. Concurrent immutable reads use `try_read`.
 Writes use `try_write`. Conflicts, including reentrant writes, panic
 immediately. Poison recovery takes the guard, so mutations must leave valid
 contents through unwind. The lock protects the vector only.

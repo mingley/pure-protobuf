@@ -5,9 +5,10 @@ the [benchmarks](docs/benchmarks/README.md) for measured gaps.
 
 ## Current priorities
 
-1. Speed up changing [every part of a Google message](docs/evidence/kernel-mixed-20261231/).
-   C upb wins six of those ten cases, mostly on small messages. Locks around
-   [list slots](src/runtime/slots.rs) and allocating each list cost the most now. Edits inside small messages and repeated byte edits also trail.
+1. Speed up changing [every part of a Google message](docs/evidence/kernel-lists-20261231/).
+   C upb wins seven of those ten cases, mostly on small messages. Setting
+   and serializing tagged slots cost the most there. Edits inside small
+   messages and short repeated byte lists also trail.
    Test edits, clears and arena fusion.
 2. Reduce the cost of short [server streams](pbrs-grpc/src/server/rpc.rs).
    Hold the client fixed and compare first reply and completion latency.
