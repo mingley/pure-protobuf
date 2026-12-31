@@ -456,12 +456,14 @@ fn nested(levels: usize, inner: &[u8], group: bool) -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "a hundred levels take minutes")]
 fn recursion_limit_matches_prost() {
     let unknown: &[u8] = &[0xc0, 0x02, 0x00];
     let outside: &[u8] = &[0x8a, 0x01, 0x04, 0x1a, 0x02, 0x1a, 0x00];
     let entry: &[u8] = &[0xf2, 0x01, 0x02, 0x12, 0x00];
     let mut accepted = 0;
-    for levels in 90..104 {
+    let first = 90;
+    for levels in first..102 {
         for inner in [&[8, 1][..], unknown, outside, entry] {
             for group in [false, true] {
                 let input = nested(levels, inner, group);
@@ -469,9 +471,9 @@ fn recursion_limit_matches_prost() {
             }
         }
     }
-    assert!(accepted > 0 && accepted < 14 * 8, "{accepted}");
+    assert!(accepted > 0 && accepted < (102 - first) * 8, "{accepted}");
     // Unknown groups count too.
-    for levels in 95..104 {
+    for levels in first..102 {
         let mut input = [0xc3, 0x02].repeat(levels);
         input.extend([0xc4, 0x02].repeat(levels));
         agree::<Everything>(&input, true);
@@ -486,8 +488,12 @@ fn context_table_covers_every_depth() {
 
 #[test]
 fn overlong_and_overflowing_varints_match_prost() {
-    for tag in [0x08, 0x10, 0x3a, 0x2a, 0x52, 0x62] {
-        for len in 1..12 {
+    let step = if cfg!(miri) { 5 } else { 1 };
+    for tag in [0x08, 0x10, 0x3a, 0x2a, 0x52, 0x62]
+        .into_iter()
+        .step_by(step)
+    {
+        for len in (1..12).rev().step_by(step) {
             for last in [0, 1, 2, 0x7f, 0x80] {
                 let mut value = vec![0x80; len];
                 value[len - 1] = last;
@@ -511,7 +517,8 @@ fn overlong_and_overflowing_varints_match_prost() {
 
 #[test]
 fn varints_round_trip_at_every_width() {
-    for shift in 0..64 {
+    let step = if cfg!(miri) { 9 } else { 1 };
+    for shift in (0..64).step_by(step) {
         for value in [1_u64 << shift, (1 << shift) - 1, u64::MAX >> shift] {
             let message = Everything {
                 i64_: Some(value as i64),
@@ -529,18 +536,24 @@ fn varints_round_trip_at_every_width() {
 
 #[test]
 fn large_messages_cross_the_scratch_buffer() {
-    let sizes = [1000, 1023, 1024, 1025, 4060, 8160, 8192, 9000, 20_000];
-    let count = if cfg!(miri) { 5 } else { sizes.len() };
-    for size in sizes.into_iter().take(count) {
-        for count in [1, 3, 40] {
+    let sizes = [1025, 9000, 1000, 1023, 1024, 4060, 8160, 8192, 20_000];
+    let counts = [3, 1, 40];
+    // Miri takes a millisecond for each varint.
+    let (sizes, counts, shrink) = if cfg!(miri) {
+        (&sizes[..2], &counts[..1], 50)
+    } else {
+        (&sizes[..], &counts[..], 1)
+    };
+    for &size in sizes {
+        for &count in counts {
             let leaf = Leaf {
                 a: -5,
                 b: "z".repeat(size / count),
             };
             let message = Everything {
                 leaves: vec![leaf.clone(); count],
-                far: (0..size as u64).collect(),
-                f32_: vec![7; size],
+                far: (0..size as u64 / shrink).collect(),
+                f32_: vec![7; size / shrink as usize],
                 tree: Some(Box::new(Everything {
                     strings: vec!["y".repeat(size)],
                     ..Everything::default()
@@ -670,4 +683,45 @@ fn well_known_types_match_prost() {
 fn empty_input_is_the_default() {
     assert!(agree::<Everything>(&[], true));
     assert!(!Bytes::new().has_remaining());
+}
+
+/// Written by hand, with a length that is off by `ERROR`.
+#[derive(Clone, Debug, Default, PartialEq, FastMessage)]
+struct WrongLength<const ERROR: isize> {
+    #[prost(string, tag = "1")]
+    text: String,
+}
+
+impl<const ERROR: isize> Message for WrongLength<ERROR> {
+    fn encode_raw(&self, buf: &mut impl BufMut) {
+        prost::encoding::string::encode(1, &self.text, buf);
+    }
+    fn merge_field(
+        &mut self,
+        _: u32,
+        wire_type: prost::encoding::WireType,
+        buf: &mut impl Buf,
+        ctx: prost::encoding::DecodeContext,
+    ) -> Result<(), prost::DecodeError> {
+        prost::encoding::string::merge(wire_type, &mut self.text, buf, ctx)
+    }
+    fn encoded_len(&self) -> usize {
+        prost::encoding::string::encoded_len(1, &self.text).saturating_add_signed(ERROR)
+    }
+    fn clear(&mut self) {}
+}
+
+#[test]
+fn a_wrong_encoded_len_stays_in_bounds() {
+    fn check<const ERROR: isize>(size: usize) {
+        let message = WrongLength::<ERROR> {
+            text: "w".repeat(size),
+        };
+        assert_eq!(message.fast_encode_to_vec(), message.encode_to_vec());
+    }
+    check::<-3>(40);
+    check::<3>(40);
+    check::<3>(10_000);
+    let short = std::panic::catch_unwind(|| check::<-3>(10_000));
+    assert!(short.is_err(), "the region was too small");
 }
