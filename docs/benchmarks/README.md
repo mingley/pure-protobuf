@@ -327,22 +327,20 @@ and the [fat LTO repeat](../evidence/scheduling-20261219/admission-queue/indexed
 One connection, 256 streams, Prost on both ends and two 64-byte replies
 10 ms apart unless marked. Rates and first-reply p99 in ms are medians
 of six closed-loop runs on December 31. Ratios compare the client at
-a6977043, which opens streams in arrival order, with cd51c093 and Tonic
-0.14.6 within each block.
+d6d41640 with 67109277 and Tonic 0.14.6 within each block.
 
 | Calls in flight | pbrs RPC/s | vs previous | vs Tonic | Previous p99 | pbrs p99 | Tonic p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 10,780 | 0.997× | 1.008× | 1.73 | 1.82 | 2.43 |
-| 512 | 20,047 | 0.978× | 1.020× | 64.73 | 18.47 | 19.64 |
-| 1,024 | 20,016 | 0.969× | 1.025× | 173.35 | 46.50 | 49.40 |
-| 512, no pause | 58,058 | 1.027× | 1.279× | 27.16 | 13.74 | 16.57 |
+| 128 | 10,821 | 1.002× | 1.008× | 1.70 | 1.62 | 2.35 |
+| 512 | 21,442 | 1.056× | 1.074× | 17.84 | 16.41 | 19.33 |
+| 1,024 | 21,478 | 1.059× | 1.075× | 45.72 | 40.97 | 47.99 |
+| 512, no pause | 62,141 | 1.067× | 1.331× | 13.66 | 13.21 | 16.33 |
 
-Each freed stream slot now goes to the oldest waiting request. Above
-the stream limit both p99s beat the previous client in every block.
-Median first reply rose from 26.3 to 39.4 ms at 1,024, against 40.5 for
-Tonic, and throughput with the pause fell 2 to 3%. Client CPU per call
-at 1,024 fell from 58.8 to 32.3 µs. No scheduled case met the lag limit.
-A repeat on main led Tonic by 1.6% at 1,024 with p99 level at 47.6 vs 47.5 ms.
+Freed stream slots go to the oldest waiting request, and a few requests
+queue on the connection ahead of a free slot. Against the client before
+both changes, a separate run at 1,024 was 1.039× on throughput and cut
+first-reply p99 from 174.6 to 40.6 ms. Its median rose from 26.2 to 36.1 ms,
+with Tonic at 40.1. No scheduled case in the earlier run met the lag limit.
 
 [Method, every case and replay](../evidence/slot-order-20261231/)
 

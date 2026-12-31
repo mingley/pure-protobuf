@@ -69,10 +69,8 @@ against the previous pair. See the [longer repeat](docs/evidence/scheduling-2026
 
 Against a [fixed Tonic server](docs/benchmarks/README.md#two-replies-from-a-fixed-tonic-server)
 at 1,024 concurrent calls on a later host, the native client led Tonic by
-2.5% in throughput with first-reply p99 at 46.5 vs 49.4 ms. A repeat led
-by 1.6% with p99 level at 47.6 vs 47.5 ms. Before the client
-[opened streams in arrival order](docs/evidence/slot-order-20261231/) it
-led by 5.6% with p99 at 173 ms. None of the scheduled runs qualified for
+7.5% in throughput with first-reply p99 at 41.0 vs 48.0 ms. It opens
+[streams in arrival order](docs/evidence/slot-order-20261231/). None of the scheduled runs qualified for
 a latency comparison.
 
 The experimental Google kernel led FASTTABLE in 228 of 280 cases.

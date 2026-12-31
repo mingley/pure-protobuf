@@ -85,6 +85,34 @@ d4084e5a, same host and method, closed-loop cases only ([records](landed.jsonl.g
 The gain over the previous client repeats. At 1,024 calls the tail is
 level with Tonic, not ahead of it.
 
+## Queueing ahead of a free slot
+
+Arrival order alone left each slot idle until its request's task ran.
+d6d41640 lets a few of the oldest waiters assign their stream and queue it
+on the connection first, so the driver opens the next stream in the poll
+that closes one. The number is a tenth of the streams closed in the last
+10 ms, at most an eighth of the peer limit, and zero once streams stop
+finishing. The peer limit still governs what reaches the wire.
+
+One tradeoff remains. If the connection drops while a request is queued
+this way, its loss counts as ambiguous, so it is not retried transparently.
+GOAWAY still proves such a request unprocessed.
+
+Same host and method. The previous build is current main at 67109277
+([records](ahead.jsonl.gz)). The original client is cd51c093, from a
+separate run ([records](ahead-original.jsonl.gz)). Times are first-reply
+p99 in ms from the first run.
+
+| Load | RPC/s vs previous | vs original | vs Tonic | Previous p99 | After | Tonic |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| below | 1.002× | 1.001× | 1.008× | 1.70 | 1.62 | 2.35 |
+| double | 1.056× | 1.027× | 1.074× | 17.84 | 16.41 | 19.33 |
+| quad | 1.059× | 1.039× | 1.075× | 45.72 | 40.97 | 47.99 |
+| no-gap | 1.067× | 1.059× | 1.331× | 13.66 | 13.21 | 16.33 |
+
+In the original client's run at `quad`, p99 was 174.58 before and 40.60
+after, with Tonic at 47.45.
+
 ## Replay
 
 Build `rpc-bench` at cd51c093 and a6977043, then run on an idle host.
