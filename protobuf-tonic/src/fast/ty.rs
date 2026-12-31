@@ -403,6 +403,68 @@ impl Ty for BytesShared {
     }
 }
 
+/// A Rust type for `bytes` fields.
+pub trait BytesValue: Sized {
+    /// Its codec.
+    type Codec: Ty<T = Self>;
+    /// The codec value.
+    const CODEC: Self::Codec;
+}
+
+impl BytesValue for Vec<u8> {
+    type Codec = BytesVec;
+    const CODEC: BytesVec = BytesVec;
+}
+
+impl BytesValue for Bytes {
+    type Codec = BytesShared;
+    const CODEC: BytesShared = BytesShared;
+}
+
+/// The codec for a `bytes` field whose Rust type the attribute leaves out.
+#[inline(always)]
+pub fn any_bytes<T: BytesValue>() -> AnyBytes<T> {
+    AnyBytes(PhantomData)
+}
+
+/// See [`any_bytes`].
+#[derive(Debug)]
+pub struct AnyBytes<T>(PhantomData<fn() -> T>);
+
+impl<T> Clone for AnyBytes<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for AnyBytes<T> {}
+
+impl<T: BytesValue> Ty for AnyBytes<T> {
+    type T = T;
+    const WIRE: u32 = 2;
+    #[inline(always)]
+    fn merge<'a>(
+        self,
+        value: &mut T,
+        cur: Cur<'a>,
+        depth: u32,
+        cx: &mut Cx<'a>,
+    ) -> Option<Cur<'a>> {
+        T::CODEC.merge(value, cur, depth, cx)
+    }
+    #[inline(always)]
+    fn put(self, value: &T, tag: u32, w: &mut Writer<'_>) {
+        T::CODEC.put(value, tag, w);
+    }
+}
+
+impl<T: BytesValue<Codec: Plain>> Plain for AnyBytes<T> {
+    #[inline(always)]
+    fn put_flat(self, value: &T, tag: u32, w: &mut Flat<'_>) {
+        T::CODEC.put_flat(value, tag, w);
+    }
+}
+
 macro_rules! plain_bytes {
     ($($name:ident: $t:ty,)*) => {$(
         impl Plain for $name {

@@ -80,6 +80,11 @@ fn allow() -> TokenStream {
 
 impl Scalar {
     fn codec(&self) -> TokenStream {
+        // Prost names the Rust type only on plain fields. Oneof variants and
+        // map values say `bytes` for both types, so inference decides.
+        if self.codec == "BytesVec" {
+            return quote!(__p::any_bytes());
+        }
         let codec = Ident::new(self.codec, Span::call_site());
         quote!(__p::#codec)
     }
