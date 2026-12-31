@@ -107,6 +107,10 @@
 - `Channel::call_credentials` adds per-call credentials to every call shape.
   `BearerCredentials` caches a token, shares one fetch between calls and renews
   it early. It can read JWT files. Tokens are never sent without TLS.
+- The server writes output from concurrently ready streams together. On one
+  saturated core this raised throughput for eight ping-pongs per call by
+  [about 46%](docs/evidence/server-gather-20261231/README.md). With idle
+  cores the same workload lost about 1.5%.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

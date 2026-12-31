@@ -32,6 +32,71 @@ where
 
     /// Give ready response readers a turn before consuming more buffered DATA.
     readers: ReaderTurn,
+
+    /// Let other ready streams join a write. Set by the gRPC server.
+    gather: Option<OutputGather>,
+}
+
+/// Write the output of concurrently ready streams together.
+///
+/// The first stream to finish wakes the connection. Tokio runs a task woken
+/// by the current one next, so a busy worker would write every reply on its
+/// own while its siblings sit in the run queue. One scheduler turn runs those
+/// siblings first. The turn ends when the worker's queue empties, or at its
+/// next periodic maintenance, so it never waits for new input.
+///
+/// With spare cores there may be nothing left to run, and the turn only adds
+/// latency. Each fruitless turn doubles the number of writes sent without
+/// one, up to [`OutputGather::MAX_SKIP`]. A fruitful turn resets that.
+#[derive(Debug, Default)]
+struct OutputGather {
+    turn: ReaderTurn,
+    mark: u32,
+    skip: u8,
+    backoff: u8,
+}
+
+impl OutputGather {
+    const MAX_SKIP: u8 = 31;
+
+    fn poll<B: Buf, P: Peer>(
+        &mut self,
+        cx: &mut Context<'_>,
+        streams: &Streams<B, P>,
+    ) -> Poll<()> {
+        if self.turn.pending {
+            ready!(self.turn.poll(cx));
+            self.finish(streams.queued_since(self.mark));
+        } else if let Some(mark) = streams.output_to_gather() {
+            if self.begin() {
+                self.mark = mark;
+                self.turn.start();
+                // The first poll registers the deferred wake.
+                return self.turn.poll(cx);
+            }
+        }
+        Poll::Ready(())
+    }
+
+    /// Whether this write should wait a turn.
+    fn begin(&mut self) -> bool {
+        match self.skip.checked_sub(1) {
+            Some(left) => {
+                self.skip = left;
+                false
+            }
+            None => true,
+        }
+    }
+
+    fn finish(&mut self, joined: bool) {
+        self.backoff = if joined {
+            0
+        } else {
+            (self.backoff * 2 + 1).min(Self::MAX_SKIP)
+        };
+        self.skip = self.backoff;
+    }
 }
 
 /// Only clients with a backlog of small responses need this allocation.
@@ -193,6 +258,7 @@ where
             codec,
             driver_waker: None,
             readers: ReaderTurn::default(),
+            gather: None,
             inner: ConnectionInner {
                 state: State::Open,
                 error: None,
@@ -204,6 +270,16 @@ where
                 _phantom: PhantomData,
             },
         }
+    }
+
+    /// Write the output of concurrently ready streams together.
+    pub(crate) fn gather_output(&mut self) {
+        self.gather = Some(OutputGather::default());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn frames_queued(&self) -> u32 {
+        self.inner.streams.frames_queued()
     }
 
     /// connection flow control
@@ -377,6 +453,13 @@ where
                         Poll::Ready(result) => result,
                         // The connection is not ready to make progress
                         Poll::Pending => {
+                            // Input has been read and dispatched. A new driver
+                            // task registers itself below before it may wait.
+                            if same_task {
+                                if let Some(gather) = &mut self.gather {
+                                    ready!(gather.poll(cx, &self.inner.streams));
+                                }
+                            }
                             // Ensure all window updates have been sent.
                             //
                             // This will also handle flushing `self.codec`
@@ -823,6 +906,28 @@ mod tests {
         drop(turn);
         drop(task);
         assert_eq!(Arc::strong_count(&driver), 1);
+    }
+
+    #[test]
+    fn fruitless_gathering_backs_off_and_recovers() {
+        // Writes sent without a turn before the next attempt.
+        fn skipped(gather: &mut OutputGather) -> usize {
+            let mut writes = 0;
+            while !gather.begin() {
+                writes += 1;
+            }
+            writes
+        }
+        let mut gather = OutputGather::default();
+        assert_eq!(skipped(&mut gather), 0);
+        for expected in [1, 3, 7, 15, 31, 31] {
+            gather.finish(false);
+            assert_eq!(skipped(&mut gather), expected);
+        }
+        gather.finish(true);
+        assert_eq!(skipped(&mut gather), 0);
+        gather.finish(false);
+        assert_eq!(skipped(&mut gather), 1);
     }
 
     #[test]

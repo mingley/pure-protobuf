@@ -395,6 +395,28 @@ where
         }
     }
 
+    /// Output is waiting on a connection whose peer has several open streams.
+    /// Returns a mark for [`Self::queued_since`].
+    pub(crate) fn output_to_gather(&self) -> Option<u32> {
+        // A producer clears this flag before it wakes the connection.
+        if self.buffer_idle.load(Ordering::Acquire) {
+            return None;
+        }
+        let me = self.inner.lock().unwrap();
+        (me.counts.num_recv_streams() > 1 && !me.actions.send.is_idle())
+            .then(|| me.actions.send.frames_queued())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn frames_queued(&self) -> u32 {
+        self.inner.lock().unwrap().actions.send.frames_queued()
+    }
+
+    /// Whether more output was queued after `mark`.
+    pub(crate) fn queued_since(&self, mark: u32) -> bool {
+        self.inner.lock().unwrap().actions.send.frames_queued() != mark
+    }
+
     pub fn poll_complete<T>(
         &mut self,
         cx: &mut Context,

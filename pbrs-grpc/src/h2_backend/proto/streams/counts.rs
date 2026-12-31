@@ -539,6 +539,10 @@ impl Counts {
         self.peer
     }
 
+    pub(super) fn num_recv_streams(&self) -> usize {
+        self.num_recv_streams
+    }
+
     pub fn has_streams(&self) -> bool {
         self.num_send_streams != 0 || self.num_recv_streams != 0
     }

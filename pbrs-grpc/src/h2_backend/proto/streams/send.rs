@@ -468,6 +468,10 @@ impl Send {
         self.prioritize.take_discarded_frame(dst)
     }
 
+    pub(super) fn frames_queued(&self) -> u32 {
+        self.prioritize.frames_queued()
+    }
+
     pub(super) fn is_idle(&self) -> bool {
         self.prioritize.is_idle()
     }
