@@ -936,6 +936,7 @@ impl<T: fmt::Debug> fmt::Debug for RepeatedMut<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.inner.as_ref() {
             Some(v) => fmt::Debug::fmt(*v, f),
+            None if self.raw.is_none() => f.debug_list().finish(),
             None => f
                 .debug_struct("RepeatedMut")
                 .field("raw", &self.raw)
@@ -947,7 +948,7 @@ impl<T: fmt::Debug> fmt::Debug for RepeatedMut<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.inner.as_ref() {
             Some(values) => fmt::Debug::fmt(*values, f),
-            None => f.debug_struct("RepeatedMut").finish(),
+            None => f.debug_list().finish(),
         }
     }
 }

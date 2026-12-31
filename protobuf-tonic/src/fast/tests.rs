@@ -480,6 +480,19 @@ fn recursion_limit_matches_prost() {
     }
 }
 
+/// Input decides how deep the decoder recurses, also in debug builds.
+#[test]
+#[cfg_attr(miri, ignore = "a hundred levels take minutes")]
+fn the_deepest_input_needs_little_stack() {
+    let input = nested(99, &[8, 1], false);
+    let decode = move || {
+        let message = decode_only::<Everything>(&input).unwrap();
+        assert_eq!(message.fast_encode_to_vec(), message.encode_to_vec());
+    };
+    let thread = std::thread::Builder::new().stack_size(768 * 1024);
+    thread.spawn(decode).unwrap().join().unwrap();
+}
+
 #[test]
 fn context_table_covers_every_depth() {
     let table = ty::contexts();
@@ -903,4 +916,156 @@ fn a_group_cut_off_after_bytes_keeps_its_input() {
     let expected = LastBytes::decode(input.clone()).unwrap_err();
     let actual = LastBytes::fast_decode(input).unwrap_err();
     assert_eq!(actual.to_string(), expected.to_string());
+}
+
+/// Prost keeps one value for a repeated key, so many copies of an entry must
+/// not make room for as many values.
+#[test]
+fn repeated_map_keys_do_not_reserve_room() {
+    let entries = if cfg!(miri) { 300 } else { 100_000 };
+    let mut input = [0xf2, 0x01, 0x00].repeat(entries);
+    assert!(agree::<Everything>(&input, true));
+    let message = decode_only::<Everything>(&input).unwrap();
+    assert_eq!(message.map.len(), 1);
+    assert!(message.map.capacity() < 4096, "{}", message.map.capacity());
+    // Distinct keys still all fit.
+    for key in 0..200_u8 {
+        input.extend([
+            0xf2,
+            0x01,
+            0x04,
+            0x0a,
+            0x02,
+            b'a' + key / 26,
+            b'a' + key % 26,
+        ]);
+    }
+    assert_eq!(decode_only::<Everything>(&input).unwrap().map.len(), 201);
+}
+
+/// An encoder that an application writes itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Handmade(Outside);
+
+impl Message for Handmade {
+    fn encode_raw(&self, _: &mut impl BufMut) {
+        panic!("the codec has to call `fast_encode`");
+    }
+    fn merge_field(
+        &mut self,
+        tag: u32,
+        wire_type: prost::encoding::WireType,
+        buf: &mut impl Buf,
+        ctx: prost::encoding::DecodeContext,
+    ) -> Result<(), prost::DecodeError> {
+        self.0.merge_field(tag, wire_type, buf, ctx)
+    }
+    fn encoded_len(&self) -> usize {
+        self.0.encoded_len()
+    }
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+impl FastMessage for Handmade {
+    fn fast_encode<B: BufMut>(&self, buf: &mut B) {
+        self.0.encode_raw(buf);
+    }
+}
+
+#[tokio::test]
+async fn the_codec_calls_a_handwritten_encoder() {
+    use futures_util::TryStreamExt;
+    use tonic::codec::{Codec, EncodeBody, Streaming};
+
+    let message = Handmade(Outside {
+        n: 5,
+        ..Outside::default()
+    });
+    let mut codec = super::FastProstCodec::<Handmade, Handmade>::default();
+    let items = tokio_stream::iter([Ok(message.clone())]);
+    let body = EncodeBody::new_client(codec.encoder(), items, None, None);
+    let stream = Streaming::new_request(codec.decoder(), body, None, None);
+    let decoded: Vec<Handmade> = stream.try_collect().await.unwrap();
+    assert_eq!(decoded, [message]);
+}
+
+/// Counts how many of it exist on this thread, and rejects every field.
+#[derive(Debug)]
+struct Counted;
+
+thread_local! {
+    static COUNTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl Default for Counted {
+    fn default() -> Self {
+        COUNTED.set(COUNTED.get() + 1);
+        Self
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        COUNTED.set(COUNTED.get() - 1);
+    }
+}
+
+impl Message for Counted {
+    fn encode_raw(&self, _: &mut impl BufMut) {}
+    fn merge_field(
+        &mut self,
+        _: u32,
+        _: prost::encoding::WireType,
+        _: &mut impl Buf,
+        _: prost::encoding::DecodeContext,
+    ) -> Result<(), prost::DecodeError> {
+        assert_eq!(COUNTED.get(), 1, "the first partial message still exists");
+        prost::encoding::decode_varint(&mut &[][..]).map(|_| ())
+    }
+    fn encoded_len(&self) -> usize {
+        0
+    }
+    fn clear(&mut self) {}
+}
+
+impl ty::Wire for Counted {
+    fn merge<'a>(
+        &mut self,
+        _: read::Cur<'a>,
+        _: u32,
+        _: u32,
+        _: &mut read::Cx<'a>,
+    ) -> Option<read::Cur<'a>> {
+        None
+    }
+    fn write(&self, _: &mut write::Writer<'_>) {}
+}
+
+impl FastMessage for Counted {
+    fn __decode_frame(buf: &mut tonic::codec::DecodeBuf<'_>) -> Result<Self, prost::DecodeError> {
+        super::__private::decode_frame(buf)
+    }
+}
+
+/// The fallback to prost must not double the memory of a rejected message.
+#[tokio::test]
+async fn a_rejected_message_is_dropped_before_the_fallback() {
+    use futures_util::TryStreamExt;
+    use tonic::codec::{Codec, EncodeBody, Streaming};
+
+    let input = Bytes::from_static(&[8, 1]);
+    assert!(super::__private::decode::<Counted>(input).is_err());
+
+    let mut codec = super::FastProstCodec::<Leaf, Counted>::default();
+    let items = tokio_stream::iter([Ok(Leaf {
+        a: 1,
+        ..Leaf::default()
+    })]);
+    let body = EncodeBody::new_client(codec.encoder(), items, None, None);
+    let stream = Streaming::new_request(codec.decoder(), body, None, None);
+    let decoded: Result<Vec<Counted>, _> = stream.try_collect().await;
+    assert!(decoded.is_err());
+    assert_eq!(COUNTED.get(), 0);
 }

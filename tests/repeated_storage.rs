@@ -3268,3 +3268,15 @@ fn long_string_runs_respect_wire_boundaries() {
         wide
     );
 }
+
+/// A field that no write has created yet prints as the empty list it is.
+#[cfg(feature = "conformance")]
+#[test]
+fn absent_collections_print_as_empty_lists() {
+    use pbrs::gencode::TestAllTypesProto3;
+    let mut msg = TestAllTypesProto3::new();
+    assert_eq!(format!("{:?}", msg.repeated_string_mut()), "[]");
+    assert_eq!(format!("{:?}", msg.map_string_string_mut()), "[]");
+    msg.repeated_string_mut().push("a");
+    assert_ne!(format!("{:?}", msg.repeated_string_mut()), "[]");
+}

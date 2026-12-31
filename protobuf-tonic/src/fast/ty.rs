@@ -1,4 +1,9 @@
 //! One codec per protobuf field type, and the field shapes built on them.
+//!
+//! Without optimization, a function inlined by force leaves all of its locals
+//! in the frame of its caller. A message with many fields then needs 30 KB of
+//! stack per level, and a hundred levels of input overflow the 2 MB of a Tokio
+//! worker. So the decoder forces nothing inline in debug builds.
 
 use super::read::{CONTINUATION, Cur, Cx};
 use super::write::{Flat, Writer};
@@ -31,7 +36,7 @@ pub trait Wire: Sized {
     const FLAT: bool = false;
     /// Whether setting up the back-to-front encoder costs more than it
     /// saves. Must not take longer for larger values.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn tiny(&self) -> bool {
         false
     }
@@ -70,8 +75,9 @@ impl<M: Wire> Wire for Box<M> {
 
 /// A oneof enum with direct support.
 pub trait WireOneof: Sized {
-    /// Merge the variant whose full key is `tag`.
-    fn merge<'a>(
+    /// Merge the variant whose full key is `tag`. Prost gives every oneof an
+    /// inherent `merge`.
+    fn merge_oneof<'a>(
         slot: &mut Option<Self>,
         tag: u32,
         cur: Cur<'a>,
@@ -83,7 +89,7 @@ pub trait WireOneof: Sized {
     /// As [`Wire::FLAT`]: every variant is a plain field.
     const FLAT: bool = false;
     /// As [`Wire::tiny`].
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn tiny(&self) -> bool {
         true
     }
@@ -117,7 +123,7 @@ pub trait Plain: Ty {
     /// Write the value after its key.
     fn value_flat(self, value: &Self::T, w: &mut Flat<'_>);
     /// Write the key and the value.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn put_flat(self, value: &Self::T, tag: u32, w: &mut Flat<'_>) {
         w.tag(tag);
         self.value_flat(value, w);
@@ -215,20 +221,20 @@ macro_rules! varint {
         impl Ty for $name {
             type T = $t;
             const WIRE: u32 = 0;
-            #[inline(always)]
+            #[cfg_attr(not(debug_assertions), inline(always))]
             fn merge<'a>(self, value: &mut $t, cur: Cur<'a>, _: u32, _: &mut Cx<'a>) -> Option<Cur<'a>> {
                 let ($from, rest) = cur.varint()?;
                 *value = $from_wire;
                 Some(rest)
             }
-            #[inline(always)]
+            #[cfg_attr(not(debug_assertions), inline(always))]
             fn put(self, &$to: &$t, tag: u32, w: &mut Writer<'_>) {
                 w.varint_field($to_wire, tag);
             }
         }
 
         impl Plain for $name {
-            #[inline(always)]
+            #[cfg_attr(not(debug_assertions), inline(always))]
             fn value_flat(self, &$to: &$t, w: &mut Flat<'_>) {
                 w.varint($to_wire);
             }
@@ -271,20 +277,20 @@ macro_rules! fixed {
         impl Ty for $name {
             type T = $t;
             const WIRE: u32 = $wire;
-            #[inline(always)]
+            #[cfg_attr(not(debug_assertions), inline(always))]
             fn merge<'a>(self, value: &mut $t, cur: Cur<'a>, _: u32, _: &mut Cx<'a>) -> Option<Cur<'a>> {
                 let (bytes, rest) = cur.array()?;
                 *value = <$t>::from_le_bytes(bytes);
                 Some(rest)
             }
-            #[inline(always)]
+            #[cfg_attr(not(debug_assertions), inline(always))]
             fn put(self, value: &$t, tag: u32, w: &mut Writer<'_>) {
                 w.fixed_field(value.to_le_bytes(), tag);
             }
         }
 
         impl Plain for $name {
-            #[inline(always)]
+            #[cfg_attr(not(debug_assertions), inline(always))]
             fn value_flat(self, value: &$t, w: &mut Flat<'_>) {
                 w.fixed(value.to_le_bytes());
             }
@@ -343,7 +349,7 @@ pub struct Str;
 impl Ty for Str {
     type T = String;
     const WIRE: u32 = 2;
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn merge<'a>(
         self,
         value: &mut String,
@@ -355,7 +361,7 @@ impl Ty for Str {
         *value = string(field.as_slice())?;
         Some(rest)
     }
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn put(self, value: &String, tag: u32, w: &mut Writer<'_>) {
         w.bytes_field(value.as_bytes(), tag);
     }
@@ -398,7 +404,7 @@ pub struct BytesVec;
 impl Ty for BytesVec {
     type T = Vec<u8>;
     const WIRE: u32 = 2;
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn merge<'a>(
         self,
         value: &mut Vec<u8>,
@@ -410,7 +416,7 @@ impl Ty for BytesVec {
         *value = field.as_slice().to_vec();
         Some(rest)
     }
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn put(self, value: &Vec<u8>, tag: u32, w: &mut Writer<'_>) {
         w.bytes_field(value, tag);
     }
@@ -423,7 +429,7 @@ pub struct BytesShared;
 impl Ty for BytesShared {
     type T = Bytes;
     const WIRE: u32 = 2;
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn merge<'a>(
         self,
         value: &mut Bytes,
@@ -435,7 +441,7 @@ impl Ty for BytesShared {
         *value = cx.share(field.as_slice())?;
         Some(rest)
     }
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn put(self, value: &Bytes, tag: u32, w: &mut Writer<'_>) {
         w.bytes_field(value, tag);
     }
@@ -460,7 +466,7 @@ impl BytesValue for Bytes {
 }
 
 /// The codec for a `bytes` field whose Rust type the attribute leaves out.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn any_bytes<T: BytesValue>() -> AnyBytes<T> {
     AnyBytes(PhantomData)
 }
@@ -480,7 +486,7 @@ impl<T> Copy for AnyBytes<T> {}
 impl<T: BytesValue> Ty for AnyBytes<T> {
     type T = T;
     const WIRE: u32 = 2;
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn merge<'a>(
         self,
         value: &mut T,
@@ -490,14 +496,14 @@ impl<T: BytesValue> Ty for AnyBytes<T> {
     ) -> Option<Cur<'a>> {
         T::CODEC.merge(value, cur, depth, cx)
     }
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn put(self, value: &T, tag: u32, w: &mut Writer<'_>) {
         T::CODEC.put(value, tag, w);
     }
 }
 
 impl<T: BytesValue<Codec: Plain>> Plain for AnyBytes<T> {
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn value_flat(self, value: &T, w: &mut Flat<'_>) {
         T::CODEC.value_flat(value, w);
     }
@@ -506,7 +512,7 @@ impl<T: BytesValue<Codec: Plain>> Plain for AnyBytes<T> {
 macro_rules! plain_bytes {
     ($($name:ident: $t:ty,)*) => {$(
         impl Plain for $name {
-            #[inline(always)]
+            #[cfg_attr(not(debug_assertions), inline(always))]
             fn value_flat(self, value: &$t, w: &mut Flat<'_>) {
                 w.bytes(value.as_ref());
             }
@@ -560,7 +566,7 @@ pub trait MessageTy: Ty {
 impl<M: Wire> Ty for Native<M> {
     type T = M;
     const WIRE: u32 = 2;
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn merge<'a>(
         self,
         value: &mut M,
@@ -572,7 +578,7 @@ impl<M: Wire> Ty for Native<M> {
         value.merge(field, depth.checked_sub(1)?, 0, cx)?;
         Some(rest)
     }
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn put(self, value: &M, tag: u32, w: &mut Writer<'_>) {
         let before = w.len();
         value.write(w);
@@ -582,7 +588,7 @@ impl<M: Wire> Ty for Native<M> {
 
 impl<M: Wire> Plain for Native<M> {
     const TINY: bool = M::FLAT;
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn value_flat(self, value: &M, w: &mut Flat<'_>) {
         w.delimited(|w| value.write_flat(w));
     }
@@ -752,32 +758,32 @@ impl<K: MessageTy> Ty for Group<K> {
 pub struct Probe<T>(PhantomData<fn() -> T>);
 
 /// The type of a field.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn probe<T>(_: &T) -> Probe<T> {
     Probe(PhantomData)
 }
 /// The type inside an optional field.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn probe_optional<T>(_: &Option<T>) -> Probe<T> {
     Probe(PhantomData)
 }
 /// The type inside a repeated field.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn probe_repeated<T>(_: &Vec<T>) -> Probe<T> {
     Probe(PhantomData)
 }
 /// The value type of a map field.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn probe_hash_map<K, V, S>(_: &HashMap<K, V, S>) -> Probe<V> {
     Probe(PhantomData)
 }
 /// The value type of a map field.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn probe_btree_map<K, V>(_: &BTreeMap<K, V>) -> Probe<V> {
     Probe(PhantomData)
 }
 /// The type inside a oneof variant, from its constructor.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn probe_variant<T, E>(_: fn(T) -> E) -> Probe<T> {
     Probe(PhantomData)
 }
@@ -785,7 +791,7 @@ pub fn probe_variant<T, E>(_: fn(T) -> E) -> Probe<T> {
 /// See [`Probe`].
 pub trait NativeKind<T> {
     /// The codec for the probed type.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn kind(&self) -> Native<T> {
         Native(PhantomData)
     }
@@ -795,7 +801,7 @@ impl<T: Wire> NativeKind<T> for Probe<T> {}
 /// See [`Probe`].
 pub trait ForeignKind<T> {
     /// The codec for the probed type.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn kind(&self) -> Foreign<T> {
         Foreign(PhantomData)
     }
@@ -804,13 +810,13 @@ impl<T: prost::Message + Default> ForeignKind<T> for &Probe<T> {}
 
 /// Whether a field without presence is left out. As in prost, a negative
 /// zero is left out and a NaN is not.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
 /// Merge an optional field.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn optional<'a, K: Ty<T: Default>>(
     ty: K,
     slot: &mut Option<K::T>,
@@ -822,11 +828,12 @@ pub fn optional<'a, K: Ty<T: Default>>(
 }
 
 /// Number of consecutive length-delimited fields with the key `tag`,
-/// starting after the first key.
+/// starting after the first key. Stops at `limit`.
 #[inline(never)]
-fn count_run(tag: u32, mut cur: Cur<'_>) -> usize {
+fn count_run(tag: u32, mut cur: Cur<'_>, limit: usize) -> usize {
     let mut n = 1;
-    while let Some((_, rest)) = cur.delimited()
+    while n < limit
+        && let Some((_, rest)) = cur.delimited()
         && let Some(rest) = rest.next_is(tag)
     {
         n += 1;
@@ -848,7 +855,7 @@ pub fn repeated<'a, K: Ty<T: Default>>(
     loop {
         if K::WIRE == 2 && values.len() == values.capacity() {
             // Exactly the elements that follow, so the input bounds it.
-            values.reserve(count_run(tag, cur));
+            values.reserve(count_run(tag, cur, usize::MAX));
         }
         values.push(K::T::default());
         cur = ty.merge(values.last_mut()?, cur, depth, cx)?;
@@ -868,7 +875,7 @@ pub fn packed<'a, K: Packed>(ty: K, values: &mut Vec<K::T>, cur: Cur<'a>) -> Opt
 }
 
 /// Read one map entry.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn entry<'a, K: Ty<T: Default>, V: Ty>(
     (key_ty, value_ty): (K, V),
     mut value: V::T,
@@ -894,6 +901,9 @@ fn entry<'a, K: Ty<T: Default>, V: Ty>(
     }
 }
 
+/// Bytes that a map can reserve before it holds as many.
+const MAP_RESERVE: usize = 1 << 16;
+
 /// Merge this and any directly following entries of a `HashMap` field.
 #[inline]
 pub fn hash_map<'a, K: Ty<T: Default + Eq + Hash>, V: Ty, S: BuildHasher>(
@@ -907,7 +917,10 @@ pub fn hash_map<'a, K: Ty<T: Default + Eq + Hash>, V: Ty, S: BuildHasher>(
 ) -> Option<Cur<'a>> {
     loop {
         if map.len() == map.capacity() {
-            map.reserve(count_run(tag, cur));
+            // Entries can repeat one key, and then prost needs room for one
+            // value. Past a fixed size, distinct keys have to come first.
+            let limit = MAP_RESERVE / size_of::<(K::T, V::T)>().max(1);
+            map.reserve(count_run(tag, cur, map.len().max(limit).max(8)));
         }
         let (key, value, rest) = entry(types, default(), cur, depth, cx)?;
         map.insert(key, value);
@@ -936,7 +949,7 @@ pub fn btree_map<'a, K: Ty<T: Default + Ord>, V: Ty>(
 
 /// Merge a oneof variant: into the value if it is already this variant,
 /// as prost does for messages, and otherwise into a new value.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn variant<'a, K: Ty<T: Default>, E>(
     ty: K,
     slot: &mut Option<E>,
@@ -975,18 +988,18 @@ pub fn put_packed<K: Packed>(ty: K, values: &[K::T], tag: u32, w: &mut Writer<'_
 }
 
 /// Whether a tiny message may have this many messages of a type.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn few<K: Plain>(_: K, len: usize) -> bool {
     len == 0 || K::TINY && len == 1
 }
 
 /// Whether a tiny message may have this many numbers or strings.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn few_scalars(len: usize) -> bool {
     len <= 4
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn put_entry<K: Ty<T: Default + PartialEq>, V: Ty<T: PartialEq>>(
     (key_ty, value_ty): (K, V),
     default: &V::T,

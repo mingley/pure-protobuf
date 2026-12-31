@@ -67,20 +67,14 @@ fn target(input: &DeriveInput) -> Result<TokenStream> {
     })
 }
 
-/// Lints that users can deny and generated code does not control.
+/// The attributes of every generated `impl`, which are those of prost's. An
+/// `allow` is an error where the application forbids that lint or one of its
+/// group, so this lists no lint that prost does not.
 fn allow() -> TokenStream {
     quote! {
         #[automatically_derived]
         #[allow(
-            deprecated,
             unused_variables,
-            unused_mut,
-            unused_imports,
-            unused_assignments,
-            clippy::all,
-            clippy::pedantic,
-            clippy::nursery,
-            clippy::restriction,
             reason = "generated code"
         )]
     }
@@ -305,7 +299,7 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
             Parts {
                 arms: vec![(
                     quote!(#(#arms)|*),
-                    quote!(<#ty as __p::WireOneof>::merge(&mut #place, tag, cur, depth, cx)?),
+                    quote!(<#ty as __p::WireOneof>::merge_oneof(&mut #place, tag, cur, depth, cx)?),
                 )],
                 write: quote! {
                     if let ::core::option::Option::Some(oneof) = &#place {
@@ -468,7 +462,7 @@ fn message(input: &DeriveInput, fields: &Fields) -> Result<TokenStream> {
                     __p::decode(bytes)
                 }
                 #[inline]
-                fn fast_encode_to_vec(&self) -> ::std::vec::Vec<u8> {
+                fn fast_encode_to_vec(&self) -> __p::prost::alloc::vec::Vec<u8> {
                     __p::encode_to_vec(self)
                 }
                 #[inline]
@@ -571,7 +565,7 @@ fn oneof(input: &DeriveInput, data: &syn::DataEnum) -> Result<TokenStream> {
 
             #allow
             impl #impl_generics __p::WireOneof for #target #ty_generics #where_clause {
-                fn merge<'__a>(
+                fn merge_oneof<'__a>(
                     slot: &mut ::core::option::Option<Self>,
                     tag: u32,
                     cur: __p::Cur<'__a>,
