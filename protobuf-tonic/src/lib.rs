@@ -211,7 +211,12 @@ impl<T: Parse + Default + ClearAndParse> Decoder for ProtobufDecoder<T> {
     }
 }
 
+pub mod fast;
 pub mod hello;
+
+#[doc(hidden)]
+pub use fast::__private;
+pub use fast::{FastMessage, FastProstCodec};
 
 /// Failure while converting between wire-compatible prost and pbrs messages.
 ///
