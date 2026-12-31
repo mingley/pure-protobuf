@@ -38,6 +38,9 @@
 //! attributes ([`Metrics::with_custom_attributes`]) ride every
 //! per-call instrument (A108, channel-level values).
 //!
+//! With the `xds` feature, `otel::xds::observe` adds the
+//! `grpc.xds_client.*` instruments of A78.
+//!
 //! Durations and sizes suggest the bucket boundaries of A66. SDK views can
 //! override them. A call or attempt with a response stream ends when the
 //! stream does. The A96 instruments record only calls that sent another
@@ -48,8 +51,7 @@
 //!
 //! - A94 `disconnections` / `open_connections`: need transport
 //!   close/disconnect hooks in the pool.
-//! - A78 WRR gauges and xDS client instruments: need LB-policy and
-//!   xDS-client hooks (XD lane for the latter).
+//! - A78 weighted round robin instruments: need LB-policy hooks.
 //! - A108 per-RPC dynamic label values: need a tags channel from the
 //!   call site to the observer.
 //! - Server `grpc.method` collapsing unregistered methods to
@@ -65,6 +67,10 @@ use std::sync::Arc;
 
 /// W3C propagation plus server spans (GF-02, A72).
 pub mod trace;
+
+/// Metrics about xDS clients (A78).
+#[cfg(feature = "xds")]
+pub mod xds;
 
 /// Attribute keys per A66/A79/A94.
 pub mod label {

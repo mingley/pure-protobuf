@@ -32,6 +32,7 @@ mod cache;
 mod driver;
 mod inbound;
 mod lrs;
+pub(crate) mod metrics;
 mod pattern;
 pub(crate) mod proto;
 mod rbac;
