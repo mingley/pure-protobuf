@@ -64,15 +64,20 @@ input. The test fails if one goes above its limit or far below it.
 
 | Input | C upb | pbrs kernel | Native |
 | --- | ---: | ---: | ---: |
-| Empty messages in a list | 39 | 94 | 29 |
-| Empty messages of a type with 70 fields | 303 | 94 | 301 |
-| Map entries with an empty message | 111 | 46 | 177 |
+| Empty messages in a list | 39 | 94 | 41 |
+| Empty messages of a type with 70 fields | 303 | 94 | 397 |
+| Map entries with an empty message | 111 | 46 | 233 |
 | Empty strings in a list | 19 | 17 | 33 |
 | Packed one-byte numbers | 35 | 34 | 19 |
 | One-byte numbers with their own tags | 11 | 10 | 6 |
 | The same map entry | 12 | 28 | 0 |
 | Unknown fields | 4 | 32 | 32 |
 | Changing members of a oneof | 2 | 28 | 0 |
+
+A native list field takes 32 bytes inside its message. It took 8 before
+[small builds got faster](../docs/evidence/small-builds-20261231/), and the
+first three rows were 29, 301 and 177. Limit the message size if you accept
+input from strangers.
 
 ## Add a kernel
 
