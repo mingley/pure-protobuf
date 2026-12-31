@@ -43,5 +43,10 @@ pub mod ordered {
     }
 }
 
+/// Well-known types generated here, no `Debug`, and extra attributes.
+pub mod options {
+    include!(concat!(env!("OUT_DIR"), "/options/all.rs"));
+}
+
 /// Descriptors of every schema above, with imports.
 pub const SCHEMA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/schema.fds"));

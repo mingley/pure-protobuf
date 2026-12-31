@@ -13,7 +13,7 @@ const INCLUDES: &[&str] = &["proto", "../../proto"];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(std::env::var("OUT_DIR")?);
-    for dir in ["foreign", "hashed", "ordered"] {
+    for dir in ["foreign", "hashed", "ordered", "options"] {
         std::fs::create_dir_all(out.join(dir))?;
     }
 
@@ -38,6 +38,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .boxed(".swap.v1.Boxed.pick.picked")
         .btree_map(".")
         .bytes(".")
+        .compile_protos(PROTOS, INCLUDES)?;
+
+    // Options that change what else is generated. This only has to compile.
+    protobuf_tonic_build::configure()
+        .out_dir(out.join("options"))
+        .include_file("all.rs")
+        .compile_well_known_types(true)
+        .skip_debug(["."])
+        .type_attribute(".", "#[allow(clippy::large_enum_variant)]")
+        .field_attribute(".", "#[allow(dead_code)]")
         .compile_protos(PROTOS, INCLUDES)?;
     Ok(())
 }
