@@ -124,10 +124,9 @@ fn official_dynamic_text_goldens_for_oneof_hole() {
     let parsed = DynamicMessage::from_text(oneof_hole_desc(), "b: 0x2a").unwrap();
     assert_eq!(parsed.get_singular(2), Some(&Value::Int64(42)));
 
-    // Text last-wins (same as DynamicMessage set).
-    let parsed = DynamicMessage::from_text(oneof_hole_desc(), "a: \"x\" b: 1").unwrap();
-    assert!(!parsed.has(1));
-    assert_eq!(parsed.get_singular(2), Some(&Value::Int64(1)));
+    // Unlike wire input, text may name only one member of a oneof. protoc
+    // reports `Field "b" is specified along with field "a"`.
+    assert!(DynamicMessage::from_text(oneof_hole_desc(), "a: \"x\" b: 1").is_err());
 
     assert!(DynamicMessage::from_text(oneof_hole_desc(), "nope: 1").is_err());
 }

@@ -101,12 +101,13 @@ impl InlineBytes {
             bytes,
         }
     }
-    /// The first `len` bytes of a block, at most fourteen.
+    /// The first `len` bytes of a block, at most [`INLINE_BYTES`].
     #[inline(always)]
     pub(super) fn from_block(block: u128, len: usize) -> Self {
         let len = len.min(INLINE_BYTES);
         let block = (block & ((1 << (8 * len)) - 1)).to_le_bytes();
-        let [bytes @ .., _, _] = block;
+        let mut bytes = [0; INLINE_BYTES];
+        bytes.copy_from_slice(&block[..INLINE_BYTES]);
         Self {
             len: len as u8,
             bytes,
