@@ -194,7 +194,7 @@ jobs:
       - name: Test
         run: python3 scripts/ci-test-shard.py ${{ matrix.shard }}
 
-  # Google's API test suites, compiled against Google's crate and ours.
+  # Google's API test suites on Google's crate, on our kernel and on our bindings.
   v4-parity:
     name: Google v4 API parity (${{ matrix.kernel }})
     runs-on: ubuntu-latest
@@ -202,7 +202,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kernel: [google, native]
+        kernel: [google, rust_out, native]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.0
