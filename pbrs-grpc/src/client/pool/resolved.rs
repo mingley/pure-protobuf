@@ -8,9 +8,7 @@ use super::{
     reconcile_rr, retire_slot, spawn_handoff_drain,
 };
 use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
-use crate::resolver::{
-    BuiltResolver, ConfigUpdate, Resolution, ResolvedAddress, ServiceConfigFallback,
-};
+use crate::resolver::{BuiltResolver, ConfigUpdate, Resolution, ServiceConfigFallback};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -21,22 +19,20 @@ use tokio::sync::{Mutex, watch};
 pub(crate) type PickerWatch = watch::Receiver<Option<Arc<ResolverPicker>>>;
 
 pub(crate) struct ResolverPicker {
-    choice: LbPolicyConfig,
     pub(super) policy: LbPolicy,
     pub(super) table: RrTable,
     sticky: Option<Arc<Mutex<ConnSlot>>>,
 }
 
 impl ResolverPicker {
-    fn new(config: LbPolicyConfig) -> Result<Self, Status> {
-        let policy = instantiate(&config).map_err(|_| {
+    fn new(config: &LbPolicyConfig) -> Result<Self, Status> {
+        let policy = instantiate(config).map_err(|_| {
             Status::invalid_argument(format!(
                 "loadBalancingConfig selected {:?}, which has no runtime in this build",
                 config.name()
             ))
         })?;
         Ok(Self {
-            choice: config,
             sticky: matches!(policy, LbPolicy::PickFirst(_)).then(|| Arc::new(empty_slot())),
             policy,
             table: RrTable::new(),
@@ -51,12 +47,13 @@ impl ResolverPicker {
     }
 
     /// Return whether a pending connection attempt may need a new pick.
-    pub(super) async fn refresh(&self, addrs: &[ResolvedAddress], grace: Duration) -> bool {
+    pub(super) async fn refresh(&self, snapshot: &Resolution, grace: Duration) -> bool {
+        let addrs = snapshot.addresses();
         let Some(sticky) = &self.sticky else {
-            return reconcile_rr(&self.table, &self.policy, addrs, grace).await;
+            return reconcile_rr(&self.table, &self.policy, snapshot, grace).await;
         };
         let mut slot = sticky.lock().await;
-        self.policy.update(addrs.to_vec()).await;
+        self.policy.apply(snapshot).await;
         if slot
             .address
             .as_ref()
@@ -90,16 +87,19 @@ fn select(config: Option<&ServiceConfig>) -> Result<LbPolicyConfig, Status> {
 struct Initial {
     json: Option<String>,
     config: Option<ServiceConfig>,
+    choice: LbPolicyConfig,
     picker: ResolverPicker,
 }
 
 impl Initial {
     fn prepare(json: Option<&str>) -> Result<Self, Status> {
         let config = json.map(ServiceConfig::parse_for_resolver).transpose()?;
-        let picker = ResolverPicker::new(select(config.as_ref())?)?;
+        let choice = select(config.as_ref())?;
+        let picker = ResolverPicker::new(&choice)?;
         Ok(Self {
             json: json.map(str::to_owned),
             config,
+            choice,
             picker,
         })
     }
@@ -137,12 +137,9 @@ pub(super) async fn start(
     ensure_default_policies_registered();
     let mut previous = Arc::clone(&built.initial);
     let initial = Initial::resolve(&previous, recovery.as_ref())?;
+    let mut chosen = initial.as_ref().map(|initial| initial.choice.clone());
     let (mut active, mut adopted) = if let Some(initial) = initial {
-        initial
-            .picker
-            .policy
-            .update(previous.addresses().to_vec())
-            .await;
+        initial.picker.policy.apply(&previous).await;
         if let Some(config) = initial.config {
             shared.set(config);
         }
@@ -152,7 +149,7 @@ pub(super) async fn start(
             format!(
                 "Initial resolution: {} addresses (LB policy: {})",
                 previous.addresses().len(),
-                initial.picker.choice.name()
+                initial.choice.name()
             ),
         );
         (Some(Arc::new(initial.picker)), initial.json)
@@ -182,26 +179,44 @@ pub(super) async fn start(
                 ConfigUpdate::UseDefault => Some(default.as_deref().unwrap_or("{}")),
                 _ => snapshot.service_config(),
             };
-            let next = json
+            let parsed = json
                 .filter(|json| Some(*json) != adopted.as_deref())
                 .and_then(|json| {
                     let config = ServiceConfig::parse_for_resolver(json).ok()?;
                     let choice = select(Some(&config)).ok()?;
-                    let replacement = active
-                        .as_ref()
-                        .is_none_or(|p| p.choice != choice)
-                        .then(|| ResolverPicker::new(choice))
-                        .transpose()
-                        .ok()?;
-                    Some((json, config, replacement))
+                    Some((json, config, choice))
                 });
+            let next = match parsed {
+                None => None,
+                Some((json, config, choice)) if chosen.as_ref() == Some(&choice) => {
+                    Some((json, config, None))
+                }
+                Some((json, config, choice)) => {
+                    let in_place = match &active {
+                        Some(active) => active.policy.reconfigure(&choice, &snapshot).await,
+                        None => false,
+                    };
+                    if in_place {
+                        chosen = Some(choice);
+                        Some((json, config, None))
+                    } else if let Ok(fresh) = ResolverPicker::new(&choice) {
+                        chosen = Some(choice);
+                        Some((json, config, Some(fresh)))
+                    } else {
+                        None
+                    }
+                }
+            };
             // A caller that observes the new method config must also see
             // the new address list, even when the policy is unchanged.
             let repick = if let Some((_, _, Some(fresh))) = &next {
-                fresh.policy.update(addrs.to_vec()).await;
+                fresh.policy.apply(&snapshot).await;
                 false
-            } else if let Some(active) = active.as_ref().filter(|_| addrs != previous.addresses()) {
-                active.refresh(addrs, grace).await
+            } else if let Some(active) = active
+                .as_ref()
+                .filter(|_| !snapshot.same_endpoints(&previous))
+            {
+                active.refresh(&snapshot, grace).await
             } else {
                 false
             };
@@ -217,7 +232,7 @@ pub(super) async fn start(
                         shared.set(config);
                     });
                     if let Some(old) = old {
-                        old.refresh(&[], grace).await;
+                        old.refresh(&Resolution::empty(0), grace).await;
                     }
                 } else {
                     shared.set(config);

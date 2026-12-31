@@ -1569,12 +1569,13 @@ fn report_reconnect(
 async fn reconcile_rr(
     table: &RrTable,
     policy: &LbPolicy,
-    addrs: &[ResolvedAddress],
+    snapshot: &Resolution,
     grace: Duration,
 ) -> bool {
+    let addrs = snapshot.addresses();
     let removed = {
         let mut conns = table.conns.lock().await;
-        policy.update(addrs.to_vec()).await;
+        policy.apply(snapshot).await;
         let mut retained = HashMap::with_capacity(conns.len().min(addrs.len()));
         for address in addrs {
             if let Some((key, entry)) = conns.remove_entry(address) {

@@ -1,7 +1,7 @@
 //! ring_hash: consistent hashing over endpoints (A42/A76).
 //!
-//! Each address owns ring entries proportional to its weight (all 1
-//! without xDS endpoint weights), hashed with XXH64 over
+//! Each address owns ring entries proportional to its weight (1 when
+//! the resolver sets none), hashed with XXH64 over
 //! `<addr>_<index>` and sorted by hash, exactly like grpc-go's ring.
 //! A pick hashes the request (the `request_hash_header` value, or a
 //! random hash when the header is configured but absent) and walks
@@ -14,7 +14,7 @@
 
 use super::backoff::DialBackoffs;
 use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
-use crate::resolver::ResolvedAddress;
+use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::RingHashConfig;
 use crate::status::Status;
 use std::collections::HashSet;
@@ -134,6 +134,8 @@ pub struct RingHash {
 struct State {
     /// Resolver order; the ring is rebuilt from these on change.
     addresses: Vec<ResolvedAddress>,
+    /// Parallel to `addresses`.
+    weights: Vec<u32>,
     /// Sorted `(hash, address index)` entries; rebuilt on update.
     ring: Vec<(u64, usize)>,
     /// Failed dials and their retry deadlines.
@@ -171,6 +173,7 @@ impl RingHash {
             config,
             state: Mutex::new(State {
                 addresses: Vec::new(),
+                weights: Vec::new(),
                 ring: Vec::new(),
                 backoffs: DialBackoffs::new(),
                 unhealthy: HashSet::new(),
@@ -202,16 +205,33 @@ impl RingHash {
     /// addresses keep readiness (no flap on reorder); removed ones are
     /// forgotten. Wakes [`Self::watch`] on any change.
     pub async fn update(&self, addresses: Vec<ResolvedAddress>) {
+        let weights = vec![1; addresses.len()];
+        self.update_weighted(addresses, weights).await;
+    }
+
+    /// Like [`Self::update`], giving each endpoint ring entries in
+    /// proportion to its weight.
+    pub async fn update_endpoints(&self, endpoints: Vec<ResolvedEndpoint>) {
+        let (addresses, weights) = endpoints
+            .into_iter()
+            .map(|endpoint| (endpoint.address, endpoint.weight.max(1)))
+            .unzip();
+        self.update_weighted(addresses, weights).await;
+    }
+
+    async fn update_weighted(&self, addresses: Vec<ResolvedAddress>, weights: Vec<u32>) {
         let mut state = self.state.lock().await;
-        if addresses == state.addresses {
+        if addresses == state.addresses && weights == state.weights {
             return;
         }
         state.backoffs.retain(|addr| addresses.contains(addr));
         state.unhealthy.retain(|addr| addresses.contains(addr));
         state.health_pending.retain(|addr| addresses.contains(addr));
         state.addresses = addresses;
+        state.weights = weights;
         state.ring = build_ring(
             &state.addresses,
+            &state.weights,
             self.config.min_ring_size,
             self.config.max_ring_size,
         );
@@ -420,7 +440,12 @@ fn hash_key(addr: &ResolvedAddress) -> String {
 /// `XXH64("<key>_<per-endpoint index>")`, sorted by hash. Endpoints
 /// iterate in hash-key order so the ring is stable across updates
 /// that only reorder the resolver list.
-fn build_ring(addresses: &[ResolvedAddress], min_size: u64, max_size: u64) -> Vec<(u64, usize)> {
+fn build_ring(
+    addresses: &[ResolvedAddress],
+    weights: &[u32],
+    min_size: u64,
+    max_size: u64,
+) -> Vec<(u64, usize)> {
     if addresses.is_empty() {
         return Vec::new();
     }
@@ -431,9 +456,9 @@ fn build_ring(addresses: &[ResolvedAddress], min_size: u64, max_size: u64) -> Ve
         let kb = keys.get(*b).map(String::as_str).unwrap_or("");
         ka.cmp(kb)
     });
-    // All weights are 1: normalized weight 1/n, min 1/n.
-    let n = addresses.len() as f64;
-    let min_weight = 1.0 / n;
+    let weight = |index: usize| f64::from(weights.get(index).copied().unwrap_or(1));
+    let sum: f64 = (0..addresses.len()).map(weight).sum();
+    let min_weight = (0..addresses.len()).map(weight).fold(sum, f64::min) / sum;
     let scale = ((min_weight * min_size as f64).ceil() / min_weight).min(max_size as f64);
     // The ring never exceeds max_ring_size entries (scale clamps there).
     let capacity = usize::try_from(max_size).unwrap_or(usize::MAX);
@@ -441,7 +466,7 @@ fn build_ring(addresses: &[ResolvedAddress], min_size: u64, max_size: u64) -> Ve
     let mut current = 0.0;
     let mut target = 0.0;
     for index in ordered {
-        target += scale / n;
+        target += scale * (weight(index) / sum);
         let mut entry = 0u32;
         while current < target {
             let key = keys.get(index).map(String::as_str).unwrap_or("");
@@ -484,6 +509,13 @@ mod tests {
     }
 
     #[test]
+    fn ring_entries_follow_endpoint_weights() {
+        let ring = build_ring(&[tcp(1), tcp(2)], &[1, 3], 1024, 4096);
+        let heavy = ring.iter().filter(|(_, index)| *index == 1).count();
+        assert_eq!((ring.len(), heavy), (1024, 768));
+    }
+
+    #[test]
     fn xxh64_matches_go_vectors() {
         // From tests/interop/go/xxhcheck (cespare/xxhash/v2).
         let cases: &[(&str, u64, u64)] = &[
@@ -512,12 +544,12 @@ mod tests {
     fn ring_scales_and_sorts() {
         // 3 equal endpoints, min 1024: ceil(1024/3) = 342 entries each,
         // ring holds 1026 (same as grpc-go's newRing).
-        let ring = build_ring(&[tcp(1), tcp(2), tcp(3)], 1024, 4096);
+        let ring = build_ring(&[tcp(1), tcp(2), tcp(3)], &[1; 3], 1024, 4096);
         assert_eq!(ring.len(), 1026);
         assert!(ring.windows(2).all(|w| w[0].0 <= w[1].0));
         // Reordered input builds the same multiset of hashes.
         let mut a: Vec<u64> = ring.iter().map(|(h, _)| *h).collect();
-        let ring2 = build_ring(&[tcp(3), tcp(1), tcp(2)], 1024, 4096);
+        let ring2 = build_ring(&[tcp(3), tcp(1), tcp(2)], &[1; 3], 1024, 4096);
         let mut b: Vec<u64> = ring2.iter().map(|(h, _)| *h).collect();
         a.sort_unstable();
         b.sort_unstable();
@@ -526,7 +558,7 @@ mod tests {
 
     #[test]
     fn ring_clamps_to_max() {
-        let ring = build_ring(&[tcp(1), tcp(2)], 100, 64);
+        let ring = build_ring(&[tcp(1), tcp(2)], &[1; 2], 100, 64);
         assert!(ring.len() <= 64, "len {}", ring.len());
     }
 

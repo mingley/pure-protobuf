@@ -11,7 +11,7 @@
 //! child list is the config's own; xDS supplies it per cluster.
 
 use super::{HealthSignal, LbPolicy, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
-use crate::resolver::ResolvedAddress;
+use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::RandomSubsettingConfig;
 use crate::status::Status;
 use std::sync::{Arc, OnceLock};
@@ -31,7 +31,7 @@ pub struct RandomSubsetting {
 #[derive(Debug)]
 struct State {
     /// Full resolver list; the subset derives from it.
-    addresses: Vec<ResolvedAddress>,
+    endpoints: Vec<ResolvedEndpoint>,
     /// Last published subset, for tests and observability.
     subset: Vec<ResolvedAddress>,
 }
@@ -93,7 +93,7 @@ impl RandomSubsetting {
             seed,
             child,
             state: Mutex::new(State {
-                addresses: Vec::new(),
+                endpoints: Vec::new(),
                 subset: Vec::new(),
             }),
             changed,
@@ -110,17 +110,28 @@ impl RandomSubsetting {
     /// and publish it to the child. Wakes [`Self::watch`] when the
     /// full list or the subset changes.
     pub async fn update(&self, addresses: Vec<ResolvedAddress>) {
+        self.update_endpoints(addresses.into_iter().map(ResolvedEndpoint::new).collect())
+            .await;
+    }
+
+    /// Like [`Self::update`], passing weights and groups to the child.
+    pub async fn update_endpoints(&self, endpoints: Vec<ResolvedEndpoint>) {
+        let addresses: Vec<_> = endpoints.iter().map(|e| e.address.clone()).collect();
         let subset = rendezvous_subset(&addresses, self.subset_size, self.seed);
         let mut state = self.state.lock().await;
-        if addresses == state.addresses && subset == state.subset {
+        if endpoints == state.endpoints && subset == state.subset {
             return;
         }
-        state.addresses = addresses;
-        state.subset = subset.clone();
+        let kept = subset
+            .iter()
+            .filter_map(|addr| endpoints.iter().find(|e| e.address == *addr).cloned())
+            .collect();
+        state.endpoints = endpoints;
+        state.subset = subset;
         // Boxed: child calls recurse through the LbPolicy enum at the
         // type level (nesting is parse-rejected, so never at runtime),
         // and async recursion needs the indirection. Same below.
-        Box::pin(self.child.update(subset)).await;
+        Box::pin(self.child.update_endpoints(kept)).await;
         self.bump
             .send_modify(|generation| *generation = generation.wrapping_add(1));
     }

@@ -1,6 +1,7 @@
 mod orca;
 
 use super::{Channel, ConnSlot, RrTable, reconcile_rr};
+use crate::resolver::Resolution;
 use crate::resolver::ResolvedAddress;
 use crate::status::Code;
 use std::sync::Arc;
@@ -376,8 +377,10 @@ async fn delayed_dials_cannot_replace_or_back_off_a_returning_address() {
                     peer = listener.accept() => peer.expect("first handshake"),
                     _ = &mut pending => panic!("dial needs SETTINGS"),
                 };
-                picker.refresh(&[], grace).await;
-                picker.refresh(&[ResolvedAddress::Tcp(addr)], grace).await;
+                picker.refresh(&Resolution::empty(0), grace).await;
+                picker
+                    .refresh(&Resolution::new(vec![ResolvedAddress::Tcp(addr)], 0), grace)
+                    .await;
                 let _retired = succeeds.then(|| preface(old));
                 let (current, _) = tokio::select! {
                     peer = listener.accept() => peer.expect("redial"),
@@ -389,7 +392,7 @@ async fn delayed_dials_cannot_replace_or_back_off_a_returning_address() {
 
                 // An empty answer drains even a sticky connection. The
                 // outstanding lease keeps it alive through the handoff.
-                picker.refresh(&[], grace).await;
+                picker.refresh(&Resolution::empty(0), grace).await;
                 assert!(!picker.connected());
                 assert!(!*stop.borrow());
                 drop(conn);
@@ -422,9 +425,14 @@ async fn stale_discard_cannot_close_a_readded_address() {
     let picker = picker.borrow().clone().expect("picker");
     let acquire = || channel.inner.acquire(false, None, None, None);
     let old = acquire().await.expect("original");
-    picker.refresh(&[], Duration::from_secs(5)).await;
     picker
-        .refresh(&[ResolvedAddress::Tcp(addr)], Duration::from_secs(5))
+        .refresh(&Resolution::empty(0), Duration::from_secs(5))
+        .await;
+    picker
+        .refresh(
+            &Resolution::new(vec![ResolvedAddress::Tcp(addr)], 0),
+            Duration::from_secs(5),
+        )
         .await;
     let current = acquire().await.expect("reconnected");
     use super::ConnectionRoute::Resolved;
@@ -929,7 +937,13 @@ async fn reconcile_drops_removed_and_stops_live_conns() {
         );
     }
     let policy = crate::lb::LbPolicy::RoundRobin(crate::lb::RoundRobin::new());
-    reconcile_rr(&table, &policy, &[tcp(2)], Duration::from_millis(1)).await;
+    reconcile_rr(
+        &table,
+        &policy,
+        &Resolution::new(vec![tcp(2)], 0),
+        Duration::from_millis(1),
+    )
+    .await;
     // Removed entry is gone; the survivor is untouched.
     let conns = table.conns.lock().await;
     assert!(!conns.contains_key(&tcp(1)));
@@ -957,6 +971,12 @@ async fn reconcile_ignores_never_connected_entries() {
         );
     }
     let policy = crate::lb::LbPolicy::RoundRobin(crate::lb::RoundRobin::new());
-    reconcile_rr(&table, &policy, &[], Duration::from_millis(1)).await;
+    reconcile_rr(
+        &table,
+        &policy,
+        &Resolution::empty(0),
+        Duration::from_millis(1),
+    )
+    .await;
     assert!(table.conns.lock().await.is_empty());
 }

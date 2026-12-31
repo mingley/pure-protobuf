@@ -17,7 +17,7 @@
 use super::{
     HealthSignal, LbPolicy, LbPolicyFactory, LrTrack, Pick, Readiness, register_lb_policy_factory,
 };
-use crate::resolver::ResolvedAddress;
+use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::OutlierDetectionConfig;
 use crate::status::{Code, Status};
 use std::collections::HashMap;
@@ -91,9 +91,9 @@ pub struct OutlierDetection {
 #[derive(Debug)]
 struct State {
     /// Full resolver list, resolver order.
-    addresses: Vec<ResolvedAddress>,
+    addresses: Vec<ResolvedEndpoint>,
     /// Last list published to the child.
-    published: Vec<ResolvedAddress>,
+    published: Vec<ResolvedEndpoint>,
     /// Current-window call outcomes.
     counts: HashMap<ResolvedAddress, Counts>,
     /// Ejected addresses and their unejection deadlines.
@@ -275,12 +275,19 @@ impl OutlierDetection {
     /// backoff state for removed addresses, sweep when due, and
     /// republish the live set to the child.
     pub async fn update(&self, addresses: Vec<ResolvedAddress>) {
+        self.update_endpoints(addresses.into_iter().map(ResolvedEndpoint::new).collect())
+            .await;
+    }
+
+    /// Like [`Self::update`], passing weights and groups to the child.
+    pub async fn update_endpoints(&self, addresses: Vec<ResolvedEndpoint>) {
         let mut state = self.state.lock().await;
         if addresses != state.addresses {
             if self.success_rate.is_some() || self.failure_percentage.is_some() {
                 let counts: HashMap<_, _> = addresses
                     .iter()
-                    .map(|addr| {
+                    .map(|endpoint| {
+                        let addr = &endpoint.address;
                         (
                             addr.clone(),
                             state.counts.get(addr).cloned().unwrap_or_default(),
@@ -408,6 +415,7 @@ impl OutlierDetection {
         let qualifying: Vec<(&ResolvedAddress, f64)> = state
             .addresses
             .iter()
+            .map(|endpoint| &endpoint.address)
             .filter(|addr| !state.ejected.contains_key(*addr))
             .filter_map(|addr| {
                 let counts = state.counts.get(addr)?;
@@ -453,6 +461,7 @@ impl OutlierDetection {
         let qualifying: Vec<_> = state
             .addresses
             .iter()
+            .map(|endpoint| &endpoint.address)
             .filter(|addr| !state.ejected.contains_key(*addr))
             .filter_map(|addr| {
                 let counts = state.counts.get(addr)?;
@@ -486,21 +495,21 @@ impl OutlierDetection {
         if state.ejected.is_empty() {
             if state.addresses != state.published {
                 let live = state.addresses.clone();
-                Box::pin(self.child.update(live.clone())).await;
+                Box::pin(self.child.update_endpoints(live.clone())).await;
                 state.published = live;
                 self.bump
                     .send_modify(|generation| *generation = generation.wrapping_add(1));
             }
             return;
         }
-        let live: Vec<ResolvedAddress> = state
+        let live: Vec<ResolvedEndpoint> = state
             .addresses
             .iter()
-            .filter(|addr| !state.ejected.contains_key(*addr))
+            .filter(|endpoint| !state.ejected.contains_key(&endpoint.address))
             .cloned()
             .collect();
         if live != state.published {
-            Box::pin(self.child.update(live.clone())).await;
+            Box::pin(self.child.update_endpoints(live.clone())).await;
             state.published = live;
             self.bump
                 .send_modify(|generation| *generation = generation.wrapping_add(1));
@@ -603,12 +612,14 @@ impl OutlierDetection {
         let ejected: Vec<ResolvedAddress> = state
             .addresses
             .iter()
+            .map(|endpoint| &endpoint.address)
             .filter(|addr| state.ejected.contains_key(*addr))
             .cloned()
             .collect();
         let ejection_counts: Vec<(ResolvedAddress, u32)> = state
             .addresses
             .iter()
+            .map(|endpoint| &endpoint.address)
             .filter_map(|addr| {
                 state
                     .ejections

@@ -30,6 +30,7 @@ mod ring_hash;
 mod round_robin;
 mod subset;
 mod wrr;
+mod wrr_locality;
 
 pub use health::{HealthSignal, disables_health_check, signal_for};
 pub(crate) use least_request::ensure_registered as ensure_least_request_registered;
@@ -38,10 +39,10 @@ pub(crate) use outlier::ensure_registered as ensure_outlier_detection_registered
 pub use outlier::{
     OutlierDetection, OutlierDetectionFactory, OutlierMethodMetrics, OutlierMetrics, OutlierStats,
 };
-pub(crate) use pick_first::SplitMix64;
 pub(crate) use pick_first::ensure_registered as ensure_pick_first_registered;
 pub(crate) use pick_first::transient_backoff;
 pub use pick_first::{Pick, PickFirst, PickFirstFactory, WeightedAddress};
+pub(crate) use pick_first::{SharedRng, SplitMix64};
 pub(crate) use priority::ensure_registered as ensure_priority_registered;
 pub use priority::{Priority, PriorityFactory, PrioritySnapshot};
 pub(crate) use ring_hash::ensure_registered as ensure_ring_hash_registered;
@@ -55,6 +56,8 @@ pub use subset::{RandomSubsetting, RandomSubsettingFactory};
 pub(crate) use wrr::OobLease;
 pub(crate) use wrr::ensure_registered as ensure_weighted_round_robin_registered;
 pub use wrr::{WeightedRoundRobin, WeightedRoundRobinFactory, WrrStats};
+pub(crate) use wrr_locality::ensure_registered as ensure_wrr_locality_registered;
+pub use wrr_locality::{WrrLocality, WrrLocalityFactory};
 
 /// Capture membership while the picker already owns the corresponding
 /// policy lock. Dialing does not occupy least-request capacity.
@@ -132,6 +135,8 @@ pub enum LbPolicy {
     Priority(std::sync::Arc<Priority>),
     /// Heuristic ejection over a child policy.
     OutlierDetection(std::sync::Arc<OutlierDetection>),
+    /// Weighted choice between localities.
+    WrrLocality(std::sync::Arc<WrrLocality>),
 }
 
 /// Child connectivity as the priority policy observes it (A56).
@@ -182,6 +187,9 @@ pub(crate) fn instantiate(
         LbPolicyConfig::OutlierDetection(config) => Ok(LbPolicy::OutlierDetection(
             OutlierDetection::with_config(config)?,
         )),
+        LbPolicyConfig::WrrLocality(config) => {
+            Ok(LbPolicy::WrrLocality(WrrLocality::with_config(config)?))
+        }
         LbPolicyConfig::Unknown(name) => Err(crate::status::Status::invalid_argument(format!(
             "LB policy {name:?} has no runtime in this build"
         ))),
@@ -189,6 +197,52 @@ pub(crate) fn instantiate(
 }
 
 impl LbPolicy {
+    /// Reconcile endpoints that carry weights or groups. Policies that use
+    /// neither see the addresses alone.
+    pub async fn update_endpoints(&self, endpoints: Vec<crate::resolver::ResolvedEndpoint>) {
+        match self {
+            Self::PickFirst(policy) => {
+                let weighted = endpoints.into_iter().map(|e| (e.address, e.weight));
+                policy.update_weighted(weighted.collect()).await;
+            }
+            Self::RingHash(policy) => policy.update_endpoints(endpoints).await,
+            Self::RandomSubsetting(policy) => policy.update_endpoints(endpoints).await,
+            Self::Priority(policy) => policy.update_endpoints(endpoints).await,
+            Self::OutlierDetection(policy) => policy.update_endpoints(endpoints).await,
+            Self::WrrLocality(policy) => policy.update_endpoints(endpoints).await,
+            Self::RoundRobin(_) | Self::WeightedRoundRobin(_) | Self::LeastRequest(_) => {
+                self.update(endpoints.into_iter().map(|e| e.address).collect())
+                    .await;
+            }
+        }
+    }
+
+    /// Reconcile a resolver snapshot.
+    pub(crate) async fn apply(&self, snapshot: &crate::resolver::Resolution) {
+        match snapshot.endpoints() {
+            Some(endpoints) => self.update_endpoints(endpoints.to_vec()).await,
+            None => self.update(snapshot.addresses().to_vec()).await,
+        }
+    }
+
+    /// Adopt a new config in place, keeping child policies that did not
+    /// change. Returns `false` when the policy has to be replaced.
+    pub(crate) async fn reconfigure(
+        &self,
+        config: &LbPolicyConfig,
+        snapshot: &crate::resolver::Resolution,
+    ) -> bool {
+        match (self, config, snapshot.endpoints()) {
+            // Only grouped endpoints name their priority. A flat list
+            // depends on which priority is first.
+            (Self::Priority(policy), LbPolicyConfig::Priority(config), Some(endpoints)) => policy
+                .replace_config(config.clone(), Some(endpoints.to_vec()))
+                .await
+                .is_ok(),
+            _ => false,
+        }
+    }
+
     /// Reconcile a new address list.
     pub async fn update(&self, addresses: Vec<crate::resolver::ResolvedAddress>) {
         match self {
@@ -200,6 +254,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.update(addresses).await,
             Self::Priority(policy) => policy.update(addresses).await,
             Self::OutlierDetection(policy) => policy.update(addresses).await,
+            Self::WrrLocality(policy) => policy.update(addresses).await,
         }
     }
 
@@ -215,6 +270,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.watch(),
             Self::Priority(policy) => policy.watch(),
             Self::OutlierDetection(policy) => policy.watch(),
+            Self::WrrLocality(policy) => policy.watch(),
         }
     }
 
@@ -230,6 +286,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_health_pending(addr).await,
             Self::Priority(policy) => policy.note_health_pending(addr).await,
             Self::OutlierDetection(policy) => policy.note_health_pending(addr).await,
+            Self::WrrLocality(policy) => policy.note_health_pending(addr).await,
         }
     }
 
@@ -244,6 +301,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_health_gone(addr).await,
             Self::Priority(policy) => policy.note_health_gone(addr).await,
             Self::OutlierDetection(policy) => policy.note_health_gone(addr).await,
+            Self::WrrLocality(policy) => policy.note_health_gone(addr).await,
         }
     }
 
@@ -258,6 +316,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_health(addr, signal).await,
             Self::Priority(policy) => policy.note_health(addr, signal).await,
             Self::OutlierDetection(policy) => policy.note_health(addr, signal).await,
+            Self::WrrLocality(policy) => policy.note_health(addr, signal).await,
         }
     }
 
@@ -272,6 +331,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.health_of(addr).await,
             Self::Priority(policy) => policy.health_of(addr).await,
             Self::OutlierDetection(policy) => policy.health_of(addr).await,
+            Self::WrrLocality(policy) => policy.health_of(addr).await,
         }
     }
 
@@ -290,6 +350,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_orca_report(addr, report, oob).await,
             Self::Priority(policy) => policy.note_orca_report(addr, report, oob).await,
             Self::OutlierDetection(policy) => policy.note_orca_report(addr, report, oob).await,
+            Self::WrrLocality(policy) => policy.note_orca_report(addr, report, oob).await,
             Self::PickFirst(_)
             | Self::RoundRobin(_)
             | Self::RingHash(_)
@@ -316,6 +377,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.pick_tracked(hash, selection).await,
             Self::Priority(policy) => policy.pick_tracked(hash, selection).await,
             Self::OutlierDetection(policy) => policy.pick_tracked(hash, selection).await,
+            Self::WrrLocality(policy) => policy.pick_tracked(hash, selection).await,
             _ => self.pick_child(hash, selection).await,
         }
     }
@@ -324,9 +386,10 @@ impl LbPolicy {
     /// so ordinary selection and leaf delegation stay allocation-free.
     async fn pick_child(&self, hash: Option<u64>, selection: Option<&mut Selection>) -> Pick {
         match self {
-            Self::RandomSubsetting(_) | Self::Priority(_) | Self::OutlierDetection(_) => {
-                Box::pin(self.pick_tracked(hash, selection)).await
-            }
+            Self::RandomSubsetting(_)
+            | Self::Priority(_)
+            | Self::OutlierDetection(_)
+            | Self::WrrLocality(_) => Box::pin(self.pick_tracked(hash, selection)).await,
             Self::RingHash(policy) => policy.pick_hash(hash).await,
             Self::PickFirst(policy) => policy.pick().await,
             Self::RoundRobin(policy) => policy.pick().await,
@@ -348,6 +411,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => Box::pin(policy.readiness()).await,
             Self::Priority(policy) => Box::pin(policy.readiness()).await,
             Self::OutlierDetection(policy) => Box::pin(policy.readiness()).await,
+            Self::WrrLocality(policy) => Box::pin(policy.readiness()).await,
         }
     }
 
@@ -362,6 +426,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_success(addr).await,
             Self::Priority(policy) => policy.note_success(addr).await,
             Self::OutlierDetection(policy) => policy.note_success(addr).await,
+            Self::WrrLocality(policy) => policy.note_success(addr).await,
         }
     }
 
@@ -381,6 +446,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_failure(addr, status).await,
             Self::Priority(policy) => policy.note_failure(addr, status).await,
             Self::OutlierDetection(policy) => policy.note_failure(addr, status).await,
+            Self::WrrLocality(policy) => policy.note_failure(addr, status).await,
         }
     }
 
@@ -392,6 +458,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.wants_oob().await,
             Self::Priority(policy) => policy.wants_oob().await,
             Self::OutlierDetection(policy) => policy.wants_oob().await,
+            Self::WrrLocality(policy) => policy.wants_oob().await,
             _ => None,
         }
     }
@@ -403,6 +470,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_oob_started(addr).await,
             Self::Priority(policy) => policy.note_oob_started(addr).await,
             Self::OutlierDetection(policy) => policy.note_oob_started(addr).await,
+            Self::WrrLocality(policy) => policy.note_oob_started(addr).await,
             _ => false,
         }
     }
@@ -414,6 +482,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.note_oob_gone(addr).await,
             Self::Priority(policy) => policy.note_oob_gone(addr).await,
             Self::OutlierDetection(policy) => policy.note_oob_gone(addr).await,
+            Self::WrrLocality(policy) => policy.note_oob_gone(addr).await,
             _ => {}
         }
     }
@@ -430,6 +499,7 @@ impl LbPolicy {
                 | Self::RandomSubsetting(_)
                 | Self::Priority(_)
                 | Self::OutlierDetection(_)
+                | Self::WrrLocality(_)
         )
     }
 
@@ -441,6 +511,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.request_hash(md),
             Self::Priority(policy) => policy.request_hash(md),
             Self::OutlierDetection(policy) => policy.request_hash(md),
+            Self::WrrLocality(policy) => policy.request_hash(md),
             _ => None,
         }
     }
@@ -454,6 +525,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.track_start(addr).await,
             Self::Priority(policy) => policy.track_start(addr).await,
             Self::OutlierDetection(policy) => policy.track_start(addr).await,
+            Self::WrrLocality(policy) => policy.track_start(addr).await,
             _ => LrTrack::empty(),
         }
     }
@@ -469,6 +541,7 @@ impl LbPolicy {
     ) {
         match self {
             Self::OutlierDetection(policy) => policy.note_call_status(addr, status),
+            Self::WrrLocality(policy) => policy.note_call_status(addr, status),
             Self::RandomSubsetting(policy) => policy.note_call_status(addr, status),
             Self::Priority(policy) => policy.note_call_status(addr, status),
             Self::PickFirst(_)
@@ -491,6 +564,7 @@ impl LbPolicy {
             Self::RandomSubsetting(policy) => policy.readiness().await,
             Self::Priority(policy) => policy.readiness().await,
             Self::OutlierDetection(policy) => policy.readiness().await,
+            Self::WrrLocality(policy) => policy.readiness().await,
         }
     }
 }
@@ -530,6 +604,7 @@ pub fn ensure_default_policies_registered() {
     ensure_ring_hash_registered();
     ensure_round_robin_registered();
     ensure_weighted_round_robin_registered();
+    ensure_wrr_locality_registered();
 }
 
 /// Select the first `loadBalancingConfig` entry with a registered

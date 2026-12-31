@@ -519,10 +519,32 @@ impl SplitMix64 {
 
     pub(crate) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
+        Self::mix(self.0)
+    }
+
+    fn mix(mut z: u64) -> u64 {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
+    }
+}
+
+/// The same generator for concurrent picks: one atomic add per draw.
+#[derive(Debug)]
+pub(crate) struct SharedRng(std::sync::atomic::AtomicU64);
+
+impl SharedRng {
+    pub(crate) fn seed() -> Self {
+        Self(SplitMix64::seed().next().into())
+    }
+
+    /// Uniform in `0..bound`, or 0 when `bound` is 0. The modulo bias is
+    /// below 2^-32 for the 32-bit weights this serves.
+    pub(crate) fn below(&self, bound: u64) -> u64 {
+        let state = self
+            .0
+            .fetch_add(0x9E37_79B9_7F4A_7C15, std::sync::atomic::Ordering::Relaxed);
+        SplitMix64::mix(state).checked_rem(bound).unwrap_or(0)
     }
 }
 

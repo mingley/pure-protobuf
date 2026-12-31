@@ -36,6 +36,6 @@ pub use registry::{
     register_resolver_factory, resolver_for,
 };
 pub(crate) use snapshot::ConfigUpdate;
-pub use snapshot::{Resolution, ResolvedAddress};
+pub use snapshot::{EndpointGroup, Resolution, ResolvedAddress, ResolvedEndpoint};
 pub use target::{ParsedTarget, parse_target_uri};
 pub use txt::{SystemTxt, TxtLookup, grpc_config_name};

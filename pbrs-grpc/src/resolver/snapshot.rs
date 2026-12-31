@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// One dialable address from a resolver.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -12,6 +13,66 @@ pub enum ResolvedAddress {
     Unix(PathBuf),
     /// Linux abstract-namespace name (without the leading NUL).
     UnixAbstract(Vec<u8>),
+}
+
+/// A named group of endpoints, such as a priority or a locality.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointGroup {
+    /// Name the policy at this level matches on.
+    pub name: Arc<str>,
+    /// Share of traffic relative to sibling groups. Policies that do not
+    /// split by group weight ignore it.
+    pub weight: u32,
+}
+
+/// An address plus what load balancers need to know about it.
+///
+/// Set [`Self::path`] to route endpoints through nested policies: the
+/// outermost policy that groups endpoints (`priority` or
+/// `wrr_locality_experimental`) reads the first group, its child reads the
+/// next, and so on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedEndpoint {
+    /// The address to dial.
+    pub address: ResolvedAddress,
+    /// Relative weight for `ring_hash` and shuffled `pick_first`.
+    pub weight: u32,
+    /// Groups from the outermost policy inward.
+    pub path: Vec<EndpointGroup>,
+}
+
+impl ResolvedEndpoint {
+    /// An ungrouped endpoint with weight 1.
+    #[must_use]
+    pub fn new(address: ResolvedAddress) -> Self {
+        Self {
+            address,
+            weight: 1,
+            path: Vec::new(),
+        }
+    }
+
+    /// Set the endpoint's own weight.
+    #[must_use]
+    pub fn with_weight(mut self, weight: u32) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    /// Place the endpoint in a group nested below any already added.
+    #[must_use]
+    pub fn in_group(mut self, name: impl Into<Arc<str>>, weight: u32) -> Self {
+        self.path.push(EndpointGroup {
+            name: name.into(),
+            weight,
+        });
+        self
+    }
+
+    /// Consume the outermost group before handing the endpoint to a child.
+    pub(crate) fn enter_group(&mut self) -> Option<EndpointGroup> {
+        (!self.path.is_empty()).then(|| self.path.remove(0))
+    }
 }
 
 /// Preserve the difference between an address-only update, a failed
@@ -32,6 +93,8 @@ pub struct Resolution {
     addresses: Vec<ResolvedAddress>,
     generation: u64,
     pub(crate) config: ConfigUpdate,
+    /// Present only when a resolver supplied weights or groups.
+    endpoints: Option<Vec<ResolvedEndpoint>>,
 }
 
 impl Resolution {
@@ -49,6 +112,25 @@ impl Resolution {
             addresses: out,
             generation,
             config: ConfigUpdate::Unchanged,
+            endpoints: None,
+        }
+    }
+
+    /// Build from endpoints that carry weights or groups. An address that
+    /// repeats keeps its first placement, since each address has one
+    /// connection.
+    #[must_use]
+    pub fn from_endpoints(endpoints: Vec<ResolvedEndpoint>, generation: u64) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        let endpoints: Vec<_> = endpoints
+            .into_iter()
+            .filter(|endpoint| seen.insert(endpoint.address.clone()))
+            .collect();
+        Self {
+            addresses: endpoints.iter().map(|e| e.address.clone()).collect(),
+            generation,
+            config: ConfigUpdate::Unchanged,
+            endpoints: Some(endpoints),
         }
     }
 
@@ -58,7 +140,7 @@ impl Resolution {
         self.with_config(json.map_or(ConfigUpdate::Unchanged, ConfigUpdate::Document))
     }
 
-    pub(super) fn with_config(mut self, config: ConfigUpdate) -> Self {
+    pub(crate) fn with_config(mut self, config: ConfigUpdate) -> Self {
         self.config = config;
         self
     }
@@ -73,7 +155,19 @@ impl Resolution {
             addresses: Vec::new(),
             generation,
             config: ConfigUpdate::Unchanged,
+            endpoints: None,
         }
+    }
+
+    /// Weighted, grouped endpoints from [`Self::from_endpoints`].
+    #[must_use]
+    pub fn endpoints(&self) -> Option<&[ResolvedEndpoint]> {
+        self.endpoints.as_deref()
+    }
+
+    /// Whether load balancers would see the same endpoints in `other`.
+    pub(crate) fn same_endpoints(&self, other: &Self) -> bool {
+        self.addresses == other.addresses && self.endpoints == other.endpoints
     }
 
     /// Normalized addresses in resolver order.

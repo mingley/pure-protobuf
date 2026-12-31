@@ -53,6 +53,11 @@
 
 ### pbrs-grpc
 
+- Resolvers can attach weights and nested groups to endpoints with
+  `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
+  the weights, `priority` reads its members from the groups, and the new
+  `wrr_locality_experimental` policy splits traffic between localities.
+  Changing groups or weights keeps existing connections.
 - Client request admission releases both HTTP/2 locks before waking
   the connection. Server observers and binary logs now record a peer
   reset while waiting for a reply or for DATA credit.

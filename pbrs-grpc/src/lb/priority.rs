@@ -12,16 +12,15 @@
 //! Timers are lazy: expirations evaluate on every pick, signal,
 //! update, and snapshot against `tokio::time::Instant`, so
 //! fake-clock tests observe exact A56 timelines with no background
-//! tasks. Flat resolver updates (no hierarchy attributes) feed the
-//! highest priority only; per-priority membership arrives via
-//! [`Priority::update_priorities`] until resolvers carry hierarchy
-//! paths (xDS attributes lane).
+//! tasks. A resolver assigns endpoints to priorities with
+//! [`ResolvedEndpoint::path`]; ungrouped lists feed the highest
+//! priority only.
 
 use super::{
     HealthSignal, LbPolicy, LbPolicyFactory, LrTrack, Pick, Readiness, is_policy_registered,
     register_lb_policy_factory,
 };
-use crate::resolver::ResolvedAddress;
+use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::{PriorityChildConfig, PriorityConfig, ServiceConfig};
 use crate::status::Status;
 use std::collections::{BTreeMap, HashMap};
@@ -42,7 +41,7 @@ const DEACTIVATION_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 struct PriorityChild {
     policy: LbPolicy,
     /// Last addresses published to the child.
-    addresses: Vec<ResolvedAddress>,
+    addresses: Vec<ResolvedEndpoint>,
     /// Failover timer deadline while the child tries to connect.
     failover_at: Option<Instant>,
     /// Destroy deadline while deactivated.
@@ -71,9 +70,9 @@ pub struct Priority {
 struct State {
     config: PriorityConfig,
     /// Last flat resolver list (remaps to P0 on change).
-    flat: Vec<ResolvedAddress>,
+    flat: Vec<ResolvedEndpoint>,
     /// Per-child address sets.
-    membership: BTreeMap<String, Vec<ResolvedAddress>>,
+    membership: BTreeMap<String, Vec<ResolvedEndpoint>>,
     /// Reverse index, rebuilt on every republish.
     owner: HashMap<ResolvedAddress, String>,
     children: HashMap<String, PriorityChild>,
@@ -148,6 +147,7 @@ impl Priority {
     /// every other child goes empty. Explicit per-priority membership
     /// sticks until the flat list changes.
     pub async fn update(&self, addresses: Vec<ResolvedAddress>) {
+        let addresses: Vec<_> = addresses.into_iter().map(ResolvedEndpoint::new).collect();
         let mut state = self.state.lock().await;
         if addresses == state.flat {
             return;
@@ -165,10 +165,28 @@ impl Priority {
         self.choose(&mut state, Instant::now()).await;
     }
 
-    /// Explicit per-priority address sets (xDS lane, tests). Unknown
-    /// names are ignored; configured children without an entry go
-    /// empty.
+    /// Grouped update: each endpoint's outermost group names its child.
+    /// Without any groups this is a flat [`Self::update`].
+    pub async fn update_endpoints(&self, endpoints: Vec<ResolvedEndpoint>) {
+        if endpoints.iter().all(|endpoint| endpoint.path.is_empty()) && !endpoints.is_empty() {
+            self.update(endpoints.into_iter().map(|e| e.address).collect())
+                .await;
+            return;
+        }
+        self.set_membership(group_endpoints(endpoints)).await;
+    }
+
+    /// Explicit per-priority address sets. Unknown names are ignored;
+    /// configured children without an entry go empty.
     pub async fn update_priorities(&self, membership: BTreeMap<String, Vec<ResolvedAddress>>) {
+        let membership = membership
+            .into_iter()
+            .map(|(name, list)| (name, list.into_iter().map(ResolvedEndpoint::new).collect()))
+            .collect();
+        self.set_membership(membership).await;
+    }
+
+    async fn set_membership(&self, membership: BTreeMap<String, Vec<ResolvedEndpoint>>) {
         let mut state = self.state.lock().await;
         let mut map = BTreeMap::new();
         for name in state.config.children.keys() {
@@ -192,6 +210,16 @@ impl Priority {
     /// names and children with no registered policy, keeping the old
     /// config on error.
     pub async fn update_config(&self, config: PriorityConfig) -> Result<(), Status> {
+        self.replace_config(config, None).await
+    }
+
+    /// Adopt a config together with its endpoints, so no pick sees a new
+    /// priority before its members arrive.
+    pub(crate) async fn replace_config(
+        &self,
+        config: PriorityConfig,
+        endpoints: Option<Vec<ResolvedEndpoint>>,
+    ) -> Result<(), Status> {
         for (name, child) in &config.children {
             if !child
                 .config
@@ -227,6 +255,9 @@ impl Priority {
         state.config = config;
         // Owned first: borrows through the guard cannot cross a
         // mutation of another field.
+        if let Some(endpoints) = endpoints {
+            state.membership = group_endpoints(endpoints);
+        }
         let keep: Vec<String> = state.config.children.keys().cloned().collect();
         state.membership.retain(|name, _| keep.contains(name));
         for name in keep {
@@ -258,7 +289,7 @@ impl Priority {
                 continue;
             };
             if child.addresses != *addresses {
-                Box::pin(child.policy.update(addresses.clone())).await;
+                Box::pin(child.policy.update_endpoints(addresses.clone())).await;
                 child.addresses.clone_from(addresses);
                 changed = true;
             }
@@ -266,7 +297,7 @@ impl Priority {
         state.owner.clear();
         for (name, addresses) in &state.membership {
             for addr in addresses {
-                state.owner.insert(addr.clone(), name.clone());
+                state.owner.insert(addr.address.clone(), name.clone());
             }
         }
         if changed {
@@ -338,7 +369,7 @@ impl Priority {
     async fn observe(
         &self,
         children: &mut HashMap<String, PriorityChild>,
-        membership: &BTreeMap<String, Vec<ResolvedAddress>>,
+        membership: &BTreeMap<String, Vec<ResolvedEndpoint>>,
         child_configs: &BTreeMap<String, PriorityChildConfig>,
         name: &str,
         now: Instant,
@@ -352,7 +383,7 @@ impl Priority {
             })?;
             let policy = super::instantiate(entry).ok()?;
             let addresses = membership.get(name).cloned().unwrap_or_default();
-            Box::pin(policy.update(addresses.clone())).await;
+            Box::pin(policy.update_endpoints(addresses.clone())).await;
             children.insert(
                 name.to_owned(),
                 PriorityChild {
@@ -371,7 +402,7 @@ impl Priority {
         child.deactivate_at = None;
         if let Some(addresses) = membership.get(name) {
             if child.addresses != *addresses {
-                Box::pin(child.policy.update(addresses.clone())).await;
+                Box::pin(child.policy.update_endpoints(addresses.clone())).await;
                 child.addresses.clone_from(addresses);
             }
         }
@@ -651,6 +682,20 @@ impl Priority {
             .and_then(|index| state.config.priorities.get(index).cloned());
         PrioritySnapshot { current, slots }
     }
+}
+
+/// Split endpoints by outermost group. Ungrouped ones belong to no child.
+fn group_endpoints(endpoints: Vec<ResolvedEndpoint>) -> BTreeMap<String, Vec<ResolvedEndpoint>> {
+    let mut membership: BTreeMap<String, Vec<ResolvedEndpoint>> = BTreeMap::new();
+    for mut endpoint in endpoints {
+        if let Some(group) = endpoint.enter_group() {
+            membership
+                .entry(group.name.as_ref().to_owned())
+                .or_default()
+                .push(endpoint);
+        }
+    }
+    membership
 }
 
 /// Factory for the `priority` policy name.
