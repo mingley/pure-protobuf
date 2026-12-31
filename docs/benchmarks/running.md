@@ -33,7 +33,7 @@ for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed-windows-20261231/$suite.csv" --blocks 8 --cases
 done
 # Google kernel against C upb
-python3 bench/tables.py kernel "$data/kernel-newer-upb-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel "$data/kernel-peers-20261231/kernel.csv.gz" --cases
 python3 bench/tables.py kernel-corpus "$data/kernel-newer-upb-20261231/corpus.csv.gz" --cases
 # gRPC against Tonic
 for codec in prost pbrs; do
@@ -42,7 +42,7 @@ done
 python3 -B "$data/slot-order-20261231/run.py" "$data/slot-order-20261231/ahead.jsonl.gz"
 ```
 
-In the packed and kernel tables, `before` or `base` is the previous pbrs
+In the packed and older kernel tables, `before` or `base` is the previous pbrs
 revision.
 
 ### Print older studies
@@ -117,6 +117,8 @@ The [driver](../../bench/kernel.sh) uses the same schema and benchmark
 source for both Rust kernels, adapting each with its own proxy hooks.
 It also builds Google Rust upb, C upb from that crate and the pinned
 v35.1 C upb FASTTABLE decoder. Both C builds use `-O3 -DNDEBUG`.
+Set `PEERS` to a clang 22 command to add
+[newer C upb releases](../evidence/kernel-peers-20261231/#replay).
 
 ```sh
 git worktree add --detach "$run/wire" 3d7b081a2875b8d0c5a945ed710df6961032a6d3
@@ -125,26 +127,6 @@ taskset -c "$core" python3 bench/kernel/compare.py "$run/kernel"
 python3 bench/tables.py kernel "$run/kernel/raw.csv"
 python3 "$data/held.py" "$run/kernel" > "$run/held.csv"
 ```
-
-### Add the strongest C builds
-
-Newer upb releases have a faster parser, which needs clang 22. Set `CLANG` to
-the path of one, or to `ziglang` to download it into the output directory
-(x86-64 Linux, 100 MB). The [script](../../bench/kernel/peers.sh) then builds
-upb 35.1, 36.2 and a pinned `main` commit with `-O3 -flto`. An older clang
-builds only 35.1.
-
-```sh
-CLANG=ziglang BUILD_ONLY=1 bash bench/kernel.sh "$run/strongest"
-taskset -c "$core" python3 bench/kernel/compare.py "$run/strongest"
-python3 bench/tables.py kernel "$run/strongest/raw.csv"
-python3 bench/tables.py kernel-corpus "$run/strongest/corpus.csv"
-```
-
-The tables pick **the best C build for each case**: the one with the lowest
-median time there. The ratio is still a median within blocks.
-
-### How the cases work
 
 Each process warms up 16 batches and times 256 more, including destruction.
 Divide `cpu_ns` by `256 × batch`. Batch percentiles cover the whole batch.
@@ -170,13 +152,15 @@ or appends to the repeated group of GoogleMessage2. `edit_all` sets up to
 nine fields and changes every child and list except the maps of the gRPC
 request, so little of the message can stay in its original bytes.
 
-The `corpus` cases use 1,000 different messages, made from each fixture by
-dropping fields and changing numbers and lengths. `varied` parses and drops
-each message, and `varied_edit` also makes the changes of `edit_all` and
-serializes. `live` parses all of them before it drops the first. `build` makes
-a gRPC response from values held elsewhere and serializes it. `held.csv` has
-the bytes that malloc gave out for each live message, after parsing and after
-the same changes.
+`compare.py` also writes `corpus.csv` and `held.csv`. Add `all` or `corpus`
+after the directory to run one part. The `corpus` cases use 1,000 different
+messages, made from each fixture by dropping fields and changing numbers and
+lengths. `varied` parses and drops each message, and `varied_edit` also makes
+the changes of `edit_all` and serializes. `live` parses all of them before it
+drops the first. `build` makes a gRPC response from values held elsewhere and
+serializes it. `held.csv` has the bytes that malloc gave out for each live
+message, after parsing and after the same changes. Print the times with
+`python3 bench/tables.py kernel-corpus "$run/kernel/corpus.csv"`.
 
 For [repeated byte edits](experiments.md#repeated-byte-edits), use the
 [promotion](../evidence/kernel-short-owners/sparse/promotion/) and

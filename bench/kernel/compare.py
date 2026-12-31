@@ -18,7 +18,8 @@ from pathlib import Path
 from statistics import median
 
 OPERATIONS = ("parse", "clone", "scan", "parse_scan", "clone_scan", "encode")
-C_BUILDS = ("upb", "upb-fast", "upb-35-clang", "upb-36-clang", "upb-main-clang")
+NEWER = ("upb-35", "upb-36", "upb-main", "upb-reuse")
+C_BUILDS = ("upb", "upb-fast", *NEWER)
 SCHEMAS = {"google-messages": ("gm1_proto2", "gm1_proto3", "gm2"), "grpc-testing": ("request", "response")}
 CORPUS = 1000
 # Fields that a message must have, and children whose fields vary too.
@@ -200,9 +201,16 @@ def orders(roles, rng):
     return blocks
 
 
-def builds(prefix=""):
+def builds(prefix="", many=False):
     """The builds in this directory and the file of each."""
-    roles = ("base", "current", *C_BUILDS, "google")
+    skip = set()
+    # Newer releases built by peers.sh replace the build without a fast parser.
+    if any(Path(role).is_file() for role in NEWER):
+        skip.add("upb")
+    # A single reused block cannot hold many live messages.
+    if many:
+        skip.add("upb-reuse")
+    roles = [role for role in ("base", "current", *C_BUILDS, "google") if role not in skip]
     paths = {role: Path(("" if role in C_BUILDS else prefix) + role) for role in roles}
     return {role: f"./{path}" for role, path in paths.items() if path.is_file()}
 
@@ -258,9 +266,9 @@ def main(path, what="both"):
             if op != "varied":
                 continue
             wire = Path(file).stat().st_size // int(n) - 4
-            for role, binary in builds("records-").items():
+            for role, binary in builds("records-", many=True).items():
                 held.writerow([name, role, wire, *run_binary(binary, [schema, "held", file, n]).decode().split()])
-        measure(inputs, builds("records-"), table("corpus.csv", SAMPLES))
+        measure(inputs, builds("records-", many=True), table("corpus.csv", SAMPLES))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,6 @@
 # Compare the Google-generated Rust API and C upb. Pass a git revision to
 # include an earlier Rust kernel with the same drivers and generated code.
 # Use --test instead of a revision to run only the generated consumer tests.
-# Set CLANG to add the strongest C builds, which bench/kernel/peers.sh describes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:?new absolute output directory}
@@ -71,8 +70,6 @@ cmake -S bench/kernel -B "$out/fast" -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=R
     -Dprotobuf_SOURCE_DIR="$PWD/third_party/protobuf" -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$out"
 cmake --build "$out/fast" --parallel "${CARGO_BUILD_JOBS:-2}"
 
-if [[ -n ${CLANG:-} ]]; then bash bench/kernel/peers.sh "$out"; fi
-
 build() {
     local role=$1
     local root=$2
@@ -105,4 +102,6 @@ if [[ -n ${2:-} ]]; then
     cp -R bench/kernel "$out/baseline/bench/"
     build base "$out/baseline"
 fi
+# PEERS names a recent clang, to compare with newer C upb releases too.
+if [[ -n ${PEERS:-} ]]; then read -ra words <<< "$PEERS"; bash bench/kernel/peers.sh "$out" "${words[@]}"; fi
 if [[ ${BUILD_ONLY:-0} != 1 ]]; then python3 bench/kernel/compare.py "$out"; fi

@@ -19,8 +19,8 @@ def check(ok, message):
 
 def table(columns, rows):
     names = {"upb": "C upb", "upb-fast": "C upb FASTTABLE", "google": "Google Rust upb",
-             "upb-35-clang": "35.1 clang", "upb-36-clang": "36.2 clang", "upb-main-clang": "main clang",
-             "current": "pbrs", "base": "Before", "before": "Before", "native": "pbrs-grpc", "tonic": "Tonic", "prost": "Prost"}
+             "upb-35": "C upb 35.1", "upb-36": "C upb 36.2", "upb-main": "C upb main",
+             "upb-reuse": "C upb main, reused block", "base": "Before", "before": "Before", "native": "pbrs-grpc", "tonic": "Tonic", "prost": "Prost"}
     print("|", " | ".join(names.get(col, col) for col in columns), "|")
     print("| --- |" + " ---: |" * (len(columns) - 1))
     for row in rows:
@@ -49,11 +49,23 @@ def complete(data, keys, blocks, roles):
             check(set(arm) == roles, f"arm mismatch {key} {block} {set(arm) ^ roles}")
 
 
+def own_arenas(peers):
+    """The C builds that need no help from the application."""
+    return [peer for peer in peers if peer not in ("google", "upb-reuse")]
+
+
+def best_build(group, builds):
+    """The C build that does best against pbrs in one case, and pbrs's speed."""
+    speed = {build: median(arm[build] / arm["current"] for arm in group.values()) for build in builds}
+    build = min(speed, key=speed.get)
+    return build, speed[build]
+
+
 def cpu_rows(data, candidate, previous, peers):
     for op in sorted({op for _, op in data}):
         selected = {case: group for (case, work), group in data.items() if work == op}
         ratios = {ref: {case: median(arm[ref] / arm[candidate] for arm in group.values())
-                        for case, group in selected.items()} for ref in [previous, *peers]}
+                        for case, group in selected.items()} for ref in [*filter(None, [previous]), *peers]}
         wins = [sum(r > 1 for r in results.values()) for results in ratios.values()]
         target = sum(min(ratios[ref][case] for ref in peers) >= 1.5 for case in selected)
         slow, case, peer = min((ratios[p][c], c, p) for p in peers for c in selected)
@@ -63,6 +75,12 @@ def cpu_rows(data, candidate, previous, peers):
 def case_rows(data, candidate, previous, peers):
     for (case, operation), group in sorted(data.items()):
         runs = group.values()
+        if previous is None:
+            ratios = [median(arm[peer] / arm[candidate] for arm in runs) for peer in peers]
+            best, speed = best_build(group, own_arenas(peers))
+            yield [case, operation, *(f"{median(arm[role] for arm in runs):,.1f}" for role in (candidate, *peers)),
+                   *(f"{r:.2f}×" for r in ratios), best, f"{speed:.2f}×"]
+            continue
         times = [median(arm[role] for arm in runs) for role in (previous, candidate, *peers)]
         wins = sum(arm[candidate] < arm[previous] for arm in runs)
         ratios = [median(arm[peer] / arm[candidate] for arm in runs) for peer in (previous, *peers)]
@@ -71,37 +89,6 @@ def case_rows(data, candidate, previous, peers):
         ratios.extend(median(arm[peer] / arm[previous] for arm in runs) for peer in peers)
         yield [case, operation, *(f"{t:,.1f}" for t in times), f"{wins}/{len(runs)}",
                *(f"{r:.2f}×" for r in ratios)]
-
-
-def best_build(group, builds):
-    """The C build with the lowest median time for one case."""
-    return min(builds, key=lambda build: median(arm[build] for arm in group.values()))
-
-
-def best_rows(data, builds):
-    """Count wins against each C build, and against the best for each case."""
-    for op in sorted({op for _, op in data}):
-        wins, ratios = defaultdict(int), {}
-        for (case, work), group in data.items():
-            if work != op:
-                continue
-            ratio = {ref: median(arm[ref] / arm["current"] for arm in group.values()) for ref in (*builds, "google")}
-            for ref, value in ratio.items():
-                wins[ref] += value > 1
-            best = best_build(group, builds)
-            ratios[case] = ratio[best], best
-        case = min(ratios, key=ratios.get)
-        yield [op, *(f"{wins[ref]}/{len(ratios)}" for ref in (*builds, "google")),
-               f"{sum(r > 1 for r, _ in ratios.values())}/{len(ratios)}",
-               f"{ratios[case][0]:.2f}× {case} ({ratios[case][1]})"]
-
-
-def best_cases(data, builds):
-    for (case, op), group in sorted(data.items()):
-        best = best_build(group, builds)
-        times = [median(arm[role] for arm in group.values()) for role in ("current", *builds, "google")]
-        ratios = [median(arm[ref] / arm["current"] for arm in group.values()) for ref in (best, "google")]
-        yield [case, op, *(f"{t:,.1f}" for t in times), best, *(f"{r:.2f}×" for r in ratios)]
 
 
 def cpu(args):
@@ -133,8 +120,11 @@ def cpu(args):
             groups = [("Different messages", {(f"{schema}_{tier}", op) for schema, tier, _ in driver["fixtures"]()
                                               for op in driver["corpus_operations"](schema)})]
         check(set(data) == set().union(*(keys for _, keys in groups)), "kernel workloads changed or incomplete")
-        present = {role for group in data.values() for arm in group.values() for role in arm}
-        candidate, previous = "current", "base" if "base" in present else None
+        candidate = "current"
+        seen = {role for group in data.values() for arm in group.values() for role in arm}
+        previous = "base" if "base" in seen else None
+        builds = [role for role in driver["C_BUILDS"] if role in seen]
+        check("upb-fast" in builds and seen <= {"base", candidate, *builds, "google"}, "unexpected builds")
     else:
         driver = run_path("tests/proof/codec_benchmark/measure.py")
         cases = driver[args.suite.upper() + "_CASES"]
@@ -143,9 +133,8 @@ def cpu(args):
 
     for title, keys in groups:
         group = {k: data[k] for k in keys} if kernel else data
-        builds = [role for role in driver["C_BUILDS"] if role in present] if kernel else []
         peers = [*builds, "google"] if kernel else ["prost"]
-        roles = {candidate, *peers, *filter(None, [previous])}
+        roles = {*filter(None, [previous]), candidate, *peers}
         blocks = set(range(2 * len(roles) if kernel else args.blocks or 10))
         complete(group, keys, blocks, roles)
         if kernel:
@@ -155,20 +144,19 @@ def cpu(args):
                 check(all(set(row) == roles and len(row) == len(roles) for row in plan), f"bad order {key}")
                 check(all(sorted(pos) == sorted(list(roles) * 2) for pos in zip(*plan)), f"unbalanced {key}")
         print(f"\n### {title}\n")
-        if not previous:
-            if args.cases:
-                table(["Case", "Work", candidate, *builds, "google", "Best C", "vs best C", "vs Google"],
-                      best_cases(group, builds))
-            else:
-                table(["Work", *(f"vs {ref}" for ref in peers), "vs best C", "Lowest pbrs speedup"],
-                      best_rows(group, builds))
+        if args.cases and previous is None:
+            table(["Case", "Work", "pbrs", *peers, *(f"vs {peer}" for peer in peers), "Best C", "vs best C"],
+                  case_rows(group, candidate, previous, peers))
             continue
         if args.cases:
             table(["Case", "Work", previous, "pbrs", *peers, "Wins vs before", "vs before",
                    *(f"vs {peer}" for peer in peers), *(f"Before vs {peer}" for peer in peers)],
                   case_rows(group, candidate, previous, peers))
             continue
-        table(["Work", previous, *peers, "≥1.5× all peers", "Lowest pbrs speedup"],
+        if previous is None:
+            ahead = [best_build(runs, own_arenas(peers))[1] > 1 for runs in group.values()]
+            print(f"pbrs leads the best C build of each case in {sum(ahead)} of {len(ahead)}.\n")
+        table(["Work", *filter(None, [previous]), *peers, "≥1.5× all peers", "Lowest pbrs speedup"],
               cpu_rows(group, candidate, previous, peers))
 
 

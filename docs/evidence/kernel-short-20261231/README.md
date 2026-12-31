@@ -15,6 +15,12 @@ changes inside a child of a small message 1.1 to 1.3 times. That narrowed most g
 only two of the 13 it was aimed at. pbrs leads FASTTABLE in 278 of 310 cases,
 against 279 in the previous study.
 
+**The peer is C upb v35.1 built with gcc 13.** Newer versions built with
+clang are faster. In a preliminary check on another machine, the previous
+pbrs kernel led 275 of 310 cases against this peer. Against the best of
+several builds for each case, including 36.2 and upb main, it led 231. The
+published tables do not cover those builds yet.
+
 ## What changed
 
 1. Two short lists that alternate on the wire are gathered in one pass.

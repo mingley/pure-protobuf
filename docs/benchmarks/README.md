@@ -48,36 +48,38 @@ loss](protobuf.md)
 
 This is for programs that use Google's official Rust API. An experimental
 pbrs kernel can replace [upb](https://github.com/protocolbuffers/protobuf/tree/main/upb),
-the C library underneath. The peer here is the best of five upb builds for
-each case. They cover 35.1, 36.2 and `main`, built with gcc 13 and clang 22.
+the C library underneath. Each case is compared with the best of four C upb
+builds: versions 35.1, 36.2 and the main branch, with their fast parser.
 
 **Parsing, forwarding and copying are faster. Rewriting a whole message is
-often slower, and so is building a reply.**
+often slower.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/kernel-vs-upb-dark.svg">
-  <img src="charts/kernel-vs-upb.svg" width="760" alt="Dot plot of 310 kernel cases against C upb by operation. Parsing, writing and copying mostly favor pbrs. Reading through mutable access and editing every part mostly favor C upb.">
+  <img src="charts/kernel-vs-upb.svg" width="760" alt="Dot plot of 310 kernel cases against C upb by operation. Parsing, writing and copying mostly favor pbrs. Scanning lists, reading through mutable access and editing every part mostly favor C upb.">
 </picture>
 
 <!-- charts.py kernel -->
 | CPU ns per operation | pbrs kernel | C upb | pbrs speed |
 | --- | ---: | ---: | ---: |
-| GoogleMessage2, parse and forward | 565.7 | 2,029 | 3.59× |
-| GoogleMessage2, edit one field | 672.0 | 2,038 | 3.05× |
-| GoogleMessage1, edit every part | 1,546 | 1,529 | 0.99× |
-| GoogleMessage2, edit every part | 3,036 | 2,192 | 0.75× |
-| gRPC request, edit one field | 326.8 | 622.1 | 1.91× |
-| gRPC response, edit a child | 346.1 | 210.1 | 0.61× |
-| 4-byte gRPC request, edit every part | 536.8 | 251.0 | 0.47× |
+| GoogleMessage2, parse and forward | 428.0 | 1,723 | 3.89× |
+| GoogleMessage2, edit one field | 585.1 | 2,233 | 3.23× |
+| GoogleMessage1, edit every part | 1,882 | 1,946 | 1.05× |
+| GoogleMessage2, edit every part | 2,197 | 1,914 | 0.83× |
+| gRPC request, edit one field | 251.4 | 488.6 | 1.95× |
+| gRPC response, edit a child | 241.7 | 173.6 | 0.71× |
+| 4-byte gRPC request, edit every part | 719.4 | 360.0 | 0.51× |
 <!-- end -->
 
-**Where we lose:** nine of ten cases that change every part, nine of ten that
-read one field through mutable access, all 22 scans of a parsed list, and edits
-of tiny messages and short lists. Building a reply takes three times as long as
-in C, and a fully changed message holds 1.6 to 7 times the memory. Clones win by
-the most because pbrs shares the data and upb copies it. Without the 94 clone
-cases, pbrs leads 149 of 216. [Full tables](google-kernel.md) ·
-[Every loss by group](../evidence/kernel-newer-upb-20261231/#what-c-upb-still-wins)
+**Where we lose:** all 22 scans of a parsed list, eight of ten cases that
+change every part, nine of ten that read one field through mutable access,
+and edits of tiny messages and short lists. Clones win by the most because
+pbrs shares the data and upb copies it. Without the 94 clone cases, pbrs
+leads 160 of 216. Building a reply takes
+[three times as long](../evidence/kernel-newer-upb-20261231/) as in C, and a fully changed
+message holds 1.6 to 7 times the memory. When C reuses one memory block for every message, pbrs leads
+234 of 310 instead of 250. [Full tables](google-kernel.md) ·
+[Every loss and its cause](../evidence/kernel-peers-20261231/#what-c-upb-still-wins)
 
 <a id="grpc-with-the-same-codec"></a>
 
@@ -132,8 +134,7 @@ ping-pongs (0.96×) and was level on four replies (0.99×). It also trailed on
 - **All the work.** Message times include freeing the memory. gRPC clients
   and servers run in separate processes on separate CPUs.
 - **Optimized peers.** Everything is a release build. Peers are Prost 0.14.4,
-  Tonic 0.14.6 and C upb 35.1. The Google kernel also meets upb 36.2 and
-  `main`.
+  Tonic 0.14.6 and C upb 35.1.
 - **Losses stay in.** The dot plots show every case in their study. Changes
   that did not pay off are in [experiments](experiments.md).
 

@@ -12,6 +12,6 @@ libprotoc 35.1
 ad14fdcd0da6fa09632443356f797d124e70f3f11cb6b4f12ced3318e0258505  protobuf-4.35.1-release/libupb/upb/upb.c
 f564d1f3bb9e1a477a30e683c4d994a113fb6efcd98b51b6ae95cbe9ee4c936b  protobuf-4.35.1-release/libupb/third_party/utf8_range/utf8_range.c
 clang version 22.1.8
-upb-35-clang v35.1 35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03
-upb-36-clang v36.2 2c74169b34066ceb8ddb6b882fcb3fb32d737a55
-upb-main-clang main e64331e8f0843d425d189f9724232fcacba0d1fc
+upb-35 v35.1 35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03
+upb-36 v36.2 2c74169b34066ceb8ddb6b882fcb3fb32d737a55
+upb-main main e64331e8f0843d425d189f9724232fcacba0d1fc

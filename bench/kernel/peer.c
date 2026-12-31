@@ -39,7 +39,14 @@ static upb_Arena* fresh(void) {
   return upb_Arena_Init(NULL, 0, &alloc);
 }
 #else
+#ifdef REUSE
+// An application that knows its messages are short-lived can lend each arena
+// the same block, so that small messages need no allocator.
+static _Alignas(16) char block[65536];
+#define fresh() upb_Arena_Init(block, sizeof block, &upb_alloc_global)
+#else
 #define fresh upb_Arena_New
+#endif
 
 static uint64_t now(clockid_t clock) {
   struct timespec t;
@@ -503,6 +510,10 @@ int main(int argc, char** argv) {
   while (op <= HELD && strcmp(names[op], name)) ++op;
   if (op > HELD || (!records && op >= EDIT) || (records && op >= SCAN && op <= PARSE_EDIT) ||
       (argc == 7) != (op == PARSE_EDIT)) return 2;
+#ifdef REUSE
+  // One block cannot hold many live messages.
+  if (op >= VARIED) return 2;
+#endif
   size_t n = strtoull(argv[4], NULL, 10);
   upb_Arena* owner = upb_Arena_New();
   upb_DefPool* pool = NULL;

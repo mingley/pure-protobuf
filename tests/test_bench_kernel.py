@@ -43,16 +43,11 @@ class Inputs(unittest.TestCase):
 
 
 class BestBuild(unittest.TestCase):
-    def test_each_case_uses_its_own_best_build(self):
-        arms = [{"current": 10, "old": 20, "new": 15, "google": 40}, {"current": 10, "old": 5, "new": 15, "google": 40},
-                {"current": 10, "old": 20, "new": 15, "google": 40}]
-        slow = [{"current": 10, "old": 8, "new": 9, "google": 12}] * 3
-        data = {("a", "parse"): dict(enumerate(arms)), ("b", "parse"): dict(enumerate(slow))}
-        # One quick sample does not make "old" the best build of case a.
-        self.assertEqual(list(tables["best_rows"](data, ["old", "new"])),
-                         [["parse", "1/2", "1/2", "2/2", "1/2", "0.80× b (old)"]])
-        cases = list(tables["best_cases"](data, ["old", "new"]))
-        self.assertEqual(cases[0], ["a", "parse", "10.0", "20.0", "15.0", "40.0", "new", "1.50×", "4.00×"])
+    def test_median_of_blocks_decides(self):
+        # One quick sample does not make "upb-fast" the best build.
+        runs = [{"current": 10, "upb-fast": old, "upb-main": 15, "upb-reuse": 2, "google": 1} for old in (20, 5, 20)]
+        builds = tables["own_arenas"](["upb-fast", "upb-main", "upb-reuse", "google"])
+        self.assertEqual(tables["best_build"](dict(enumerate(runs)), builds), ("upb-main", 1.5))
 
 
 if __name__ == "__main__":
