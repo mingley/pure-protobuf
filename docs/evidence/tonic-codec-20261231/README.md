@@ -5,7 +5,8 @@ and their codec change. Handlers read every request field and build a new
 reply. The client builds every request and reads every reply field.
 
 - **prost** is `tonic_prost::ProstCodec`. **control** is the same codec again.
-- **fast** is `FastProstCodec` on the same Prost structs, at `cb31e161`.
+- **fast** is `FastProstCodec` on the same Prost structs, at `936cabf2`, like everything
+  else here unless noted.
 - **pbrs** is `ProtobufCodec`. **before** is that adapter at `f34f94cc`,
   running on the current pbrs crate.
 - **raw** copies ready-made bytes of the same size. No codec can beat it.
@@ -17,41 +18,41 @@ Values are medians of 20 blocks. Ratios are paired by block against Prost.
 
 | Shape | Codec | Calls/s | vs Prost | Blocks won | Server CPU µs | Client CPU µs | p50 ms | p99 ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tiny | prost | 112,797 | 1.00× |  | 8.8 | 22.4 | 2.2 | 3.8 |
-|  | control | 113,028 | 1.00× | 10/20 | 8.7 | 22.3 | 2.2 | 3.8 |
-|  | fast | 114,369 | 1.01× | 13/20 | 8.6 | 22.1 | 2.2 | 3.8 |
-|  | pbrs | 115,200 | 1.01× | 16/20 | 8.5 | 22.2 | 2.2 | 3.8 |
-|  | before | 114,026 | 1.01× | 15/20 | 8.6 | 22.3 | 2.2 | 3.9 |
-|  | raw | 117,025 | 1.03× | 17/20 | 8.4 | 21.7 | 2.1 | 3.8 |
-| Typical | prost | 64,206 | 1.00× |  | 15.5 | 37.6 | 4.0 | 5.4 |
-|  | control | 64,162 | 1.00× | 10/20 | 15.5 | 37.4 | 4.0 | 5.5 |
-|  | fast | 68,839 | 1.07× | 19/20 | 14.5 | 35.7 | 3.7 | 5.2 |
-|  | pbrs | 72,606 | 1.13× | 19/20 | 13.7 | 33.9 | 3.5 | 5.0 |
-|  | before | 73,263 | 1.14× | 20/20 | 13.6 | 33.8 | 3.5 | 4.8 |
-|  | raw | 88,367 | 1.38× | 20/20 | 11.3 | 28.1 | 2.9 | 4.0 |
-| 100 records | prost | 23,932 | 1.00× |  | 36.7 | 96.9 | 10.4 | 20.3 |
-|  | control | 23,932 | 1.01× | 12/20 | 36.8 | 96.6 | 10.3 | 20.0 |
-|  | fast | 32,597 | 1.36× | 20/20 | 30.4 | 62.4 | 7.8 | 11.0 |
-|  | pbrs | 40,039 | 1.67× | 20/20 | 24.8 | 50.9 | 6.4 | 8.8 |
-|  | before | 40,225 | 1.68× | 20/20 | 24.7 | 50.4 | 6.4 | 8.6 |
-|  | raw | 81,513 | 3.41× | 20/20 | 12.2 | 29.6 | 3.1 | 4.3 |
-| 1,024 integers | prost | 32,536 | 1.00× |  | 30.6 | 59.6 | 7.8 | 11.0 |
-|  | control | 32,573 | 1.00× | 9/20 | 30.6 | 59.3 | 7.8 | 11.0 |
-|  | fast | 56,569 | 1.74× | 20/20 | 17.6 | 39.3 | 4.5 | 5.9 |
-|  | pbrs | 47,949 | 1.47× | 20/20 | 20.7 | 44.5 | 5.3 | 7.3 |
-|  | before | 47,461 | 1.46× | 20/20 | 21.0 | 44.5 | 5.3 | 7.2 |
-|  | raw | 78,977 | 2.42× | 20/20 | 12.6 | 30.8 | 3.2 | 4.2 |
-| 128 messages | prost | 31,861 | 1.00× |  | 31.3 | 62.7 | 8.0 | 9.9 |
-|  | control | 31,928 | 1.01× | 11/20 | 31.2 | 62.7 | 8.0 | 10.1 |
-|  | fast | 32,419 | 1.02× | 19/20 | 30.8 | 57.2 | 7.9 | 9.7 |
-|  | pbrs | 31,054 | 0.98× | 3/20 | 32.1 | 61.5 | 8.2 | 10.2 |
-|  | before | 30,919 | 0.97× | 4/20 | 32.3 | 68.6 | 8.2 | 10.4 |
-|  | raw | 35,966 | 1.13× | 19/20 | 27.7 | 52.0 | 7.1 | 8.8 |
+| Tiny | prost | 113,365 | 1.00× |  | 8.7 | 22.2 | 2.2 | 3.8 |
+|  | control | 113,345 | 1.00× | 9/20 | 8.7 | 22.2 | 2.2 | 3.9 |
+|  | fast | 114,599 | 1.02× | 16/20 | 8.6 | 22.0 | 2.2 | 3.8 |
+|  | pbrs | 115,892 | 1.02× | 17/20 | 8.5 | 21.9 | 2.2 | 3.8 |
+|  | before | 113,414 | 1.01× | 12/20 | 8.7 | 22.3 | 2.2 | 3.9 |
+|  | raw | 115,984 | 1.02× | 14/20 | 8.4 | 21.9 | 2.2 | 3.8 |
+| Typical | prost | 64,861 | 1.00× |  | 15.3 | 37.3 | 3.9 | 5.4 |
+|  | control | 64,818 | 1.00× | 10/20 | 15.4 | 37.3 | 3.9 | 5.4 |
+|  | fast | 68,044 | 1.06× | 18/20 | 14.6 | 35.6 | 3.7 | 5.2 |
+|  | pbrs | 75,152 | 1.16× | 20/20 | 13.2 | 32.9 | 3.4 | 4.8 |
+|  | before | 75,032 | 1.16× | 20/20 | 13.3 | 33.0 | 3.4 | 4.7 |
+|  | raw | 89,492 | 1.38× | 20/20 | 11.1 | 27.7 | 2.8 | 3.9 |
+| 100 records | prost | 23,825 | 1.00× |  | 37.6 | 96.7 | 10.4 | 20.2 |
+|  | control | 24,099 | 1.01× | 15/20 | 37.5 | 95.8 | 10.2 | 20.2 |
+|  | fast | 32,597 | 1.36× | 18/20 | 30.4 | 62.5 | 7.8 | 11.1 |
+|  | pbrs | 44,251 | 1.86× | 20/20 | 22.5 | 49.4 | 5.7 | 8.0 |
+|  | before | 43,714 | 1.81× | 20/20 | 22.8 | 49.4 | 5.8 | 8.0 |
+|  | raw | 82,022 | 3.46× | 20/20 | 12.2 | 29.4 | 3.1 | 4.2 |
+| 1,024 integers | prost | 32,499 | 1.00× |  | 30.6 | 59.5 | 7.8 | 11.0 |
+|  | control | 32,608 | 1.00× | 11/20 | 30.5 | 59.2 | 7.8 | 11.0 |
+|  | fast | 56,833 | 1.75× | 20/20 | 17.5 | 38.8 | 4.5 | 5.9 |
+|  | pbrs | 47,055 | 1.45× | 20/20 | 21.2 | 44.9 | 5.4 | 7.4 |
+|  | before | 46,520 | 1.43× | 20/20 | 21.4 | 44.9 | 5.4 | 7.3 |
+|  | raw | 79,263 | 2.44× | 20/20 | 12.6 | 30.7 | 3.2 | 4.2 |
+| 128 messages | prost | 31,972 | 1.00× |  | 31.1 | 62.2 | 8.0 | 10.0 |
+|  | control | 31,838 | 1.00× | 10/20 | 31.3 | 62.3 | 8.0 | 9.8 |
+|  | fast | 33,476 | 1.04× | 20/20 | 29.8 | 55.9 | 7.6 | 9.4 |
+|  | pbrs | 32,353 | 1.02× | 16/20 | 30.8 | 59.2 | 7.8 | 9.6 |
+|  | before | 32,386 | 1.02× | 13/20 | 30.8 | 64.0 | 7.9 | 9.7 |
+|  | raw | 36,321 | 1.14× | 19/20 | 27.5 | 52.4 | 7.0 | 8.7 |
 
 `run.sh` keeps the server between 98% and 100% busy, except in the Prost list
-rows. There it is 88% busy, so read server CPU instead.
+rows. There it is 90% busy, so read server CPU instead.
 Latency is mostly time spent waiting for the one busy CPU.
-The control is within 1% of Prost in every median.
+The control is within 1.5% of Prost in every median.
 
 ## How much of a call is the codec
 
@@ -59,17 +60,18 @@ Server CPU above raw is what a codec, the handler and its message can change.
 
 | Shape | Prost | fast | pbrs |
 | --- | ---: | ---: | ---: |
-| Tiny | 0.4 µs (4%) | 0.2 µs (3%) | 0.2 µs (2%) |
-| Typical | 4.2 µs (27%) | 3.2 µs (22%) | 2.4 µs (18%) |
-| 100 records | 24.5 µs (67%) | 18.2 µs (60%) | 12.6 µs (51%) |
-| 1,024 integers | 18.0 µs (59%) | 5.0 µs (28%) | 8.1 µs (39%) |
-| 128 messages | 3.6 µs (12%) | 3.1 µs (10%) | 4.4 µs (14%) |
+| Tiny | 0.3 µs (3%) | 0.1 µs (2%) | 0.0 µs (1%) |
+| Typical | 4.2 µs (27%) | 3.4 µs (24%) | 2.1 µs (16%) |
+| 100 records | 25.5 µs (68%) | 18.3 µs (60%) | 10.3 µs (46%) |
+| 1,024 integers | 18.0 µs (59%) | 4.9 µs (28%) | 8.6 µs (41%) |
+| 128 messages | 3.7 µs (12%) | 2.3 µs (8%) | 3.3 µs (11%) |
 
 - **Tiny calls cannot show a codec.** Transport is 96% of the server's work.
   The 1% differences here are smaller than most services would notice.
-- **pbrs loses the 128-message stream** by about 2% in calls per second.
-  Building the reply costs 30 ns a message against 23 ns for Prost. Moving
-  the larger pbrs struct through Tonic's stream probably costs more again.
+- **The 128-message stream barely moves.** pbrs gained about 2% and won 16 of
+  20 blocks. Building the reply costs 24 ns a message against 22 ns for Prost.
+  Before pbrs got [faster small builds](../small-builds-20261231/) it lost
+  this row by 2%.
 - **pbrs loses packed integers to fast Prost.** The reply encodes slower.
 - The stream reply comes from an iterator, so Tonic packs many messages into
   each write. A channel that wakes per message would hide the codec further.
@@ -85,26 +87,26 @@ which a service that needs `&str` pays on top. Prost does not.
 
 | Shape | Step | raw | Prost | fast | before | pbrs |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Tiny | `request_decode` | 298 | 287 | 275 | 361 | 305 |
-|  | `server` | 513 | 530 | 522 | 642 | 576 |
-|  | `reply_build_encode` | 216 | 226 | 232 | 226 | 227 |
-|  | `reply_decode_read` | 294 | 283 | 276 | 364 | 312 |
-| Typical | `request_decode` | 308 | 1,777 | 1,106 | 987 | 890 |
-|  | `server` | 516 | 3,278 | 2,418 | 2,309 | 2,159 |
-|  | `reply_build_encode` | 221 | 1,145 | 1,000 | 947 | 964 |
-|  | `reply_decode_read` | 304 | 1,817 | 1,117 | 1,318 | 1,160 |
-| 100 records | `request_decode` | 286 | 297 | 267 | 403 | 302 |
-|  | `server` | 556 | 15,454 | 11,591 | 10,867 | 10,883 |
-|  | `reply_build_encode` | 270 | 15,366 | 11,342 | 10,429 | 10,446 |
-|  | `reply_decode_read` | 342 | 29,107 | 13,630 | 12,708 | 13,350 |
-| 1,024 integers | `request_decode` | 299 | 8,608 | 2,096 | 487 | 389 |
-|  | `server` | 573 | 15,722 | 4,983 | 7,974 | 7,916 |
-|  | `reply_build_encode` | 259 | 6,896 | 2,838 | 5,845 | 5,889 |
-|  | `reply_decode_read` | 306 | 8,575 | 2,016 | 1,646 | 1,567 |
-| 128 messages | `request_decode` | 303 | 280 | 272 | 347 | 291 |
-|  | `server` | 5,123 | 7,580 | 7,356 | 9,823 | 9,796 |
-|  | `reply_build_encode` | 4,696 | 7,419 | 7,205 | 7,526 | 7,488 |
-|  | `reply_decode_read` | 10,772 | 22,222 | 16,052 | 30,659 | 20,682 |
+| Tiny | `request_decode` | 283 | 280 | 279 | 344 | 295 |
+|  | `server` | 495 | 498 | 481 | 600 | 532 |
+|  | `reply_build_encode` | 200 | 222 | 208 | 210 | 211 |
+|  | `reply_decode_read` | 276 | 279 | 278 | 347 | 296 |
+| Typical | `request_decode` | 288 | 1,750 | 1,107 | 888 | 809 |
+|  | `server` | 504 | 3,236 | 2,407 | 2,073 | 1,904 |
+|  | `reply_build_encode` | 207 | 1,095 | 955 | 813 | 812 |
+|  | `reply_decode_read` | 280 | 1,772 | 1,134 | 1,198 | 1,070 |
+| 100 records | `request_decode` | 284 | 288 | 280 | 373 | 288 |
+|  | `server` | 551 | 15,850 | 11,642 | 9,011 | 8,714 |
+|  | `reply_build_encode` | 271 | 15,482 | 11,229 | 8,406 | 8,230 |
+|  | `reply_decode_read` | 326 | 27,672 | 13,490 | 12,110 | 12,085 |
+| 1,024 integers | `request_decode` | 297 | 8,673 | 2,088 | 481 | 392 |
+|  | `server` | 567 | 15,788 | 4,946 | 8,160 | 8,024 |
+|  | `reply_build_encode` | 248 | 6,899 | 2,821 | 6,217 | 6,290 |
+|  | `reply_decode_read` | 299 | 8,613 | 2,018 | 1,659 | 1,578 |
+| 128 messages | `request_decode` | 299 | 274 | 266 | 317 | 278 |
+|  | `server` | 5,181 | 7,819 | 5,929 | 8,287 | 8,155 |
+|  | `reply_build_encode` | 4,806 | 7,513 | 5,626 | 7,260 | 7,308 |
+|  | `reply_decode_read` | 9,999 | 21,191 | 14,124 | 26,867 | 18,927 |
 
 ## Adapter changes
 
@@ -120,22 +122,22 @@ Change in time or CPU from before to now, so negative is better.
 
 | Shape | Request decode alone | Reply decode and read alone | Server CPU per call | Client CPU per call |
 | --- | ---: | ---: | ---: | ---: |
-| Tiny | -16% | -14% | -1.0% (15/20 lower) | -0.8% (13/20 lower) |
-| Typical | -10% | -12% | +0.8% (4/20 lower) | +0.3% (7/20 lower) |
-| 100 records | -25% | +5% | +0.1% (9/20 lower) | +0.3% (8/20 lower) |
-| 1,024 integers | -20% | -5% | -1.0% (15/20 lower) | -0.0% (10/20 lower) |
-| 128 messages | -16% | -33% | -0.1% (11/20 lower) | -10.3% (20/20 lower) |
+| Tiny | -14% | -15% | -1.6% (17/20 lower) | -1.4% (17/20 lower) |
+| Typical | -9% | -11% | -0.4% (14/20 lower) | -0.5% (15/20 lower) |
+| 100 records | -23% | -0% | -1.4% (16/20 lower) | -0.0% (10/20 lower) |
+| 1,024 integers | -19% | -5% | -0.4% (12/20 lower) | -0.1% (10/20 lower) |
+| 128 messages | -12% | -30% | -0.6% (13/20 lower) | -8.0% (20/20 lower) |
 
-Inside a whole call only the streaming client gains clearly. The typical
-call uses about 1% more server CPU, probably for the allocation that holds
-the copy. That is the price of not holding the 8 KiB buffer.
+Inside a whole call only the streaming client gains clearly. The other rows
+move by less than 2%. What the change buys there is memory, because a small
+message no longer holds an 8 KiB buffer.
 
 The before arm shares the pbrs crate, so it also has the string change. Two
 earlier builds, alternated three times, isolate it ([builds](builds)): the
 client decoded 128 messages in 25.3 µs without it and 21.0 µs with it. The
 old adapter took 31 µs in both.
 
-[kernel.csv](kernel.csv) times messages generated by Google's Rust plugin and
+These rows were recorded at `68edd4a5`, before the merge. [kernel.csv](kernel.csv) times messages generated by Google's Rust plugin and
 dynamic messages.
 
 | Case | Bytes | Before ns [quartiles] | Now ns [quartiles] |
@@ -165,31 +167,31 @@ Allocations are server allocator calls per RPC, reallocations included.
 
 | Shape | Codec | Server instructions | Server allocations | Client allocations |
 | --- | --- | ---: | ---: | ---: |
-| Tiny | prost | 51,072 | 35 | 33 |
-|  | fast | 49,385 | 35 | 33 |
-|  | pbrs | 49,532 | 33 | 31 |
-|  | before | 49,055 | 33 | 31 |
-|  | raw | 48,665 | 33 | 31 |
-| Typical | prost | 80,355 | 74 | 72 |
-|  | fast | 71,536 | 74 | 72 |
-|  | pbrs | 64,625 | 52 | 50 |
-|  | before | 64,369 | 50 | 48 |
-|  | raw | 50,199 | 33 | 31 |
-| 100 records | prost | 244,824 | 336 | 340 |
-|  | fast | 212,058 | 336 | 335 |
-|  | pbrs | 138,433 | 61 | 87 |
-|  | before | 139,195 | 61 | 86 |
-|  | raw | 50,750 | 33 | 32 |
-| 1,024 integers | prost | 256,331 | 43 | 41 |
-|  | fast | 154,765 | 35 | 33 |
-|  | pbrs | 163,158 | 41 | 47 |
-|  | before | 162,254 | 40 | 46 |
-|  | raw | 50,644 | 33 | 31 |
-| 128 messages | prost | 172,477 | 293 | 289 |
-|  | fast | 166,689 | 293 | 289 |
-|  | pbrs | 170,671 | 164 | 160 |
-|  | before | 170,238 | 164 | 32 |
-|  | raw | 88,849 | 36 | 32 |
+| Tiny | prost | 50,241 | 35 | 33 |
+|  | fast | 49,529 | 35 | 33 |
+|  | pbrs | 49,720 | 33 | 31 |
+|  | before | 49,083 | 33 | 31 |
+|  | raw | 48,688 | 33 | 31 |
+| Typical | prost | 79,972 | 74 | 72 |
+|  | fast | 71,410 | 74 | 72 |
+|  | pbrs | 63,479 | 50 | 48 |
+|  | before | 63,186 | 48 | 46 |
+|  | raw | 49,582 | 33 | 31 |
+| 100 records | prost | 244,490 | 336 | 340 |
+|  | fast | 212,388 | 336 | 335 |
+|  | pbrs | 139,698 | 60 | 86 |
+|  | before | 139,680 | 60 | 85 |
+|  | raw | 51,452 | 33 | 32 |
+| 1,024 integers | prost | 255,930 | 43 | 41 |
+|  | fast | 154,894 | 35 | 33 |
+|  | pbrs | 164,540 | 40 | 46 |
+|  | before | 162,317 | 39 | 45 |
+|  | raw | 50,832 | 33 | 31 |
+| 128 messages | prost | 174,245 | 293 | 289 |
+|  | fast | 159,404 | 293 | 289 |
+|  | pbrs | 167,809 | 164 | 160 |
+|  | before | 167,517 | 164 | 32 |
+|  | raw | 89,729 | 36 | 32 |
 
 ## Replay
 

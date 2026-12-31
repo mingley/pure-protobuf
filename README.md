@@ -20,7 +20,7 @@ build, or switch the messages too. [Both ways, step by step](docs/guides/tonic.m
 
 <!-- charts.py tonic-summary -->
 Replies with 100 records ran at 1.36× the speed of Tonic's own Prost codec when only
-the codec changed, and at 1.67× with pbrs messages. Tiny calls were level,
+the codec changed, and at 1.86× with pbrs messages. Tiny calls were level,
 because the transport does nearly all of their work.
 <!-- end -->
 [The study](docs/evidence/tonic-codec-20261231/) has every kind of call.

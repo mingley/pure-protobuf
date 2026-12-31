@@ -140,6 +140,7 @@ three the server is Tonic.
 | Study | Date | Question and answer | Status |
 | --- | --- | --- | --- |
 | [Prost, the fast codec and pbrs inside Tonic](tonic-codec-20261231/) | Dec 31 | What does a Tonic service gain from faster messages? It depends on the call. Lists of records and packed integers gain the most. Tiny calls are level, because the transport does nearly all of their work. | **Current** |
+| [Fast codec for Prost structs](prost-swap-20261231/) | Dec 31 | Is the fast codec ever slower than Prost's own? Rarely, and by nanoseconds. It decodes typical messages 1.4× to 2× as fast and encodes them 2× to 4× as fast. Nearly empty messages can be a few nanoseconds slower. | **Current** |
 | [Scheduling and endpoint pairs](scheduling-20261219/) | Dec 19 to 20 | How do all nine client and server pairs compare? The [final matrix](scheduling-20261219/readers/) supplies the published nine-workload tables. Both native pairs led Tonic on all nine medians, with single-endpoint losses. | **Current** |
 | [Kernel and RPC experiments](upload-20261219/) | Dec 19 | Do four lock, wake and pacing changes help? Only the fix that wakes the driver after unlocking was kept. | Earlier |
 | [Recovered comparisons](recovered-comparison-20261219/) | Dec 19 | Does waiting to send a whole message help? It cut copying and lost throughput. The study also holds the overload runs. | Earlier |

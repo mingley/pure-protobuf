@@ -14,7 +14,7 @@ There are two ways, and you can start with the first and move on later:
 
 <!-- charts.py tonic-summary -->
 Replies with 100 records ran at 1.36× the speed of Tonic's own Prost codec when only
-the codec changed, and at 1.67× with pbrs messages. Tiny calls were level,
+the codec changed, and at 1.86× with pbrs messages. Tiny calls were level,
 because the transport does nearly all of their work.
 <!-- end -->
 [See every kind of call](#what-to-expect-from-performance).

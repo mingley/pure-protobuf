@@ -1,0 +1,9 @@
+commit 936cabf2617132f03978cbd7da84e339feb308d2
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+prost-swap v0.1.0
+bytes v1.12.2
+prost v0.14.6
+prost-types v0.14.6
+model name	: Intel(R) Xeon(R) Processor @ 2.10GHz
+Linux 6.18.44-fc-v5796 x86_64
+processes 6, blocks 12, cpu 2

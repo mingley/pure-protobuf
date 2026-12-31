@@ -61,17 +61,17 @@ because the transport does nearly all of their work.
 <!-- charts.py tonic -->
 | Calls per second | Prost | Prost, fast codec | pbrs messages | Server CPU µs per call |
 | --- | ---: | ---: | ---: | ---: |
-| Tiny call: an ID and a name | 112,797 | 114,369 (1.01×) | 115,200 (1.01×) | 8.8 / 8.6 / 8.5 |
-| Typical order, nested fields | 64,206 | 68,839 (1.07×) | 72,606 (1.13×) | 15.5 / 14.5 / 13.7 |
-| Reply with 100 records | 23,932 | 32,597 (1.36×) | 40,039 (1.67×) | 36.7 / 30.4 / 24.8 |
-| 1,024 packed integers | 32,536 | 56,569 (1.74×) | 47,949 (1.47×) | 30.6 / 17.6 / 20.7 |
-| Stream of 128 small messages | 31,861 | 32,419 (1.02×) | 31,054 (0.98×) | 31.3 / 30.8 / 32.1 |
+| Tiny call: an ID and a name | 113,365 | 114,599 (1.02×) | 115,892 (1.02×) | 8.7 / 8.6 / 8.5 |
+| Typical order, nested fields | 64,861 | 68,044 (1.06×) | 75,152 (1.16×) | 15.3 / 14.6 / 13.2 |
+| Reply with 100 records | 23,825 | 32,597 (1.36×) | 44,251 (1.86×) | 37.6 / 30.4 / 22.5 |
+| 1,024 packed integers | 32,499 | 56,833 (1.75×) | 47,055 (1.45×) | 30.6 / 17.5 / 21.2 |
+| Stream of 128 small messages | 31,972 | 33,476 (1.04×) | 32,353 (1.02×) | 31.1 / 29.8 / 30.8 |
 <!-- end -->
 
 The last column gives Prost, the fast codec and pbrs in that order.
 
-**Where we lose:** pbrs messages gain nothing on a long stream of small
-messages, and trail the fast Prost codec on packed integers.
+**Where we lose:** pbrs messages gain only about 2% on a long stream of
+small messages, and trail the fast Prost codec on packed integers.
 [Latency, allocations and every step](../evidence/tonic-codec-20261231/)
 
 <a id="google-wire-kernel"></a>
