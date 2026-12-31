@@ -711,10 +711,22 @@ dependencies = [
  "http",
  "pbrs",
  "prost",
+ "prost-types",
+ "protobuf-tonic-derive",
+ "simdutf8",
  "tokio",
  "tokio-stream",
  "tonic",
  "tonic-prost-build",
+]
+
+[[package]]
+name = "protobuf-tonic-derive"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
