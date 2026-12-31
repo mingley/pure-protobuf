@@ -808,7 +808,6 @@ pub(crate) fn stubs_setting() -> StubStyle {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ExplicitOptions {
-    pub(crate) typed_extensions: Vec<String>,
     stubs: Option<StubStyle>,
     emit_deps: Option<bool>,
     owned_message_fields: Option<bool>,
@@ -851,7 +850,6 @@ pub(crate) struct ExplicitOptions {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ResolvedConfig {
-    pub(crate) typed_extensions: Vec<String>,
     pub(crate) stubs: StubStyle,
     pub(crate) emit_deps: bool,
     pub(crate) owned_message_fields: bool,
@@ -1010,7 +1008,9 @@ pub(crate) fn parse_plugin_parameter(parameter: &str) -> Result<ExplicitOptions,
         };
         match key {
             "typed_extension" => {
-                explicit.typed_extensions.push(typed_extension_name(val)?);
+                // Every extension gets an identifier. Accept the selection that
+                // earlier versions needed.
+                typed_extension_name(val)?;
             }
             "stubs" => {
                 let s = match val {
@@ -1517,7 +1517,6 @@ pub(crate) fn resolve_options(explicit: &ExplicitOptions) -> ResolvedConfig {
         )
     };
     ResolvedConfig {
-        typed_extensions: explicit.typed_extensions.clone(),
         stubs,
         emit_deps,
         owned_message_fields: explicit.owned_message_fields.unwrap_or(false),
@@ -1918,13 +1917,9 @@ impl Config {
         Self::default()
     }
 
-    /// Select a singular Edition 2024 extension by its full protobuf name.
-    ///
-    /// Supports all integer encodings, `bool`, `float` and `double`.
-    ///
-    /// The extension and its owned host must be declared in the same requested
-    /// file. Repeated calls select additional identifiers. Unsupported selected
-    /// kinds or scopes fail during generation. Unselected extensions stay unknown.
+    /// Does nothing. Every extension now has an identifier, see the
+    /// [codegen guide](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/codegen.md#read-and-write-typed-extensions).
+    #[deprecated(since = "0.3.0", note = "every extension has an `ExtensionId`")]
     pub fn typed_extension(&mut self, name: impl Into<String>) -> &mut Self {
         self.typed_extensions.push(name.into());
         self

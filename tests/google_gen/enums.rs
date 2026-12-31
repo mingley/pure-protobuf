@@ -173,6 +173,9 @@ mod __gen_rust_test_enums_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestEnumValueNameSameAsEnum {}
+    impl ::pbrs::__internal::EntityType for TestEnumValueNameSameAsEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestEnumValueNameSameAsEnum {
         type View<'msg> = TestEnumValueNameSameAsEnum;
     }
@@ -272,6 +275,9 @@ mod __gen_rust_test_enums_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestEnumWithDuplicateStrippedPrefixNames {}
+    impl ::pbrs::__internal::EntityType for TestEnumWithDuplicateStrippedPrefixNames {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestEnumWithDuplicateStrippedPrefixNames {
         type View<'msg> = TestEnumWithDuplicateStrippedPrefixNames;
     }
@@ -363,6 +369,9 @@ mod __gen_rust_test_enums_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for TestEnumWithNumericNames {}
+    impl ::pbrs::__internal::EntityType for TestEnumWithNumericNames {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for TestEnumWithNumericNames {
         type View<'msg> = TestEnumWithNumericNames;
     }
@@ -440,6 +449,9 @@ mod __gen_rust_test_enums_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NestedEnum {}
+    impl ::pbrs::__internal::EntityType for NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NestedEnum {
         type View<'msg> = NestedEnum;
     }

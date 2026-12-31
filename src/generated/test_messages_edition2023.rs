@@ -176,6 +176,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ForeignEnumEdition2023 {}
+    impl ::pbrs::__internal::EntityType for ForeignEnumEdition2023 {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ForeignEnumEdition2023 {
         type View<'msg> = ForeignEnumEdition2023;
     }
@@ -262,6 +265,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NestedEnum {}
+    impl ::pbrs::__internal::EntityType for NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NestedEnum {
         type View<'msg> = NestedEnum;
     }
@@ -618,6 +624,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "d" => {
+                        if msg.has_d() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_d(reader.read_i32()?);
                     }
                     _ => {
@@ -637,6 +648,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "d" => {
+                        if msg.has_d() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_d(val.as_i32()?);
                     }
                     _ => {
@@ -995,6 +1011,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -1014,6 +1035,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {
@@ -1375,6 +1401,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -1394,6 +1425,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.has_c() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {
@@ -12513,6 +12549,23 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         ::core::result::Result::Ok((key, val.unwrap_or_default()))
     }
+    impl ::pbrs::ExtensionHost for TestAllTypesEdition2023 {
+        fn __extension_fields(&self) -> &::pbrs::UnknownFields {
+            &self.unknown
+        }
+        fn __extension_fields_mut(&mut self) -> &mut ::pbrs::UnknownFields {
+            self.cached_size.dirty();
+            &mut self.unknown
+        }
+    }
+    impl ::pbrs::rt::Extendable for TestAllTypesEdition2023 {
+        fn __extension_view(view: ::pbrs::View<'_, Self>) -> &Self {
+            view.0
+        }
+        fn __extension_mut(message: ::pbrs::Mut<'_, Self>) -> &mut Self {
+            message.0
+        }
+    }
     /// groups
     ///
     /// The `protobuf_test_messages.editions.TestAllTypesEdition2023.GroupLikeType` protobuf message.
@@ -12923,9 +12976,19 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(reader.read_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(reader.read_u32()?);
                     }
                     _ => {
@@ -12945,9 +13008,19 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "group_int32" => {
+                        if msg.has_group_int32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_int32(val.as_i32()?);
                     }
                     "group_uint32" => {
+                        if msg.has_group_uint32() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_group_uint32(val.as_u32()?);
                     }
                     _ => {
@@ -13490,6 +13563,73 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
     }
     ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    /// The `protobuf_test_messages.editions.delimited_ext` extension of `protobuf_test_messages.editions.TestAllTypesEdition2023`, field number 122.
+    pub const DELIMITED_EXT: ::pbrs::ExtensionId<TestAllTypesEdition2023, GroupLikeType> =
+        ::pbrs::ExtensionId::__field_with_mutator(
+            ::pbrs::rt::ExtensionSpec::new(
+                122,
+                "protobuf_test_messages.editions.delimited_ext",
+                ::pbrs::rt::ExtensionKind::Group,
+            ),
+            |_, m| m.has_delimited_ext(),
+            |_, m| m.delimited_ext(),
+            |_, m, v| m.set_delimited_ext(v),
+            |_, m| m.clear_delimited_ext(),
+            &::pbrs::rt::FieldMutator(|m| m.delimited_ext_mut()),
+        );
+    /// The `protobuf_test_messages.editions.extension_bytes` extension of `protobuf_test_messages.editions.TestAllTypesEdition2023`, field number 134.
+    pub const EXTENSION_BYTES: ::pbrs::ExtensionId<TestAllTypesEdition2023, ::pbrs::rt::LazyBytes> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                134,
+                "protobuf_test_messages.editions.extension_bytes",
+                ::pbrs::rt::ExtensionKind::Bytes,
+            ),
+            |_, m| m.has_extension_bytes(),
+            |_, m| m.extension_bytes(),
+            |_, m, v| m.set_extension_bytes(v),
+            |_, m| m.clear_extension_bytes(),
+        );
+    /// The `protobuf_test_messages.editions.extension_int32` extension of `protobuf_test_messages.editions.TestAllTypesEdition2023`, field number 120.
+    pub const EXTENSION_INT32: ::pbrs::ExtensionId<TestAllTypesEdition2023, i32> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                120,
+                "protobuf_test_messages.editions.extension_int32",
+                ::pbrs::rt::ExtensionKind::Varint,
+            ),
+            |_, m| m.has_extension_int32(),
+            |_, m| m.extension_int32(),
+            |_, m, v| m.set_extension_int32(v),
+            |_, m| m.clear_extension_int32(),
+        );
+    /// The `protobuf_test_messages.editions.extension_string` extension of `protobuf_test_messages.editions.TestAllTypesEdition2023`, field number 133.
+    pub const EXTENSION_STRING: ::pbrs::ExtensionId<TestAllTypesEdition2023, ::pbrs::rt::LazyStr> =
+        ::pbrs::ExtensionId::__field(
+            ::pbrs::rt::ExtensionSpec::new(
+                133,
+                "protobuf_test_messages.editions.extension_string",
+                ::pbrs::rt::ExtensionKind::Utf8,
+            ),
+            |_, m| m.has_extension_string(),
+            |_, m| m.extension_string(),
+            |_, m, v| m.set_extension_string(v),
+            |_, m| m.clear_extension_string(),
+        );
+    /// The `protobuf_test_messages.editions.groupliketype` extension of `protobuf_test_messages.editions.TestAllTypesEdition2023`, field number 121.
+    pub const GROUPLIKETYPE: ::pbrs::ExtensionId<TestAllTypesEdition2023, GroupLikeType> =
+        ::pbrs::ExtensionId::__field_with_mutator(
+            ::pbrs::rt::ExtensionSpec::new(
+                121,
+                "protobuf_test_messages.editions.groupliketype",
+                ::pbrs::rt::ExtensionKind::Group,
+            ),
+            |_, m| m.has_groupliketype(),
+            |_, m| m.groupliketype(),
+            |_, m, v| m.set_groupliketype(v),
+            |_, m| m.clear_groupliketype(),
+            &::pbrs::rt::FieldMutator(|m| m.groupliketype_mut()),
+        );
     pub mod test_all_types_edition2023 {
         pub use super::NestedEnum;
         pub use super::NestedMessage;

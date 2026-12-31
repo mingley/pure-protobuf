@@ -6,9 +6,11 @@
 
 use crate::error::ParseError;
 use crate::internal::MAX_MESSAGE_BYTES;
+use crate::rt::MemoCell;
 #[cfg(not(pbrs_std))]
 use alloc::{boxed::Box, vec::Vec};
 use bytes::{BufMut, Bytes, BytesMut};
+use core::any::Any;
 #[cfg(target_arch = "aarch64")]
 use core::arch::aarch64::*;
 #[cfg(target_arch = "x86_64")]
@@ -95,23 +97,124 @@ pub const WIRE_I32: u32 = 5;
 /// Shared by tag decode and table validation so the bound lives in one place.
 pub const MAX_FIELD_NUMBER: u32 = 536_870_911;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum UnknownField {
-    Varint { number: u32, value: u64 },
-    Fixed64 { number: u32, value: u64 },
-    LengthDelimited { number: u32, value: Vec<u8> },
-    Group { number: u32, fields: UnknownFields },
-    Fixed32 { number: u32, value: u32 },
+    Varint {
+        number: u32,
+        value: u64,
+    },
+    Fixed64 {
+        number: u32,
+        value: u64,
+    },
+    LengthDelimited {
+        number: u32,
+        value: Vec<u8>,
+    },
+    Group {
+        number: u32,
+        fields: UnknownFields,
+    },
+    Fixed32 {
+        number: u32,
+        value: u32,
+    },
+    /// A message or repeated extension that was set through its identifier.
+    #[doc(hidden)]
+    Edited {
+        number: u32,
+        value: crate::extension_id::EditedExtension,
+    },
+}
+
+impl PartialEq for UnknownField {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Varint { number, value },
+                Self::Varint {
+                    number: n,
+                    value: v,
+                },
+            )
+            | (
+                Self::Fixed64 { number, value },
+                Self::Fixed64 {
+                    number: n,
+                    value: v,
+                },
+            ) => number == n && value == v,
+            (
+                Self::LengthDelimited { number, value },
+                Self::LengthDelimited {
+                    number: n,
+                    value: v,
+                },
+            ) => number == n && value == v,
+            (
+                Self::Group { number, fields },
+                Self::Group {
+                    number: n,
+                    fields: f,
+                },
+            ) => number == n && fields == f,
+            (
+                Self::Fixed32 { number, value },
+                Self::Fixed32 {
+                    number: n,
+                    value: v,
+                },
+            ) => number == n && value == v,
+            (Self::Edited { .. }, _) | (_, Self::Edited { .. }) => {
+                let (mut left, mut right) = (Vec::new(), Vec::new());
+                self.encode(&mut left);
+                other.encode(&mut right);
+                left == right
+            }
+            _ => false,
+        }
+    }
+}
+impl Eq for UnknownField {}
+
+/// Unknown fields, with the extension values decoded from them.
+struct Records {
+    fields: Vec<UnknownField>,
+    decoded: MemoCell<Box<Decoded>>,
+}
+
+// The records are plain data and a decoded value is only published once
+// complete, so a panic can't leave either half written.
+impl core::panic::UnwindSafe for Records {}
+impl core::panic::RefUnwindSafe for Records {}
+
+/// One decoded extension, in a list that only grows while the fields are
+/// borrowed. Each type that reads a number gets its own entry.
+struct Decoded {
+    number: u32,
+    value: Box<dyn Any + Send + Sync>,
+    next: MemoCell<Box<Decoded>>,
+}
+
+impl Clone for Records {
+    fn clone(&self) -> Self {
+        Self {
+            fields: self.fields.clone(),
+            decoded: MemoCell::new(),
+        }
+    }
 }
 
 /// An empty unknown-field list occupies one pointer.
 /// Named `fields` so generated `self.unknown.fields.push(...)` keeps working.
-#[expect(
-    clippy::box_collection,
-    reason = "unknown fields stay a boxed vec so empty messages stay small"
-)]
-#[derive(Clone, Debug)]
-pub struct FieldList(Option<Box<Vec<UnknownField>>>);
+#[derive(Clone)]
+pub struct FieldList(Option<Box<Records>>);
+
+impl core::fmt::Debug for FieldList {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
 
 impl Default for FieldList {
     #[inline]
@@ -122,6 +225,19 @@ impl Default for FieldList {
 
 impl PartialEq for FieldList {
     fn eq(&self, other: &Self) -> bool {
+        let edited = |list: &Self| {
+            list.iter()
+                .any(|field| matches!(field, UnknownField::Edited { .. }))
+        };
+        if edited(self) || edited(other) {
+            // One edited value can stand for several records.
+            let bytes = |list: &Self| {
+                let mut out = Vec::new();
+                list.iter().for_each(|field| field.encode(&mut out));
+                out
+            };
+            return bytes(self) == bytes(other);
+        }
         self.as_slice() == other.as_slice()
     }
 }
@@ -132,13 +248,58 @@ impl FieldList {
 
     #[inline]
     pub fn as_slice(&self) -> &[UnknownField] {
-        self.0.as_ref().map_or(Self::EMPTY, |v| v.as_slice())
+        self.0.as_ref().map_or(Self::EMPTY, |v| v.fields.as_slice())
+    }
+
+    /// The records to change. Drops the values decoded from them.
+    #[inline]
+    fn records_mut(&mut self) -> &mut Vec<UnknownField> {
+        let records = self.0.get_or_insert_with(|| {
+            Box::new(Records {
+                fields: Vec::new(),
+                decoded: MemoCell::new(),
+            })
+        });
+        if records.decoded.get().is_some() {
+            records.decoded = MemoCell::new();
+        }
+        &mut records.fields
     }
 
     pub fn push(&mut self, value: UnknownField) {
-        self.0
-            .get_or_insert_with(|| Box::new(Vec::new()))
-            .push(value);
+        self.records_mut().push(value);
+    }
+
+    pub(crate) fn iter_mut(&mut self) -> core::slice::IterMut<'_, UnknownField> {
+        match self.0 {
+            Some(_) => self.records_mut().iter_mut(),
+            None => [].iter_mut(),
+        }
+    }
+
+    /// The value that `decode` made from the records of field `number`. Runs
+    /// it on the first call after a change.
+    pub(crate) fn decoded<T: Send + Sync + 'static>(
+        &self,
+        number: u32,
+        decode: impl Fn() -> T,
+    ) -> Option<&T> {
+        let mut slot = &self.0.as_ref()?.decoded;
+        loop {
+            let entry = slot.get_or_init(|| {
+                Box::new(Decoded {
+                    number,
+                    value: Box::new(decode()),
+                    next: MemoCell::new(),
+                })
+            });
+            if entry.number == number {
+                if let Some(value) = entry.value.downcast_ref() {
+                    return Some(value);
+                }
+            }
+            slot = &entry.next;
+        }
     }
 
     pub fn extend<I: IntoIterator<Item = UnknownField>>(&mut self, iter: I) {
@@ -146,7 +307,7 @@ impl FieldList {
         let Some(first) = iter.next() else {
             return;
         };
-        let v = self.0.get_or_insert_with(|| Box::new(Vec::new()));
+        let v = self.records_mut();
         v.push(first);
         v.extend(iter);
     }
@@ -158,7 +319,7 @@ impl FieldList {
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.0.as_ref().is_none_or(|v| v.is_empty())
+        self.as_slice().is_empty()
     }
 
     pub fn clear(&mut self) {
@@ -167,8 +328,8 @@ impl FieldList {
 
     /// Retain matching records in their existing order, without allocating.
     pub fn retain(&mut self, keep: impl FnMut(&UnknownField) -> bool) {
-        if let Some(fields) = self.0.as_mut() {
-            fields.retain(keep);
+        if self.0.is_some() {
+            self.records_mut().retain(keep);
         }
     }
 }
@@ -217,8 +378,20 @@ impl UnknownFields {
 }
 
 impl UnknownField {
+    pub(crate) fn number(&self) -> u32 {
+        match self {
+            Self::Varint { number, .. }
+            | Self::Fixed64 { number, .. }
+            | Self::LengthDelimited { number, .. }
+            | Self::Group { number, .. }
+            | Self::Fixed32 { number, .. }
+            | Self::Edited { number, .. } => *number,
+        }
+    }
+
     fn encoded_len(&self) -> u64 {
         match self {
+            Self::Edited { value, .. } => value.bytes().len() as u64,
             Self::Varint { number, value } => tag_len(*number, WIRE_VARINT) + varint_len(*value),
             Self::Fixed64 { number, .. } => tag_len(*number, WIRE_I64) + 8,
             Self::Fixed32 { number, .. } => tag_len(*number, WIRE_I32) + 4,
@@ -233,6 +406,7 @@ impl UnknownField {
 
     fn encode(&self, out: &mut impl WireOut) {
         match self {
+            Self::Edited { value, .. } => out.extend_from_slice(value.bytes()),
             Self::Varint { number, value } => {
                 encode_tag(out, *number, WIRE_VARINT);
                 encode_varint(out, *value);

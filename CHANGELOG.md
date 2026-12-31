@@ -21,6 +21,27 @@ The adapters expose `pbrs` types, so they need new versions too.
   - A field named `new` has the accessors `new_()` and `set_new()`.
   - Passing an empty array to a repeated setter needs an element type, as in
     `set_ids([0_i32; 0])`.
+  - Messages and enums named `Option`, `Result`, `Vec`, `String`, `Box`,
+    `Value` or `Type` lose their `Pb` prefix. The bundled
+    `google.protobuf.Value` is `pbrs::gencode::Value`, and `PbValue` still
+    works as another name for it.
+  - In `proto!`, a list now replaces the one from `..base` instead of adding
+    to it, and a nested message edits the merged one.
+  - Edition 2024 extensions use constants at the root of their package, as in
+    `REQUEST_ID.get(&request)`. The `extensions` module and the
+    `get_extension` family of methods are gone, and `typed_extension` has no
+    effect.
+- Every extension has an [`ExtensionId`](docs/guides/codegen.md#read-and-write-typed-extensions)
+  constant with `has`, `get`, `set`, `clear` and `get_mut`. It covers all
+  field types, repeated extensions, proto2 and Edition 2023 files, and
+  messages from other files and crates.
+- Edition 2024 messages check the contents of their extensions when parsing
+  and include them in JSON and text. Small proto2 and Edition 2023 messages
+  now use the bracketed name of an extension there instead of its short name.
+- Generated text parsing rejects a second value for a singular field or a
+  oneof, like `DynamicMessage` and Google's parsers.
+- `proto!` takes message types by path, `unsafe` and `const` blocks, and any
+  mix of expressions and messages in lists and maps.
 - Each oneof has a `payload()` accessor that returns an enum to match on and
   a `payload_case()` accessor. View getters return data that lives as long as
   the message.
@@ -75,8 +96,6 @@ The adapters expose `pbrs` types, so they need new versions too.
 - Regenerate bindings to share large fixed-width packed fields with
   `parse_bytes` input. Shared fields can keep a larger allocation alive.
   [Input lifetimes](docs/guides/bytes.md)
-- Added [typed Edition 2024 extensions](docs/guides/codegen.md#read-and-write-typed-extensions)
-  for singular integer, boolean and floating-point fields in the same file as the message.
 - Added bulk operations on repeated values, map membership checks and
   [in-place edits](docs/upb.md#editing-repeated-messages) for repeated messages.
 - Reuse canonical packed `uint64`, `sint32` and `sint64` bytes on the first
@@ -94,6 +113,9 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 - **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
   wildcard arm where you match on them.
+- Servers can take TLS settings, routes and RBAC access rules from an xDS
+  control plane with `Router::serve_xds` and the `xds` feature.
+  [Guide](docs/guides/xds.md#servers)
 - Applications can supply their own load balancing policies. Implement
   `lb::LoadBalancer`, return it from `LbPolicyFactory::build` and name it in
   `loadBalancingConfig`. A policy sees each call's path and metadata and

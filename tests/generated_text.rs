@@ -154,6 +154,9 @@ fn official_dynamic_text_goldens_for_person_shape() {
     let empty_email = DynamicMessage::from_text(person_desc(), "email: \"\"").unwrap();
     assert_eq!(empty_email.get_singular(3), Some(&Value::String("".into())));
 
+    let twice = "address { city: \"nyc\" } address { }";
+    assert!(DynamicMessage::from_text(person_desc(), twice).is_err());
+
     let parsed = DynamicMessage::from_text(person_desc(), "id: \"nope\"");
     assert!(parsed.is_err(), "quoted int32 must fail");
     let parsed = DynamicMessage::from_text(person_desc(), "id: 0x2a").unwrap();
@@ -333,10 +336,10 @@ fn main() {{
     assert_eq!(n.name(), "x");
     assert_eq!(n.address().city(), "nyc");
 
-    // Nested merge (second empty must not wipe city).
-    let m = Person::from_text("address {{ city: \"nyc\" }} address {{ }}").unwrap();
-    assert!(m.has_address());
-    assert_eq!(m.address().city(), "nyc");
+    // A second value for a singular field is an error, also for messages.
+    let twice = "address {{ city: \"nyc\" }} address {{ }}";
+    assert!(Person::from_text(twice).is_err());
+    assert!(Person::from_text("id: 1 id: 1").is_err());
 
     // Map last-wins and missing entry fields default.
     let m = Person::from_text("scores {{ key: \"math\" value: 1 }} scores {{ key: \"math\" value: 9 }}").unwrap();

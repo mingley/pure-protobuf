@@ -52,6 +52,11 @@ fn main() {
         .unwrap();
     let source = fs::read_to_string(out.join("native/symbols.rs")).unwrap();
     for name in [
+        "Option",
+        "Result",
+        "Vec",
+        "Box",
+        "String",
         "Clone",
         "Eq",
         "PartialEq",
@@ -77,12 +82,6 @@ fn main() {
             source.contains(&format!("pub struct {name} {{"))
                 || source.contains(&format!("pub struct {name}(")),
             "{name}"
-        );
-    }
-    for established in ["PbOption", "PbResult", "PbVec", "PbBox", "PbString"] {
-        assert!(
-            source.contains(&format!("pub struct {established} {{")),
-            "{established}"
         );
     }
     assert!(source.contains("crate::foreign::pbrs::Child"));

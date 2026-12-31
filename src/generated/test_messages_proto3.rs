@@ -179,6 +179,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NullValue {}
+    impl ::pbrs::__internal::EntityType for NullValue {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NullValue {
         type View<'msg> = NullValue;
     }
@@ -256,6 +259,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for Bool {}
+    impl ::pbrs::__internal::EntityType for Bool {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for Bool {
         type View<'msg> = Bool;
     }
@@ -337,6 +343,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ForeignEnum {}
+    impl ::pbrs::__internal::EntityType for ForeignEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ForeignEnum {
         type View<'msg> = ForeignEnum;
     }
@@ -420,6 +429,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for AliasedEnum {}
+    impl ::pbrs::__internal::EntityType for AliasedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for AliasedEnum {
         type View<'msg> = AliasedEnum;
     }
@@ -506,6 +518,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NestedEnum {}
+    impl ::pbrs::__internal::EntityType for NestedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NestedEnum {
         type View<'msg> = NestedEnum;
     }
@@ -1296,6 +1311,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_bool()?);
                     }
                     _ => {
@@ -1315,6 +1335,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_bool()?);
                     }
                     _ => {
@@ -1644,6 +1669,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_bytes()?);
                     }
                     _ => {
@@ -1663,6 +1693,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_bytes()?);
                     }
                     _ => {
@@ -1990,6 +2025,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_f64()?);
                     }
                     _ => {
@@ -2009,6 +2049,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_f64()?);
                     }
                     _ => {
@@ -2442,9 +2487,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(reader.read_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(reader.read_i32()?);
                     }
                     _ => {
@@ -2464,9 +2519,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(val.as_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(val.as_i32()?);
                     }
                     _ => {
@@ -3624,6 +3689,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_f32()?);
                     }
                     _ => {
@@ -3643,6 +3713,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value().to_bits() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_f32()?);
                     }
                     _ => {
@@ -3973,6 +4048,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_i32()?);
                     }
                     _ => {
@@ -3992,6 +4072,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_i32()?);
                     }
                     _ => {
@@ -4322,6 +4407,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_i64()?);
                     }
                     _ => {
@@ -4341,6 +4431,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_i64()?);
                     }
                     _ => {
@@ -4367,7 +4462,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct ListValue {
         /// Repeated field of dynamically typed values.
-        values: ::pbrs::Repeated<PbValue>,
+        values: ::pbrs::Repeated<Value>,
         unknown: ::pbrs::UnknownFields,
         cached_size: ::pbrs::rt::CachedSize,
     }
@@ -4399,17 +4494,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ///
         /// Field `values` (number 1).
         ///
-        /// Repeated field of `PbValue`. Empty by default.
-        pub fn values(&self) -> ::pbrs::RepeatedView<'_, PbValue> {
+        /// Repeated field of `Value`. Empty by default.
+        pub fn values(&self) -> ::pbrs::RepeatedView<'_, Value> {
             self.values.as_view()
         }
         /// Returns a mutable view of field `values`.
-        pub fn values_mut(&mut self) -> ::pbrs::RepeatedMut<'_, PbValue> {
+        pub fn values_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Value> {
             self.cached_size.dirty();
             self.values.as_mut()
         }
         /// Sets the value of `values`.
-        pub fn set_values(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<PbValue>>) {
+        pub fn set_values(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Value>>) {
             let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.values = v;
@@ -4542,7 +4637,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                     count += 1;
                                 }
                             }
-                            let mut inner = PbValue::default();
+                            let mut inner = Value::default();
                             let mut ip = 0;
                             let mut sw = ::core::option::Option::None;
                             inner.merge_inner(
@@ -4563,7 +4658,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 } else {
                                     ::pbrs::rt::read_len_span(data, pos)?
                                 };
-                                let mut inner = PbValue::default();
+                                let mut inner = Value::default();
                                 let mut ip = 0;
                                 let mut sw = ::core::option::Option::None;
                                 inner.merge_inner(
@@ -4636,7 +4731,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            PbValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -4751,7 +4846,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
     }
     impl<'msg> ListValueView<'msg> {
-        pub fn values(self) -> ::pbrs::RepeatedView<'msg, PbValue> {
+        pub fn values(self) -> ::pbrs::RepeatedView<'msg, Value> {
             self.0.values()
         }
     }
@@ -5061,6 +5156,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_string()?);
                     }
                     _ => {
@@ -5080,6 +5180,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if !msg.value().is_empty() {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_str()?);
                     }
                     _ => {
@@ -5116,7 +5221,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Struct {
         /// Unordered map of dynamically typed values.
-        fields: ::pbrs::Map<::pbrs::rt::LazyStr, PbValue>,
+        fields: ::pbrs::Map<::pbrs::rt::LazyStr, Value>,
         unknown: ::pbrs::UnknownFields,
         cached_size: ::pbrs::rt::CachedSize,
     }
@@ -5148,19 +5253,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ///
         /// Field `fields` (number 1).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `PbValue`. Empty by default.
-        pub fn fields(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, PbValue> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `Value`. Empty by default.
+        pub fn fields(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, Value> {
             self.fields.as_view()
         }
         /// Returns a mutable view of field `fields`.
-        pub fn fields_mut(&mut self) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, PbValue> {
+        pub fn fields_mut(&mut self) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, Value> {
             self.cached_size.dirty();
             self.fields.as_mut()
         }
         /// Sets the value of `fields`.
         pub fn set_fields(
             &mut self,
-            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, PbValue>>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, Value>>,
         ) {
             self.cached_size.dirty();
             self.fields = v.into_proxied(::pbrs::__internal::Private);
@@ -5347,7 +5452,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                         }
                                         let (vs, ve) = ::pbrs::rt::read_len_span(d, &mut ip)?;
                                         let mut vp = 0;
-                                        PbValue::validate_inner(
+                                        Value::validate_inner(
                                             &w.window(vs, ve),
                                             &mut vp,
                                             entry_depth + 1,
@@ -5489,7 +5594,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
     }
     impl<'msg> StructView<'msg> {
-        pub fn fields(self) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, PbValue> {
+        pub fn fields(self) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, Value> {
             self.0.fields()
         }
     }
@@ -5500,7 +5605,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, PbValue), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, Value), ::pbrs::ParseError> {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -5508,7 +5613,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val: ::core::option::Option<PbValue> = ::core::option::Option::None;
+        let mut val: ::core::option::Option<Value> = ::core::option::Option::None;
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -5532,7 +5637,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     let (s, e) = ::pbrs::rt::read_len_span(data, &mut pos)?;
                     let mut ip = 0;
                     let mut sw = ::core::option::Option::None;
-                    val.get_or_insert_with(PbValue::default).merge_inner(
+                    val.get_or_insert_with(Value::default).merge_inner(
                         &data[s..e],
                         &mut sw,
                         &mut ip,
@@ -5988,9 +6093,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(reader.read_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(reader.read_i32()?);
                     }
                     _ => {
@@ -6010,9 +6125,19 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "seconds" => {
+                        if msg.seconds() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_seconds(val.as_i64()?);
                     }
                     "nanos" => {
+                        if msg.nanos() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_nanos(val.as_i32()?);
                     }
                     _ => {
@@ -6347,6 +6472,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_u32()?);
                     }
                     _ => {
@@ -6366,6 +6496,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_u32()?);
                     }
                     _ => {
@@ -6696,6 +6831,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(reader.read_u64()?);
                     }
                     _ => {
@@ -6715,6 +6855,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "value" => {
+                        if msg.value() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_value(val.as_u64()?);
                     }
                     _ => {
@@ -6736,12 +6881,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         value: from.value != 0,
     });
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
-    struct PbValueCold {
+    struct ValueCold {
         string_value: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
         struct_value: ::pbrs::rt::LazyMsg<Struct>,
         list_value: ::pbrs::rt::LazyMsg<ListValue>,
     }
-    impl ::core::default::Default for PbValueCold {
+    impl ::core::default::Default for ValueCold {
         #[inline(always)]
         fn default() -> Self {
             unsafe { ::pbrs::rt::zeroed_message() }
@@ -6756,7 +6901,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
     ///
     /// The `google.protobuf.Value` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
-    pub struct PbValue {
+    pub struct Value {
         /// Represents a JSON `null`.
         null_value: ::core::option::Option<i32>,
         /// Represents a JSON number. Must not be `NaN`, `Infinity` or
@@ -6766,11 +6911,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         number_value: ::core::option::Option<f64>,
         /// Represents a JSON boolean (`true` or `false` literal in JSON).
         bool_value: ::pbrs::rt::OptBool,
-        cold: ::core::option::Option<::std::boxed::Box<PbValueCold>>,
+        cold: ::core::option::Option<::std::boxed::Box<ValueCold>>,
         unknown: ::pbrs::UnknownFields,
         cached_size: ::pbrs::rt::CachedSize,
     }
-    impl ::core::cmp::PartialEq for PbValue {
+    impl ::core::cmp::PartialEq for Value {
         fn eq(&self, other: &Self) -> bool {
             if self.null_value != other.null_value {
                 return false;
@@ -6789,12 +6934,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     }
                 }
                 (::core::option::Option::None, ::core::option::Option::Some(b)) => {
-                    if *b != PbValueCold::default() {
+                    if *b != ValueCold::default() {
                         return false;
                     }
                 }
                 (::core::option::Option::Some(a), ::core::option::Option::None) => {
-                    if *a != PbValueCold::default() {
+                    if *a != ValueCold::default() {
                         return false;
                     }
                 }
@@ -6802,22 +6947,22 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.unknown == other.unknown
         }
     }
-    impl ::core::cmp::Eq for PbValue {}
-    impl ::core::default::Default for PbValue {
+    impl ::core::cmp::Eq for Value {}
+    impl ::core::default::Default for Value {
         #[inline(always)]
         fn default() -> Self {
             unsafe { ::pbrs::rt::zeroed_message() }
         }
     }
-    impl PbValue {
-        /// Creates a new, default instance of [`PbValue`].
+    impl Value {
+        /// Creates a new, default instance of [`Value`].
         pub fn new() -> Self {
             <Self as ::core::default::Default>::default()
         }
         #[inline(always)]
-        fn cold_mut(&mut self) -> &mut PbValueCold {
+        fn cold_mut(&mut self) -> &mut ValueCold {
             self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(PbValueCold::default()))
+                .get_or_insert_with(|| ::std::boxed::Box::new(ValueCold::default()))
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -7073,48 +7218,48 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().list_value.clear();
         }
         /// The member of the `kind` oneof that is set.
-        pub fn kind(&self) -> pb_value::KindOneof<'_> {
+        pub fn kind(&self) -> value::KindOneof<'_> {
             if self.has_null_value() {
-                return pb_value::KindOneof::NullValue(self.null_value());
+                return value::KindOneof::NullValue(self.null_value());
             }
             if self.has_number_value() {
-                return pb_value::KindOneof::NumberValue(self.number_value());
+                return value::KindOneof::NumberValue(self.number_value());
             }
             if self.has_string_value() {
-                return pb_value::KindOneof::StringValue(self.string_value());
+                return value::KindOneof::StringValue(self.string_value());
             }
             if self.has_bool_value() {
-                return pb_value::KindOneof::BoolValue(self.bool_value());
+                return value::KindOneof::BoolValue(self.bool_value());
             }
             if self.has_struct_value() {
-                return pb_value::KindOneof::StructValue(self.struct_value());
+                return value::KindOneof::StructValue(self.struct_value());
             }
             if self.has_list_value() {
-                return pb_value::KindOneof::ListValue(self.list_value());
+                return value::KindOneof::ListValue(self.list_value());
             }
-            pb_value::KindOneof::not_set(::core::marker::PhantomData)
+            value::KindOneof::not_set(::core::marker::PhantomData)
         }
         /// Which member of the `kind` oneof is set.
-        pub fn kind_case(&self) -> pb_value::KindCase {
+        pub fn kind_case(&self) -> value::KindCase {
             if self.has_null_value() {
-                return pb_value::KindCase::NullValue;
+                return value::KindCase::NullValue;
             }
             if self.has_number_value() {
-                return pb_value::KindCase::NumberValue;
+                return value::KindCase::NumberValue;
             }
             if self.has_string_value() {
-                return pb_value::KindCase::StringValue;
+                return value::KindCase::StringValue;
             }
             if self.has_bool_value() {
-                return pb_value::KindCase::BoolValue;
+                return value::KindCase::BoolValue;
             }
             if self.has_struct_value() {
-                return pb_value::KindCase::StructValue;
+                return value::KindCase::StructValue;
             }
             if self.has_list_value() {
-                return pb_value::KindCase::ListValue;
+                return value::KindCase::ListValue;
             }
-            pb_value::KindCase::not_set
+            value::KindCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -7686,7 +7831,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
-    impl<'msg> PbValueView<'msg> {
+    impl<'msg> ValueView<'msg> {
         pub fn has_null_value(self) -> bool {
             self.0.has_null_value()
         }
@@ -7747,14 +7892,14 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn list_value_view(self) -> ListValueView<'msg> {
             self.0.list_value_view()
         }
-        pub fn kind(self) -> pb_value::KindOneof<'msg> {
+        pub fn kind(self) -> value::KindOneof<'msg> {
             self.0.kind()
         }
-        pub fn kind_case(self) -> pb_value::KindCase {
+        pub fn kind_case(self) -> value::KindCase {
             self.0.kind_case()
         }
     }
-    ::pbrs::impl_typed_message!(PbValue, PbValueView, PbValueMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Value, ValueView, ValueMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     /// The `protobuf_test_messages.proto3.EnumOnlyProto3` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct EnumOnlyProto3 {
@@ -8364,6 +8509,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             while let ::core::option::Option::Some(field) = reader.next_field()? {
                 match field.name() {
                     "c" => {
+                        if msg.c() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(reader.read_i32()?);
                     }
                     _ => {
@@ -8383,6 +8533,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             for (key, val) in fields {
                 match key.as_str() {
                     "c" => {
+                        if msg.c() != 0 {
+                            return ::core::result::Result::Err(::pbrs::ParseError::new(
+                                "duplicate text field",
+                            ));
+                        }
                         msg.set_c(val.as_i32()?);
                     }
                     _ => {
@@ -8734,7 +8889,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         optional_field_mask: ::pbrs::rt::LazyMsg<FieldMask>,
         optional_struct: ::pbrs::rt::LazyMsg<Struct>,
         optional_any: ::pbrs::rt::LazyMsg<Any>,
-        optional_value: ::pbrs::rt::LazyMsg<PbValue>,
+        optional_value: ::pbrs::rt::LazyMsg<Value>,
         optional_empty: ::pbrs::rt::LazyMsg<Empty>,
     }
     impl ::core::default::Default for TestAllTypesProto3Cold {
@@ -8841,7 +8996,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         repeated_timestamp: ::pbrs::Repeated<Timestamp>,
         repeated_fieldmask: ::pbrs::Repeated<FieldMask>,
         repeated_any: ::pbrs::Repeated<Any>,
-        repeated_value: ::pbrs::Repeated<PbValue>,
+        repeated_value: ::pbrs::Repeated<Value>,
         repeated_list_value: ::pbrs::Repeated<ListValue>,
         repeated_empty: ::pbrs::Repeated<Empty>,
         repeated_struct: ::pbrs::Repeated<Struct>,
@@ -12132,30 +12287,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_value` (number 306).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_value(&self) -> PbValueView<'_> {
+        pub fn optional_value(&self) -> ValueView<'_> {
             self.optional_value_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_value` is set, or `None` if unset.
-        pub fn optional_value_opt(&self) -> ::core::option::Option<PbValueView<'_>> {
+        pub fn optional_value_opt(&self) -> ::core::option::Option<ValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_value.as_deref())
-                .map(PbValueView)
+                .map(ValueView)
         }
         /// Returns a view of field `optional_value`.
-        pub fn optional_value_view(&self) -> PbValueView<'_> {
+        pub fn optional_value_view(&self) -> ValueView<'_> {
             self.optional_value()
         }
         /// Sets the value of `optional_value`.
-        pub fn set_optional_value(&mut self, v: impl ::pbrs::IntoProxied<PbValue>) {
+        pub fn set_optional_value(&mut self, v: impl ::pbrs::IntoProxied<Value>) {
             let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_value.set_owned(v);
         }
         /// Returns a mutable reference to `optional_value`, initializing it with default values if unset.
-        pub fn optional_value_mut(&mut self) -> PbValueMut<'_> {
+        pub fn optional_value_mut(&mut self) -> ValueMut<'_> {
             self.cached_size.dirty();
-            PbValueMut(self.cold_mut().optional_value.get_or_insert())
+            ValueMut(self.cold_mut().optional_value.get_or_insert())
         }
         /// Clears field `optional_value`, marking it unset.
         pub fn clear_optional_value(&mut self) {
@@ -12291,20 +12446,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         /// Field `repeated_value` (number 316).
         ///
-        /// Repeated field of `PbValue`. Empty by default.
-        pub fn repeated_value(&self) -> ::pbrs::RepeatedView<'_, PbValue> {
+        /// Repeated field of `Value`. Empty by default.
+        pub fn repeated_value(&self) -> ::pbrs::RepeatedView<'_, Value> {
             self.repeated_value.as_view()
         }
         /// Returns a mutable view of field `repeated_value`.
-        pub fn repeated_value_mut(&mut self) -> ::pbrs::RepeatedMut<'_, PbValue> {
+        pub fn repeated_value_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Value> {
             self.cached_size.dirty();
             self.repeated_value.as_mut()
         }
         /// Sets the value of `repeated_value`.
-        pub fn set_repeated_value(
-            &mut self,
-            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<PbValue>>,
-        ) {
+        pub fn set_repeated_value(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Value>>) {
             let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.repeated_value = v;
@@ -17394,7 +17546,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 }
                                 let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
-                                    PbValue::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                    Value::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                 }
                                 self.cold_mut().optional_value =
                                     ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
@@ -17825,7 +17977,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                     count += 1;
                                 }
                             }
-                            let mut inner = PbValue::default();
+                            let mut inner = Value::default();
                             let mut ip = 0;
                             let mut sw = ::core::option::Option::None;
                             inner.merge_inner(
@@ -17846,7 +17998,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 } else {
                                     ::pbrs::rt::read_len_span(data, pos)?
                                 };
-                                let mut inner = PbValue::default();
+                                let mut inner = Value::default();
                                 let mut ip = 0;
                                 let mut sw = ::core::option::Option::None;
                                 inner.merge_inner(
@@ -19785,7 +19937,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            PbValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19839,7 +19991,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            PbValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -23104,13 +23256,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn has_optional_value(self) -> bool {
             self.0.has_optional_value()
         }
-        pub fn optional_value(self) -> PbValueView<'msg> {
+        pub fn optional_value(self) -> ValueView<'msg> {
             self.0.optional_value()
         }
-        pub fn optional_value_opt(self) -> ::core::option::Option<PbValueView<'msg>> {
+        pub fn optional_value_opt(self) -> ::core::option::Option<ValueView<'msg>> {
             self.0.optional_value_opt()
         }
-        pub fn optional_value_view(self) -> PbValueView<'msg> {
+        pub fn optional_value_view(self) -> ValueView<'msg> {
             self.0.optional_value_view()
         }
         pub fn optional_null_value(self) -> NullValue {
@@ -23140,7 +23292,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn repeated_any(self) -> ::pbrs::RepeatedView<'msg, Any> {
             self.0.repeated_any()
         }
-        pub fn repeated_value(self) -> ::pbrs::RepeatedView<'msg, PbValue> {
+        pub fn repeated_value(self) -> ::pbrs::RepeatedView<'msg, Value> {
             self.0.repeated_value()
         }
         pub fn repeated_list_value(self) -> ::pbrs::RepeatedView<'msg, ListValue> {
@@ -24324,40 +24476,6 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
     pub mod enum_only_proto3 {
         pub use super::Bool;
     }
-    pub mod pb_value {
-        /// Value of the `kind` oneof.
-        #[non_exhaustive]
-        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
-        #[repr(u32)]
-        pub enum KindOneof<'msg> {
-            NullValue(super::NullValue) = 1,
-            NumberValue(f64) = 2,
-            StringValue(&'msg ::pbrs::ProtoStr) = 3,
-            BoolValue(bool) = 4,
-            StructValue(super::StructView<'msg>) = 5,
-            ListValue(super::ListValueView<'msg>) = 6,
-            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
-        }
-        /// Member of the `kind` oneof.
-        #[non_exhaustive]
-        #[derive(
-            ::core::fmt::Debug,
-            ::core::clone::Clone,
-            ::core::marker::Copy,
-            ::core::cmp::PartialEq,
-            ::core::cmp::Eq,
-        )]
-        #[repr(C)]
-        pub enum KindCase {
-            NullValue = 1,
-            NumberValue = 2,
-            StringValue = 3,
-            BoolValue = 4,
-            StructValue = 5,
-            ListValue = 6,
-            not_set = 0,
-        }
-    }
     pub mod test_all_types_proto3 {
         pub use super::AliasedEnum;
         pub use super::NestedEnum;
@@ -24402,6 +24520,40 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             OneofDouble = 118,
             OneofEnum = 119,
             OneofNullValue = 120,
+            not_set = 0,
+        }
+    }
+    pub mod value {
+        /// Value of the `kind` oneof.
+        #[non_exhaustive]
+        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+        #[repr(u32)]
+        pub enum KindOneof<'msg> {
+            NullValue(super::NullValue) = 1,
+            NumberValue(f64) = 2,
+            StringValue(&'msg ::pbrs::ProtoStr) = 3,
+            BoolValue(bool) = 4,
+            StructValue(super::StructView<'msg>) = 5,
+            ListValue(super::ListValueView<'msg>) = 6,
+            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+        }
+        /// Member of the `kind` oneof.
+        #[non_exhaustive]
+        #[derive(
+            ::core::fmt::Debug,
+            ::core::clone::Clone,
+            ::core::marker::Copy,
+            ::core::cmp::PartialEq,
+            ::core::cmp::Eq,
+        )]
+        #[repr(C)]
+        pub enum KindCase {
+            NullValue = 1,
+            NumberValue = 2,
+            StringValue = 3,
+            BoolValue = 4,
+            StructValue = 5,
+            ListValue = 6,
             not_set = 0,
         }
     }

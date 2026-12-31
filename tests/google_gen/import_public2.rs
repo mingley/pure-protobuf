@@ -173,6 +173,9 @@ mod __gen_rust_test_import_public2_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NonPrimarySrcPubliclyImportedEnum1 {}
+    impl ::pbrs::__internal::EntityType for NonPrimarySrcPubliclyImportedEnum1 {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NonPrimarySrcPubliclyImportedEnum1 {
         type View<'msg> = NonPrimarySrcPubliclyImportedEnum1;
     }
@@ -255,6 +258,9 @@ mod __gen_rust_test_import_public2_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for NonPrimarySrcPubliclyImportedEnum2 {}
+    impl ::pbrs::__internal::EntityType for NonPrimarySrcPubliclyImportedEnum2 {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for NonPrimarySrcPubliclyImportedEnum2 {
         type View<'msg> = NonPrimarySrcPubliclyImportedEnum2;
     }

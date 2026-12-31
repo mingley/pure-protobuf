@@ -236,6 +236,12 @@ impl Dispatch for Router {
         }
     }
 
+    #[cfg(feature = "xds")]
+    fn reject(&self, mut rpc: Rpc, status: crate::Status) {
+        self.hooks.attach(&mut rpc);
+        rpc.reject(status);
+    }
+
     fn observer(&self) -> Option<&Arc<dyn LifecycleObserver>> {
         self.hooks.observer.as_ref()
     }

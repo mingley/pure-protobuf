@@ -1,4 +1,4 @@
-use self::proof::ordered::{Child, Control, Grandparent, Parent, PbValue as Value, Recursive};
+use self::proof::ordered::{Child, Control, Grandparent, Parent, Value, Recursive};
 use self::proof::ordered_required::{Envelope, RequiredMaps};
 use crate::reference::proof::ordered as peer;
 use pbrs::{AsView, CopyFrom, MergeFrom, Parse, Serialize};

@@ -10,6 +10,8 @@ up as a build error, and a difference in behaviour as a failed test.
   in both without edits to their tests.
 - `cases/` holds local tests for behaviour that those suites skip, such as
   closed enums in collections. Its schema is `proto/parity.proto`.
+- `native_cases/` holds tests that need more than Google's generator emits.
+  protoc 36.2 has no extension constants for Rust.
 
 Put protoc 36.2 on `PATH`, then run each crate.
 

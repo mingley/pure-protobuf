@@ -176,6 +176,9 @@ mod __gen_rust_test_nested_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for InnerEnum {}
+    impl ::pbrs::__internal::EntityType for InnerEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for InnerEnum {
         type View<'msg> = InnerEnum;
     }
@@ -257,6 +260,9 @@ mod __gen_rust_test_nested_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for JustWayTooInner {}
+    impl ::pbrs::__internal::EntityType for JustWayTooInner {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for JustWayTooInner {
         type View<'msg> = JustWayTooInner;
     }

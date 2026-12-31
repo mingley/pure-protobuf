@@ -19,7 +19,7 @@
 use pbrs::gencode::TestAllTypesProto2;
 use pbrs::gencode::TestAllTypesProto3;
 use pbrs::gencode::{
-    Any, BoolValue, Duration, Empty, FieldMask, ListValue, PbValue, Struct, Timestamp,
+    Any, BoolValue, Duration, Empty, FieldMask, ListValue, Struct, Timestamp, Value,
 };
 use pbrs::prelude::*;
 use pbrs::{Parse, Serialize};
@@ -345,7 +345,7 @@ fn generated_wkt_duration_any_empty_mask() {
 
     let s = Struct::new();
     let _ = ListValue::new();
-    let _ = PbValue::new();
+    let _ = Value::new();
     assert_eq!(s.fields().len(), 0);
 }
 
@@ -2542,4 +2542,14 @@ fn string_view_empty_reads_as_empty_slice() {
     unsafe { assert_eq!(v.as_ref(), b"".as_slice()) };
     let live = pbrs::runtime::StringView::from(b"live");
     unsafe { assert_eq!(live.as_ref(), b"live".as_slice()) };
+}
+
+// Callers pass messages through `catch_unwind`, which needs these traits.
+#[test]
+fn messages_are_unwind_safe() {
+    fn check<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    check::<pbrs::UnknownFields>();
+    check::<pbrs::DynamicMessage>();
+    check::<pbrs::gencode::TestAllTypesProto2>();
+    check::<pbrs::View<'static, pbrs::gencode::Struct>>();
 }

@@ -34,7 +34,11 @@ pub use audit::{
     AuditCondition, AuditEvent, AuditLogger, AuditLoggerFactory, StdoutAuditLogger, format_record,
     register_audit_logger_factory,
 };
+#[cfg(feature = "xds")]
+pub(crate) use audit::{AuditOptions, build_logger};
 pub use interceptor::AuthzInterceptor;
+#[cfg(feature = "xds")]
+pub(crate) use interceptor::peer_of;
 pub use policy::{HeaderMatcher, Policy, PolicyError, Request, Rule, Source};
 pub use principal::PeerPrincipals;
 pub use provider::{FileWatcherProvider, Provider, StaticDataProvider};

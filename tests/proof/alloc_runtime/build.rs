@@ -156,7 +156,6 @@ fn main() {
         .unwrap();
     config(&out.join("extensions"))
         .alloc_only(true)
-        .typed_extension(".proof.alloc_ext.value")
         .compile_protos(&["extensions.proto"], &includes)
         .unwrap();
     println!("cargo:rerun-if-changed=proto/extensions.proto");

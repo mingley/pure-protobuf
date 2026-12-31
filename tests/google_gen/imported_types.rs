@@ -176,6 +176,9 @@ mod __gen_rust_test_imported_types_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportedEnum {}
+    impl ::pbrs::__internal::EntityType for ImportedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportedEnum {
         type View<'msg> = ImportedEnum;
     }

@@ -6,8 +6,9 @@
 //! routing table is published only once every cluster in it has an answer, so
 //! a route never points at a cluster that is still loading.
 
-use super::ads::{Ads, Command, Event, Source};
-use super::bootstrap::{Server, Target, XdsBootstrap, authority_of};
+use super::ads::Source;
+use super::bootstrap::{Target, XdsBootstrap};
+use super::cache::{Cache, Change, Lookup};
 use super::lrs::{ClusterLoad, Loads, LocalityId, Lock, Reporter};
 use super::resource::{
     self, Action, Cluster, Discovery, Kind, Listener, Locality, Resource, RouteConfig, RouteSource,
@@ -21,21 +22,17 @@ use crate::resolver::{
     ConfigUpdate, Resolution, ResolvedAddress, ResolvedEndpoint, ResolverConfig, ResolverTask,
 };
 use crate::service_config::SharedServiceConfig;
-use crate::status::{Code, Status};
+use crate::status::Status;
 use crate::tls::ClientTls;
 use crate::{Channel, resolver};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
-use tokio::time::Instant;
 
-/// A server that has not mentioned a resource after this long does not have
-/// it.
-const RESOURCE_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 1_000 } else { 15_000 });
 /// Aggregate clusters may nest this deep (A37).
 const MAX_DEPTH: usize = 16;
 
@@ -50,46 +47,15 @@ pub(super) struct Settings {
     pub(super) resolver: ResolverConfig,
 }
 
-#[derive(Default)]
-struct Entry {
-    value: Option<Resource>,
-    /// Why there is no value, or what went wrong since it arrived.
-    error: Option<Status>,
-    deadline: Option<Instant>,
-    /// The server that sent the value.
-    source: Option<Source>,
-}
-
-enum Lookup {
-    Pending,
-    Found(Resource),
-    Failed(Status),
-}
-
-/// Everything about one authority's servers.
-struct Authority {
-    servers: Arc<[Server]>,
-    /// `streams[i]` talks to `servers[i]`. All but the last have failed and
-    /// keep retrying, and the first one to recover closes the rest (A71).
-    streams: Vec<Ads>,
-    connected: bool,
-    sent: HashMap<Kind, BTreeSet<String>>,
-}
-
-type Key = (Kind, String);
-
 enum Input {
-    Ads(Source, Event),
+    Cache(Change),
     Dns(String, Result<Vec<SocketAddr>, Status>),
-    Expired,
 }
 
 pub(super) struct Driver {
     settings: Settings,
     listener: String,
-    cache: BTreeMap<Key, Entry>,
-    visited: BTreeSet<Key>,
-    authorities: HashMap<Option<String>, Authority>,
+    cache: Cache,
     /// Load reports, by the server that receives them.
     reporters: HashMap<Source, Reporter>,
     dns: HashMap<String, Dns>,
@@ -97,12 +63,9 @@ pub(super) struct Driver {
     clusters: HashMap<String, ClusterState>,
     /// Clusters the published table can still send requests to.
     published: BTreeSet<String>,
-    ads_events: Inbox<(Source, Event)>,
-    dns_events: Inbox<DnsEvent>,
+    dns_events: (mpsc::Sender<DnsEvent>, mpsc::Receiver<DnsEvent>),
     table: watch::Sender<Option<Arc<Table>>>,
 }
-
-type Inbox<T> = (mpsc::Sender<T>, mpsc::Receiver<T>);
 
 type DnsEvent = (String, Result<Vec<SocketAddr>, Status>);
 
@@ -167,17 +130,14 @@ impl Driver {
         let listener = settings.bootstrap.listener_name(&settings.target)?;
         let (table, receiver) = watch::channel(None);
         let driver = Self {
+            cache: Cache::new(settings.bootstrap.clone()),
             settings,
             listener,
-            cache: BTreeMap::new(),
-            visited: BTreeSet::new(),
-            authorities: HashMap::new(),
             reporters: HashMap::new(),
             dns: HashMap::new(),
             visited_dns: HashSet::new(),
             clusters: HashMap::new(),
             published: BTreeSet::new(),
-            ads_events: mpsc::channel(4),
             dns_events: mpsc::channel(4),
             table,
         };
@@ -193,23 +153,15 @@ impl Driver {
     }
 
     async fn next_input(&mut self) -> Input {
-        let deadline = self.cache.values().filter_map(|entry| entry.deadline).min();
-        let expired = async {
-            match deadline {
-                Some(at) => tokio::time::sleep_until(at).await,
-                None => std::future::pending().await,
-            }
-        };
         tokio::select! {
-            Some((source, event)) = self.ads_events.1.recv() => Input::Ads(source, event),
+            change = self.cache.changed() => Input::Cache(change),
             Some((host, result)) = self.dns_events.1.recv() => Input::Dns(host, result),
-            () = expired => Input::Expired,
         }
     }
 
     fn apply(&mut self, input: Input) {
         match input {
-            Input::Ads(source, event) => self.on_ads(&source, event),
+            Input::Cache(change) => self.cache.apply(change),
             Input::Dns(host, result) => {
                 if let Some(dns) = self.dns.get_mut(&host) {
                     // Keep the last good addresses through a failure.
@@ -218,271 +170,15 @@ impl Driver {
                     }
                 }
             }
-            Input::Expired => {
-                let now = Instant::now();
-                for ((kind, name), entry) in &mut self.cache {
-                    if entry.deadline.is_some_and(|at| at <= now) {
-                        entry.deadline = None;
-                        entry.error = Some(missing(*kind, name));
-                    }
-                }
-            }
         }
-    }
-
-    // Discovery.
-
-    fn on_ads(&mut self, source: &Source, event: Event) {
-        let Some(authority) = self.authorities.get_mut(&source.authority) else {
-            return;
-        };
-        if source.server >= authority.streams.len() {
-            // A fallback stream that a better server has replaced.
-            return;
-        }
-        let entries = self
-            .cache
-            .iter_mut()
-            .filter(|((_, name), _)| authority_of(name) == source.authority.as_deref());
-        match event {
-            Event::Connected => {
-                authority.connected = true;
-                let deadline = Instant::now() + RESOURCE_TIMEOUT;
-                for (_, entry) in entries {
-                    if entry.value.is_none() {
-                        entry.deadline = Some(deadline);
-                    }
-                }
-            }
-            Event::Lost { status, heard } => {
-                let newest = source.server + 1 == authority.streams.len();
-                if newest {
-                    authority.connected = false;
-                }
-                let mut starved = false;
-                let fallback = authority
-                    .servers
-                    .get(source.server + 1)
-                    .filter(|_| newest && !heard);
-                for (_, entry) in entries {
-                    if newest {
-                        entry.deadline = None;
-                    }
-                    if entry.value.is_none() && !heard {
-                        starved = true;
-                        if fallback.is_none() && newest {
-                            entry.error = Some(Status::unavailable(format!(
-                                "xDS server is unreachable: {}",
-                                status.message()
-                            )));
-                        }
-                    }
-                }
-                if let Some(server) = fallback.filter(|_| starved) {
-                    let ads = Ads::start(
-                        server.clone(),
-                        self.settings.bootstrap.node().clone(),
-                        Source {
-                            authority: source.authority.clone(),
-                            server: source.server + 1,
-                        },
-                        self.ads_events.0.clone(),
-                    );
-                    for (kind, names) in &authority.sent {
-                        ads.send(Command::Subscribe {
-                            kind: *kind,
-                            names: names.clone(),
-                        });
-                    }
-                    authority.streams.push(ads);
-                }
-            }
-            Event::Response {
-                kind,
-                version,
-                nonce,
-                resources,
-            } => {
-                authority.streams.truncate(source.server + 1);
-                authority.connected = true;
-                let ignore_deletion = authority
-                    .servers
-                    .get(source.server)
-                    .is_some_and(|server| server.ignore_deletion);
-                let error = self.accept(kind, &resources, source, ignore_deletion);
-                if let Some(ads) = self
-                    .authorities
-                    .get(&source.authority)
-                    .and_then(|authority| authority.streams.get(source.server))
-                {
-                    ads.send(Command::Answer {
-                        kind,
-                        version,
-                        nonce,
-                        error,
-                    });
-                }
-            }
-        }
-    }
-
-    /// Store one response and return the NACK text, if any. Valid resources
-    /// are used even when others in the response are not (A46).
-    fn accept(
-        &mut self,
-        kind: Kind,
-        resources: &[pbrs::wkt::Any],
-        source: &Source,
-        ignore_deletion: bool,
-    ) -> Option<String> {
-        let mut errors = Vec::new();
-        let mut seen = HashSet::new();
-        for any in resources {
-            let (name, mut parsed) = resource::parse(kind, any);
-            if let Ok(Resource::Cluster(cluster)) = &parsed {
-                if let Some(security) = &cluster.security {
-                    if let Err(error) = security.check(&self.settings.bootstrap) {
-                        parsed = Err(error);
-                    }
-                }
-            }
-            let entry = name
-                .as_ref()
-                .and_then(|name| self.cache.get_mut(&(kind, name.clone())));
-            match parsed {
-                Ok(value) => {
-                    if let Some(entry) = entry {
-                        *entry = Entry {
-                            value: Some(value),
-                            source: Some(source.clone()),
-                            ..Entry::default()
-                        };
-                    }
-                }
-                Err(error) => {
-                    let label = name.as_deref().unwrap_or("unnamed resource");
-                    let error = format!("{label}: {error}");
-                    if let Some(entry) = entry {
-                        entry.deadline = None;
-                        entry.error = Some(Status::unavailable(format!(
-                            "invalid xDS {}: {error}",
-                            kind.label()
-                        )));
-                    }
-                    errors.push(error);
-                }
-            }
-            seen.extend(name);
-        }
-        if kind.absence_deletes() && !ignore_deletion {
-            for ((entry_kind, name), entry) in &mut self.cache {
-                if *entry_kind == kind
-                    && entry.value.is_some()
-                    && !seen.contains(name)
-                    && authority_of(name) == source.authority.as_deref()
-                {
-                    entry.value = None;
-                    entry.error = Some(missing(kind, name));
-                }
-            }
-        }
-        (!errors.is_empty()).then(|| errors.join("; "))
-    }
-
-    /// Read a resource and keep it subscribed.
-    fn lookup(&mut self, kind: Kind, name: &str) -> Lookup {
-        let key = (kind, name.to_owned());
-        let Some(entry) = self.cache.get(&key) else {
-            let authority = authority_of(name).map(str::to_owned);
-            let connected = self
-                .authorities
-                .get(&authority)
-                .is_some_and(|authority| authority.connected);
-            let error = self.settings.bootstrap.servers_for(name).err();
-            let entry = Entry {
-                value: None,
-                deadline: (connected && error.is_none()).then(|| Instant::now() + RESOURCE_TIMEOUT),
-                error,
-                source: None,
-            };
-            let lookup = entry.error.clone().map_or(Lookup::Pending, Lookup::Failed);
-            self.cache.insert(key.clone(), entry);
-            self.visited.insert(key);
-            return lookup;
-        };
-        let lookup = match (&entry.value, &entry.error) {
-            (Some(value), _) => Lookup::Found(value.clone()),
-            (None, Some(error)) => Lookup::Failed(error.clone()),
-            (None, None) => Lookup::Pending,
-        };
-        self.visited.insert(key);
-        lookup
     }
 
     /// Drop what the walk did not visit and tell the servers what is left.
     fn update_subscriptions(&mut self) {
-        let visited = std::mem::take(&mut self.visited);
-        self.cache.retain(|key, _| visited.contains(key));
         let visited_dns = std::mem::take(&mut self.visited_dns);
         self.dns.retain(|host, _| visited_dns.contains(host));
-
-        let mut wanted: HashMap<Option<String>, HashMap<Kind, BTreeSet<String>>> = HashMap::new();
-        for (kind, name) in visited {
-            wanted
-                .entry(authority_of(&name).map(str::to_owned))
-                .or_default()
-                .entry(kind)
-                .or_default()
-                .insert(name);
-        }
-        self.authorities.retain(|name, _| wanted.contains_key(name));
+        self.cache.finish_walk();
         self.reporters.retain(|_, reporter| !reporter.is_idle());
-        for (name, mut kinds) in wanted {
-            let authority = match self.authorities.entry(name.clone()) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    let probe = kinds.values().flatten().next().cloned().unwrap_or_default();
-                    let Ok(servers) = self.settings.bootstrap.servers_for(&probe) else {
-                        continue;
-                    };
-                    let Some(server) = servers.first().cloned() else {
-                        continue;
-                    };
-                    let ads = Ads::start(
-                        server,
-                        self.settings.bootstrap.node().clone(),
-                        Source {
-                            authority: name,
-                            server: 0,
-                        },
-                        self.ads_events.0.clone(),
-                    );
-                    entry.insert(Authority {
-                        servers,
-                        streams: vec![ads],
-                        connected: false,
-                        sent: HashMap::new(),
-                    })
-                }
-            };
-            for kind in Kind::ALL {
-                let names = kinds.remove(&kind).unwrap_or_default();
-                if authority
-                    .sent
-                    .get(&kind)
-                    .map_or(names.is_empty(), |sent| *sent == names)
-                {
-                    continue;
-                }
-                for ads in &authority.streams {
-                    ads.send(Command::Subscribe {
-                        kind,
-                        names: names.clone(),
-                    });
-                }
-                authority.sent.insert(kind, names);
-            }
-        }
     }
 
     // The walk.
@@ -507,15 +203,19 @@ impl Driver {
     /// `None` while something the table needs is still loading.
     async fn build_routes(&mut self) -> Option<Result<Routes, Status>> {
         let listener_name = self.listener.clone();
-        let listener: Arc<Listener> = match self.lookup(Kind::Listener, &listener_name) {
+        let listener: Arc<Listener> = match self.cache.lookup(Kind::Listener, &listener_name) {
             Lookup::Pending => return None,
             Lookup::Failed(status) => return Some(Err(status)),
             Lookup::Found(Resource::Listener(listener)) => listener,
-            Lookup::Found(_) => return None,
+            Lookup::Found(_) => {
+                return Some(Err(Status::unavailable(format!(
+                    "xDS listener {listener_name:?} is for servers"
+                ))));
+            }
         };
         let config: Arc<RouteConfig> = match &listener.routes {
             RouteSource::Inline(config) => Arc::clone(config),
-            RouteSource::Named(name) => match self.lookup(Kind::Route, name) {
+            RouteSource::Named(name) => match self.cache.lookup(Kind::Route, name) {
                 Lookup::Pending => return None,
                 Lookup::Failed(status) => return Some(Err(status)),
                 Lookup::Found(Resource::Route(config)) => config,
@@ -534,7 +234,7 @@ impl Driver {
             .iter()
             .filter_map(|route| match &route.action {
                 Action::Forward(forward) => Some(&forward.clusters),
-                Action::Unsupported => None,
+                Action::Handle | Action::Unsupported => None,
             })
             .flatten()
             .map(|cluster| cluster.name.clone())
@@ -562,7 +262,7 @@ impl Driver {
                     .as_ref()
                     .and_then(|retry| retry.service_config())
                     .map_or_else(SharedServiceConfig::default, SharedServiceConfig::new),
-                Action::Unsupported => SharedServiceConfig::default(),
+                Action::Handle | Action::Unsupported => SharedServiceConfig::default(),
             })
             .collect();
         Some(Ok(Routes {
@@ -734,8 +434,7 @@ impl Driver {
     fn load_of(&mut self, leaf: &Leaf) -> Option<Arc<ClusterLoad>> {
         let source = leaf.source.as_ref().filter(|_| leaf.cluster.report_load)?;
         if !self.reporters.contains_key(source) {
-            let servers = &self.authorities.get(&source.authority)?.servers;
-            let server = servers.get(source.server)?.clone();
+            let server = self.cache.server(source)?;
             let node = self.settings.bootstrap.node().clone();
             self.reporters
                 .insert(source.clone(), Reporter::start(server, node));
@@ -764,7 +463,7 @@ impl Driver {
         if path.iter().any(|parent| parent == name) || leaves.iter().any(|leaf| leaf.name == name) {
             return true;
         }
-        let cluster = match self.lookup(Kind::Cluster, name) {
+        let cluster = match self.cache.lookup(Kind::Cluster, name) {
             Lookup::Found(Resource::Cluster(cluster)) => cluster,
             Lookup::Failed(status) => {
                 *error = Some(status);
@@ -775,10 +474,7 @@ impl Driver {
         let mut leaf = Leaf {
             name: name.to_owned(),
             cluster: Arc::clone(&cluster),
-            source: self
-                .cache
-                .get(&(Kind::Cluster, name.to_owned()))
-                .and_then(|entry| entry.source.clone()),
+            source: self.cache.source(Kind::Cluster, name),
             priorities: Vec::new(),
             drops: Vec::new(),
         };
@@ -793,7 +489,10 @@ impl Driver {
                 return complete;
             }
             Discovery::Endpoints(service) => {
-                match self.lookup(Kind::Endpoints, service.as_deref().unwrap_or(name)) {
+                match self
+                    .cache
+                    .lookup(Kind::Endpoints, service.as_deref().unwrap_or(name))
+                {
                     Lookup::Found(Resource::Endpoints(endpoints)) => {
                         leaf.priorities.clone_from(&endpoints.priorities);
                         leaf.drops.clone_from(&endpoints.drops);
@@ -850,13 +549,6 @@ impl Driver {
         );
         None
     }
-}
-
-fn missing(kind: Kind, name: &str) -> Status {
-    Status::new(
-        Code::Unavailable,
-        format!("xDS {} {name:?} does not exist", kind.label()),
-    )
 }
 
 async fn watch_dns(host: String, config: ResolverConfig, events: mpsc::Sender<DnsEvent>) {

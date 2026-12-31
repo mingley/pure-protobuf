@@ -1036,8 +1036,15 @@ fn parse_unknown_message(data: &[u8]) -> Option<crate::wire::UnknownFields> {
 const UNKNOWN_NESTING: u32 = 10;
 
 fn write_unknown(uf: &UnknownField, out: &mut String, indent: usize, nesting: u32) {
+    if let UnknownField::Edited { value, .. } = uf {
+        for record in value.records() {
+            write_unknown(&record, out, indent, nesting);
+        }
+        return;
+    }
     pad(out, indent);
     match uf {
+        UnknownField::Edited { .. } => {}
         UnknownField::Varint { number, value } => {
             let _ = writeln!(out, "{number}: {value}");
         }

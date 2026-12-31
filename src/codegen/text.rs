@@ -1,7 +1,7 @@
 //! MX-01 split of `super`: text (mechanical move, no behavior change).
 
 use super::*;
-use crate::dynamic::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor};
+use crate::dynamic::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor, Presence};
 
 pub(crate) fn text_write_named(f: &FieldDescriptor, name: &str, expr: &str) -> String {
     let runtime = runtime_crate_path();
@@ -218,7 +218,7 @@ pub(crate) fn emit_write_text(src: &mut String, desc: &MessageDescriptor) {
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let name = rust_str(&f.name);
+        let name = rust_str(&format_name(f, &f.name));
         let getter = format!("self.{id}()");
         if f.is_map {
             let kt = map_key_ty(f);
@@ -294,6 +294,32 @@ pub(crate) fn emit_write_text(src: &mut String, desc: &MessageDescriptor) {
     let _ = writeln!(src, "    }}");
 }
 
+/// Reject a second value for a singular field or oneof. A zero without
+/// presence doesn't count, as in the dynamic parser.
+fn emit_text_guard(src: &mut String, desc: &MessageDescriptor, f: &FieldDescriptor) {
+    if f.is_map || f.cardinality == Cardinality::Repeated {
+        return;
+    }
+    let runtime = runtime_crate_path();
+    let (id, raw) = (field_id(f), field_raw(f));
+    let present = if f.presence == Presence::Explicit {
+        format!("msg.has_{raw}()")
+    } else {
+        match f.field_type {
+            FieldType::String | FieldType::Bytes => format!("!msg.{id}().is_empty()"),
+            FieldType::Float | FieldType::Double => format!("msg.{id}().to_bits() != 0"),
+            FieldType::Bool => format!("msg.{id}()"),
+            FieldType::Enum => format!("i32::from(msg.{id}()) != 0"),
+            _ => format!("msg.{id}() != 0"),
+        }
+    };
+    let _ = writeln!(
+        src,
+        "                    if {present} {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"duplicate text field\")); }}"
+    );
+    emit_oneof_guard(src, desc, f);
+}
+
 pub(crate) fn emit_from_text_reader(src: &mut String, desc: &MessageDescriptor) {
     let runtime = runtime_crate_path();
     let _ = writeln!(
@@ -309,8 +335,9 @@ pub(crate) fn emit_from_text_reader(src: &mut String, desc: &MessageDescriptor) 
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let name = rust_str(&f.name);
+        let name = rust_str(&format_name(f, &f.name));
         let _ = writeln!(src, "                {name} => {{");
+        emit_text_guard(src, desc, f);
         if f.is_map {
             let kt = map_key_ty(f);
             let vf = map_value_field(f);
@@ -470,8 +497,9 @@ pub(crate) fn emit_from_text_value(src: &mut String, desc: &MessageDescriptor) {
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let name = rust_str(&f.name);
+        let name = rust_str(&format_name(f, &f.name));
         let _ = writeln!(src, "                {name} => {{");
+        emit_text_guard(src, desc, f);
         if f.is_map {
             let kt = map_key_ty(f);
             let vf = map_value_field(f);

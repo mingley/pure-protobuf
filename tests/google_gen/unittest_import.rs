@@ -180,6 +180,9 @@ mod __gen_rust_test_unittest_import_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportEnum {}
+    impl ::pbrs::__internal::EntityType for ImportEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportEnum {
         type View<'msg> = ImportEnum;
     }
@@ -271,6 +274,9 @@ mod __gen_rust_test_unittest_import_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for ImportEnumForMap {}
+    impl ::pbrs::__internal::EntityType for ImportEnumForMap {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for ImportEnumForMap {
         type View<'msg> = ImportEnumForMap;
     }

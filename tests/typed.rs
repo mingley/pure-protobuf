@@ -101,7 +101,7 @@ fn parse_trait_is_v4_shaped() {
 /// selects it. Every member writes through a setter or, for messages, `_mut`.
 #[test]
 fn every_oneof_accessor_clears_the_other_members() {
-    use pbrs::gencode::{ListValue, NestedMessage, PbValue, Struct, TestAllTypesProto3};
+    use pbrs::gencode::{ListValue, NestedMessage, Struct, TestAllTypesProto3, Value};
 
     type Select = fn(&mut TestAllTypesProto3);
     let select: [(&str, Select); 8] = [
@@ -137,7 +137,7 @@ fn every_oneof_accessor_clears_the_other_members() {
     let _ = msg.oneof_nested_message_mut();
     assert_eq!(msg.oneof_nested_message().a(), 3);
 
-    let mut value = PbValue::new();
+    let mut value = Value::new();
     value.set_string_value("s");
     let _ = value.struct_value_mut();
     assert!(!value.has_string_value() && value.has_struct_value());

@@ -2,7 +2,8 @@
 
 An `xds:` channel asks a control plane where to send each call. The control
 plane supplies the routes, clusters, endpoints and load balancing policies,
-and can change them while the channel is in use.
+and can change them while the channel is in use. [Servers](#servers) can take
+TLS settings and access rules from it too.
 
 Enable the feature:
 
@@ -102,6 +103,57 @@ Reports use a connection of their own. Losing it does not affect calls, and
 the counts go out when it comes back. A cluster removed in the meantime is not
 reported.
 
+## Servers
+
+`Router::serve_xds` and `Server::serve_xds` take TLS settings, routes and
+access rules from the control plane:
+
+```rust,ignore
+let listener = TcpListener::bind("0.0.0.0:50051").await?;
+let xds = XdsServerConfig::new().on_mode_change(|address, mode| println!("{address}: {mode:?}"));
+router.serve_xds(listener, shutdown, xds).await?;
+```
+
+A complete server is in
+[`examples/xds_server.rs`](../../pbrs-grpc/examples/xds_server.rs). The
+bootstrap document also needs a name for the listener resource. `%s` stands
+for the listening address:
+
+```json
+"server_listener_resource_name_template": "grpc/server?xds.resource.listening_address=%s"
+```
+
+**Serving.** The server closes connections until it has a usable listener,
+and again if the listener is deleted. A listener is usable only if its address
+is the one the server listens on. `on_mode_change` reports each change and its
+reason. Losing the control plane leaves the last configuration in place.
+
+**Updates.** Changed routes apply to open connections at once. A changed
+listener applies to new connections. Older ones stop taking new calls, and
+have `update_grace` (ten minutes by default) to finish the calls they have.
+
+**TLS.** A filter chain with a `DownstreamTlsContext` uses the
+`file_watcher` providers described [above](#credentials), and can require
+client certificates. A chain without one uses `XdsServerConfig::fallback_tls`,
+or plaintext if you did not set it.
+
+**Routes.** Every request must match a route with `non_forwarding_action`.
+Others fail with `UNAVAILABLE`.
+
+**Access rules.** The RBAC HTTP filter allows or denies requests by path,
+headers, addresses and client certificate names, before interceptors run. A
+route or virtual host can override it. Refused requests fail with
+`PERMISSION_DENIED`. Audit loggers are the ones the
+[`authz` module](../../pbrs-grpc/src/authz.rs) registers.
+
+Server limits:
+
+- Filter chains match on addresses, source type and source ports. A chain
+  that also asks for a server name, ALPN or destination port never matches.
+- RBAC rules cannot use CEL conditions, `matcher`, or the headers `:scheme`,
+  `grpc-*` and `*-bin`. A listener with such a rule is rejected.
+- Only TCP listeners work. Per-core listeners and Unix sockets do not.
+
 ## Limits
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
@@ -113,6 +165,5 @@ reported.
 - Circuit breaking and drops do not apply to aggregate clusters.
 - `lrs_server` can only be `self`. A cluster with another value is rejected.
 - LOGICAL_DNS clusters need DNS bounds from `ResolverConfig::with_dns`.
-- Servers cannot get their configuration from xDS.
 
 The [gRFC matrix](../grfc.md) lists the state of each xDS proposal.

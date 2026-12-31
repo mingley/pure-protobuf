@@ -8,9 +8,11 @@
 use super::bootstrap::XdsBootstrap;
 use super::proto::envoy::config::core::v3 as core_pb;
 use super::proto::envoy::extensions::transport_sockets::tls::v3 as tls_pb;
-use super::resource::{Invalid, TextMatcher, TextPattern, decode, parse_text_matcher, text};
+use super::resource::{
+    Invalid, TextMatcher, TextPattern, decode, parse_text_matcher, text, url_is,
+};
 use crate::status::Status;
-use crate::tls::{self, ClientTls, Identity};
+use crate::tls::{self, ClientTls, Identity, ServerTls};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::WebPkiSupportedAlgorithms;
 use rustls::pki_types::{CertificateDer, DnsName, ServerName, UnixTime};
@@ -81,67 +83,12 @@ pub(super) fn parse(
     if !context.has_common_tls_context() {
         return Err("UpstreamTlsContext has no common_tls_context".to_owned());
     }
-    let common = context.common_tls_context();
-    if common.has_tls_params() {
-        return Err("tls_params is not supported".to_owned());
-    }
-    if common.has_custom_handshaker() {
-        return Err("custom_handshaker is not supported".to_owned());
-    }
-    if common.has_validation_context_sds_secret_config() {
-        return Err("validation_context_sds_secret_config is not supported".to_owned());
-    }
-
-    // Each setting has a current field and a deprecated one that older
-    // control planes still send.
-    let identity = if common.has_tls_certificate_provider_instance() {
-        Some(text(
-            common.tls_certificate_provider_instance().instance_name(),
-        ))
-    } else if common.has_tls_certificate_certificate_provider_instance() {
-        Some(text(
-            common
-                .tls_certificate_certificate_provider_instance()
-                .instance_name(),
-        ))
-    } else if !common.tls_certificates().is_empty()
-        || !common.tls_certificate_sds_secret_configs().is_empty()
-    {
-        return Err("client certificates must come from a certificate provider".to_owned());
-    } else {
-        None
-    };
-
-    let combined = common.combined_validation_context();
-    let context_rules = if common.has_validation_context() {
-        common.validation_context()
-    } else {
-        combined.default_validation_context()
-    };
-    let roots = if context_rules.has_ca_certificate_provider_instance() {
-        Roots::Provider(text(
-            context_rules
-                .ca_certificate_provider_instance()
-                .instance_name(),
-        ))
-    } else if context_rules.has_system_root_certs() {
-        Roots::System
-    } else if combined.has_validation_context_certificate_provider_instance() {
-        Roots::Provider(text(
-            combined
-                .validation_context_certificate_provider_instance()
-                .instance_name(),
-        ))
-    } else if common.has_validation_context_certificate_provider_instance() {
-        Roots::Provider(text(
-            common
-                .validation_context_certificate_provider_instance()
-                .instance_name(),
-        ))
-    } else {
-        return Err("TLS settings name no source of root certificates".to_owned());
-    };
-    let rules = parse_names(&context_rules)?;
+    let Common {
+        identity,
+        roots,
+        names: rules,
+    } = parse_common(&context.common_tls_context())?;
+    let roots = roots.ok_or("TLS settings name no source of root certificates")?;
 
     let mut sni = Some(text(context.sni())).filter(|name| !name.is_empty());
     if context.auto_host_sni() {
@@ -173,6 +120,80 @@ pub(super) fn parse(
         identity,
         sni,
         names,
+    })
+}
+
+/// What both ends of a connection read from a `CommonTlsContext`.
+struct Common {
+    identity: Option<String>,
+    roots: Option<Roots>,
+    names: Vec<NameMatcher>,
+}
+
+fn parse_common(common: &tls_pb::CommonTlsContext) -> Result<Common, Invalid> {
+    if common.has_tls_params() {
+        return Err("tls_params is not supported".to_owned());
+    }
+    if common.has_custom_handshaker() {
+        return Err("custom_handshaker is not supported".to_owned());
+    }
+    if common.has_validation_context_sds_secret_config() {
+        return Err("validation_context_sds_secret_config is not supported".to_owned());
+    }
+
+    // Each setting has a current field and a deprecated one that older
+    // control planes still send.
+    let identity = if common.has_tls_certificate_provider_instance() {
+        Some(text(
+            common.tls_certificate_provider_instance().instance_name(),
+        ))
+    } else if common.has_tls_certificate_certificate_provider_instance() {
+        Some(text(
+            common
+                .tls_certificate_certificate_provider_instance()
+                .instance_name(),
+        ))
+    } else if !common.tls_certificates().is_empty()
+        || !common.tls_certificate_sds_secret_configs().is_empty()
+    {
+        return Err("certificates must come from a certificate provider".to_owned());
+    } else {
+        None
+    };
+
+    let combined = common.combined_validation_context();
+    let context_rules = if common.has_validation_context() {
+        common.validation_context()
+    } else {
+        combined.default_validation_context()
+    };
+    let roots = if context_rules.has_ca_certificate_provider_instance() {
+        Some(Roots::Provider(text(
+            context_rules
+                .ca_certificate_provider_instance()
+                .instance_name(),
+        )))
+    } else if context_rules.has_system_root_certs() {
+        Some(Roots::System)
+    } else if combined.has_validation_context_certificate_provider_instance() {
+        Some(Roots::Provider(text(
+            combined
+                .validation_context_certificate_provider_instance()
+                .instance_name(),
+        )))
+    } else if common.has_validation_context_certificate_provider_instance() {
+        Some(Roots::Provider(text(
+            common
+                .validation_context_certificate_provider_instance()
+                .instance_name(),
+        )))
+    } else {
+        None
+    };
+    Ok(Common {
+        identity,
+        roots,
+        names: parse_names(&context_rules)?,
     })
 }
 
@@ -348,11 +369,192 @@ impl Security {
                 security: Arc::clone(self),
                 ca: roots.and_then(|files| files.ca.clone()),
                 identity: identity.and_then(|files| files.identity.clone()),
-                refresh: refresh.min().unwrap_or(Duration::MAX),
-                current: Mutex::new(None),
+                current: Refreshing::new(refresh.min().unwrap_or(Duration::MAX)),
             }),
         )
     }
+}
+
+/// TLS settings of one filter chain.
+#[derive(Debug, PartialEq)]
+pub(super) struct ServerSecurity {
+    /// Provider of the certificate this server presents.
+    identity: String,
+    /// Provider of the CA that issues client certificates.
+    clients: Option<String>,
+    require_client: bool,
+}
+
+/// Read a filter chain's `transport_socket`.
+pub(super) fn parse_server(socket: &core_pb::TransportSocket) -> Result<ServerSecurity, Invalid> {
+    const KIND: &str = "envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext";
+    let any = socket.typed_config();
+    if !url_is(&any, KIND) {
+        return Err(format!(
+            "unsupported transport_socket type {:?}",
+            text(any.type_url())
+        ));
+    }
+    let context: tls_pb::DownstreamTlsContext = decode(&any, "DownstreamTlsContext")?;
+    if !context.has_common_tls_context() {
+        return Err("DownstreamTlsContext has no common_tls_context".to_owned());
+    }
+    if context.require_sni().value() {
+        return Err("require_sni is not supported".to_owned());
+    }
+    if context.ocsp_staple_policy()
+        != tls_pb::downstream_tls_context::OcspStaplePolicy::LenientStapling
+    {
+        return Err("ocsp_staple_policy is not supported".to_owned());
+    }
+    let common = parse_common(&context.common_tls_context())?;
+    if !common.names.is_empty() {
+        // An RBAC filter does this on a server.
+        return Err("servers cannot match client certificate names here; use RBAC".to_owned());
+    }
+    let clients = match common.roots {
+        None => None,
+        Some(Roots::Provider(name)) => Some(name),
+        Some(Roots::System) => {
+            return Err("servers cannot use system_root_certs".to_owned());
+        }
+    };
+    let require_client = context.require_client_certificate().value();
+    if require_client && clients.is_none() {
+        return Err("require_client_certificate needs a source of root certificates".to_owned());
+    }
+    Ok(ServerSecurity {
+        identity: common
+            .identity
+            .ok_or("a server needs a tls_certificate_provider_instance")?,
+        clients,
+        require_client,
+    })
+}
+
+struct ServerFiles {
+    /// Certificate chain and private key.
+    identity: (PathBuf, PathBuf),
+    ca: Option<PathBuf>,
+    refresh: Duration,
+}
+
+impl ServerSecurity {
+    /// Look up the providers this chain names.
+    fn files(&self, bootstrap: &XdsBootstrap) -> Result<ServerFiles, Invalid> {
+        let find = |name: &str| {
+            bootstrap
+                .certificates(name)
+                .ok_or_else(|| format!("bootstrap has no usable certificate provider {name:?}"))
+        };
+        let own = find(&self.identity)?;
+        let identity = own.identity.clone().ok_or_else(|| {
+            format!(
+                "certificate provider {:?} has no certificate_file",
+                self.identity
+            )
+        })?;
+        let mut refresh = own.refresh;
+        let mut ca = None;
+        if let Some(name) = &self.clients {
+            let files = find(name)?;
+            refresh = refresh.min(files.refresh);
+            ca = Some(files.ca.clone().ok_or_else(|| {
+                format!("certificate provider {name:?} has no ca_certificate_file")
+            })?);
+        }
+        Ok(ServerFiles {
+            identity,
+            ca,
+            refresh,
+        })
+    }
+
+    /// Reject a chain whose providers the bootstrap does not have.
+    pub(super) fn check(&self, bootstrap: &XdsBootstrap) -> Result<(), Invalid> {
+        self.files(bootstrap).map(|_| ())
+    }
+
+    pub(super) fn source(&self, bootstrap: &XdsBootstrap) -> Result<ServerTlsSource, Status> {
+        let files = self.files(bootstrap).map_err(Status::unavailable)?;
+        Ok(ServerTlsSource {
+            identity: files.identity,
+            ca: files.ca,
+            require_client: self.require_client,
+            current: Refreshing::new(files.refresh),
+        })
+    }
+}
+
+/// Builds the TLS configuration of a filter chain. Reads the files again once
+/// they are older than their refresh interval.
+#[derive(Debug)]
+pub(super) struct ServerTlsSource {
+    identity: (PathBuf, PathBuf),
+    ca: Option<PathBuf>,
+    require_client: bool,
+    current: Refreshing<ServerTls>,
+}
+
+impl ServerTlsSource {
+    pub(super) async fn tls(&self) -> Result<ServerTls, Status> {
+        self.current
+            .get(async || {
+                let (certificate, key) = &self.identity;
+                let identity = Identity::from_pem(read(certificate).await?, read(key).await?)
+                    .map_err(unavailable)?;
+                match &self.ca {
+                    None => ServerTls::new(identity),
+                    Some(ca) if self.require_client => ServerTls::mtls(identity, read(ca).await?),
+                    Some(ca) => ServerTls::optional_mtls(identity, read(ca).await?),
+                }
+                .map_err(unavailable)
+            })
+            .await
+    }
+}
+
+/// A value read from files, and when.
+#[derive(Debug)]
+struct Refreshing<T> {
+    interval: Duration,
+    current: Mutex<Option<(Instant, T)>>,
+}
+
+impl<T: Clone> Refreshing<T> {
+    fn new(interval: Duration) -> Self {
+        Self {
+            interval,
+            current: Mutex::new(None),
+        }
+    }
+
+    async fn get(&self, load: impl AsyncFnOnce() -> Result<T, Status>) -> Result<T, Status> {
+        let mut current = self.current.lock().await;
+        if let Some((loaded, value)) = &*current {
+            if loaded.elapsed() < self.interval {
+                return Ok(value.clone());
+            }
+        }
+        match (load().await, &*current) {
+            (Ok(value), _) => {
+                *current = Some((Instant::now(), value.clone()));
+                Ok(value)
+            }
+            // A rotation can be caught half way. The next connection retries.
+            (Err(error), Some((_, value))) => {
+                tracing::warn!(%error, "keeping the previous xDS certificates");
+                Ok(value.clone())
+            }
+            (Err(error), None) => Err(error),
+        }
+    }
+}
+
+async fn read(path: &PathBuf) -> Result<Vec<u8>, Status> {
+    tokio::fs::read(path)
+        .await
+        .map_err(|error| Status::unavailable(format!("{}: {error}", path.display())))
 }
 
 /// Builds the TLS configuration for each new connection, and reads the
@@ -362,8 +564,7 @@ pub(crate) struct TlsSource {
     /// `None` trusts the system roots.
     ca: Option<PathBuf>,
     identity: Option<(PathBuf, PathBuf)>,
-    refresh: Duration,
-    current: Mutex<Option<(Instant, Arc<ClientConfig>)>>,
+    current: Refreshing<Arc<ClientConfig>>,
 }
 
 impl fmt::Debug for TlsSource {
@@ -376,32 +577,10 @@ impl fmt::Debug for TlsSource {
 
 impl TlsSource {
     pub(crate) async fn config(&self) -> Result<Arc<ClientConfig>, Status> {
-        let mut current = self.current.lock().await;
-        if let Some((loaded, config)) = &*current {
-            if loaded.elapsed() < self.refresh {
-                return Ok(Arc::clone(config));
-            }
-        }
-        match (self.load().await, &*current) {
-            (Ok(config), _) => {
-                *current = Some((Instant::now(), Arc::clone(&config)));
-                Ok(config)
-            }
-            // A rotation can be caught half way. The next connection retries.
-            (Err(error), Some((_, config))) => {
-                tracing::warn!(%error, "keeping the previous xDS certificates");
-                Ok(Arc::clone(config))
-            }
-            (Err(error), None) => Err(error),
-        }
+        self.current.get(async || self.load().await).await
     }
 
     async fn load(&self) -> Result<Arc<ClientConfig>, Status> {
-        let read = async |path: &PathBuf| {
-            tokio::fs::read(path)
-                .await
-                .map_err(|error| Status::unavailable(format!("{}: {error}", path.display())))
-        };
         let roots = match &self.ca {
             Some(path) => tls::roots_from_pem(&read(path).await?),
             None => tokio::task::spawn_blocking(tls::system_roots)

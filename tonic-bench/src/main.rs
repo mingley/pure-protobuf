@@ -757,7 +757,7 @@ fn run_holdout_rows(budget: Option<(u32, usize)>) -> [Row; 4] {
         run_holdout(
             "oneof_err",
             || {
-                let mut m = pbrs_cases::PbResult::new();
+                let mut m = pbrs_cases::Result::new();
                 m.set_err("broken");
                 m
             },
@@ -1924,7 +1924,7 @@ fn main() {
     };
 
     let build_p_ok = || {
-        let mut m = pbrs_cases::PbResult::new();
+        let mut m = pbrs_cases::Result::new();
         m.set_ok("fine");
         m
     };

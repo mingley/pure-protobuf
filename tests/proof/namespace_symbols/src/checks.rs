@@ -24,11 +24,11 @@ fn populated() -> (n::Record, p::Record) {
             control.$field = Some(p::$prost { value: $number });
         };
     }
-    child!(PbResult, Result, set_f_result_value, f_result_value, 1);
-    child!(PbOption, Option, set_f_option_value, f_option_value, 2);
-    child!(PbVec, Vec, set_f_vec_value, f_vec_value, 3);
-    child!(PbBox, Box, set_f_box_value, f_box_value, 4);
-    child!(PbString, String, set_f_string_value, f_string_value, 5);
+    child!(Result, Result, set_f_result_value, f_result_value, 1);
+    child!(Option, Option, set_f_option_value, f_option_value, 2);
+    child!(Vec, Vec, set_f_vec_value, f_vec_value, 3);
+    child!(Box, Box, set_f_box_value, f_box_value, 4);
+    child!(String, String, set_f_string_value, f_string_value, 5);
     child!(Clone, Clone, set_f_clone_value, f_clone_value, 6);
     child!(Eq, Eq, set_f_eq_value, f_eq_value, 7);
     child!(

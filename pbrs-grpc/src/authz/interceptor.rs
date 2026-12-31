@@ -66,7 +66,7 @@ pub(crate) fn authorize(policy: &Arc<Policy>, rpc: &Rpc) -> Result<(), Status> {
 
 /// TLS facts for principal matching: `:scheme` says whether TLS was
 /// used, and the mTLS leaf (when present) yields SANs and the subject.
-fn peer_of(rpc: &Rpc) -> PeerPrincipals {
+pub(crate) fn peer_of(rpc: &Rpc) -> PeerPrincipals {
     if rpc.scheme() != Some("https") {
         return PeerPrincipals::plaintext();
     }

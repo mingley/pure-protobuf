@@ -17,6 +17,8 @@ pub use std::sync::OnceLock as MemoCell;
 
 pub use crate::enums::{PackedEnum, VarintEnum, enum_run_is_known};
 pub use crate::error::{ParseError, SerializeError};
+#[doc(hidden)]
+pub use crate::extension_id::{Extendable, ExtensionKind, ExtensionSpec, FieldMutator};
 pub use crate::lazy::parse_proto_bytes;
 pub use crate::lazy::{LazyBytes, LazyMsg, LazyStr, MergeBytes, Wire, require_utf8};
 pub use crate::packed::{

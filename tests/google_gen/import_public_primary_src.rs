@@ -172,6 +172,9 @@ mod __gen_rust_test_import_public_primary_src_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for GrandparentEnum {}
+    impl ::pbrs::__internal::EntityType for GrandparentEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for GrandparentEnum {
         type View<'msg> = GrandparentEnum;
     }
@@ -253,6 +256,9 @@ mod __gen_rust_test_import_public_primary_src_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for PrimarySrcPubliclyImportedEnum {}
+    impl ::pbrs::__internal::EntityType for PrimarySrcPubliclyImportedEnum {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for PrimarySrcPubliclyImportedEnum {
         type View<'msg> = PrimarySrcPubliclyImportedEnum;
     }

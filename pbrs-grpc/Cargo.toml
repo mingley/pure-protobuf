@@ -71,6 +71,10 @@ ruzstd = { version = "0.9", optional = true }
 name = "xds_client"
 required-features = ["xds"]
 
+[[example]]
+name = "xds_server"
+required-features = ["xds"]
+
 [features]
 # Emit verbose HTTP/2 backend `trace!` events and `trace_span!` spans. Off by
 # default so hot poll/HPACK callsites compile out without imposing a

@@ -184,6 +184,9 @@ mod __gen_rust_test_edition2023_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for RepeatedType {}
+    impl ::pbrs::__internal::EntityType for RepeatedType {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for RepeatedType {
         type View<'msg> = RepeatedType;
     }
@@ -277,6 +280,9 @@ mod __gen_rust_test_edition2023_proto {
         }
     }
     impl ::pbrs::__internal::SealedInternal for StringType {}
+    impl ::pbrs::__internal::EntityType for StringType {
+        type Tag = ::pbrs::__internal::entity_tag::EnumTag;
+    }
     impl ::pbrs::Proxied for StringType {
         type View<'msg> = StringType;
     }

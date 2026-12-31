@@ -689,12 +689,6 @@ pub(crate) fn rust_ident_from_last(last: &str) -> String {
     if is_rust_keyword(&id) {
         return format!("r#{id}");
     }
-    if matches!(
-        id.as_str(),
-        "Value" | "Option" | "Result" | "Vec" | "String" | "Box" | "Type"
-    ) {
-        return format!("Pb{id}");
-    }
     id
 }
 

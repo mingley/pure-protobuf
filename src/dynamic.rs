@@ -1067,6 +1067,11 @@ impl DescriptorPool {
         Some((host.clone(), field.clone()))
     }
 
+    #[cfg(feature = "codegen")]
+    pub(crate) fn extension_names(&self) -> impl Iterator<Item = &str> {
+        self.inner.extensions_by_name.keys().map(String::as_str)
+    }
+
     // The file index outlives message replacements. Only expose a declaration
     // while the current message still contains that exact extension.
     fn extension_by_name(&self, key: &str) -> Option<(&Arc<MessageDescriptor>, &FieldDescriptor)> {

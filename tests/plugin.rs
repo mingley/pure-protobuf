@@ -2689,7 +2689,7 @@ fn deprecated_enum_behavior() {{
             .collect::<Vec<_>>();
         assert_eq!(
             allowances.len(),
-            10,
+            11,
             "each generated enum impl needs its own allowance"
         );
         for (attribute, next) in allowances {
@@ -3359,7 +3359,7 @@ fn edition2024_map_decoder_uses_entry_utf8_feature() {
 }
 
 #[test]
-fn edition2024_extension_fields_remain_unknown_until_typed_api() {
+fn edition2024_extensions_have_no_public_accessors() {
     let generated = edition2024_generated_fixture("extensions");
     assert!(generated.contains("pub struct ExtendableMessage"));
     assert!(generated.contains("unknown: ::pbrs::UnknownFields"));
@@ -3379,32 +3379,15 @@ fn edition2024_extension_fields_remain_unknown_until_typed_api() {
     }
 }
 
-fn selected_scalar_extension_sources(
-    targets: &[&str],
-    fds: &[u8],
-    names: &[&str],
-) -> Vec<(String, String)> {
-    let mut request = edition2024_plugin_request(targets, fds);
-    let parameter = names
-        .iter()
-        .map(|name| format!("typed_extension={name}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    pbrs::rt::encode_len_field(&mut request, 2, parameter.as_bytes());
-    pbrs::codegen::generate_from_code_generator_request(&request)
-        .expect("selected singular Edition 2024 scalar extensions must generate")
+fn extension_sources(targets: &[&str], fds: &[u8]) -> Vec<(String, String)> {
+    generate_with_parameter(targets, fds, "").expect("Edition 2024 extensions must generate")
 }
 
 #[test]
-fn edition2024_selected_int32_extensions_generate_checked_identifiers() {
-    let sources = selected_scalar_extension_sources(
+fn edition2024_extensions_generate_checked_identifiers() {
+    let sources = extension_sources(
         &["extensions.proto"],
         include_bytes!("fixtures/edition2024/fds/extensions.fds"),
-        &[
-            "edition2024.extensions.ext_int32",
-            "edition2024.extensions.ext_int32_with_default",
-            "edition2024.extensions.ExtendableMessage.nested_scoped_extension",
-        ],
     );
     let source = &sources
         .iter()
@@ -3414,36 +3397,25 @@ fn edition2024_selected_int32_extensions_generate_checked_identifiers() {
     for identifier in [
         "EXT_INT32",
         "EXT_INT32_WITH_DEFAULT",
-        "EXTENDABLE_MESSAGE_NESTED_SCOPED_EXTENSION",
+        "__EXTENSION_ExtendableMessage_NESTED_SCOPED_EXTENSION",
     ] {
         assert!(source.contains(&format!("pub const {identifier}:")));
     }
-    assert!(source.contains("pub fn get_extension<"));
+    assert!(source.contains("as NESTED_SCOPED_EXTENSION;"));
     assert!(source.contains("unknown: ::pbrs::UnknownFields"));
     assert!(!source.contains("pub fn ext_string("));
 }
 
-fn selected_original_extension_sources() -> Vec<(String, String)> {
-    selected_scalar_extension_sources(
+fn original_extension_sources() -> Vec<(String, String)> {
+    extension_sources(
         &["rust/test/extensions.proto"],
         include_bytes!("fixtures/edition2024/fds/cg14_preview.fds"),
-        &[
-            "third_party_protobuf_rust_test.i32_extension",
-            "third_party_protobuf_rust_test.i32_extension_with_default",
-            "third_party_protobuf_rust_test.i64_extension",
-            "third_party_protobuf_rust_test.u32_extension",
-            "third_party_protobuf_rust_test.u64_extension",
-            "third_party_protobuf_rust_test.f32_extension",
-            "third_party_protobuf_rust_test.f64_extension",
-            "third_party_protobuf_rust_test.bool_extension",
-            "third_party_protobuf_rust_test.TestExtensions.nested_extension",
-        ],
     )
 }
 
 #[test]
-fn edition2024_selected_scalar_extensions_generate_original_identifiers() {
-    let sources = selected_original_extension_sources();
+fn edition2024_extensions_generate_original_identifiers() {
+    let sources = original_extension_sources();
     let source = &sources
         .iter()
         .find(|(path, _)| path == "rust/test/extensions.rs")
@@ -3458,14 +3430,14 @@ fn edition2024_selected_scalar_extensions_generate_original_identifiers() {
         "F32_EXTENSION",
         "F64_EXTENSION",
         "BOOL_EXTENSION",
-        "TEST_EXTENSIONS_NESTED_EXTENSION",
+        "__EXTENSION_TestExtensions_NESTED_EXTENSION",
     ] {
         assert!(source.contains(&format!("pub const {identifier}:")));
     }
     assert!(!source.contains("pub fn closed_enum_extension("));
 }
 
-fn typed_extension_result(
+fn generate_with_parameter(
     targets: &[&str],
     fds: &[u8],
     parameter: &str,
@@ -3475,57 +3447,8 @@ fn typed_extension_result(
     pbrs::codegen::generate_from_code_generator_request(&request)
 }
 
-#[test]
-fn edition2024_selected_extensions_reject_unsupported_kinds_and_scope() {
-    let checked = include_bytes!("fixtures/edition2024/fds/extensions.fds");
-    for name in [
-        "ext_string",
-        "ext_repeated_int32",
-        "ext_submessage",
-        "ext_closed_enum",
-    ] {
-        let parameter = format!("typed_extension=edition2024.extensions.{name}");
-        let error = typed_extension_result(&["extensions.proto"], checked, &parameter).unwrap_err();
-        assert!(
-            matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, detail }
-            if key == "typed_extension" && detail.contains("only singular")),
-            "{error}"
-        );
-    }
-    for name in [
-        "repeated_i64_extension",
-        "repeated_bool_extension",
-        "repeated_f32_extension",
-        "repeated_f64_extension",
-    ] {
-        scalar_test_invalid_selection(
-            &["rust/test/extensions.proto"],
-            include_bytes!("fixtures/edition2024/fds/cg14_preview.fds"),
-            &format!("typed_extension=third_party_protobuf_rust_test.{name}"),
-            "only singular",
-        );
-    }
-    for parameter in [
-        "typed_extension=missing.extension",
-        "typed_extension=edition2024.extensions.ext_int32,extern_path=edition2024.extensions.ExtendableMessage=crate::Foreign",
-    ] {
-        let error = typed_extension_result(&["extensions.proto"], checked, parameter).unwrap_err();
-        assert!(
-            matches!(error, pbrs::codegen::CodegenError::InvalidParameter { key, .. } if key == "typed_extension")
-        );
-    }
-    for parameter in [
-        "typed_extension",
-        "typed_extension=",
-        "typed_extension=bad..name",
-        "typed_extension=.bad-name",
-    ] {
-        let error = typed_extension_result(&["extensions.proto"], checked, parameter).unwrap_err();
-        assert!(
-            matches!(error, pbrs::codegen::CodegenError::InvalidParameter { key, .. } if key == "typed_extension")
-        );
-    }
-}
+/// Maps the test host to another crate, so its extensions have no field.
+const OUTSIDE_HOST: &str = "extern_path=test.Host=::other::Host";
 
 fn scalar_extension_test_fds(
     edition: u64,
@@ -3580,79 +3503,6 @@ fn scalar_extension_test_fds(
     let mut fds = Vec::new();
     pbrs::rt::encode_len_field(&mut fds, 1, &file);
     fds
-}
-
-#[test]
-fn edition2024_selected_extensions_reject_accessor_and_namespace_collisions() {
-    for field in [
-        "extension",
-        "get_extension",
-        "has_extension",
-        "set_extension",
-        "clear_extension",
-    ] {
-        let fds = scalar_extension_test_fds(1001, 101, Some((field, 1)), false);
-        let error = typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value")
-            .unwrap_err();
-        assert!(
-            matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, detail }
-            if key == "typed_extension" && detail.contains("accessor collides")),
-            "{field}: {error}"
-        );
-    }
-    let fds = scalar_extension_test_fds(1001, 101, None, true);
-    let error =
-        typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap_err();
-    assert!(
-        matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, detail }
-        if key == "typed_extension" && detail.contains("nested module collides")),
-        "{error}"
-    );
-}
-
-#[test]
-fn edition2024_selected_extensions_check_only_emitted_service_namespace() {
-    let fds = scalar_extension_test_fds(1001, 101, None, false);
-    let mut pos = 0;
-    assert_eq!(
-        pbrs::rt::decode_tag(&fds, &mut pos).unwrap(),
-        (1, pbrs::rt::WIRE_LEN)
-    );
-    let mut file = pbrs::rt::read_len_bytes(&fds, &mut pos).unwrap().to_vec();
-    let mut naming = Vec::new();
-    pbrs::rt::encode_tag(&mut naming, 7, pbrs::rt::WIRE_VARINT);
-    pbrs::rt::encode_varint(&mut naming, 2); // STYLE_LEGACY allows lowercase service names.
-    let mut options = Vec::new();
-    pbrs::rt::encode_len_field(&mut options, 50, &naming);
-    pbrs::rt::encode_len_field(&mut file, 8, &options);
-    let mut service = Vec::new();
-    pbrs::rt::encode_len_field(&mut service, 1, b"extensions");
-    pbrs::rt::encode_len_field(&mut file, 6, &service);
-    let mut fds = Vec::new();
-    pbrs::rt::encode_len_field(&mut fds, 1, &file);
-    for stubs in ["kernel", "tonic", "compat"] {
-        let parameter = format!("typed_extension=test.value,stubs={stubs}");
-        let error = typed_extension_result(&["scalar.proto"], &fds, &parameter).unwrap_err();
-        assert!(
-            matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, detail }
-            if key == "typed_extension" && detail.contains("service trait collides")),
-            "{error}"
-        );
-        for suffix in [
-            ",build_server=false",
-            ",extern_path=test.extensions=crate::Foreign",
-        ] {
-            typed_extension_result(&["scalar.proto"], &fds, &(parameter.clone() + suffix)).unwrap();
-        }
-        // Without a selection the former service output remains permitted.
-        typed_extension_result(&["scalar.proto"], &fds, &format!("stubs={stubs}")).unwrap();
-    }
-    typed_extension_result(
-        &["scalar.proto"],
-        &fds,
-        "typed_extension=test.value,stubs=none",
-    )
-    .unwrap();
 }
 
 fn scalar_fds_with_second_extension(name: &str) -> Vec<u8> {
@@ -3747,26 +3597,23 @@ fn scalar_test_rewrite_len(
     output
 }
 
-fn scalar_test_field(name: &str, extendee: &str, number: u32, ty: u64, label: u64) -> Vec<u8> {
-    let mut field = Vec::new();
-    pbrs::rt::encode_len_field(&mut field, 1, name.as_bytes());
-    if !extendee.is_empty() {
-        pbrs::rt::encode_len_field(&mut field, 2, extendee.as_bytes());
+fn assert_malformed(targets: &[&str], fds: &[u8], reason: &str) {
+    for parameter in ["", OUTSIDE_HOST] {
+        let error = generate_with_parameter(targets, fds, parameter).unwrap_err();
+        assert!(
+            matches!(&error, pbrs::codegen::CodegenError::MalformedDescriptor { detail, .. }
+            if detail.contains(reason)),
+            "{reason}: {error}"
+        );
     }
-    for (tag, value) in [(3, u64::from(number)), (4, label), (5, ty)] {
-        pbrs::rt::encode_tag(&mut field, tag, pbrs::rt::WIRE_VARINT);
-        pbrs::rt::encode_varint(&mut field, value);
-    }
-    field
 }
 
-fn scalar_test_invalid_selection(targets: &[&str], fds: &[u8], parameter: &str, reason: &str) {
-    let error = typed_extension_result(targets, fds, parameter).unwrap_err();
-    assert!(
-        matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, detail }
-        if key == "typed_extension" && detail.contains(reason)),
-        "{reason}: {error}"
-    );
+/// The files without their extensions.
+fn without_extensions(fds: &[u8]) -> Vec<u8> {
+    scalar_test_rewrite_len(fds, 1, |file| {
+        let file = scalar_test_without_tag(file, 7);
+        scalar_test_rewrite_len(&file, 4, |message| scalar_test_without_tag(message, 6))
+    })
 }
 
 struct TypedExtensionConsumerLock {
@@ -3955,7 +3802,7 @@ fn typed_extension_consumer_assert_lock(
 }
 
 #[test]
-fn edition2024_selected_extensions_validate_int32_default_syntax_and_bounds() {
+fn edition2024_extensions_validate_int32_default_syntax_and_bounds() {
     let file = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
     for (text, expected) in [
         ("0", 0),
@@ -3978,8 +3825,7 @@ fn edition2024_selected_extensions_validate_int32_default_syntax_and_bounds() {
             scalar_test_set_len(field, 7, text.as_bytes())
         });
         let fds = scalar_test_descriptor_set(&[changed]);
-        let output =
-            typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap();
+        let output = generate_with_parameter(&["scalar.proto"], &fds, OUTSIDE_HOST).unwrap();
         let source = &output
             .iter()
             .find(|(name, _)| name == "scalar.rs")
@@ -3987,7 +3833,7 @@ fn edition2024_selected_extensions_validate_int32_default_syntax_and_bounds() {
             .1;
         let compact: String = source.split_whitespace().collect();
         assert!(
-            compact.contains(&format!("Extension::__new(101,\"test.value\",{expected})")),
+            compact.contains(&format!("ExtensionKind::Varint),{expected})")),
             "{text}: {source}"
         );
     }
@@ -4023,8 +3869,7 @@ fn edition2024_selected_extensions_validate_int32_default_syntax_and_bounds() {
             scalar_test_set_len(field, 7, text.as_bytes())
         });
         let fds = scalar_test_descriptor_set(&[changed]);
-        // The existing pool retains the literal. The selected-only guard owns
-        // the numeric rejection; an unrelated descriptor parse error is wrong.
+        // The pool keeps the literal. The generator checks its value.
         let pool = pbrs::DescriptorPool::from_file_descriptor_set(&fds).unwrap();
         assert_eq!(
             pool.get_extension("test.value")
@@ -4034,17 +3879,16 @@ fn edition2024_selected_extensions_validate_int32_default_syntax_and_bounds() {
                 .as_deref(),
             Some(text)
         );
-        scalar_test_invalid_selection(
+        assert_malformed(
             &["scalar.proto"],
             &fds,
-            "typed_extension=test.value",
-            "int32 default is invalid",
+            "the default of extension test.value is invalid",
         );
     }
 }
 
 #[test]
-fn edition2024_selected_extensions_validate_scalar_defaults() {
+fn edition2024_extensions_validate_scalar_defaults() {
     use pbrs::FieldType::{
         Bool, Double, Fixed32, Fixed64, Float, Int64, Sfixed32, Sfixed64, Sint32, Sint64, Uint32,
         Uint64,
@@ -4077,8 +3921,7 @@ fn edition2024_selected_extensions_validate_scalar_defaults() {
         (Double, "-inf", "f64::from_bits(0xfff0000000000000)"),
     ] {
         let fds = with_default(kind, text);
-        let output =
-            typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap();
+        let output = generate_with_parameter(&["scalar.proto"], &fds, OUTSIDE_HOST).unwrap();
         let source = &output
             .iter()
             .find(|(name, _)| name == "scalar.rs")
@@ -4086,7 +3929,7 @@ fn edition2024_selected_extensions_validate_scalar_defaults() {
             .1;
         let compact: String = source.split_whitespace().collect();
         assert!(
-            compact.contains(&format!("Extension::__new(101,\"test.value\",{expected})")),
+            compact.contains(&format!("),{expected})")),
             "{kind:?} {text}: {source}"
         );
     }
@@ -4114,258 +3957,97 @@ fn edition2024_selected_extensions_validate_scalar_defaults() {
         (Double, "1.0 + 2.0"),
         (Double, "NaN(123)"),
     ] {
-        scalar_test_invalid_selection(
+        assert_malformed(
             &["scalar.proto"],
             &with_default(kind, text),
-            "typed_extension=test.value",
-            "default is invalid",
+            "the default of extension test.value is invalid",
         );
     }
 }
 
 #[test]
-fn edition2024_selected_extensions_reject_cross_file_and_nonrequested_hosts() {
+fn colliding_extensions_make_the_schema_invalid() {
+    // Two fields share a number or a name.
+    for fds in [
+        scalar_extension_test_fds(1001, 101, Some(("ordinary", 101)), false),
+        scalar_fds_with_second_extension("other"),
+        scalar_fds_with_second_extension("value"),
+    ] {
+        assert_malformed(&["scalar.proto"], &fds, "");
+        assert!(
+            pbrs::codegen::generate_from_file_descriptor_set(&fds, &["scalar.proto".into()])
+                .is_err()
+        );
+    }
+    for tag in [0, 19_000, 19_999, 536_870_912] {
+        let fds = scalar_extension_test_fds(1001, tag, None, false);
+        assert!(
+            generate_with_parameter(&["scalar.proto"], &fds, "").is_err(),
+            "illegal {tag}"
+        );
+    }
+}
+
+#[test]
+fn extension_constants_follow_the_storage_of_their_host() {
+    let constant = |edition, parameter: &str| {
+        let fds = scalar_extension_test_fds(edition, 101, None, false);
+        let output = generate_with_parameter(&["scalar.proto"], &fds, parameter).unwrap();
+        let source = output.iter().find(|(name, _)| name == "scalar.rs");
+        let line = source
+            .unwrap()
+            .1
+            .lines()
+            .find(|line| line.starts_with("pub const VALUE:"));
+        line.map(str::to_owned)
+    };
+    for edition in [0, 1000, 1001] {
+        assert!(constant(edition, "").unwrap().contains("::__field("));
+    }
+    // A message from another crate has no field for it.
+    for edition in [0, 1000, 1001] {
+        let line = constant(edition, OUTSIDE_HOST).unwrap();
+        assert!(line.contains("ExtensionId<::other::Host, i32>"), "{line}");
+        assert!(line.contains("::__value("), "{line}");
+    }
+    // Earlier versions needed a selection. It has no effect now.
+    assert_eq!(
+        constant(1001, "typed_extension=test.value"),
+        constant(1001, "")
+    );
+    let fds = scalar_extension_test_fds(1001, 101, None, false);
+    let error =
+        generate_with_parameter(&["scalar.proto"], &fds, "typed_extension=bad..name").unwrap_err();
+    assert!(
+        matches!(error, pbrs::codegen::CodegenError::InvalidParameter { key, .. } if key == "typed_extension")
+    );
+}
+
+#[test]
+fn extensions_of_messages_outside_the_build_have_no_constant() {
     let original = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
     let host = scalar_test_set_len(&scalar_test_without_tag(&original, 7), 1, b"host.proto");
     let mut declaration =
         scalar_test_set_len(&scalar_test_without_tag(&original, 4), 1, b"cross.proto");
     pbrs::rt::encode_len_field(&mut declaration, 3, b"host.proto");
     let fds = scalar_test_descriptor_set(&[host, declaration]);
-    let pool = pbrs::DescriptorPool::from_file_descriptor_set(&fds).unwrap();
-    let (host, field) = pool.get_extension("test.value").unwrap();
-    assert_eq!(host.file_name, "host.proto");
-    assert_eq!(
-        pool.file_for_extension(&host.full_name, field.number),
-        Some("cross.proto")
+    let cross = |targets: &[&str]| {
+        generate_with_parameter(targets, &fds, "")
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "cross.rs")
+            .unwrap()
+            .1
+    };
+    assert!(
+        cross(&["host.proto", "cross.proto"])
+            .contains("pub const VALUE: ::pbrs::ExtensionId<crate::test::Host, i32>")
     );
-    scalar_test_invalid_selection(
-        &["host.proto", "cross.proto"],
-        &fds,
-        "typed_extension=test.value",
-        "cross-file extendees are not supported",
-    );
-    typed_extension_result(&["host.proto", "cross.proto"], &fds, "").unwrap();
-
-    let ignored = scalar_test_set_len(
-        &scalar_test_without_tag(&scalar_test_without_tag(&original, 4), 7),
-        1,
-        b"ignored.proto",
-    );
-    let fds = scalar_test_descriptor_set(&[original, ignored]);
-    typed_extension_result(&["ignored.proto"], &fds, "").unwrap();
-    scalar_test_invalid_selection(
-        &["ignored.proto"],
-        &fds,
-        "typed_extension=test.value",
-        "host must be an owned generated target type",
-    );
-    typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap();
+    assert!(!cross(&["cross.proto"]).contains("ExtensionId"));
 }
 
 #[test]
-fn edition2024_selected_extensions_reject_required_delimited_messageset_and_maps() {
-    let original = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
-    let required =
-        scalar_test_rewrite_len(&original, 7, |field| scalar_test_set_varint(field, 4, 2));
-    let fds = scalar_test_descriptor_set(&[required]);
-    // LABEL_REQUIRED is already invalid Edition 2024, before opt-in selection.
-    assert!(pbrs::DescriptorPool::from_file_descriptor_set(&fds).is_err());
-    assert!(matches!(
-        typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap_err(),
-        pbrs::codegen::CodegenError::MalformedDescriptor { .. }
-    ));
-    let legacy_required = scalar_test_rewrite_len(&original, 7, |field| {
-        let features = scalar_test_set_varint(&[], 1, 3); // LEGACY_REQUIRED presence.
-        scalar_test_set_len(field, 8, &scalar_test_set_len(&[], 21, &features))
-    });
-    let fds = scalar_test_descriptor_set(&[legacy_required]);
-    let pool = pbrs::DescriptorPool::from_file_descriptor_set(&fds).unwrap();
-    assert_eq!(
-        pool.get_extension("test.value").unwrap().1.cardinality,
-        pbrs::Cardinality::Required
-    );
-    scalar_test_invalid_selection(
-        &["scalar.proto"],
-        &fds,
-        "typed_extension=test.value",
-        "only singular",
-    );
-    for (option, reason) in [
-        (1, "MessageSet is not supported"),
-        (7, "host must be an owned generated target type"),
-    ] {
-        let options = scalar_test_set_varint(&[], option, 1);
-        let changed = scalar_test_rewrite_len(&original, 4, |message| {
-            scalar_test_set_len(message, 7, &options)
-        });
-        let fds = scalar_test_descriptor_set(&[changed]);
-        let pool = pbrs::DescriptorPool::from_file_descriptor_set(&fds).unwrap();
-        let host = pool.get_message("test.Host").unwrap();
-        assert_eq!(host.message_set_wire_format, option == 1);
-        assert_eq!(host.is_map_entry, option == 7);
-        scalar_test_invalid_selection(
-            &["scalar.proto"],
-            &fds,
-            "typed_extension=test.value",
-            reason,
-        );
-    }
-    let mut payload = Vec::new();
-    pbrs::rt::encode_len_field(&mut payload, 1, b"Payload");
-    let mut delimited = original.clone();
-    pbrs::rt::encode_len_field(&mut delimited, 4, &payload);
-    let features = scalar_test_set_varint(&[], 5, 2); // DELIMITED message encoding.
-    let options = scalar_test_set_len(&[], 21, &features);
-    let delimited = scalar_test_rewrite_len(&delimited, 7, |field| {
-        let field = scalar_test_set_varint(field, 5, 11);
-        let field = scalar_test_set_len(&field, 6, b".test.Payload");
-        scalar_test_set_len(&field, 8, &options)
-    });
-    let fds = scalar_test_descriptor_set(&[delimited]);
-    let pool = pbrs::DescriptorPool::from_file_descriptor_set(&fds).unwrap();
-    assert!(pool.get_extension("test.value").unwrap().1.delimited);
-    scalar_test_invalid_selection(
-        &["scalar.proto"],
-        &fds,
-        "typed_extension=test.value",
-        "only singular",
-    );
-
-    let mut entry = Vec::new();
-    pbrs::rt::encode_len_field(&mut entry, 1, b"Entry");
-    pbrs::rt::encode_len_field(&mut entry, 7, &scalar_test_set_varint(&[], 7, 1));
-    for field in [
-        scalar_test_field("key", "", 1, 9, 1),
-        scalar_test_field("value", "", 2, 5, 1),
-    ] {
-        pbrs::rt::encode_len_field(&mut entry, 2, &field);
-    }
-    let mut map = original;
-    pbrs::rt::encode_len_field(&mut map, 4, &entry);
-    let map = scalar_test_rewrite_len(&map, 7, |field| {
-        let field = scalar_test_set_varint(field, 5, 11);
-        let field = scalar_test_set_varint(&field, 4, 3);
-        scalar_test_set_len(&field, 6, b".test.Entry")
-    });
-    let fds = scalar_test_descriptor_set(&[map]);
-    let pool = pbrs::DescriptorPool::from_file_descriptor_set(&fds).unwrap();
-    assert!(pool.get_extension("test.value").unwrap().1.is_map);
-    scalar_test_invalid_selection(
-        &["scalar.proto"],
-        &fds,
-        "typed_extension=test.value",
-        "only singular",
-    );
-}
-
-#[test]
-fn edition2024_selected_extensions_reject_multiple_owners_and_constant_collisions() {
-    let original = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
-    let other = scalar_test_set_len(&original, 1, b"other.proto");
-    let other =
-        scalar_test_rewrite_len(&other, 4, |host| scalar_test_set_len(host, 1, b"OtherHost"));
-    let other = scalar_test_rewrite_len(&other, 7, |field| {
-        let field = scalar_test_set_len(field, 1, b"other_value");
-        scalar_test_set_len(&field, 2, b".test.OtherHost")
-    });
-    let fds = scalar_test_descriptor_set(&[original.clone(), other]);
-    for selection in ["test.value", "test.other_value"] {
-        typed_extension_result(
-            &["scalar.proto", "other.proto"],
-            &fds,
-            &format!("typed_extension={selection}"),
-        )
-        .unwrap();
-    }
-    scalar_test_invalid_selection(
-        &["scalar.proto", "other.proto"],
-        &fds,
-        "typed_extension=test.value,typed_extension=test.other_value",
-        "multiple selected owner files",
-    );
-    let collision = scalar_test_rewrite_len(&original, 7, |field| {
-        scalar_test_set_len(field, 1, b"host_nested_value")
-    });
-    let collision = scalar_test_rewrite_len(&collision, 4, |host| {
-        let mut host = host.to_vec();
-        pbrs::rt::encode_len_field(
-            &mut host,
-            6,
-            &scalar_test_field("nested_value", ".test.Host", 102, 5, 1),
-        );
-        host
-    });
-    let fds = scalar_test_descriptor_set(&[collision]);
-    for selection in ["test.host_nested_value", "test.Host.nested_value"] {
-        let output = typed_extension_result(
-            &["scalar.proto"],
-            &fds,
-            &format!("typed_extension={selection}"),
-        )
-        .unwrap();
-        assert!(
-            output
-                .iter()
-                .any(|(_, source)| source.contains("pub const HOST_NESTED_VALUE:"))
-        );
-    }
-    scalar_test_invalid_selection(
-        &["scalar.proto"],
-        &fds,
-        "typed_extension=test.host_nested_value,typed_extension=test.Host.nested_value",
-        "identifier HOST_NESTED_VALUE collides",
-    );
-}
-
-fn scalar_test_imported_service(public: bool) -> Vec<u8> {
-    let mut owner = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
-    pbrs::rt::encode_len_field(&mut owner, 3, b"imported.proto");
-    if public {
-        owner = scalar_test_set_varint(&owner, 10, 0);
-    }
-    let mut imported = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
-    imported = scalar_test_without_tag(&scalar_test_without_tag(&imported, 4), 7);
-    imported = scalar_test_set_len(&imported, 1, b"imported.proto");
-    imported = scalar_test_set_len(&imported, 2, b"imported");
-    let legacy = scalar_test_set_varint(&[], 7, 2);
-    imported = scalar_test_set_len(&imported, 8, &scalar_test_set_len(&[], 50, &legacy));
-    let service = scalar_test_set_len(&[], 1, b"extensions");
-    pbrs::rt::encode_len_field(&mut imported, 6, &service);
-    scalar_test_descriptor_set(&[owner, imported])
-}
-
-#[test]
-fn edition2024_selected_extensions_reject_only_emitted_imported_service_collisions() {
-    let public = scalar_test_imported_service(true);
-    let private = scalar_test_imported_service(false);
-    for stubs in ["kernel", "tonic", "compat"] {
-        let parameter = format!("typed_extension=test.value,stubs={stubs}");
-        scalar_test_invalid_selection(
-            &["scalar.proto"],
-            &public,
-            &parameter,
-            "service trait collides",
-        );
-        typed_extension_result(&["scalar.proto"], &private, &parameter).unwrap();
-        typed_extension_result(&["scalar.proto"], &public, &format!("stubs={stubs}")).unwrap();
-        for suffix in [
-            ",build_server=false",
-            ",extern_path=imported.extensions=crate::Foreign",
-        ] {
-            typed_extension_result(&["scalar.proto"], &public, &(parameter.clone() + suffix))
-                .unwrap();
-        }
-    }
-    typed_extension_result(
-        &["scalar.proto"],
-        &public,
-        "typed_extension=test.value,stubs=none",
-    )
-    .unwrap();
-}
-
-#[test]
-fn edition2024_selected_extensions_custom_runtime_alias_generated_consumer() {
+fn edition2024_extensions_custom_runtime_alias_generated_consumer() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let retained = std::env::var_os("PBRS_TYPED_EXTENSION_CONSUMER_DIR");
     let consumer = retained.as_ref().map_or_else(
@@ -4377,25 +4059,24 @@ fn edition2024_selected_extensions_custom_runtime_alias_generated_consumer() {
     );
     std::fs::create_dir_all(consumer.join("src")).unwrap();
     let fds = scalar_extension_test_fds(1001, 101, None, false);
-    let default =
-        typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap();
+    let default = generate_with_parameter(&["scalar.proto"], &fds, "").unwrap();
     let default = &default
         .iter()
         .find(|(name, _)| name == "scalar.rs")
         .unwrap()
         .1;
-    assert!(default.contains("::pbrs::Extension<"));
+    assert!(default.contains("::pbrs::ExtensionId<"));
     let mut previous_alias_source = None;
     for (name, alias) in [("relative.rs", "my_pbrs"), ("absolute.rs", "::my_pbrs")] {
-        let parameter = format!("typed_extension=test.value,runtime_crate={alias}");
-        let output = typed_extension_result(&["scalar.proto"], &fds, &parameter).unwrap();
+        let parameter = format!("runtime_crate={alias}");
+        let output = generate_with_parameter(&["scalar.proto"], &fds, &parameter).unwrap();
         let source = &output
             .iter()
             .find(|(name, _)| name == "scalar.rs")
             .unwrap()
             .1;
         assert!(source.contains("use ::my_pbrs::prelude::*;"));
-        assert!(source.contains("::my_pbrs::Extension<"));
+        assert!(source.contains("::my_pbrs::ExtensionId<"));
         assert!(source.contains("::my_pbrs::ExtensionHost"));
         if let Some(previous) = &previous_alias_source {
             assert_eq!(
@@ -4420,22 +4101,22 @@ pub mod absolute { include!("absolute.rs"); }
 fn renamed_runtime_typed_extensions_round_trip() {
     use my_pbrs::{Parse, Serialize};
     let mut relative = relative::Host::new();
-    assert_eq!(relative.get_extension(&relative::extensions::VALUE), 0);
-    assert!(!relative.has_extension(&relative::extensions::VALUE));
-    relative.set_extension(&relative::extensions::VALUE, -7);
+    assert_eq!(relative::VALUE.get(&relative), 0);
+    assert!(!relative::VALUE.has(&relative));
+    relative::VALUE.set(&mut relative, -7);
     let wire = relative.serialize().unwrap();
     assert_eq!(relative.serialized_len(), wire.len());
     let mut absolute = absolute::Host::parse(&wire).unwrap();
-    assert!(absolute.has_extension(&absolute::extensions::VALUE));
-    assert_eq!(absolute.get_extension(&absolute::extensions::VALUE), -7);
-    absolute.clear_extension(&absolute::extensions::VALUE);
-    assert!(!absolute.has_extension(&absolute::extensions::VALUE));
+    assert!(absolute::VALUE.has(&absolute));
+    assert_eq!(absolute::VALUE.get(&absolute), -7);
+    absolute::VALUE.clear(&mut absolute);
+    assert!(!absolute::VALUE.has(&absolute));
     assert_eq!(absolute.serialize().unwrap(), [0_u8; 0]);
-    absolute.set_extension(&absolute::extensions::VALUE, 0);
-    assert!(absolute.has_extension(&absolute::extensions::VALUE));
+    absolute::VALUE.set(&mut absolute, 0);
+    assert!(absolute::VALUE.has(&absolute));
     let parsed = relative::Host::parse(&absolute.serialize().unwrap()).unwrap();
-    assert!(parsed.has_extension(&relative::extensions::VALUE));
-    assert_eq!(parsed.get_extension(&relative::extensions::VALUE), 0);
+    assert!(relative::VALUE.has(&parsed));
+    assert_eq!(relative::VALUE.get(&parsed), 0);
 }
 "#,
     )
@@ -4480,122 +4161,7 @@ fn renamed_runtime_typed_extensions_round_trip() {
 }
 
 #[test]
-fn edition2024_selected_extensions_reject_hidden_descriptor_collisions() {
-    // The number is outside the host's range. The schema still loads without
-    // the option, but its extension cannot be selected.
-    let fds = scalar_extension_test_fds(1001, 99, None, false);
-    pbrs::codegen::generate_from_file_descriptor_set(&fds, &["scalar.proto".into()]).unwrap();
-    let error =
-        typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").unwrap_err();
-    assert!(
-        matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, .. } if key == "typed_extension"),
-        "{error}"
-    );
-
-    // Two fields share a number or a name. As in protoc, the schema itself is
-    // invalid, so it must fail whether or not an extension is selected.
-    for (fds, selected) in [
-        (
-            scalar_extension_test_fds(1001, 101, Some(("ordinary", 101)), false),
-            "value",
-        ),
-        (scalar_fds_with_second_extension("other"), "value"),
-        (scalar_fds_with_second_extension("other"), "other"),
-        (scalar_fds_with_second_extension("value"), "value"),
-    ] {
-        for parameter in [String::new(), format!("typed_extension=test.{selected}")] {
-            let error = typed_extension_result(&["scalar.proto"], &fds, &parameter).unwrap_err();
-            assert!(
-                matches!(
-                    &error,
-                    pbrs::codegen::CodegenError::MalformedDescriptor { .. }
-                ),
-                "{parameter}: {error}"
-            );
-        }
-        assert!(
-            pbrs::codegen::generate_from_file_descriptor_set(&fds, &["scalar.proto".into()])
-                .is_err()
-        );
-    }
-}
-
-#[test]
-fn edition2024_selected_extensions_reject_illegal_tags_and_other_editions() {
-    for tag in [0, 19_000, 19_999, 536_870_912] {
-        let fds = scalar_extension_test_fds(1001, tag, None, false);
-        assert!(
-            typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value").is_err(),
-            "illegal {tag}"
-        );
-    }
-    for edition in [0, 1000] {
-        let fds = scalar_extension_test_fds(edition, 101, None, false);
-        let error = typed_extension_result(&["scalar.proto"], &fds, "typed_extension=test.value")
-            .unwrap_err();
-        assert!(
-            matches!(&error, pbrs::codegen::CodegenError::InvalidParameter { key, detail }
-            if key == "typed_extension" && detail.contains("only Edition 2024")),
-            "{error}"
-        );
-    }
-}
-
-#[test]
-fn edition2024_selected_extensions_deduplicate_and_preserve_default_output() {
-    let fds = include_bytes!("fixtures/edition2024/fds/extensions.fds");
-    let direct =
-        pbrs::codegen::generate_from_file_descriptor_set(fds, &["extensions.proto".into()])
-            .unwrap();
-    assert_eq!(
-        direct,
-        typed_extension_result(&["extensions.proto"], fds, "").unwrap()
-    );
-    let once = typed_extension_result(
-        &["extensions.proto"],
-        fds,
-        "typed_extension=edition2024.extensions.ext_int32",
-    )
-    .unwrap();
-    let twice = typed_extension_result(&["extensions.proto"], fds, "typed_extension=.edition2024.extensions.ext_int32,typed_extension=edition2024.extensions.ext_int32").unwrap();
-    assert_eq!(once, twice);
-}
-
-#[test]
-fn edition2024_selected_extensions_builder_matches_parameter_and_rejects_injection() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let descriptor = root.join("tests/fixtures/edition2024/fds/extensions.fds");
-    let output = tempfile_dir();
-    pbrs::codegen::Config::new()
-        .out_dir(&output)
-        .emit_rerun_if_changed(false)
-        .typed_extension(".edition2024.extensions.ext_int32")
-        .compile_descriptor_set(&descriptor, &["extensions.proto"], &[] as &[PathBuf])
-        .unwrap();
-    let expected = typed_extension_result(
-        &["extensions.proto"],
-        include_bytes!("fixtures/edition2024/fds/extensions.fds"),
-        "typed_extension=edition2024.extensions.ext_int32",
-    )
-    .unwrap();
-    for (path, source) in expected {
-        assert_eq!(std::fs::read_to_string(output.join(path)).unwrap(), source);
-    }
-    let error = pbrs::codegen::Config::new()
-        .out_dir(output.join("invalid"))
-        .emit_rerun_if_changed(false)
-        .typed_extension("edition2024.extensions.ext_int32,stubs=none")
-        .compile_descriptor_set(&descriptor, &["extensions.proto"], &[] as &[PathBuf])
-        .unwrap_err();
-    assert!(
-        matches!(error, pbrs::codegen::CodegenError::InvalidParameter { key, .. } if key == "typed_extension")
-    );
-    assert!(!output.join("invalid").exists());
-    std::fs::remove_dir_all(output).unwrap();
-}
-
-#[test]
-fn edition2024_selected_int32_extensions_generated_consumer() {
+fn edition2024_extensions_generated_consumer() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let retained = std::env::var_os("PBRS_TYPED_EXTENSION_CONSUMER_DIR");
     let consumer = retained.as_ref().map_or_else(
@@ -4606,58 +4172,45 @@ fn edition2024_selected_int32_extensions_generated_consumer() {
         PathBuf::from,
     );
     std::fs::create_dir_all(consumer.join("src")).unwrap();
-    let default = edition2024_generated_fixture("extensions");
-    let checked = selected_scalar_extension_sources(
-        &["extensions.proto"],
-        include_bytes!("fixtures/edition2024/fds/extensions.fds"),
-        &[
-            "edition2024.extensions.ext_int32",
-            "edition2024.extensions.ext_int32_with_default",
-            "edition2024.extensions.ExtendableMessage.nested_scoped_extension",
-        ],
-    );
-    let original = selected_original_extension_sources();
-    let integers = selected_scalar_extension_sources(
-        &["integer_extensions.proto"],
-        include_bytes!("fixtures/edition2024/integer_extensions.fds"),
-        &[
-            "integers.delta",
-            "integers.offset",
-            "integers.mask",
-            "integers.bits",
-            "integers.error",
-            "integers.shift",
-        ],
-    );
-    for (file, source) in [
+    // Each module's host comes from a build that doesn't know its extensions,
+    // like a message of another crate.
+    for (module, file, host, fds) in [
         (
-            "integers.rs",
-            integers
-                .into_iter()
-                .find(|(path, _)| path == "integer_extensions.rs")
-                .unwrap()
-                .1,
-        ),
-        ("default_checked.rs", default),
-        (
-            "checked.rs",
-            checked
-                .into_iter()
-                .find(|(path, _)| path == "extensions.rs")
-                .unwrap()
-                .1,
+            "checked",
+            "extensions.proto",
+            "edition2024.extensions.ExtendableMessage",
+            include_bytes!("fixtures/edition2024/fds/extensions.fds").as_slice(),
         ),
         (
-            "original.rs",
-            original
-                .into_iter()
-                .find(|(path, _)| path == "rust/test/extensions.rs")
-                .unwrap()
-                .1,
+            "integers",
+            "integer_extensions.proto",
+            "integers.Sample",
+            include_bytes!("fixtures/edition2024/integer_extensions.fds").as_slice(),
+        ),
+        (
+            "original",
+            "rust/test/extensions.proto",
+            "third_party_protobuf_rust_test.TestExtensions",
+            include_bytes!("fixtures/edition2024/fds/cg14_preview.fds").as_slice(),
         ),
     ] {
-        std::fs::write(consumer.join("src").join(file), source).unwrap();
+        let name = host.rsplit('.').next().unwrap();
+        let parameter = format!("extern_path={host}=crate::outside::{module}::{name}");
+        for (target, fds, parameter) in [
+            (format!("{module}.rs"), fds.to_vec(), parameter.as_str()),
+            (format!("outside_{module}.rs"), without_extensions(fds), ""),
+        ] {
+            let source = generate_with_parameter(&[file], &fds, parameter)
+                .unwrap()
+                .into_iter()
+                .find(|(path, _)| *path == file.replace(".proto", ".rs"))
+                .unwrap()
+                .1;
+            std::fs::write(consumer.join("src").join(target), source).unwrap();
+        }
     }
+    let same_build = edition2024_generated_fixture("extensions");
+    std::fs::write(consumer.join("src/same_build.rs"), same_build).unwrap();
     std::fs::write(consumer.join("Cargo.toml"), format!(
         "[package]\nname=\"typed-int32-consumer\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[workspace]\n[dependencies]\npbrs={{path={:?}}}\n", root.to_str().unwrap()
     )).unwrap();
@@ -4700,7 +4253,7 @@ fn edition2024_selected_int32_extensions_generated_consumer() {
     assert!(String::from_utf8_lossy(&result.stdout).contains("13 passed; 0 failed"));
     std::fs::create_dir_all(consumer.join("src/bin")).unwrap();
     std::fs::write(consumer.join("src/bin/wrong_host.rs"),
-        "fn main() { let value = typed_int32_consumer::original::TestExtensions::new(); let _ = value.get_extension(&typed_int32_consumer::checked::extensions::EXT_INT32); }\n"
+        "fn main() { let value = typed_int32_consumer::original::TestExtensions::new(); let _ = typed_int32_consumer::checked::EXT_INT32.get(&value); }\n"
     ).unwrap();
     let mut command = shared_consumer_cargo();
     command
@@ -4733,7 +4286,7 @@ fn edition2024_selected_int32_extensions_generated_consumer() {
     assert!(!wrong.status.success(), "wrong-host identifier compiled");
     let error = String::from_utf8_lossy(&wrong.stderr);
     assert!(
-        error.contains("E0308")
+        error.contains("E0271")
             && error.contains("ExtendableMessage")
             && error.contains("TestExtensions"),
         "{error}"
@@ -5419,11 +4972,12 @@ mod checks {
         );
         assert_eq!(pbrs::Serialize::serialize(&dynamic)?.as_slice(), wire);
 
-        // Unpacked repeated extensions still parse; dynamic re-emits packed.
+        // Unpacked repeated extensions still parse, and are written packed.
+        let packed: &[u8] = &[0xDA, 0x32, 0x03, 0x01, 0xAC, 0x02];
         let unpacked: &[u8] = &[0xD8, 0x32, 0x01, 0xD8, 0x32, 0xAC, 0x02];
         let typed =
             <third_party_protobuf_rust_test::TestExtensions as pbrs::Parse>::parse(unpacked)?;
-        assert_eq!(pbrs::Serialize::serialize(&typed)?.as_slice(), unpacked);
+        assert_eq!(pbrs::Serialize::serialize(&typed)?.as_slice(), packed);
         let pool = std::sync::Arc::new(pbrs::DescriptorPool::from_file_descriptor_set(
             third_party_protobuf_rust_test::FILE_DESCRIPTOR_SET,
         )?);
@@ -5435,10 +4989,7 @@ mod checks {
             dynamic.get_repeated(811),
             Some([pbrs::Value::Int64(1), pbrs::Value::Int64(300)].as_slice())
         );
-        assert_eq!(
-            pbrs::Serialize::serialize(&dynamic)?.as_slice(),
-            &[0xDA, 0x32, 0x03, 0x01, 0xAC, 0x02]
-        );
+        assert_eq!(pbrs::Serialize::serialize(&dynamic)?.as_slice(), packed);
         Ok(())
     }
 }

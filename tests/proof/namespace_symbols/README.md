@@ -5,9 +5,9 @@ types or enum constructors. It covers 34 message names and the enum names
 `Some`, `None`, `Ok` and `Err`, with ProtoJSON, text and Prost 0.14.4 wire controls.
 RPC services are outside this fixture.
 
-The generator qualifies its own types, traits and value constructors. It
-preserves existing `PbOption`, `PbResult`, `PbVec`, `PbBox` and `PbString` names,
-and existing suffixes needed for genuine generated proxy-name collisions.
+The generator qualifies its own types, traits and value constructors, so
+messages such as `Option` and `String` keep their names. It adds a suffix only
+where two generated names would collide.
 The lowercase names `pbrs`, `std` and `core` also shadow external crate names.
 An imported message uses the explicit Rust path
 `crate::foreign::pbrs::Child`, which must remain intact.
@@ -18,7 +18,7 @@ bare alias, an absolute alias and a `crate::` module path: 16 combinations.
 User attribute and documentation literals containing `pbrs::` remain unchanged.
 Safe profiles use consumer `#![forbid(unsafe_code)]`; runtime
 dependencies keep their own lint policy. The direct legacy-macro control also
-shadows standard type names without the generator's `Pb` naming convention.
+shadows standard type names.
 Its default view must share a valid immutable default instance and remain the
 size of a reference. The new six-argument `default_view` form supplies that
 implementation. The original five-argument form keeps its existing contract:

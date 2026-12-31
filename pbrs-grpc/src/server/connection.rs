@@ -618,6 +618,7 @@ where
                 draining = true;
                 armed = None;
                 timer.as_mut().set(None);
+                let grace = dispatch.drain_grace().unwrap_or(grace);
                 force_close = R::now().checked_add(grace);
                 conn.graceful_shutdown();
             }

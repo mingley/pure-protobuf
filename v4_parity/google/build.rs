@@ -32,5 +32,5 @@ fn main() {
         mods.push_str(&format!("#[path = {entry:?}]\npub mod {name}_rust_proto;\n"));
     }
     std::fs::write(out.join("protos.rs"), mods).unwrap();
-    suites::emit(&root, &out);
+    suites::emit(&root, &out, &["v4_parity/cases"]);
 }

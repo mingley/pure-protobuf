@@ -2,13 +2,26 @@
 
 use super::*;
 use crate::dynamic::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor};
+use std::borrow::Cow;
 
 pub(crate) fn rust_str(s: &str) -> String {
     format!("\"{}\"", s.escape_default())
 }
 
+/// The key of a field in JSON and text. An extension uses its full name in
+/// brackets.
+pub(crate) fn format_name<'a>(f: &'a FieldDescriptor, name: &'a str) -> Cow<'a, str> {
+    match &f.extension_name {
+        Some(name) => format!("[{name}]").into(),
+        None => name.into(),
+    }
+}
+
 pub(crate) fn json_match_keys(f: &FieldDescriptor) -> String {
-    let json = rust_str(&f.json_name);
+    let json = rust_str(&format_name(f, &f.json_name));
+    if f.extension_name.is_some() {
+        return json;
+    }
     if f.json_name == f.name {
         json
     } else {
@@ -302,12 +315,9 @@ pub(crate) fn can_typed_json(desc: &MessageDescriptor) -> bool {
         .all(|f| field_supports_typed_json(f, 0))
 }
 
-/// Reject a second JSON member of the same real oneof (official proto3 JSON).
-pub(crate) fn emit_json_oneof_guard(
-    src: &mut String,
-    desc: &MessageDescriptor,
-    f: &FieldDescriptor,
-) {
+/// Reject a second member of the same oneof in JSON or text, as Google's
+/// parsers do.
+pub(crate) fn emit_oneof_guard(src: &mut String, desc: &MessageDescriptor, f: &FieldDescriptor) {
     let runtime = runtime_crate_path();
     if !is_real_oneof(desc, f) {
         return;
@@ -591,7 +601,7 @@ pub(crate) fn emit_to_json_value(src: &mut String, desc: &MessageDescriptor) {
     for f in desc.fields.values() {
         let id = field_id(f);
         let m = field_raw(f);
-        let key = rust_str(&f.json_name);
+        let key = rust_str(&format_name(f, &f.json_name));
         let getter = format!("self.{id}()");
         if f.is_map {
             let kt = map_key_ty(f);
@@ -679,7 +689,7 @@ pub(crate) fn emit_from_json_value(src: &mut String, desc: &MessageDescriptor) {
             "                    if !seen.insert({num}u32) {{ return ::core::result::Result::Err({runtime}::ParseError::owned(format!(\"duplicate json field {{key}}\"))); }}"
         );
         let _ = writeln!(src, "                    if val.is_null() {{ continue; }}");
-        emit_json_oneof_guard(src, desc, f);
+        emit_oneof_guard(src, desc, f);
         if f.is_map {
             let kt = map_key_ty(f);
             let vf = map_value_field(f);

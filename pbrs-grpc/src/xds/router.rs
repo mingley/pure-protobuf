@@ -4,8 +4,8 @@ use super::bootstrap::{Target, XdsBootstrap};
 use super::driver::{Driver, Settings};
 use super::lrs::{CallLoad, ClusterLoad, Loads};
 use super::resource::{
-    Action, Fault, HashSource, HeaderMatcher, HeaderValueMatcher, Listener, PathMatcher, Route,
-    RouteConfig, VirtualHost, WeightedCluster, code_from_http,
+    Action, Fault, Filter, HashSource, HeaderMatcher, HeaderValueMatcher, Listener, PathMatcher,
+    Route, RouteConfig, VirtualHost, WeightedCluster, code_from_http,
 };
 use crate::client::channel::ChannelLocal;
 use crate::config::ChannelConfig;
@@ -349,16 +349,11 @@ impl Router {
     }
 
     fn chance(&self, per_million: u32) -> bool {
-        per_million > 0 && self.rng.below(1_000_000) < u64::from(per_million)
+        chance(&self.rng, per_million)
     }
 
     fn matches(&self, route: &Route, path: &str, metadata: &Metadata) -> bool {
-        path_matches(&route.path, path)
-            && route
-                .headers
-                .iter()
-                .all(|rule| header_matches(rule, metadata))
-            && route.fraction.is_none_or(|share| self.chance(share))
+        route_matches(route, path, |name| header_value(metadata, name), &self.rng)
     }
 
     /// Evaluate the fault filters. The most specific override wins: cluster,
@@ -376,7 +371,12 @@ impl Router {
             let fault = [&cluster.overrides, &route.overrides, &host.overrides]
                 .into_iter()
                 .find_map(|overrides| overrides.get(name))
-                .map_or(Some(base), Option::as_ref);
+                .map_or(Some(base), |filter| match filter {
+                    Some(Filter::Fault(fault)) => Some(fault),
+                    // An override of another type does not apply.
+                    Some(Filter::Rbac(_)) => Some(base),
+                    None => None,
+                });
             if let Some(fault) = fault {
                 self.inject(fault, metadata, &mut plan);
             }
@@ -457,6 +457,24 @@ fn failing(root: &Channel, status: Status) -> Channel {
     }
 }
 
+fn chance(rng: &SharedRng, per_million: u32) -> bool {
+    per_million > 0 && rng.below(1_000_000) < u64::from(per_million)
+}
+
+pub(super) fn route_matches<'a>(
+    route: &Route,
+    path: &str,
+    header: impl Fn(&str) -> Option<Cow<'a, str>>,
+    rng: &SharedRng,
+) -> bool {
+    path_matches(&route.path, path)
+        && route
+            .headers
+            .iter()
+            .all(|rule| header_matches(rule, header(&rule.name)))
+        && route.fraction.is_none_or(|share| chance(rng, share))
+}
+
 fn path_matches(rule: &PathMatcher, path: &str) -> bool {
     let starts = |value: &str, prefix: &str, ignore_case: bool| {
         if ignore_case {
@@ -478,7 +496,7 @@ fn path_matches(rule: &PathMatcher, path: &str) -> bool {
 }
 
 /// All values of a header, joined the way HTTP joins them.
-fn header_value<'a>(metadata: &'a Metadata, name: &str) -> Option<Cow<'a, str>> {
+pub(super) fn header_value<'a>(metadata: &'a Metadata, name: &str) -> Option<Cow<'a, str>> {
     // Binary headers never match. The content type is fixed (A28).
     if name.ends_with("-bin") {
         return None;
@@ -499,8 +517,7 @@ fn header_value<'a>(metadata: &'a Metadata, name: &str) -> Option<Cow<'a, str>> 
     Some(Cow::Owned(joined))
 }
 
-fn header_matches(rule: &HeaderMatcher, metadata: &Metadata) -> bool {
-    let value = header_value(metadata, &rule.name);
+pub(super) fn header_matches(rule: &HeaderMatcher, value: Option<Cow<'_, str>>) -> bool {
     let hit = match (&rule.value, value) {
         (HeaderValueMatcher::Present(want), value) => *want == value.is_some(),
         // An absent header fails the rule whether or not it is inverted.
