@@ -1,6 +1,5 @@
 //! Capture the generated type at raw collection construction. Reading a
 //! message uses the generated From impl and never assumes its Rust layout.
-use super::layout::InlineBytes;
 use super::{
     Arena, ArenaInner, FieldKind, MessageMutInner, MessagePtr, MessageViewInner, MsgData,
     UpbGetArena, UpbGetMessagePtrMut,
@@ -21,22 +20,40 @@ pub(super) fn take<T: 'static>(slot: &mut dyn Any) -> Option<T> {
 
 /// The bytes of a string or bytes element, before its container keeps them.
 pub(super) enum Payload {
-    Short(InlineBytes),
+    /// The slot that holds them.
+    Short(FieldKind),
     Long(Vec<u8>),
 }
 
 impl Payload {
-    #[inline]
-    fn new(short: Option<InlineBytes>, long: impl FnOnce() -> Vec<u8>) -> Self {
-        short.map_or_else(|| Self::Long(long()), Self::Short)
-    }
-
     pub(super) fn into_vec(self) -> Vec<u8> {
         match self {
-            Self::Short(bytes) => bytes.as_slice().to_vec(),
+            Self::Short(slot) => slot.string_bytes().unwrap_or_default().to_vec(),
             Self::Long(bytes) => bytes,
         }
     }
+}
+
+/// As below, unless dropping the value could run code of its owner.
+#[inline(always)]
+pub(super) fn plain<V: 'static>(value: &V) -> Option<FieldKind> {
+    let any: &dyn Any = value;
+    let foreign = match any.downcast_ref::<ProtoBytes>() {
+        Some(v) => v.is_foreign(),
+        None => any.downcast_ref::<ProtoString>()?.is_foreign(),
+    };
+    if foreign { None } else { short(value) }
+}
+
+/// A string or bytes element that fits in its slot.
+#[inline(always)]
+pub(super) fn short<V: 'static>(value: &V) -> Option<FieldKind> {
+    let value: &dyn Any = value;
+    let bytes = match value.downcast_ref::<ProtoBytes>() {
+        Some(v) => v.as_bytes(),
+        None => value.downcast_ref::<ProtoString>()?.as_bytes(),
+    };
+    FieldKind::short(bytes)
 }
 
 #[inline]
@@ -50,15 +67,18 @@ pub(super) fn store<V: 'static>(
     if let Some(codec) = codec {
         return codec.store(value, arena, owner);
     }
-    let value: &mut dyn Any = &mut Some(value);
-    if let Some(v) = take::<ProtoString>(value) {
-        let short = InlineBytes::try_new(v.as_bytes());
-        bytes(Payload::new(short, || v.into_vec()))
-    } else if let Some(v) = take::<ProtoBytes>(value) {
+    if let Some(slot) = short(&value) {
         // Dropping an external Bytes owner can invoke user code. Finish
         // the conversion before replacing any existing array entry.
-        let short = InlineBytes::try_new(v.as_bytes());
-        bytes(Payload::new(short, || v.into_vec()))
+        drop(value);
+        return bytes(Payload::Short(slot));
+    }
+    let value: &mut dyn Any = &mut Some(value);
+    if let Some(v) = take::<ProtoString>(value) {
+        bytes(Payload::Long(v.into_vec()))
+    } else if let Some(v) = take::<ProtoBytes>(value) {
+        // As above.
+        bytes(Payload::Long(v.into_vec()))
     } else if let Some(v) = take(value) {
         FieldKind::I32(v)
     } else if let Some(v) = take(value) {

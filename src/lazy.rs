@@ -117,6 +117,13 @@ impl Wire {
         Self::private(Self::copy_buffer(data), 0, u32_offset(data.len(), 0))
     }
 
+    /// Whether this keeps a buffer, whose owner may run code when it goes.
+    #[cfg(pbrs_std)]
+    #[inline(always)]
+    fn is_foreign(&self) -> bool {
+        !matches!(self.inner, WireInner::Inline { .. })
+    }
+
     /// A detached payload has no sibling fields to share its backing allocation.
     #[inline]
     pub(crate) fn detached(data: &[u8]) -> Self {
@@ -488,6 +495,13 @@ impl ProtoString {
         }
     }
 
+    /// Whether dropping this may run code of a buffer's owner.
+    #[cfg(pbrs_std)]
+    #[inline(always)]
+    pub(crate) fn is_foreign(&self) -> bool {
+        matches!(&self.0, StrRepr::Wire(wire) if wire.is_foreign())
+    }
+
     /// Wrap bytes that may not be UTF-8.
     pub fn from_utf8_unchecked(v: &[u8]) -> Self {
         Self::from_bytes(v)
@@ -847,6 +861,17 @@ impl ProtoBytes {
     #[doc(hidden)]
     pub fn owned(s: Self) -> Self {
         s
+    }
+
+    /// Whether dropping this may run code of a buffer's owner.
+    #[cfg(pbrs_std)]
+    #[inline(always)]
+    pub(crate) fn is_foreign(&self) -> bool {
+        match &self.0 {
+            BytesRepr::Empty => false,
+            BytesRepr::Wire(wire) => wire.is_foreign(),
+            BytesRepr::Owned(_) => true,
+        }
     }
 
     pub(crate) fn from_shared(s: Bytes) -> Self {

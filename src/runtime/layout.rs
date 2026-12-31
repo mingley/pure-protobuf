@@ -90,6 +90,7 @@ impl From<&ProtoStr> for StringView {
 pub(super) const INLINE_BYTES: usize = std::mem::size_of::<(usize, u32, u8)>() - 2;
 
 #[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub struct InlineBytes {
     len: u8,
     bytes: [u8; INLINE_BYTES],
@@ -100,10 +101,6 @@ impl InlineBytes {
     pub(super) fn new(value: &[u8]) -> Self {
         assert!(value.len() <= INLINE_BYTES);
         Self::from_block(super::short::block(value), value.len())
-    }
-    #[inline(always)]
-    pub(super) fn try_new(value: &[u8]) -> Option<Self> {
-        (value.len() <= INLINE_BYTES).then(|| Self::new(value))
     }
     /// The first `len` bytes of a block, at most [`INLINE_BYTES`].
     #[inline(always)]
@@ -139,9 +136,11 @@ impl From<&[u8]> for StringValue {
     }
 }
 
+// `FieldKind::short` depends on this representation.
 #[derive(Clone, Copy, Debug)]
+#[repr(u8)]
 pub enum FieldKind {
-    Empty,
+    Empty = 0,
     I32(i32),
     I64(i64),
     U32(u32),
@@ -150,16 +149,34 @@ pub enum FieldKind {
     F64(f64),
     Bool(bool),
     Bytes(*const Vec<u8>),
-    Inline(InlineBytes),
+    Inline(InlineBytes) = 9,
     // An opaque owner identity, never dereferenced. Every lookup
     // checks the owner and index against its containing message or array.
-    ByteIndex { owner: usize, index: u32 },
+    ByteIndex { index: u32, owner: usize },
     Msg(*mut MsgData),
     Repeated(*const RawArrayInner),
     Map(*const RawMapInner),
 }
 
 impl FieldKind {
+    /// Up to [`INLINE_BYTES`] bytes, assembled in registers. A slot is moved
+    /// as one block, and that load has to match one earlier store.
+    #[inline(always)]
+    pub(super) fn short(value: &[u8]) -> Option<Self> {
+        if value.len() > INLINE_BYTES {
+            return None;
+        }
+        let block = super::short::block(value) & ((1 << (8 * value.len())) - 1);
+        let word = block << 16 | (value.len() as u128) << 8 | 9;
+        const SIZE: usize = std::mem::size_of::<FieldKind>();
+        let mut bytes = [0; SIZE];
+        bytes.copy_from_slice(&word.to_le_bytes()[..SIZE]);
+        // SAFETY: an enum with this representation is laid out like a C
+        // struct of its tag and the variant's fields. Here those are bytes,
+        // the first of which is a length in range.
+        Some(unsafe { std::mem::transmute::<[u8; SIZE], Self>(bytes) })
+    }
+
     #[inline]
     pub(super) fn string_bytes(&self) -> Option<&[u8]> {
         match self {
@@ -688,7 +705,7 @@ impl<T> Clone for MessagePtr<T> {
 
 impl<T> MessagePtr<T> {
     #[inline(always)]
-    fn at(raw: *mut MsgData) -> Self {
+    pub(in crate::runtime) fn at(raw: *mut MsgData) -> Self {
         Self {
             raw,
             _phantom: PhantomData,
@@ -1084,6 +1101,21 @@ impl<T> MessagePtr<T> {
             // SAFETY: this exclusive user just got the live, empty slot.
             unsafe { slot.write(value()) };
         }
+    }
+
+    /// Set a field of a message that has no value for it or its oneof yet.
+    #[inline(always)]
+    pub(in crate::runtime) fn set_fresh(self, index: u32, value: FieldKind) {
+        let slots = self.local_mut().slots.as_mut_ptr_range();
+        // SAFETY: both pointers delimit this message's slots, and the slot
+        // is written only inside them.
+        unsafe {
+            if (index as isize) < slots.end.offset_from(slots.start) {
+                slots.start.add(index as usize).write(value);
+                return;
+            }
+        }
+        self.set_slot(index, value);
     }
 
     fn store_slot(self, index: u32, value: FieldKind) {

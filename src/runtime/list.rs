@@ -24,7 +24,15 @@ pub struct Slots {
     ptr: NonNull<FieldKind>,
     len: usize,
     cap: usize,
-    heap: bool,
+    home: Home,
+}
+
+/// As wide as the other parts, so that no padding gets copied with them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+enum Home {
+    Arena,
+    Heap,
 }
 
 impl Default for Slots {
@@ -42,7 +50,7 @@ impl From<Vec<FieldKind>> for Slots {
             ptr: unsafe { NonNull::new_unchecked(items.as_mut_ptr()) },
             len: items.len(),
             cap: items.capacity(),
-            heap: true,
+            home: Home::Heap,
         }
     }
 }
@@ -55,7 +63,7 @@ impl Slots {
             ptr: arena.slot_room(cap),
             len: 0,
             cap,
-            heap: false,
+            home: Home::Arena,
         }
     }
 
@@ -77,7 +85,7 @@ impl Slots {
     /// Move the contents into a vector with room for `more` slots.
     fn take(&mut self, more: usize) -> Vec<FieldKind> {
         let old = std::mem::take(self);
-        if old.heap {
+        if old.home == Home::Heap {
             let old = ManuallyDrop::new(old);
             // SAFETY: these parts came from a vector, which `old` no longer
             // frees.
@@ -173,7 +181,7 @@ impl DerefMut for Slots {
 impl Drop for Slots {
     #[inline]
     fn drop(&mut self) {
-        if self.heap && self.cap != 0 {
+        if self.home == Home::Heap && self.cap != 0 {
             // SAFETY: these parts came from a vector.
             drop(unsafe { Vec::from_raw_parts(self.ptr.as_ptr(), self.len, self.cap) });
         }
@@ -481,7 +489,8 @@ mod tests {
                     let slots = unsafe { list.exclusive_room(|| Some(owner.clone())) };
                     slots.push(FieldKind::U32(n));
                 }
-                assert_eq!(list.borrow().heap, first == 0 || first > FIRST);
+                let heap = first == 0 || first > FIRST;
+                assert_eq!(list.borrow().home == Home::Heap, heap);
                 let more = (first as u32..40).map(FieldKind::U32);
                 if extend {
                     list.borrow_mut().extend(more);

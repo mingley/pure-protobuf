@@ -1,5 +1,6 @@
 use super::FieldKind;
 use super::arena::ArenaInner;
+use super::layout::INLINE_BYTES;
 use super::list::{Edits, List, ListMut, ListRef, Slots};
 use std::mem::{ManuallyDrop, MaybeUninit};
 use std::ops::Range;
@@ -46,6 +47,9 @@ enum Run {
     Variable(Arc<Variable>),
 }
 
+/// How many values an edited list copies out of its run.
+pub(super) const FEW: usize = 8;
+
 /// A verified frame shared by all short runs of one message tree.
 pub(super) type SharedFrame = Arc<Arc<[u8]>>;
 
@@ -59,6 +63,7 @@ struct Variable {
 }
 
 impl ByteRun {
+    #[inline(always)]
     pub(super) fn fixed(wire: &[u8], prefix: usize, width: usize, count: usize) -> Self {
         // One-byte tags plus at most two bytes of LEN keep width < 16 KiB + 3.
         debug_assert!(width <= u16::MAX as usize && prefix <= 3);
@@ -66,6 +71,11 @@ impl ByteRun {
         if wire.len() <= 20 {
             return Self::inline(wire, prefix, width);
         }
+        Self::fixed_shared(wire, prefix, width, count)
+    }
+
+    #[inline(never)]
+    fn fixed_shared(wire: &[u8], prefix: usize, width: usize, count: usize) -> Self {
         Self(Run::Fixed {
             prefix: prefix as u8,
             width: width as u16,
@@ -103,6 +113,11 @@ impl ByteRun {
         prefix: 0,
         wire: [0; 20],
     });
+
+    #[allow(dead_code, reason = "older compilers miss the use in a constant")]
+    pub(super) const fn is_blank(&self) -> bool {
+        matches!(self.0, Run::Inline { len: 0, .. })
+    }
 
     /// Move this run into the place of an empty one, in the blocks above.
     #[inline(always)]
@@ -301,6 +316,34 @@ impl ByteRun {
             Run::Variable(values) => {
                 let range = values.ranges.get(index)?;
                 values.wire.get(range.start as usize..range.end as usize)
+            }
+        }
+    }
+
+    /// Whether there are at most [`FEW`] values that all fit in a slot. An
+    /// index of a longer run is cheaper than its copy.
+    #[inline]
+    pub(super) fn is_few(&self) -> bool {
+        self.fixed_records().is_some_and(|(wire, width, prefix)| {
+            usize::from(width) - usize::from(prefix) <= INLINE_BYTES
+                && wire.len() <= FEW * usize::from(width)
+        })
+    }
+
+    /// Add copies of the values of such a run.
+    #[inline]
+    pub(super) fn copy_few(&self, slots: &mut Slots) {
+        let Some((mut rest, width, prefix)) = self.fixed_records() else {
+            return;
+        };
+        while let Some((record, more)) = rest.split_at_checked(usize::from(width)) {
+            let Some(slot) = FieldKind::short(&record[usize::from(prefix)..]) else {
+                return;
+            };
+            slots.push(slot);
+            rest = more;
+            if rest.is_empty() {
+                return;
             }
         }
     }

@@ -10,7 +10,7 @@ use super::{
     MiniTablePtr, MsgData, RawMessage, Root, StringView,
 };
 use crate::runtime::{
-    FieldType,
+    ByteRun, FieldType,
     canonical::{self, Frame, Wire},
     decode, usage,
 };
@@ -317,8 +317,20 @@ impl State {
                 .0
             },
             None => Arena::with_new_message(self.table).0,
+            Some(Frame::Repeated { field, run }) => self.open_list(*field, run),
             _ => self.build_root(),
         }
+    }
+
+    /// The root of a message with one list, whose slots the next edit needs.
+    fn open_list(&self, field: u16, run: &ByteRun) -> Arena {
+        if run.is_few() {
+            usage::needed_slots(self.table);
+        }
+        let (arena, raw) = Arena::with_message(self.table);
+        let array = arena.edit_run(run);
+        MessagePtr::<()>::at(raw).set_fresh(field.into(), FieldKind::Repeated(array));
+        arena
     }
 
     fn build_root(&self) -> Arena {

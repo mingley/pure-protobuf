@@ -23,7 +23,7 @@ use bump::Bump;
 use place::Place;
 pub(super) use root::Root;
 
-use super::{MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
+use super::{FieldKind, MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
 
 struct MessageNode {
     data: MsgData,
@@ -558,6 +558,32 @@ impl Arena {
         self.with(|owner| Slots::inside(owner, super::list::FIRST))
     }
 
+    /// A list with these few items and room for more.
+    #[inline]
+    pub(super) fn place_slots(&self, items: &[FieldKind]) -> *const RawArrayInner {
+        self.place_array_with(|owner| {
+            let room = items.len().max(super::byte_run::FEW) + 2;
+            let mut slots = Slots::inside(owner, room);
+            items.iter().for_each(|&item| slots.push(item));
+            slots.into()
+        })
+    }
+
+    /// An array for a run that is about to be edited. A short one gets
+    /// plain slots with copies of its values.
+    #[inline]
+    pub(super) fn edit_run(&self, run: &super::ByteRun) -> *const RawArrayInner {
+        if run.is_few() {
+            self.place_array_with(|owner| {
+                let mut slots = Slots::inside(owner, super::byte_run::FEW + 2);
+                run.copy_few(&mut slots);
+                slots.into()
+            })
+        } else {
+            self.place_array(|| ArrayItems::parsed(run.clone()))
+        }
+    }
+
     pub(crate) fn alloc_array(&self) -> *const RawArrayInner {
         self.place_array(ArrayItems::default)
     }
@@ -575,11 +601,20 @@ impl Arena {
     /// from small writes and then moved with wide loads stalls every time.
     #[inline(always)]
     pub(super) fn place_array(&self, items: impl FnOnce() -> ArrayItems) -> *const RawArrayInner {
+        self.place_array_with(|_| items())
+    }
+
+    /// As above, for contents that take room from the same arena.
+    #[inline(always)]
+    fn place_array_with(
+        &self,
+        items: impl FnOnce(&ArenaInner) -> ArrayItems,
+    ) -> *const RawArrayInner {
         self.with(|owner| {
             let init = |to: *mut RawArrayInner| {
                 // SAFETY: the caller supplies storage for a whole array.
                 unsafe {
-                    addr_of_mut!((*to).items).write(items());
+                    addr_of_mut!((*to).items).write(items(owner));
                     addr_of_mut!((*to).strs).write(RefCell::default());
                     addr_of_mut!((*to).owner).write(Rc::downgrade(owner).into());
                 }

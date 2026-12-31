@@ -5,7 +5,7 @@ use super::short::Short;
 use super::{FieldType, MiniField, MiniTable, MiniTablePtr};
 use crate::wire::{WIRE_EGROUP, WIRE_LEN, decode_tag, read_len_bytes};
 
-use std::mem::MaybeUninit;
+use std::mem::{ManuallyDrop, MaybeUninit};
 use std::sync::Arc;
 
 // A tag of one byte would leave the rest of the value to be copied from the
@@ -13,7 +13,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 #[repr(u64)]
 pub(super) enum Frame {
-    Inline(Short),
+    Inline(Short) = 0,
     Shared {
         field: u16,
         start: u8,
@@ -22,8 +22,39 @@ pub(super) enum Frame {
     Repeated {
         field: u16,
         run: super::ByteRun,
-    },
+    } = 2,
 }
+
+/// A wire that holds [`Frame::Repeated`], for writing each part in place.
+#[repr(C)]
+struct RunFrame {
+    tag: u64,
+    field: u16,
+    run: super::ByteRun,
+}
+
+// The other variants use tags one below, so `Some` adds nothing to a frame.
+const _: () = {
+    #[repr(C)]
+    union Place {
+        parts: ManuallyDrop<RunFrame>,
+        wire: ManuallyDrop<Option<Frame>>,
+    }
+    assert!(size_of::<RunFrame>() <= size_of::<Option<Frame>>());
+    let frame = RunFrame {
+        tag: 2,
+        field: 7,
+        run: super::ByteRun::EMPTY,
+    };
+    // SAFETY: a frame with this representation is laid out like a C struct
+    // of its tag and the variant's fields. The assertion checks the option.
+    let wire = unsafe {
+        let parts = ManuallyDrop::new(frame);
+        ManuallyDrop::into_inner(Place { parts }.wire)
+    };
+    assert!(matches!(&wire, Some(Frame::Repeated { field: 7, run }) if run.is_blank()));
+    std::mem::forget(wire);
+};
 
 /// The parsed frame of a message.
 ///
@@ -69,10 +100,22 @@ impl Wire {
         field: u16,
         fill: impl FnOnce(&mut super::ByteRun) -> Option<bool>,
     ) -> Option<bool> {
-        let run = super::ByteRun::EMPTY;
-        self.keep(Some(Frame::Repeated { field, run }));
-        let Some(Frame::Repeated { run, .. }) = &mut **self else {
-            return None;
+        if self.is_some() {
+            **self = None;
+        }
+        // The tag and field in one store, as they will be copied.
+        const HEAD: usize = std::mem::offset_of!(RunFrame, run);
+        let mut head = [0; HEAD];
+        // Each part keeps the byte order of the machine.
+        let words = u128::from(2_u64.to_le()) | u128::from(field.to_le()) << 64;
+        head.copy_from_slice(&words.to_le_bytes()[..HEAD]);
+        let to = self.0.as_mut_ptr().cast::<RunFrame>();
+        // SAFETY: the place is as large as a run frame, and its previous
+        // value owns nothing. The run is initialized before it is borrowed.
+        let run = unsafe {
+            to.cast::<[u8; HEAD]>().write(head);
+            (&raw mut (*to).run).write(super::ByteRun::EMPTY);
+            &mut (*to).run
         };
         let kept = fill(run);
         if kept != Some(true) {

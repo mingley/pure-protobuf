@@ -34,7 +34,7 @@ pub fn empty_array<T>() -> crate::repeated::RepeatedView<'static, T> {
 #[inline]
 pub(super) fn store_bytes(array: &RawArrayInner, bytes: Payload) -> FieldKind {
     match bytes {
-        Payload::Short(bytes) => FieldKind::Inline(bytes),
+        Payload::Short(slot) => slot,
         Payload::Long(bytes) => FieldKind::Bytes(retain_bytes(&array.strs, bytes)),
     }
 }
@@ -82,6 +82,18 @@ fn write_array_value<T: 'static>(
         // Check bounds before converting an enum or adopting a child arena.
         if let Some(i) = index {
             assert!(i < items().len(), "index {i} is out of bounds");
+        }
+        if let Some(item) = super::collection::plain(&value) {
+            // The value drops in place at the end, because moving it out
+            // costs more than the edit.
+            match index {
+                Some(i) => {
+                    let old = std::mem::replace(&mut items()[i], item);
+                    release_bytes(&arr.strs, old);
+                }
+                None => items().push(item),
+            }
+            return;
         }
         let item = super::collection::store(
             value,

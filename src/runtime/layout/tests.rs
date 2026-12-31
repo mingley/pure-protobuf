@@ -671,3 +671,115 @@ fn small_surviving_value_does_not_pin_a_large_frame() {
         Some(&[b'a'; 16][..])
     );
 }
+
+#[test]
+fn short_slots_hold_every_length_that_fits() {
+    let bytes: Vec<u8> = (1..=40).collect();
+    for len in 0..=INLINE_BYTES {
+        let slot = FieldKind::short(&bytes[..len]).unwrap();
+        assert!(matches!(slot, FieldKind::Inline(_)));
+        assert_eq!(slot.string_bytes(), Some(&bytes[..len]));
+    }
+    for len in INLINE_BYTES + 1..bytes.len() {
+        assert!(FieldKind::short(&bytes[..len]).is_none());
+    }
+}
+
+/// A message with one list of strings, on a table that every test thread
+/// has to itself, so that the guess for the type starts afresh.
+struct Strings;
+
+// SAFETY: the table is linked and never freed.
+unsafe impl AssociatedMiniTable for Strings {
+    fn mini_table() -> MiniTablePtr {
+        thread_local! {
+            static TABLE: MiniTable = MiniTable::new(vec![string_field(true)], false, true).planned();
+        }
+        TABLE.with(|table| MiniTablePtr(table))
+    }
+}
+
+fn wire(values: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for value in values {
+        out.extend([10, value.len() as u8]);
+        out.extend(value);
+    }
+    out
+}
+
+fn list(message: &mut OwnedMessageInner<Strings>) -> &RawArrayInner {
+    match message.ptr_mut().local().slots[0] {
+        // SAFETY: the array lives as long as its message.
+        FieldKind::Repeated(raw) => unsafe { &*raw },
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn values(array: &RawArrayInner) -> Vec<Vec<u8>> {
+    let items = array.items.borrow();
+    let bytes = |slot| super::super::array::slot_bytes(&array.items, slot);
+    items.iter().map(|s| bytes(s).unwrap().to_vec()).collect()
+}
+
+#[test]
+fn parsed_lists_take_edits_whether_or_not_they_got_slots() {
+    let text = |n: usize, len: usize| vec![b'a' + n as u8; len];
+    let mut message = OwnedMessageInner::<Strings>::new();
+    for len in [0, 1, INLINE_BYTES - 1, INLINE_BYTES, INLINE_BYTES + 1] {
+        for count in [1, 2, 7, 8, 9, 10, 11] {
+            // Enough rounds for the type to get its slots during the parse.
+            for round in 0..12 {
+                let mut expected: Vec<_> = (0..count).map(|n| text(n, len)).collect();
+                if round % 2 == 1 {
+                    // Different lengths do not make a run of equal records.
+                    expected[0] = text(20, len / 2);
+                }
+                assert!(message.try_load_fresh(&wire(&expected)));
+                let array = list(&mut message);
+                assert_eq!(values(array), expected);
+
+                let last = count - 1;
+                expected[last] = text(21, 3);
+                // SAFETY: the index is in range and nothing borrows a value.
+                unsafe {
+                    super::super::array::kernel_repeated_set(
+                        array,
+                        last,
+                        ProtoString::from("vvv"),
+                        None,
+                    );
+                }
+                for n in 0..4 {
+                    let value = text(n, 5 * n);
+                    let new = String::from_utf8(value.clone()).unwrap();
+                    kernel_array_push(array, ProtoString::from(new), None, None);
+                    expected.push(value);
+                }
+                assert_eq!(values(array), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn both_ways_to_read_a_list_refuse_the_same_input() {
+    let long = [vec![10, 15], vec![b'x'; 15]].concat();
+    for (input, valid) in [
+        (&b"\x0a\x01a\x0a\x01b"[..], true),
+        (b"\x0a\x01a\x0a\x02\xc3\xa4", true),
+        (b"\x0a\x01a\x0a\x01\xff", false),
+        (b"\x0a\x01a\x0a\x02b", false),
+        (b"\x0a\x01a\x0a", false),
+        (b"\x0a", false),
+        (b"\x0a\x01a\x12\x01b", false),
+        (b"\x08\x01", false),
+        (&long, true),
+    ] {
+        let mut message = OwnedMessageInner::<Strings>::new();
+        let table = Strings::mini_table();
+        assert_eq!(message.try_load_fresh(input), valid, "{input:?}");
+        let built = super::super::decode::build_checked(table, input);
+        assert_eq!(built.is_some(), valid, "{input:?}");
+    }
+}

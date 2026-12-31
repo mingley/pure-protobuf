@@ -133,12 +133,60 @@ pub(super) fn materialize_field(
     parent.slots.get(index).copied()
 }
 
+/// As below, for a message that is one list of few short values. It goes
+/// straight into slots, without keeping the input.
+#[inline]
+fn short_list(table: MiniTablePtr, bytes: &[u8]) -> Option<Arena> {
+    use super::byte_run::FEW;
+    use super::mini_table::Kind;
+    let &[tag @ 0..=127, ref first @ ..] = bytes else {
+        return None;
+    };
+    // SAFETY: the linked table outlives its messages.
+    let fields = unsafe { table.0.as_ref() }?;
+    let slot = fields.check(u32::from(tag >> 3), u32::from(tag & 7))?;
+    let text = matches!(slot.kind(), Kind::Text);
+    if u32::from(tag & 7) != WIRE_LEN
+        || !slot.repeats()
+        || !(text || matches!(slot.kind(), Kind::Data))
+        || fields.required_count()? != 0
+    {
+        return None;
+    }
+    let mut items = [FieldKind::Empty; FEW];
+    let mut count = 0;
+    let mut rest = first;
+    loop {
+        let (&size @ 0..=127, more) = rest.split_first()? else {
+            return None;
+        };
+        let (value, more) = more.split_at_checked(usize::from(size))?;
+        if text && !value.is_ascii() && simdutf8::basic::from_utf8(value).is_err() {
+            return None;
+        }
+        *items.get_mut(count)? = FieldKind::short(value)?;
+        count += 1;
+        match more.split_first() {
+            None => break,
+            Some((&next, more)) if next == tag => rest = more,
+            Some(_) => return None,
+        }
+    }
+    let (arena, data) = Arena::with_message(table);
+    let array = arena.place_slots(&items[..count]);
+    MessagePtr::<()>::at(data).set_fresh(slot.index() as u32, FieldKind::Repeated(array));
+    Some(arena)
+}
+
 /// Check and build a message in one pass. `None` means that the ordinary
 /// reader has to look at it.
 #[inline(never)]
 pub(super) fn build_checked(table: MiniTablePtr, bytes: &[u8]) -> Option<Arena> {
     if bytes.len() > u32::MAX as usize {
         return None;
+    }
+    if let Some(arena) = short_list(table, bytes) {
+        return Some(arena);
     }
     let (arena, data) = Arena::with_message(table);
     let frame: Option<std::sync::Arc<[u8]>> = (bytes.len() > 26).then(|| bytes.into());
