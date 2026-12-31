@@ -94,7 +94,8 @@ are those of other gRPC servers: one PING every five minutes during a call,
 and one every two hours without a call. The third PING that comes early gets
 GOAWAY with `ENHANCE_YOUR_CALM` and `too_many_pings`, and calls on that
 connection fail. Response headers and messages in between start the count
-again.
+again. PINGs that clients send to measure bandwidth, as grpc-go does when a
+message arrives, do not count: each DATA frame from the server allows one.
 
 If your clients send keepalives more often, permit it before you upgrade:
 

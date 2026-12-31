@@ -6,7 +6,7 @@ use super::{
 use crate::h2_backend::codec::{Codec, SendError, UserError};
 use crate::h2_backend::ext::Protocol;
 use crate::h2_backend::frame::{self, Frame, Reason};
-use crate::h2_backend::proto::{Error, Initiator, Open, Peer, WindowSize, peer};
+use crate::h2_backend::proto::{Error, Initiator, Open, Peer, PingLoad, WindowSize, peer};
 use crate::h2_backend::{client, proto, server, tracing};
 
 use bytes::{Buf, Bytes};
@@ -930,13 +930,13 @@ fn receive_headers<B>(
 }
 
 impl<B> DynStreams<'_, B> {
-    /// Streams the peer has open, and a counter of the frames queued for it.
-    pub fn ping_load(&self) -> (usize, u32) {
+    pub fn ping_load(&self) -> PingLoad {
         let me = self.inner.lock().unwrap();
-        (
-            me.counts.num_recv_streams(),
-            me.actions.send.frames_queued(),
-        )
+        PingLoad {
+            streams: me.counts.num_recv_streams(),
+            output: me.actions.send.frames_queued(),
+            data_frames: me.actions.send.data_frames(),
+        }
     }
 
     // Keep detached-frame owners before the mutex guard in every resetting

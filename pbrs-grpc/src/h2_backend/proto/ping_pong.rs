@@ -32,6 +32,17 @@ pub(crate) struct PingPolicy {
     pub(crate) without_streams: bool,
 }
 
+/// What a server had open and sent when a PING arrived.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PingLoad {
+    /// Streams the peer has open.
+    pub(crate) streams: usize,
+    /// Counter of the frames queued for the peer.
+    pub(crate) output: u32,
+    /// Counter of the DATA frames written to the peer.
+    pub(crate) data_frames: u32,
+}
+
 /// PINGs that arrived too early since the last output.
 #[derive(Debug)]
 struct PingEnforcement {
@@ -40,22 +51,33 @@ struct PingEnforcement {
     strikes: u8,
     /// Queued output at the last PING. Any output since then forgives.
     output: u32,
+    /// DATA frames written at the last PING.
+    data_frames: u32,
+    /// Early PINGs that DATA still accounts for. Clients measure bandwidth
+    /// with a PING when DATA arrives, so one reply that is written at once
+    /// can draw several while it is being read.
+    probes: u32,
 }
 
 impl PingEnforcement {
     /// Strikes tolerated before the connection closes.
     const MAX_STRIKES: u8 = 2;
+    /// Most probes kept: 16 MiB of DATA in frames of the default size.
+    const MAX_PROBES: u32 = 1024;
     /// Minimum interval without streams, like TCP keepalive.
     const IDLE_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
 
     /// Whether the peer may stay connected after this PING.
-    fn permit(&mut self, now: Instant, streams: usize, output: u32) -> bool {
-        if self.output != output {
-            self.output = output;
+    fn permit(&mut self, now: Instant, load: PingLoad) -> bool {
+        let written = load.data_frames.wrapping_sub(self.data_frames);
+        self.data_frames = load.data_frames;
+        self.probes = self.probes.saturating_add(written).min(Self::MAX_PROBES);
+        if self.output != load.output {
+            self.output = load.output;
             self.last_valid = None;
             self.strikes = 0;
         }
-        let interval = if streams == 0 && !self.policy.without_streams {
+        let interval = if load.streams == 0 && !self.policy.without_streams {
             Self::IDLE_INTERVAL
         } else {
             self.policy.min_interval
@@ -64,6 +86,10 @@ impl PingEnforcement {
             .last_valid
             .is_some_and(|last| now.duration_since(last) < interval)
         {
+            if self.probes > 0 {
+                self.probes -= 1;
+                return true;
+            }
             self.strikes += 1;
             return self.strikes <= Self::MAX_STRIKES;
         }
@@ -131,17 +157,18 @@ impl PingPong {
             last_valid: None,
             strikes: 0,
             output: 0,
+            data_frames: 0,
+            probes: 0,
         }));
     }
 
-    /// Whether the peer may send another PING now. `load` returns its open
-    /// streams and the output queued so far.
-    pub(crate) fn permits_ping(&mut self, load: impl FnOnce() -> (usize, u32)) -> bool {
+    /// Whether the peer may send another PING now. `load` is read only
+    /// if a policy is set.
+    pub(crate) fn permits_ping(&mut self, load: impl FnOnce() -> PingLoad) -> bool {
         let Some(enforcement) = &mut self.enforcement else {
             return true;
         };
-        let (streams, output) = load();
-        enforcement.permit(Instant::now(), streams, output)
+        enforcement.permit(Instant::now(), load())
     }
 
     #[inline]

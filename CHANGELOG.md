@@ -200,8 +200,11 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   The default permits one every five minutes during a call and one every two
   hours without, like other gRPC servers. If clients use a shorter keepalive
   interval, set `ServerConfig::permit_keep_alive_time` and
-  `permit_keep_alive_without_calls` before upgrading.
+  `permit_keep_alive_without_calls` before upgrading. PINGs that measure
+  bandwidth when a message arrives, as grpc-go sends, stay permitted.
   [Guide](docs/guides/transport-controls.md#limit-the-pings-that-clients-send)
+- Connecting over TLS to a server that leaves Nagle's algorithm on no longer
+  waits 40 ms for a delayed acknowledgment on Linux.
 - **Client keepalive PINGs now stop while no call is active.** Set
   `ChannelConfig::keep_alive_while_idle(true)` for the old behavior.
 - A channel can open more connections to a backend while calls wait for its

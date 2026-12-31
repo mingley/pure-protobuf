@@ -30,6 +30,9 @@ pub(super) struct Prioritize {
     /// Frames made ready to send since the connection opened. Wraps.
     frames_queued: u32,
 
+    /// Counts every nonempty DATA frame handed to the codec.
+    data_frames: u32,
+
     /// Queue of streams waiting for window capacity to produce data.
     pending_capacity: store::Queue<stream::NextSendCapacity>,
 
@@ -172,6 +175,7 @@ impl Prioritize {
         Prioritize {
             pending_send: store::Queue::new(),
             frames_queued: 0,
+            data_frames: 0,
             pending_capacity: store::Queue::new(),
             pending_open: store::Queue::new(),
             flow,
@@ -644,6 +648,10 @@ impl Prioritize {
         self.frames_queued
     }
 
+    pub(super) fn data_frames(&self) -> u32 {
+        self.data_frames
+    }
+
     /// No queued frame and no data frame sitting in the codec.
     pub(super) fn is_idle(&self) -> bool {
         matches!(self.in_flight_data_frame, InFlightData::Nothing)
@@ -1068,6 +1076,7 @@ impl Prioritize {
                             // TODO: proper error handling
                             let _res = self.flow.send_data(len);
                             debug_assert!(_res.is_ok());
+                            self.data_frames = self.data_frames.wrapping_add(u32::from(len > 0));
 
                             // Wrap the frame's data payload to ensure that the
                             // correct amount of data gets written.

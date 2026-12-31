@@ -735,19 +735,32 @@ mod tests {
     /// A raw HTTP/2 client of a server with `config`. Stream 1 is open and
     /// its handler never replies if `streaming`.
     async fn raw_client(config: crate::ServerConfig, streaming: bool) -> DuplexStream {
-        struct Hold;
+        raw_call(config, streaming, None).await
+    }
+
+    /// Like [`raw_client`], with a handler that replies with `reply` bytes.
+    async fn raw_call(
+        config: crate::ServerConfig,
+        streaming: bool,
+        reply: Option<usize>,
+    ) -> DuplexStream {
+        struct Hold(Option<usize>);
         impl crate::hello::Greeter for Hold {
             async fn say_hello(
                 &self,
                 _: Request<HelloRequest>,
             ) -> Result<crate::Response<HelloReply>, crate::Status> {
-                tokio::time::sleep(Duration::from_secs(60 * 60)).await;
-                Ok(crate::Response::new(HelloReply::default()))
+                let mut reply = HelloReply::default();
+                match self.0 {
+                    Some(len) => reply.set_message("x".repeat(len)),
+                    None => tokio::time::sleep(Duration::from_secs(60 * 60)).await,
+                }
+                Ok(crate::Response::new(reply))
             }
         }
         let (mut client, server) = tokio::io::duplex(16 * 1024);
         tokio::spawn(
-            crate::hello::GreeterServer::new(Hold)
+            crate::hello::GreeterServer::new(Hold(reply))
                 .config(config)
                 .serve_connection(server),
         );
@@ -821,6 +834,31 @@ mod tests {
                 client.read_to_end(&mut rest).await.expect("closed");
             }
         }
+    }
+
+    /// grpc-go and others measure bandwidth with a PING when DATA arrives. A
+    /// reply that is already in the socket draws one PING after another while
+    /// the server has nothing more to write.
+    #[tokio::test(start_paused = true)]
+    async fn bandwidth_probes_of_a_large_reply_are_not_keepalives() {
+        let mut client = raw_call(crate::ServerConfig::new(), true, Some(60_000)).await;
+        let (mut frames, mut bytes) = (0, 0);
+        while bytes < 60_000 {
+            let frame = read_frame(&mut client).await;
+            if frame.kind == 0 {
+                frames += 1;
+                bytes += frame.payload.len();
+            }
+        }
+        assert!(frames >= 4, "{frames} DATA frames");
+        for probe in 0..=frames {
+            assert_eq!(ping(&mut client).await, Ok(()), "probe {probe}");
+        }
+        // DATA accounts for no more, so the usual two strikes remain.
+        for _ in 0..2 {
+            assert_eq!(ping(&mut client).await, Ok(()));
+        }
+        ping(&mut client).await.expect_err("too many PINGs");
     }
 
     #[tokio::test(start_paused = true)]

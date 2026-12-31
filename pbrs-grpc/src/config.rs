@@ -474,8 +474,10 @@ impl ServerConfig {
     ///
     /// The third PING that arrives too early closes the connection with GOAWAY
     /// `ENHANCE_YOUR_CALM` and `too_many_pings`, which fails its RPCs. Any
-    /// response headers or messages in between start the count again. Set this
-    /// at or below the interval of clients that send keepalives.
+    /// response headers or messages in between start the count again. Each DATA
+    /// frame sent also allows one PING, because clients such as grpc-go
+    /// measure bandwidth when data arrives. Set this at or below the interval
+    /// of clients that send keepalives.
     #[must_use]
     pub fn permit_keep_alive_time(mut self, interval: Duration) -> Self {
         self.permit_keep_alive_time = interval;

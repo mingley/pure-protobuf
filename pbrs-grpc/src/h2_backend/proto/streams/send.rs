@@ -472,6 +472,10 @@ impl Send {
         self.prioritize.frames_queued()
     }
 
+    pub(super) fn data_frames(&self) -> u32 {
+        self.prioritize.data_frames()
+    }
+
     pub(super) fn is_idle(&self) -> bool {
         self.prioritize.is_idle()
     }

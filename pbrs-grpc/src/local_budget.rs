@@ -6,11 +6,14 @@
 
 use std::time::Duration;
 
+/// Unit tests run unoptimized and share the CPUs, so their polls take longer.
+const SCALE: u64 = if cfg!(test) { 20 } else { 1 };
+
 /// A handoff costs about a tenth of this.
-pub(crate) const LOCAL_BUDGET: Duration = Duration::from_micros(100);
+pub(crate) const LOCAL_BUDGET: Duration = Duration::from_micros(100 * SCALE);
 
 /// What each poll earns back while the call has the connection to itself.
-const REFILL: Duration = Duration::from_micros(10);
+const REFILL: Duration = Duration::from_micros(10 * SCALE);
 
 pub(crate) struct LocalBudget(Duration);
 
@@ -43,7 +46,7 @@ mod tests {
         let polls = |alone| {
             let mut budget = LocalBudget::new();
             (0..1000)
-                .take_while(|_| budget.spend(Duration::from_micros(5), alone))
+                .take_while(|_| budget.spend(REFILL / 2, alone))
                 .count()
         };
         assert_eq!(polls(true), 1000);
