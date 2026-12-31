@@ -29,7 +29,7 @@
 //!
 //! Hostile input can only fail. Messages nest up to [`DEPTH`](super::DEPTH),
 //! and [`Options::budget`] bounds the memory of the message.
-use super::block::{Block, Header, up8};
+use super::block::{Block, Header, SLACK};
 use super::node::{Node, clear_node};
 use super::table::Table;
 use super::{Failure, MAX_LEN, copy};
@@ -95,10 +95,10 @@ unsafe impl Source for Vec<bytes::Bytes> {
 pub fn parse(t: &'static Table, wire: &[u8], options: Options) -> Result<Block, Failure> {
     // SAFETY: `new_block` left space for `wire`.
     unsafe {
-        let h = new_block(t, wire.len(), wire.len(), 0, options)?;
-        let input = Header::input(h);
-        input.copy_from_nonoverlapping(wire.as_ptr(), wire.len());
-        copied(t, h, options)
+        let new = new_block(t, wire.len(), wire.len(), 0, options)?;
+        new.input
+            .copy_from_nonoverlapping(wire.as_ptr(), wire.len());
+        copied(t, new, wire.len(), options)
     }
 }
 
@@ -110,13 +110,13 @@ pub fn parse_parts(t: &'static Table, parts: &[&[u8]], options: Options) -> Resu
     let total = total.ok_or(Failure::Malformed)?;
     // SAFETY: `new_block` left space for the sum of all lengths.
     unsafe {
-        let h = new_block(t, total, total, 0, options)?;
-        let mut to = Header::input(h);
+        let new = new_block(t, total, total, 0, options)?;
+        let mut to = new.input;
         for part in parts {
             to.copy_from_nonoverlapping(part.as_ptr(), part.len());
             to = to.add(part.len());
         }
-        copied(t, h, options)
+        copied(t, new, total, options)
     }
 }
 
@@ -138,16 +138,36 @@ pub fn parse_pinned<S: Source>(
     // SAFETY: `new_block` left space for the record. The source goes away with
     // the block, after everything that points into it.
     unsafe {
-        let h = new_block(t, total, 0, Header::keep_size::<S>(), options)?;
-        let source = Header::keep(h, source);
+        let mut new = new_block(t, total, 0, Header::keep_size::<S>(), options)?;
+        let source = Header::keep(new.h, source);
+        new.cur = (*new.h).cur;
         let parts = Parts::new(source.cast(), part::<S>);
-        let mut cx = Context::new(h, parts, total, budget(total, options));
+        let mut cx = Context::new(&new, parts, total);
         run(&mut cx, t, options)
     }
 }
 
 fn budget(input: usize, options: Options) -> usize {
     options.budget.unwrap_or(default_budget(input))
+}
+/// A fresh block, with a copy of what its header says. Reading that back right
+/// after it was written would stall.
+struct New {
+    h: *mut Header,
+    cur: *mut u8,
+    lim: *mut u8,
+    input: *mut u8,
+    /// What later chunks may take.
+    budget: usize,
+}
+/// The space after the root when the budget is a small one. The parser takes
+/// what is left, if it needs that.
+#[cold]
+fn small_room(fixed: usize, room: usize, extra: usize, budget: usize) -> Result<usize, Failure> {
+    match budget.saturating_sub(fixed) {
+        0 => Err(Failure::Memory),
+        left => Ok(room.min(left).max(extra) & !7),
+    }
 }
 /// A block with an empty root of type `t`.
 #[inline(always)]
@@ -157,41 +177,47 @@ unsafe fn new_block(
     copied: usize,
     extra: usize,
     options: Options,
-) -> Result<*mut Header, Failure> {
+) -> Result<New, Failure> {
     if total > MAX_LEN {
         return Err(Failure::Malformed);
     }
-    let room = t.hints.parse_room(total) + extra;
-    let mut limit = budget(total, options);
+    let mut room = t.hints.parse_room(total) + extra;
+    let budget = budget(total, options);
+    let size = t.size as usize;
+    // The default is always enough for the first block.
+    if options.budget.is_some() {
+        room = small_room(size + copied + extra, room, extra, budget)?;
+    }
     // SAFETY: the root is made empty before anyone reads it.
     unsafe {
-        let size = t.size as usize;
-        if up8(size + copied + room) > limit {
-            // Start small. The parser takes what is left, if it needs that.
-            limit = limit.saturating_sub(size + copied + extra);
-            if limit == 0 {
-                return Err(Failure::Memory);
-            }
-        }
-        let h = Header::block(size, copied, room.min(limit).max(extra) & !7);
+        let (h, lim) = Header::block_and_end(size, copied, room);
         if h.is_null() {
             return Err(Failure::Memory);
         }
+        let new = New {
+            h,
+            cur: Header::root(h).cast::<u8>().add(size),
+            lim,
+            input: lim,
+            budget: budget.saturating_sub(lim.addr() - h.addr() + copied + SLACK),
+        };
         clear_node(Header::root(h), t.words);
-        Ok(h)
+        Ok(new)
     }
 }
 #[inline(always)]
-unsafe fn copied(t: &'static Table, h: *mut Header, options: Options) -> Result<Block, Failure> {
+unsafe fn copied(
+    t: &'static Table,
+    new: New,
+    len: usize,
+    options: Options,
+) -> Result<Block, Failure> {
     // SAFETY: the input is in place, with zeroes behind it.
     unsafe {
-        let len = Header::input_len(h);
-        let input = Header::input(h);
-        let root = Header::root(h);
-        (*root).src = input;
+        let root = Header::root(new.h);
+        (*root).src = new.input;
         (*root).src_len = len as u32;
-        let limit = budget(len, options);
-        let mut cx = Context::copied(h, input, len, limit);
+        let mut cx = Context::copied(&new, len);
         run(&mut cx, t, options)
     }
 }

@@ -16,6 +16,8 @@ use super::super::block::{Header, SLACK, up8};
 use super::super::node::Node;
 use super::super::table::{Field, Table};
 use super::super::{DEPTH, Failure};
+use super::New;
+use std::cell::Cell;
 use std::mem::MaybeUninit;
 use std::ptr;
 
@@ -86,7 +88,8 @@ pub(crate) struct Context {
     budget: usize,
     /// Some message lacked a required field. A later part may have brought it.
     pub(super) incomplete: bool,
-    out_of_memory: bool,
+    /// Why parsing fails, if it does.
+    reason: Cell<Failure>,
     // Where the chain of handlers stopped.
     pub(super) at: *const u8,
     pub(super) msg: *mut Node,
@@ -100,12 +103,7 @@ pub(crate) struct Context {
 impl Context {
     /// For input that was copied to `input`, with zeroes behind it.
     #[inline(always)]
-    pub(super) unsafe fn copied(
-        h: *mut Header,
-        input: *const u8,
-        len: usize,
-        budget: usize,
-    ) -> Context {
+    pub(super) unsafe fn copied(new: &New, len: usize) -> Context {
         unsafe fn whole(h: *const u8, _: usize) -> (*const u8, usize) {
             let h = h.cast_mut().cast::<Header>();
             // SAFETY: this is the header of the block that is being parsed.
@@ -113,15 +111,12 @@ impl Context {
         }
         // SAFETY: the header is live.
         unsafe {
-            let mut cx = Context::new(
-                h,
-                Parts {
-                    source: h.cast(),
-                    get: whole,
-                },
-                len,
-                budget,
-            );
+            let parts = Parts {
+                source: new.h.cast(),
+                get: whole,
+            };
+            let mut cx = Context::new(new, parts, len);
+            let input = new.input;
             cx.at = input;
             cx.origin = input.addr();
             cx.end = input.addr() + len;
@@ -133,15 +128,13 @@ impl Context {
     }
     /// For parts that stay where they are. The first buffer is empty.
     #[inline(always)]
-    pub(super) unsafe fn new(h: *mut Header, parts: Parts, total: usize, budget: usize) -> Context {
+    pub(super) unsafe fn new(new: &New, parts: Parts, total: usize) -> Context {
         /// Differs from null and from the codes that handlers return.
         const START: *const u8 = ptr::without_provenance(64);
         static NONE: Table = Table::new(super::super::table::Layout::EMPTY);
-        // SAFETY: the header is live.
-        let (cur, lim, held) = unsafe { ((*h).cur, (*h).end, Header::held(h)) };
         Context {
-            cur,
-            lim,
+            cur: new.cur,
+            lim: new.lim,
             limit: START,
             end: START.addr() + total,
             depth: 0,
@@ -151,10 +144,10 @@ impl Context {
             start: START.addr(),
             origin: START.addr(),
             total,
-            h,
-            budget: budget.saturating_sub(held),
+            h: new.h,
+            budget: new.budget,
             incomplete: false,
-            out_of_memory: false,
+            reason: Cell::new(Failure::Malformed),
             at: START,
             msg: ptr::null_mut(),
             table: &NONE,
@@ -175,16 +168,22 @@ impl Context {
     pub(super) unsafe fn leave(&mut self) {
         // SAFETY: the header is live.
         unsafe {
-            (*self.h).cur = self.cur;
-            (*self.h).end = self.lim;
+            let (h, cur, lim) = (self.h, self.cur, self.lim);
+            (*h).cur = cur;
+            (*h).end = lim;
         }
     }
     pub(super) fn failure(&self) -> Failure {
-        if self.out_of_memory {
-            Failure::Memory
-        } else {
-            Failure::Malformed
+        self.reason.get()
+    }
+    /// Whether another message may start here. The caller fails if not.
+    #[inline(always)]
+    pub(super) fn may_nest(&self, more: usize) -> bool {
+        if self.depth + more >= DEPTH {
+            self.reason.set(Failure::Depth);
+            return false;
         }
+        true
     }
 
     /// `n` bytes, a multiple of eight, or null.
@@ -209,7 +208,9 @@ impl Context {
             let p = Header::grow(self.h, n, &mut self.budget);
             self.cur = (*self.h).cur;
             self.lim = (*self.h).end;
-            self.out_of_memory |= p.is_null();
+            if p.is_null() {
+                self.reason.set(Failure::Memory);
+            }
             p
         }
     }
@@ -414,7 +415,7 @@ impl Context {
         let stop = self.end.wrapping_sub(self.origin);
         let mut open = [0u32; DEPTH];
         let mut depth = 1;
-        if self.depth >= DEPTH || offset >= stop {
+        if !self.may_nest(0) || offset >= stop {
             return ptr::null();
         }
         open[0] = number;
@@ -444,7 +445,7 @@ impl Context {
                         .varint()
                         .filter(|&n| n <= super::MAX_LEN as u64)
                         .and_then(|n| r.skip(n as usize)),
-                    3 if self.depth + depth < DEPTH => {
+                    3 if self.may_nest(depth) => {
                         open[depth] = number;
                         depth += 1;
                         Some(())

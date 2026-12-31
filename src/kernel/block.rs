@@ -34,11 +34,11 @@ const MAX_ROOM: usize = 64 << 10;
 const ALIGN: usize = 8;
 /// Marks a chunk that owns foreign input. Sizes are multiples of eight.
 const OWNER: usize = 1;
+/// Marks a first block when changes needed more space than it had.
+const GREW: usize = 2;
 
 /// Origin of a message whose input stays with its owner.
 const PINNED: u32 = u32::MAX;
-/// Origin of a message built by setters that needed more than its first block.
-const GREW: u32 = u32::MAX - 1;
 
 #[repr(C)]
 pub struct Header {
@@ -51,7 +51,7 @@ pub struct Header {
     /// Newest chunk. The first block is always the tail of the chain.
     newest: *mut Header,
     refs: AtomicU32,
-    /// 0: built by setters. `PINNED`, `GREW`, or the length of the copied input.
+    /// 0: built by setters. `PINNED`, or the length of the copied input.
     input: u32,
     /// Bytes in all chunks and bytes known to be garbage, in units of eight.
     held: u32,
@@ -133,16 +133,26 @@ impl Header {
     /// follow the input. Null when out of memory.
     #[inline(always)]
     pub unsafe fn block(size: usize, input: usize, room: usize) -> *mut Header {
+        // SAFETY: by the contract.
+        unsafe { Self::block_and_end(size, input, room).0 }
+    }
+    /// The same, with the end of the bump space, where the input starts.
+    #[inline(always)]
+    pub(super) unsafe fn block_and_end(
+        size: usize,
+        input: usize,
+        room: usize,
+    ) -> (*mut Header, *mut u8) {
         debug_assert!(size % ALIGN == 0 && input <= super::MAX_LEN);
         let fixed = HEADER + size;
         // Sizes of 8 modulo 16 are what glibc serves without waste.
         let Some(total) = (fixed + room + SLACK).checked_add(input) else {
-            return ptr::null_mut();
+            return (ptr::null_mut(), ptr::null_mut());
         };
         let bytes = ((total + 7) & !15) + 8;
         let p = allocate(bytes);
         if p.is_null() {
-            return p.cast();
+            return (ptr::null_mut(), p);
         }
         // SAFETY: the block has `bytes` bytes, and `fixed + input + SLACK` fit.
         unsafe {
@@ -162,7 +172,7 @@ impl Header {
             if input != 0 {
                 p.add(bytes - SLACK).write_bytes(0, SLACK);
             }
-            h
+            (h, end)
         }
     }
 
@@ -176,13 +186,22 @@ impl Header {
     #[inline(always)]
     pub unsafe fn input(h: *mut Header) -> *mut u8 {
         // SAFETY: `block` laid it out like this.
-        unsafe { h.cast::<u8>().add((*h).size - SLACK - Self::input_len(h)) }
+        unsafe {
+            h.cast::<u8>()
+                .add(Self::first(h) - SLACK - Self::input_len(h))
+        }
+    }
+    /// Bytes of the first block.
+    #[inline(always)]
+    unsafe fn first(h: *const Header) -> usize {
+        // SAFETY: the header is live.
+        unsafe { (*h).size & !GREW }
     }
     #[inline(always)]
     pub unsafe fn input_len(h: *const Header) -> usize {
         // SAFETY: the header is live.
         match unsafe { (*h).input } {
-            PINNED | GREW => 0,
+            PINNED => 0,
             n => n as usize,
         }
     }
@@ -198,6 +217,7 @@ impl Header {
                 (*h).cur = p.add(n);
                 return p;
             }
+            (*h).size |= GREW;
             let mut no_limit = usize::MAX;
             let p = Self::grow(h, n, &mut no_limit);
             if p.is_null() {
@@ -236,11 +256,9 @@ impl Header {
             (&raw mut (*chunk).next).write((*h).newest);
             (*h).newest = chunk;
             (*h).held = (*h).held.saturating_add(units(size));
-            if (*h).input == 0 {
-                (*h).input = GREW;
-            }
             let p = c.add(LINK);
             if !own {
+                Self::waste(h, (*h).end.addr() - (*h).cur.addr());
                 (*h).cur = p.add(n);
                 (*h).end = c.add(size - SLACK);
             }
@@ -258,9 +276,12 @@ impl Header {
             (*donor).next = (*h).newest;
             (*h).newest = (*donor).newest;
             (*h).held = (*h).held.saturating_add((*donor).held);
-            (*h).dead = (*h).dead.saturating_add((*donor).dead);
+            // Bumping goes on in one of the two. The rest of the other is lost.
             let left = |x: *mut Header| (*x).end.addr() - (*x).cur.addr();
-            if left(donor) > left(h) {
+            let (ours, theirs) = (left(h), left(donor));
+            let lost = units(ours.min(theirs) + HEADER + SLACK);
+            (*h).dead = (*h).dead.saturating_add((*donor).dead).saturating_add(lost);
+            if theirs > ours {
                 (*h).cur = (*donor).cur;
                 (*h).end = (*donor).end;
             }
@@ -310,7 +331,7 @@ impl Header {
                     let owner = c.cast::<Owner>();
                     ((*owner).release)((*owner).data);
                 } else {
-                    let layout = Layout::from_size_align_unchecked(size, ALIGN);
+                    let layout = Layout::from_size_align_unchecked(size & !GREW, ALIGN);
                     std::alloc::dealloc(c.cast(), layout);
                 }
                 c = next;
@@ -366,7 +387,7 @@ pub struct Hints {
     parsed: [AtomicU16; BUCKETS],
     built: AtomicU16,
 }
-const BUCKETS: usize = 15;
+const BUCKETS: usize = 31;
 /// Hints count in units of 16 bytes.
 const UNIT: usize = 16;
 /// Unused space that is not worth learning from.
@@ -390,9 +411,12 @@ impl Hints {
     }
     #[inline(always)]
     fn parsed(&self, input: usize) -> &AtomicU16 {
-        let log = (input | 8).ilog2() as usize - 3;
-        // SAFETY: the index is below `BUCKETS`.
-        unsafe { self.parsed.get_unchecked(log.min(BUCKETS - 1)) }
+        debug_assert!(input <= super::MAX_LEN);
+        // SAFETY: input has at most `MAX_LEN` bytes, which is less than 1 << 31.
+        unsafe {
+            std::hint::assert_unchecked(input < 1 << BUCKETS);
+            self.parsed.get_unchecked((input | 1).ilog2() as usize)
+        }
     }
     /// Space to reserve for a message parsed from `input` bytes.
     #[inline(always)]
@@ -417,10 +441,11 @@ impl Hints {
         // been joined yet, so more held bytes than the block mean growth.
         unsafe {
             let left = (*h).end.addr() - (*h).cur.addr();
-            let grown = Header::held(h) != (*h).size;
+            let first = Header::first(h);
+            let grown = Header::held(h) != first;
             if grown || left > FINE {
-                let room = (*h).size - HEADER - size - Header::input_len(h) - SLACK;
-                let used = (Header::held(h) - (*h).size + room).saturating_sub(left);
+                let room = first - HEADER - size - Header::input_len(h) - SLACK;
+                let used = (Header::held(h) - first + room).saturating_sub(left);
                 learn(self.parsed(input), room, used, grown);
             }
         }
@@ -431,13 +456,30 @@ impl Hints {
         // SAFETY: as above, but joined children may have brought chunks.
         unsafe {
             let left = (*h).end.addr().wrapping_sub((*h).cur.addr());
-            if (*h).input == GREW || (*h).input == 0 && left > FINE {
-                let room = (*h).size - HEADER - size - SLACK;
-                if (*h).input == GREW {
-                    learn(&self.built, room, room * 2, true);
-                } else if left <= room {
-                    learn(&self.built, room, room - left, false);
-                }
+            if (*h).size & GREW != 0 || (*h).input == 0 && left > FINE {
+                self.learn_changes(h, size, left);
+            }
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    unsafe fn learn_changes(&self, h: *mut Header, size: usize, left: usize) {
+        // SAFETY: as above.
+        unsafe {
+            let input = Header::input_len(h);
+            let room = Header::first(h) - HEADER - size - input - SLACK;
+            let hint = match (*h).input {
+                0 => &self.built,
+                PINNED => return,
+                _ => self.parsed(input),
+            };
+            if (*h).size & GREW != 0 {
+                // Do not learn from garbage, and only a bit at a time.
+                let live = (*h).held.saturating_sub((*h).dead) as usize * 8;
+                let live = live.saturating_sub(HEADER + size + input + SLACK + left);
+                learn(hint, room, live.min(room * 2 + MIN_CHUNK), true);
+            } else if left <= room {
+                learn(hint, room, room - left, false);
             }
         }
     }

@@ -33,6 +33,9 @@ impl Rng {
     pub(super) fn pick<T: Copy>(&mut self, from: &[T]) -> T {
         from[self.below(from.len())]
     }
+    pub(super) fn pick_from<'a, T>(&mut self, from: &'a [T]) -> &'a T {
+        &from[self.below(from.len())]
+    }
 }
 
 /// `wire` in parts of random length, each in an allocation of its own, so that

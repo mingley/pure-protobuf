@@ -17,12 +17,12 @@
 //! `q` is after the tag of a field of the open message `msg`, whose presence
 //! words are in memory. Results are the position after the value, or null when
 //! the input is malformed or memory ran out.
+use super::super::MAX_LEN;
 use super::super::block::up8;
 use super::super::node::{
     List, Node, Str, UNKNOWN, Unknown, at, clear_node, has, link_unknown, mark, word,
 };
 use super::super::table::{Field, Kind, Table, Tag};
-use super::super::{DEPTH, MAX_LEN};
 use super::context::{Context, Frame, GROUP, INCOMPLETE, index_of, run_tag};
 use super::scan::{
     Base, is_short_ascii, is_text, length, load16, load32, load64, varint, varint_long,
@@ -491,7 +491,7 @@ unsafe fn enter(
     unsafe {
         let (index, child_table) = (index_of(t, f), f.table());
         let depth = cx.depth;
-        if depth == DEPTH {
+        if !cx.may_nest(0) {
             return null();
         }
         let (mut end, mut len) = (cx.end, 0);

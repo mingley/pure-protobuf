@@ -108,7 +108,7 @@ impl Out {
     }
 
     #[inline(always)]
-    fn at(&self, p: *mut u8) -> usize {
+    pub fn offset(&self, p: *mut u8) -> usize {
         p.addr() - self.base.addr()
     }
     /// Whether writing more is pointless.
@@ -122,7 +122,7 @@ impl Out {
     /// Ends output that began at offset `start`. The error leaves the vector.
     #[inline(always)]
     pub(super) fn finish(mut self, p: *mut u8, start: usize) -> (Finished, Option<Failure>) {
-        let used = self.at(p);
+        let used = self.offset(p);
         if used - start + self.outside > super::MAX_LEN {
             self.fail(Failure::TooLong);
         }
@@ -159,7 +159,7 @@ impl Out {
         // SAFETY: the first `used` bytes are written, except for gaps, which
         // are written here before they count as part of the vector.
         unsafe {
-            let used = self.at(p);
+            let used = self.offset(p);
             let cap = (self.end.addr() - self.base.addr()).saturating_mul(2);
             let cap = cap.max(used.saturating_add(n)).max(64);
             if self.vec.capacity() == 0 {
@@ -195,7 +195,7 @@ impl Out {
         // SAFETY: by the contract.
         unsafe {
             let p = p.add(1);
-            let start = self.at(p);
+            let start = self.offset(p);
             let slot = Slot {
                 at: start as u64 | 1 << 56,
                 outside: self.outside,
@@ -212,7 +212,7 @@ impl Out {
     pub unsafe fn close(&mut self, p: *mut u8, start: usize, depth: usize) -> *mut u8 {
         // SAFETY: the byte before the body is its slot.
         unsafe {
-            let n = self.at(p) - start;
+            let n = self.offset(p) - start;
             if n < 128 {
                 *self.base.add(start - 1) = n as u8;
                 return p;
@@ -224,7 +224,7 @@ impl Out {
     #[inline(always)]
     pub unsafe fn close_short(&mut self, p: *mut u8, start: usize) {
         // SAFETY: as in `close`.
-        unsafe { *self.base.add(start - 1) = (self.at(p) - start) as u8 }
+        unsafe { *self.base.add(start - 1) = (self.offset(p) - start) as u8 }
     }
     #[inline(never)]
     unsafe fn close_long(&mut self, p: *mut u8, depth: usize) -> *mut u8 {
@@ -252,7 +252,7 @@ impl Out {
     /// Length of the open body in `slot`, up to `p`.
     #[inline(always)]
     fn body(&self, p: *mut u8, slot: Slot) -> usize {
-        self.at(p) - slot.start() + (self.outside - slot.outside)
+        self.offset(p) - slot.start() + (self.outside - slot.outside)
     }
 
     /// Makes the inner slot wide enough for `more` bytes after `p`, and the
@@ -279,7 +279,7 @@ impl Out {
             if add == 0 {
                 return p;
             }
-            let at = self.at(p);
+            let at = self.offset(p);
             self.need(p, add + ROOM);
             let base = self.base;
             let (mut stop, mut shift) = (at, add);
@@ -372,7 +372,7 @@ impl Out {
                 // Unread, but the vector must not hold uninitialized bytes.
                 p.write_bytes(0, GAP);
                 self.pieces.push(Piece {
-                    at: self.at(p),
+                    at: self.offset(p),
                     ptr: from,
                     len: n,
                 });

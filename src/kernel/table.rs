@@ -415,7 +415,7 @@ impl Layout {
     };
 }
 
-/// Size of messages with that many fields after the 63rd.
+/// Number of presence words after the node, for that many fields.
 pub const fn presence_words(fields: usize) -> usize {
     fields.saturating_sub(63).div_ceil(64)
 }
