@@ -917,7 +917,15 @@ fn repeated_map_keys_do_not_reserve_room() {
     assert!(message.map.capacity() < 256, "{}", message.map.capacity());
     // Distinct keys still all fit.
     for key in 0..200_u8 {
-        input.extend([0xf2, 0x01, 0x04, 0x0a, 0x02, b'a' + key / 26, b'a' + key % 26]);
+        input.extend([
+            0xf2,
+            0x01,
+            0x04,
+            0x0a,
+            0x02,
+            b'a' + key / 26,
+            b'a' + key % 26,
+        ]);
     }
     assert_eq!(decode_only::<Everything>(&input).unwrap().map.len(), 201);
 }

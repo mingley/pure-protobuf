@@ -70,8 +70,9 @@ impl<M: Wire> Wire for Box<M> {
 
 /// A oneof enum with direct support.
 pub trait WireOneof: Sized {
-    /// Merge the variant whose full key is `tag`.
-    fn merge<'a>(
+    /// Merge the variant whose full key is `tag`. Prost gives every oneof an
+    /// inherent `merge`.
+    fn merge_oneof<'a>(
         slot: &mut Option<Self>,
         tag: u32,
         cur: Cur<'a>,
