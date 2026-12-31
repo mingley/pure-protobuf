@@ -1,5 +1,8 @@
 //! Adapt the generated message owners and proxies emitted by protoc 35 and 36.
 
+#[path = "rust_out_layout.rs"]
+mod layout;
+
 use std::{fs, io, path::Path};
 
 /// Prepare a fresh `protoc --rust_out` directory for linking against pbrs.
@@ -115,6 +118,12 @@ fn insert_hooks(header: &str, declaration: &str, result: &mut String) {
             "  fn try_load_fresh(&mut self, _: ::protobuf::__internal::Private, bytes: &[u8]) -> bool {\n",
             "    self.inner.try_load_fresh(bytes)\n",
             "  }\n",
+            "  const OWNED: bool = true;\n",
+            "  fn from_inner(_: ::protobuf::__internal::Private, inner: ",
+            "::protobuf::__internal::runtime::OwnedMessageInner<Self::Msg>) -> ",
+            "::std::result::Result<Self, ::protobuf::__internal::runtime::OwnedMessageInner<Self::Msg>> {\n",
+            "    ::std::result::Result::Ok(Self { inner })\n",
+            "  }\n",
         )),
         "UpbGetMessagePtr" if target == msg || target.strip_suffix("View<'_>") == Some(msg) => result.push_str(concat!(
             "  fn verified(&self, _: ::protobuf::__internal::Private) -> ",
@@ -165,9 +174,16 @@ fn adjust_proxies(source: &str) -> String {
     let mut consuming = false;
     let mut block = Block::Other;
     let mut previous = "";
+    let layouts = layout::Layouts::read(source);
     let mut lines = source.split_inclusive('\n');
+    let mut number = 0;
     while let Some(line) = lines.next() {
         let code = line.trim();
+        number += 1;
+        if code.starts_with("fn mini_table()") && previous.starts_with("unsafe impl ") {
+            // The `impl` is the line before, and counting starts at zero.
+            result.push_str(&layouts.call(number - 2).unwrap_or_default());
+        }
         if code.starts_with("impl") || code.starts_with("unsafe impl") {
             block = Block::from_header(code);
         }
@@ -212,6 +228,8 @@ fn adjust_proxies(source: &str) -> String {
                 result.push_str(&line.replace(".ptr()", ".ptr_mut()"));
             } else if code.starts_with("self.inner.ptr().get_message_at_index(") {
                 result.push_str(&line.replace(".ptr().get_message_at_index(", ".child_view("));
+            } else if code.ends_with("::MessageMutInner::mut_of_owned(&mut self.inner).into()") {
+                result.push_str(&line.replace("::mut_of_owned(", "::mut_afresh("));
             } else if code
                 == ".map(|ptr| unsafe { ::protobuf::__internal::runtime::MessageViewInner::wrap(ptr).into() })"
             {
