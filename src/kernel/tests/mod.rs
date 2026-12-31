@@ -12,6 +12,7 @@ mod limits;
 mod lists;
 mod maps;
 mod schema;
+mod split;
 mod statics;
 
 pub(super) type Message = Owned<&'static Table>;
