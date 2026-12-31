@@ -44,7 +44,7 @@
 //! A type does not know its extensions. Each has a table of its own, for a
 //! message with that one field. See [`extension`](super::extension).
 use super::block::Hints;
-use super::node::{List, Node, Str};
+use super::node::{List, Node, Str, UNSET};
 use super::output::Out;
 
 /// How a value is stored and read. The parser's handlers are indexed by it.
@@ -433,6 +433,10 @@ impl Table {
             message_set,
         } = layout;
         assert!(words == presence_words(fields.len()));
+        assert!(
+            size_of::<Node>() + words * 8 <= UNSET,
+            "a message has too many fields"
+        );
         assert!(!message_set || fields.is_empty());
         assert!(size >= size_of::<Node>() + words * 8 && size <= 1 << 30);
         assert!(

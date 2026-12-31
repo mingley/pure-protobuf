@@ -451,3 +451,22 @@ fn shared_messages_are_freed_on_any_thread() {
         drop(message);
     });
 }
+
+/// The place of a message that is not set is smaller than one with many fields.
+#[test]
+fn a_message_that_is_not_set_can_be_copied() {
+    let field = |number| FieldSpec::new(number, Type::String, Label::Optional);
+    let fields = (1..=200).map(field).collect();
+    let set = TableSet::new(&[MessageSpec { fields }]).unwrap();
+    // SAFETY: the message goes first.
+    let t = unsafe { set.get(0) };
+    let mut message = Message::new(t);
+    // SAFETY: the message is unique.
+    unsafe {
+        let (h, m) = message.edit();
+        node::set_bytes(h, m, Slot::of(t, 150), b"text");
+        copy::into(h, m, node::unset(), t);
+        assert!(!node::has(m, 150));
+    }
+    assert_eq!(message.encode().unwrap(), b"");
+}
