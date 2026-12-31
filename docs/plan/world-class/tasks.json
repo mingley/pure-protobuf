@@ -17656,6 +17656,52 @@
    ]
   },
   {
+   "id": "UK-07ay",
+   "title": "Edit verified messages without building their tree",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "bench/kernel/",
+    "docs/evidence/kernel-edits-20261231/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Edit verified messages without building their tree.",
+   "accept": [
+    "Match full-tree edits through clears, merges, copies and fusion. Report real edits next to full materialization."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07al"
+   ],
+   "status": "done",
+   "implementer": "Claude / kernel edits",
+   "evidence": [
+    "e6cf9f4c · python3 bench/tables.py kernel docs/evidence/kernel-edits-20261231/kernel.csv.gz --cases. pbrs led FASTTABLE in 249 of 300 cases. Seven of ten single-field edits won and all ten full trees lost.",
+    "20,000 random edit sequences match a full tree. Strict Miri passed the runtime unit and integration tests at cede8b12. 27 generated tests passed.",
+    "docs/evidence/kernel-edits-20261231/README.md"
+   ]
+  },
+  {
    "id": "UK-08",
    "title": "Implement extensions for the official path",
    "lane": "UK",

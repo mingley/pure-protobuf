@@ -76,6 +76,43 @@ at 64.0 ns. It beat Prost on sixteen shuffled values but lost ten of
 
 ## Google wire kernel
 
+### Edits of parsed messages
+
+[Before](https://github.com/mingley/pure-protobuf/commit/cd51c093496e60a803c1a5ac35756a1ab6758c82) · [pbrs](https://github.com/mingley/pure-protobuf/commit/e6cf9f4cfd6b99e511960013b03315aa34d2c966) · [Peer versions](../evidence/kernel-edits-20261231/kernel-versions.txt) · [15,000 samples](../evidence/kernel-edits-20261231/kernel.csv.gz) · [Allocation requests](../evidence/kernel-edits-20261231/kernel-alloc.csv)
+
+CPU ns per operation on December 31, 2026, including drop. **Edit** parses,
+changes one field and serializes. **Child** changes a field of a child, or
+appends to a repeated group. **Tree** reads a nested field after requesting
+mutable access. The [study](../evidence/kernel-edits-20261231/) has the
+small messages, where C upb leads most cases.
+
+| Work | Before | pbrs | Fast | C | Google | vs Fast |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GoogleMessage1 proto2 · edit | 1,742 | 446.4 | 1,213 | 1,404 | 1,704 | 2.72× |
+| GoogleMessage1 proto2 · child | 1,746 | 630.7 | 1,214 | 1,412 | 1,706 | 1.92× |
+| GoogleMessage1 proto2 · tree | 1,221 | 973.7 | 482.5 | 713.1 | 922.4 | 0.50× |
+| GoogleMessage1 proto3 · edit | 1,701 | 449.4 | 1,272 | 1,443 | 1,740 | 2.82× |
+| GoogleMessage1 proto3 · child | 1,694 | 610.9 | 1,264 | 1,433 | 1,747 | 2.07× |
+| GoogleMessage1 proto3 · tree | 1,200 | 991.4 | 497.9 | 715.3 | 977.2 | 0.50× |
+| GoogleMessage2 · edit | 3,169 | 539.2 | 1,549 | 1,974 | 2,486 | 2.87× |
+| GoogleMessage2 · child | 3,305 | 1,393 | 1,604 | 2,021 | 2,594 | 1.15× |
+| GoogleMessage2 · tree | 2,261 | 1,444 | 584.3 | 1,061 | 1,383 | 0.40× |
+| gRPC request · edit | 996.3 | 246.7 | 570.1 | 624.5 | 972.6 | 2.31× |
+| gRPC request · child | 1,020 | 358.2 | 579.1 | 630.9 | 1,034 | 1.62× |
+| gRPC request · tree | 774.5 | 789.4 | 293.1 | 376.5 | 634.6 | 0.37× |
+| gRPC response · edit | 286.2 | 172.5 | 164.4 | 189.4 | 311.7 | 0.95× |
+| gRPC response · child | 286.1 | 244.7 | 161.0 | 184.1 | 317.2 | 0.66× |
+| gRPC response · tree | 212.3 | 244.7 | 85.1 | 109.7 | 193.6 | 0.35× |
+
+A few edits no longer decode the rest of the message. Anything that needs
+the whole tree still does, and FASTTABLE won all ten of those cases.
+pbrs led FASTTABLE in 249 of 300 cases and Before in 131. Cloning
+untouched small messages slowed from 2.5 to 4.5 ns.
+
+### Previous comparison
+
+The following tables use an earlier revision from December 19.
+
 [Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · [Peer versions](../evidence/upload-20261219/kernel-versions.txt) · [14,000 samples](../evidence/upload-20261219/kernel.csv.gz) · [Allocation requests](../evidence/upload-20261219/kernel-alloc.csv)
 
 CPU ns per operation, including drop. **Fast** is C upb v35.1 with
@@ -105,13 +142,9 @@ immutable data across clones. C upb deep-copies the payloads.
 | Mixed lengths · scan | 5,763 | 5,468 | 5,448 | 5,849 | 18,771 | 1.01× |
 | Mixed lengths · parse and scan | 25,551 | 27,159 | 24,538 | 34,629 | 57,235 | 0.90× |
 | Mixed lengths · encode | 8,202 | 8,671 | 10,178 | 10,262 | 12,853 | 1.20× |
-| Small GoogleMessage1 proto3 · mutable | 73.7 | 75.5 | 59.7 | 58.3 | 77.9 | 0.80× |
-| Small GoogleMessage2 · mutable | 73.4 | 72.6 | 43.2 | 43.9 | 65.3 | 0.60× |
-| Small gRPC request · mutable | 90.8 | 88.8 | 41.4 | 40.3 | 59.7 | 0.46× |
 | Small gRPC request · read one field after parse | 50.1 | 49.8 | 40.7 | 40.1 | 82.8 | 0.81× |
 | Small gRPC response · read one field after parse | 63.8 | 64.1 | 57.8 | 53.6 | 113.7 | 0.91× |
 | GoogleMessage2 · parse | 422.3 | 422.0 | 613.1 | 1,113 | 1,520 | 1.46× |
-| GoogleMessage2 · mutable | 2,419 | 2,289 | 624.9 | 1,128 | 1,543 | 0.27× |
 | GoogleMessage2 · forward | 455.1 | 461.3 | 1,652 | 2,134 | 2,730 | 3.54× |
 
 Distinct uses 1,024 eight-byte strings. Alternating and mixed lengths
