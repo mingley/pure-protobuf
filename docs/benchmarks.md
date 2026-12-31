@@ -13,6 +13,8 @@ yet, because they come from shared machines.
 | --- | --- |
 | Is pbrs faster than Prost? | [Usually, except on some builds](benchmarks/README.md#pbrs-messages-vs-prost) |
 | Which cases does Prost win? | [Every loss](benchmarks/protobuf.md#messages-strings-and-lists) |
+| What does a Tonic service gain? | [Five kinds of call in one Tonic server](benchmarks/README.md#inside-a-tonic-server) |
+| Are small messages still slow to build? | [Build, encode and drop apart](evidence/small-builds-20261231/) |
 | How fast are packed integers? | [Fixed and shuffled values](benchmarks/protobuf.md#packed-integers) |
 | How do pbrs messages compare with C upb? | [All 130 cases with C upb](evidence/native-nested-20261231/#every-case) |
 | How much memory stays in use after parsing? | [Retained memory](evidence/native-nested-20261231/#retained-memory) |

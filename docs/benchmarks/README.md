@@ -9,7 +9,7 @@ number comes from raw samples committed in this repository.
   <img src="charts/headline.svg" width="760" alt="Bar chart of typical speed. pbrs messages lead Prost clearly on parsing, reading and serializing, and slightly on building. pbrs-grpc leads Tonic on all four kinds of call.">
 </picture>
 
-**On this page:** [Messages vs Prost](#pbrs-messages-vs-prost) · [Google kernel vs C upb](#google-kernel-vs-c-upb) · [gRPC vs Tonic](#pbrs-grpc-vs-tonic) · [How we measure](#how-we-measure) · [Limits](#what-these-results-do-not-show) · [Reproduce](#check-it-yourself)
+**On this page:** [Messages vs Prost](#pbrs-messages-vs-prost) · [Inside Tonic](#inside-a-tonic-server) · [Google kernel vs C upb](#google-kernel-vs-c-upb) · [gRPC vs Tonic](#pbrs-grpc-vs-tonic) · [How we measure](#how-we-measure) · [Limits](#what-these-results-do-not-show) · [Reproduce](#check-it-yourself)
 
 <a id="generated-rust"></a>
 
@@ -38,9 +38,41 @@ build a new message.
 <!-- end -->
 
 **Where we lose:** building small messages and lists of byte strings, by up to
-1.6×, and handling an empty message. Against C upb with FASTTABLE, the same
-messages trail in 34 of 130 cases, including parsing lists of records (0.55×). [All 130 cases and every
-loss](protobuf.md)
+1.6×, and handling an empty message. A [later change](../evidence/small-builds-20261231/)
+fixed most of the small builds and is not in this table yet. Against C upb with
+FASTTABLE, the same messages trail in 34 of 130 cases, including parsing lists of
+records (0.55×). [All 130 cases and every loss](protobuf.md)
+
+## Inside a Tonic server
+
+This is what a Tonic service gains from changing its messages. Client and
+server are Tonic in every row. **Prost, fast codec** keeps the Prost structs
+and [changes only the build](../guides/tonic.md#keep-your-prost-messages).
+**pbrs messages** [replace the structs](../guides/tonic.md#switch-to-pbrs-messages).
+
+**The more message data in a call, the larger the gain.** Tiny calls are level,
+because the transport does nearly all of their work.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tonic-codecs-dark.svg">
+  <img src="charts/tonic-codecs.svg" width="760" alt="Bar chart of calls per second in one Tonic server, relative to its Prost codec, for the fast Prost codec and for pbrs messages. Tiny calls are level. Calls with many records or integers gain the most. The chart also shows the limit that no codec can pass.">
+</picture>
+
+<!-- charts.py tonic -->
+| Calls per second | Prost | Prost, fast codec | pbrs messages | Server CPU µs per call |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny call: an ID and a name | 112,797 | 114,369 (1.01×) | 115,200 (1.01×) | 8.8 / 8.6 / 8.5 |
+| Typical order, nested fields | 64,206 | 68,839 (1.07×) | 72,606 (1.13×) | 15.5 / 14.5 / 13.7 |
+| Reply with 100 records | 23,932 | 32,597 (1.36×) | 40,039 (1.67×) | 36.7 / 30.4 / 24.8 |
+| 1,024 packed integers | 32,536 | 56,569 (1.74×) | 47,949 (1.47×) | 30.6 / 17.6 / 20.7 |
+| Stream of 128 small messages | 31,861 | 32,419 (1.02×) | 31,054 (0.98×) | 31.3 / 30.8 / 32.1 |
+<!-- end -->
+
+The last column gives Prost, the fast codec and pbrs in that order.
+
+**Where we lose:** pbrs messages gain nothing on a long stream of small
+messages, and trail the fast Prost codec on packed integers.
+[Latency, allocations and every step](../evidence/tonic-codec-20261231/)
 
 <a id="google-wire-kernel"></a>
 
@@ -133,8 +165,8 @@ ping-pongs (0.96×) and was level on four replies (0.99×). It also trailed on
   block, then report the median of those ratios.
 - **All the work.** Message times include freeing the memory. gRPC clients
   and servers run in separate processes on separate CPUs.
-- **Optimized peers.** Everything is a release build. Peers are Prost 0.14.4,
-  Tonic 0.14.6 and C upb 35.1.
+- **Optimized peers.** Everything is a release build. Peers are Prost 0.14.4 or
+  0.14.6, Tonic 0.14.6 or 0.14.11, and C upb 35.1. Each study names its own.
 - **Losses stay in.** The dot plots show every case in their study. Changes
   that did not pay off are in [experiments](experiments.md).
 

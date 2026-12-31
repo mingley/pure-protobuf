@@ -11,7 +11,7 @@ Schema and guide tests also need `protoc`.
 | Messages or wire format | `cargo test --locked -p pbrs --lib` |
 | Google kernel | `cargo test --locked -p pbrs --no-default-features --lib --test upb_kernel` |
 | Native gRPC | `cargo test --locked -p pbrs-grpc` |
-| Tonic adapter | `cargo test --locked -p protobuf-tonic` |
+| Tonic adapter | `cargo test --locked -p protobuf-tonic -p protobuf-tonic-derive -p protobuf-tonic-build` |
 | Guides and examples | `cargo test --locked -p pbrs --test documentation --test onboarding` |
 | Task records | `python3 scripts/plan-lint.py` |
 
@@ -28,6 +28,7 @@ cargo test --locked --workspace
 | --- | --- |
 | How bytes are read or written | Run Google's [conformance suite](../scripts/conformance.sh) |
 | The transport | Run the [gRPC peer tests](../scripts/grpc-interop.sh) and the [negative HTTP/2 cases](../tests/interop/README.md) |
+| The fast codec for Prost messages | Compare it with Prost: `cargo test --locked --manifest-path tests/prost-swap/Cargo.toml` |
 | Ownership or pointer lifetimes | Read the [unsafe invariants](unsafe-invariants.md) first |
 | Something meant to be faster | [Run the benchmarks](benchmarks/running.md) before and after |
 

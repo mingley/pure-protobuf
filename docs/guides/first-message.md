@@ -104,4 +104,4 @@ function, [check that your generator and runtime versions match](../codegen-comp
 - [Use generated messages](messages.md) for lists, maps, oneofs and optional fields.
 - [Build your first gRPC service](first-service.md) from a schema with a `service`.
 - [Set up code generation](codegen.md) for imports, features and the `protoc` plugin.
-- [Swap Prost messages in a Tonic service](tonic.md).
+- [Swap Prost messages in a Tonic service](tonic.md#switch-to-pbrs-messages).

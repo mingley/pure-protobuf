@@ -3,7 +3,8 @@
 ## Unreleased
 
 The next release is `pbrs` 0.3.0 with `pbrs-grpc` and `protobuf-tonic` 0.2.0.
-The adapters expose `pbrs` types, so they need new versions too.
+The adapters expose `pbrs` types, so they need new versions too. The crates
+`protobuf-tonic-build` and `protobuf-tonic-derive` are new.
 
 ### pbrs
 
@@ -133,6 +134,18 @@ The adapters expose `pbrs` types, so they need new versions too.
   and field zero still fail. Merging packed runs now reports custom codec errors.
 - Fixed field presence in typed and dynamic merges and preserved size agreement
   for packed dynamic values. [Merge semantics](docs/guides/performance.md)
+- `Config::tonic_prost_layout(true)` writes the files, modules and traits that
+  `tonic-prost-build` writes. A Tonic service can then switch to pbrs messages
+  and change only the code that builds or reads them.
+  [Guide](docs/guides/tonic.md#switch-to-pbrs-messages)
+- Tonic stubs gained `connect`, `with_origin` and `from_arc`, and client methods
+  accept a plain message. They no longer need `http` and `tokio-stream` as direct
+  dependencies. `build_transport(false)` leaves `connect` out, and
+  `trait_attribute` adds attributes to service traits.
+- Small messages build faster. Lists and edited fixed-width runs keep their
+  vector in the message, which makes messages with many list fields larger.
+  Regenerate bindings to get all of it. See the
+  [measurements](docs/evidence/small-builds-20261231/).
 
 ### pbrs-grpc
 
@@ -273,6 +286,20 @@ The adapters expose `pbrs` types, so they need new versions too.
   [startup recovery](docs/resolver-contract.md#recovering-from-an-invalid-first-dns-config).
 - Preserve custom response metadata, back off keepalive PINGs on peer
   rejection and handle HPACK insertion counter wrap without panicking.
+
+### protobuf-tonic
+
+- **Tonic services can keep their Prost messages and still get a faster codec.**
+  Replace `tonic-prost-build` with the new `protobuf-tonic-build` and
+  `tonic-prost` with `protobuf-tonic`. Structs, builder options and application
+  code stay the same.
+  [Guide](docs/guides/tonic.md#keep-your-prost-messages) ·
+  [Measurements](docs/evidence/tonic-codec-20261231/)
+- `FastMessage` and `FastProstCodec` are the trait and the codec behind it. Use
+  `fast_decode` and `fast_encode_to_vec` outside gRPC calls.
+- Received pbrs messages below 4 KiB are parsed in place. They no longer keep
+  Tonic's whole receive buffer alive.
+- Encoding Google kernel and dynamic messages no longer walks them twice.
 
 [Earlier unreleased changes in detail](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/CHANGELOG.md#unreleased)
 

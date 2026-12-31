@@ -59,7 +59,8 @@ are in the [protobuf tables](../benchmarks/protobuf.md).
 | Study | Date | Question and answer | Status |
 | --- | --- | --- | --- |
 | [Packed integers](packed-windows-20261231/) | Dec 31 | Does decoding 64 bytes at a time help? It led Prost on the median of all 72 comparisons. Two cases got slower than Before. | **Current** |
-| [Nested messages and small builds](native-nested-20261231/) | Dec 31 | Do nested reads still trail Prost? No. pbrs leads on 35 of 36 cases each for parsing, reading and round trips, but on only 13 of 22 builds. Lists of records still trail C upb. | **Current** |
+| [Small message builds](small-builds-20261231/) | Dec 31 | Can small messages be built as fast as Prost builds them? Mostly. pbrs leads 17 of 22 builds, up from 13. Lists of `bytes` still trail, and a few parses got slower. | **Current** for builds |
+| [Nested messages and small builds](native-nested-20261231/) | Dec 31 | Do nested reads still trail Prost? No. pbrs leads on 35 of 36 cases each for parsing, reading and round trips, but on only 13 of 22 builds. Lists of records still trail C upb. The study above changes the builds. | **Current** for the charts and tables |
 | [Native messages against Prost and C upb](native-records-20261231/) | Dec 31 | How do strings, bytes, records and large fixed-width fields compare? pbrs led Prost on most parses and lost nested reads. The study above repeats these inputs. This one holds the driver. | Superseded |
 | [Arena for lists of records](record-arena-20261231/) | Dec 31 | Would an arena close the gap to C upb? Not clearly. In simulation, lists parsed up to 1.34× faster and single mixed records got slower. | Disabled |
 | [Shared writer for string maps](string-map-output-20261214/) | Dec 14 | Should string maps share one writer? No. Code shrank and larger maps got cheaper, but a message with one header took more instructions. | Disabled |
@@ -138,6 +139,7 @@ three the server is Tonic.
 
 | Study | Date | Question and answer | Status |
 | --- | --- | --- | --- |
+| [Prost, the fast codec and pbrs inside Tonic](tonic-codec-20261231/) | Dec 31 | What does a Tonic service gain from faster messages? It depends on the call. Lists of records and packed integers gain the most. Tiny calls are level, because the transport does nearly all of their work. | **Current** |
 | [Scheduling and endpoint pairs](scheduling-20261219/) | Dec 19 to 20 | How do all nine client and server pairs compare? The [final matrix](scheduling-20261219/readers/) supplies the published nine-workload tables. Both native pairs led Tonic on all nine medians, with single-endpoint losses. | **Current** |
 | [Kernel and RPC experiments](upload-20261219/) | Dec 19 | Do four lock, wake and pacing changes help? Only the fix that wakes the driver after unlocking was kept. | Earlier |
 | [Recovered comparisons](recovered-comparison-20261219/) | Dec 19 | Does waiting to send a whole message help? It cut copying and lost throughput. The study also holds the overload runs. | Earlier |

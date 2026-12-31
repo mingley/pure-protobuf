@@ -1282,6 +1282,8 @@ fn stage_offline_workspace(core_archive: &Path) -> PackWorkspace {
     for package in [
         "pbrs-grpc",
         "protobuf-tonic",
+        "protobuf-tonic-build",
+        "protobuf-tonic-derive",
         "examples/greeter",
         "examples/axum-cohost",
         "examples/tonic-ports",
@@ -1289,6 +1291,22 @@ fn stage_offline_workspace(core_archive: &Path) -> PackWorkspace {
         copy_package_tree(&root.join(package), &staged.root.join(package));
     }
     staged
+}
+
+/// Point an adapter's requirements on our other crates at the staged workspace.
+fn patch_staged(command: &mut Command, pkg: &str, workspace: &Path) {
+    let core = workspace.to_path_buf();
+    let derive = workspace.join("protobuf-tonic-derive");
+    let mut patches = vec![("pbrs", core)];
+    if pkg == "protobuf-tonic" {
+        patches.push(("protobuf-tonic-derive", derive));
+    }
+    for (name, path) in patches {
+        command.arg("--config").arg(format!(
+            "patch.crates-io.{name}.path=\"{}\"",
+            path.display()
+        ));
+    }
 }
 
 fn pack_offline(
@@ -1312,9 +1330,8 @@ fn pack_offline(
     .current_dir(base)
     .env("CARGO_TARGET_DIR", target)
     .env("CARGO_TERM_COLOR", "never");
-    if let Some(core) = workspace {
-        list.arg("--config")
-            .arg(format!("patch.crates-io.pbrs.path=\"{}\"", core.display()));
+    if let Some(workspace) = workspace {
+        patch_staged(&mut list, pkg, workspace);
     }
     apply_cargo_home(&mut list);
     let listed = cargo_output(&mut list, "cargo package --list");
@@ -1344,10 +1361,8 @@ fn pack_offline(
         .current_dir(base)
         .env("CARGO_TARGET_DIR", target)
         .env("CARGO_TERM_COLOR", "never");
-    if let Some(core) = workspace {
-        package
-            .arg("--config")
-            .arg(format!("patch.crates-io.pbrs.path=\"{}\"", core.display()));
+    if let Some(workspace) = workspace {
+        patch_staged(&mut package, pkg, workspace);
     }
     apply_cargo_home(&mut package);
     let packed = cargo_output(&mut package, "cargo package");
@@ -1389,6 +1404,12 @@ fn packed_core_and_both_adapters_build_cold_without_protoc() {
     let root_lock = repo_root().join("Cargo.lock");
     let lock_before = std::fs::read(&root_lock).expect("workspace lockfile");
     let pbrs_archive = pack_offline("pbrs", &tmp.join("pack-pbrs"), &[], None);
+    let derive = pack_offline(
+        "protobuf-tonic-derive",
+        &tmp.join("pack-derive"),
+        &["LICENSE-APACHE", "LICENSE-MIT"],
+        None,
+    );
     let unpack = tmp.join("unpacked");
     let pbrs = unpack_offline(&pbrs_archive, &unpack.join("pbrs"));
     // An adapter-only patch changes the root lockfile even when packaging
@@ -1423,6 +1444,7 @@ fn packed_core_and_both_adapters_build_cold_without_protoc() {
     drop(staged);
     let grpc = unpack_offline(&grpc, &unpack.join("grpc"));
     let tonic = unpack_offline(&tonic, &unpack.join("tonic"));
+    let derive = unpack_offline(&derive, &unpack.join("derive"));
     let consumer = tmp.join("consumer");
     std::fs::create_dir_all(consumer.join("src")).unwrap();
     let consumer_proto = consumer.join("proto");
@@ -1440,12 +1462,13 @@ fn packed_core_and_both_adapters_build_cold_without_protoc() {
     std::fs::write(
         consumer.join("Cargo.toml"),
         format!(
-            "[package]\nname = \"pbrs-cold-packed-consumer\"\nversion = \"0.0.1\"\nedition = \"2024\"\n[workspace]\n[dependencies]\npbrs = {{ path = \"{}\" }}\npbrs-grpc = {{ path = \"{}\" }}\nprotobuf-tonic = {{ path = \"{}\" }}\nhttp = \"1\"\ntokio-stream = \"0.1\"\ntonic = {{ version = \"0.14\", default-features = false, features = [\"transport\", \"codegen\", \"router\"] }}\n[build-dependencies]\npbrs = {{ path = \"{}\" }}\n[patch.crates-io]\npbrs = {{ path = \"{}\" }}\n",
+            "[package]\nname = \"pbrs-cold-packed-consumer\"\nversion = \"0.0.1\"\nedition = \"2024\"\n[workspace]\n[dependencies]\npbrs = {{ path = \"{}\" }}\npbrs-grpc = {{ path = \"{}\" }}\nprotobuf-tonic = {{ path = \"{}\" }}\ntonic = {{ version = \"0.14\", default-features = false, features = [\"transport\", \"codegen\", \"router\"] }}\n[build-dependencies]\npbrs = {{ path = \"{}\" }}\n[patch.crates-io]\npbrs = {{ path = \"{}\" }}\nprotobuf-tonic-derive = {{ path = \"{}\" }}\n",
             pbrs.display(),
             grpc.display(),
             tonic.display(),
             pbrs.display(),
             pbrs.display(),
+            derive.display(),
         ),
     )
     .unwrap();
@@ -1865,7 +1888,9 @@ fn page_manifest(name: &str, sections: &str) -> String {
     for line in sections.lines() {
         let path = match line.split_once(" = \"").map(|(name, _)| name) {
             Some("pbrs") => Some(root.clone()),
-            Some(name @ ("pbrs-grpc" | "protobuf-tonic")) => Some(root.join(name)),
+            Some(name @ ("pbrs-grpc" | "protobuf-tonic" | "protobuf-tonic-build")) => {
+                Some(root.join(name))
+            }
             _ => None,
         };
         match (path, line.split_once(" = ")) {
@@ -1964,8 +1989,29 @@ fn first_message_page_builds_and_runs() {
 
 #[test]
 fn tonic_page_builds_and_runs_before_and_after_the_swap() {
-    let files = page_files("docs/guides/tonic.md");
+    let mut files = page_files("docs/guides/tonic.md");
+    // `keep/` marks the files of the choice that keeps the Prost messages.
+    let mut keep = files.before.clone();
+    for name in ["Cargo.toml", "build.rs"] {
+        let marked = format!("keep/{name}");
+        assert_eq!(
+            files.before.remove(&marked).unwrap(),
+            files.before[name],
+            "both choices must start from the same {name}"
+        );
+        keep.remove(&marked);
+        keep.insert(name.to_owned(), files.after.remove(&marked).unwrap());
+    }
     let dir = write_page_crate("pbrs-page-tonic-before", &files.before, free_port());
+    assert_stdout(
+        &cargo_run(&dir, None, true),
+        "A-1 ships to Lisbon\n2 x tea\nPending\nPaid\n",
+    );
+
+    // The application is the one from before, without a change.
+    assert_eq!(keep["src/main.rs"], files.before["src/main.rs"]);
+    assert!(!keep["Cargo.toml"].contains("tonic-prost"), "{keep:?}");
+    let dir = write_page_crate("pbrs-page-tonic-keep", &keep, free_port());
     assert_stdout(
         &cargo_run(&dir, None, true),
         "A-1 ships to Lisbon\n2 x tea\nPending\nPaid\n",

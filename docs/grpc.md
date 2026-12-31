@@ -40,7 +40,7 @@ For measured results against Tonic, including the losses, see the
 | Your situation | Follow |
 | --- | --- |
 | New to the project | [Build your first server and client](guides/first-service.md) |
-| On Tonic, and want to keep it | [Use pbrs messages with Tonic](guides/tonic.md) |
+| On Tonic, and want to keep it | [Make a Tonic service faster](guides/tonic.md) |
 | On Prost messages | [Run native gRPC with the `prost` feature](../examples/tonic-ports/README.md) |
 | Moving from Tonic or gRPC-Go | [Compare the settings](guides/comparison.md) |
 

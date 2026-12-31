@@ -1,28 +1,32 @@
 # protobuf-tonic
 
-Use [pbrs](https://docs.rs/pbrs) messages with Tonic. You keep Tonic's
-transport, routing and Tower middleware, and this crate supplies the codec
-that encodes and decodes the messages.
+Faster messages for Tonic. You keep Tonic's transport, routing and Tower
+middleware, and this crate supplies the codec that encodes and decodes the
+messages.
 
 [Tonic guide](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/tonic.md) · [API](https://docs.rs/protobuf-tonic) · [Benchmarks](https://github.com/mingley/pure-protobuf/blob/main/docs/benchmarks/README.md)
 
-- **All four call shapes** work through `ProtobufCodec`.
-- **Swap messages only.** An existing `tonic-prost-build` setup can keep
-  generating its clients and servers.
-- **Move gradually.** Prost and pbrs services run on one Tonic server.
+- **Keep your Prost structs** with `FastProstCodec`. Only the build changes.
+- **Or use [pbrs](https://docs.rs/pbrs) messages** with `ProtobufCodec`, for the
+  largest gain on calls that carry many records.
+- **Move gradually.** Both kinds of service run on one Tonic server, with all
+  four call shapes.
 
 It works with Tonic 0.14 and needs Rust 1.88 or later. Older Tonic releases
 are unsupported.
 
 ## Existing Tonic service
 
-Follow [Use pbrs messages with Tonic](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/tonic.md).
-It shows the change to `Cargo.toml`, `build.rs` and your handlers, line by line.
+[Make a Tonic service faster](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/tonic.md)
+shows both changes line by line. To keep your Prost structs, replace
+`tonic-prost` with this crate and `tonic-prost-build` with
+[`protobuf-tonic-build`](https://github.com/mingley/pure-protobuf/blob/main/protobuf-tonic-build/README.md).
+That crate generates the usual structs and derives `FastMessage` for them.
 
 ## Installation
 
-For a new service, put `protoc` on your `PATH`, or
-[build without it](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/codegen.md#build-without-protoc)
+The rest of this page builds a new service with pbrs messages. Put `protoc` on your
+`PATH`, or [build without it](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/codegen.md#build-without-protoc)
 from a saved descriptor set.
 
 ```sh
@@ -31,15 +35,13 @@ cd hello-tonic
 mkdir proto src/bin
 ```
 
-Replace the `[dependencies]` section of `Cargo.toml` with this block. Add
-`tokio-stream = "0.1"` when your service has streaming methods.
+Replace the `[dependencies]` section of `Cargo.toml` with this block.
 
 ```toml file=Cargo.toml
 [dependencies]
 pbrs = "0.3"
 protobuf-tonic = "0.2"
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router"] }
-http = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [build-dependencies]
@@ -150,7 +152,7 @@ terminal. The client prints `Hello, Ada!`.
 
 ## Good to know
 
-- **Not Prost types.** Generated messages implement `Parse` and `Serialize`.
+- **pbrs messages are not Prost types.** They implement `Parse` and `Serialize`.
   For an API that requires `prost::Message`, convert with
   [`pbrs_to_prost`](https://docs.rs/protobuf-tonic/latest/protobuf_tonic/fn.pbrs_to_prost.html)
   or [`prost_to_pbrs`](https://docs.rs/protobuf-tonic/latest/protobuf_tonic/fn.prost_to_pbrs.html).

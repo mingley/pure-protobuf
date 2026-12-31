@@ -1,24 +1,104 @@
-# Use pbrs messages with Tonic
+# Make a Tonic service faster
 
-Replace the Prost messages in a Tonic 0.14 service with pbrs messages. Your
+Speed up the messages in a Tonic 0.14 service and keep everything else. Your
 transport, routing, middleware and TLS setup stay the same, and so do the
 bytes that peers accept.
+
+There are two ways, and you can start with the first and move on later:
+
+| | [Keep your Prost messages](#keep-your-prost-messages) | [Switch to pbrs messages](#switch-to-pbrs-messages) |
+| --- | --- | --- |
+| **You change** | The dependencies and one name in `build.rs` | Those, and each line that builds or reads a message |
+| **Your code sees** | The same Prost structs | Messages with accessor methods |
+| **Choose it for** | A gain without touching application code | The largest gain on calls that carry many records |
+
+<!-- charts.py tonic-summary -->
+Replies with 100 records ran at 1.36× the speed of Tonic's own Prost codec when only
+the codec changed, and at 1.67× with pbrs messages. Tiny calls were level,
+because the transport does nearly all of their work.
+<!-- end -->
+[See every kind of call](#what-to-expect-from-performance).
 
 You need Rust 1.88 or later and `protoc` on your `PATH`. Older Tonic releases
 are unsupported.
 
 **On this page**
 
-- [Swap the messages](#swap-the-messages)
+- [Keep your Prost messages](#keep-your-prost-messages)
+- [Switch to pbrs messages](#switch-to-pbrs-messages)
 - [Update field access](#update-field-access)
-- [Streaming](#streaming)
 - [Limits and compression](#limits-and-compression)
 - [Move one package at a time](#move-one-package-at-a-time)
-- [Generate everything with pbrs](#generate-everything-with-pbrs)
 - [What does not carry over](#what-does-not-carry-over)
 - [What to expect from performance](#what-to-expect-from-performance)
 
-## Swap the messages
+## Keep your Prost messages
+
+`protobuf-tonic-build` is `tonic-prost-build` with a faster codec. It generates
+the same structs and takes the same options.
+
+Change the dependencies:
+
+```diff file=keep/Cargo.toml
+ [dependencies]
+ prost = "0.14"
+-tonic-prost = "0.14"
++protobuf-tonic = "0.2"
+ tonic = "0.14"
+ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+ tokio-stream = "0.1"
+ 
+ [build-dependencies]
+-tonic-prost-build = "0.14"
++protobuf-tonic-build = "0.2"
+```
+
+These versions are not on crates.io yet. Until they are, also add this to
+`Cargo.toml`:
+
+```toml
+[patch.crates-io]
+protobuf-tonic = { git = "https://github.com/mingley/pure-protobuf" }
+protobuf-tonic-build = { git = "https://github.com/mingley/pure-protobuf" }
+```
+
+Then change the name in `build.rs`:
+
+```diff file=keep/build.rs
+ fn main() -> Result<(), Box<dyn std::error::Error>> {
+-    tonic_prost_build::configure()
++    protobuf_tonic_build::configure()
+         .compile_protos(&["proto/orders.proto"], &["proto"])?;
+     Ok(())
+ }
+```
+
+That is all. The generated clients and servers now use the fast codec, and
+results match Prost: the same values, the same bytes and the same rejected
+inputs. [Differential tests](../../tests/prost-swap/tests/differential.rs)
+compare the two.
+
+Three limits to know:
+
+- **Only gRPC calls get faster.** Your own calls to `Message::decode` and
+  `encode_to_vec` still run Prost's code. Use `fast_decode` and
+  `fast_encode_to_vec` from `protobuf_tonic::FastMessage` there.
+- **Messages from other crates.** A type that another crate generated with
+  plain Prost works as a field. As a request or response it
+  [needs one more setting](../../protobuf-tonic-build/README.md#types-from-other-crates).
+  Google's types from `prost-types` work everywhere.
+- **Small `Bytes` fields are copied.** With the `bytes` option, a received
+  field of up to 64 bytes gets its own copy. Longer ones share the receive
+  buffer, as with Prost.
+
+The [protobuf-tonic-build README](../../protobuf-tonic-build/README.md) covers
+builds that use `prost-build` directly.
+
+## Switch to pbrs messages
+
+pbrs can write its code in the layout of `tonic-prost-build`. Your
+`include_proto!` lines, module paths, service traits and clients stay as they
+are. Only code that builds or reads a message changes.
 
 The example is a small order service with one unary and one streaming method.
 Its schema in `proto/orders.proto` does not change.
@@ -57,8 +137,8 @@ enum State {
 
 ### Dependencies
 
-`pbrs` replaces `prost`. `protobuf-tonic` replaces `tonic-prost` and supplies
-the codec. Keep `prost` if other code still uses it.
+`pbrs` replaces `prost`, and `protobuf-tonic` replaces `tonic-prost`. Keep
+`prost` if other code still uses it.
 
 ```diff file=Cargo.toml
  [dependencies]
@@ -71,12 +151,11 @@ the codec. Keep `prost` if other code still uses it.
  tokio-stream = "0.1"
  
  [build-dependencies]
+-tonic-prost-build = "0.14"
 +pbrs = "0.3"
- tonic-prost-build = "0.14"
 ```
 
-These versions are not on crates.io yet. Until they are, also add this to
-`Cargo.toml`:
+Until these versions are on crates.io, also add this to `Cargo.toml`:
 
 ```toml
 [patch.crates-io]
@@ -86,35 +165,24 @@ protobuf-tonic = { git = "https://github.com/mingley/pure-protobuf" }
 
 ### Build script
 
-pbrs generates the messages. `tonic-prost-build` keeps generating the client
-and server, with two new settings. `codec_path` selects the pbrs codec, and
-`extern_path` says where the messages live.
-
 ```diff file=build.rs
  fn main() -> Result<(), Box<dyn std::error::Error>> {
+-    tonic_prost_build::configure()
 +    pbrs::codegen::Config::new()
-+        .stubs(pbrs::codegen::Stubs::None)
-+        .compile_protos(&["proto/orders.proto"], &["proto"])?;
-     tonic_prost_build::configure()
-+        .codec_path("::protobuf_tonic::ProtobufCodec")
-+        .extern_path(".orders.v1", "crate::pb")
++        .tonic_prost_layout(true)
          .compile_protos(&["proto/orders.proto"], &["proto"])?;
      Ok(())
  }
 ```
 
-pbrs names its output after the file, here `orders.rs`. Prost names its output
-after the package, here `orders.v1.rs`. If yours match, as in
-`helloworld.proto` with `package helloworld`, give pbrs its own directory with
-`.out_dir(...)`.
+`tonic_prost_layout` writes one file per package, here `orders.v1.rs`, with the
+services in `orders_client` and `orders_server` modules. Other settings
+[have pbrs counterparts](codegen.md#port-a-prost-or-tonic-build).
 
 ### Application code
 
-One new `include!` puts the messages in the module that already holds the
-service. Imports, handler signatures and the client stay as they were. Only
-the lines that build or read a message change.
-
-This is all of `src/main.rs`. It starts a server and calls it.
+This is all of `src/main.rs`. It starts a server and calls it. Imports, handler
+signatures and the client are unchanged.
 
 ```diff file=src/main.rs
 +use pbrs::proto;
@@ -127,7 +195,6 @@ This is all of `src/main.rs`. It starts a server and calls it.
  use pb::{Address, GetOrderRequest, Item, Order, State};
  
  mod pb {
-+    include!(concat!(env!("OUT_DIR"), "/orders.rs"));
      tonic::include_proto!("orders.v1");
  }
  
@@ -242,18 +309,12 @@ Three differences come up often:
 
 [Use generated messages](messages.md) covers every field type.
 
-## Streaming
-
-Streaming handlers keep their associated stream type and `tonic::Streaming<T>`
-input. The unmodified `watch_order` signature above is an example. Clients
-read replies as before, and uploads take the same streams.
-
 ## Limits and compression
 
-Set these on the generated client and server, exactly as with Prost messages.
-Tonic's defaults still apply: 4 MiB for a decoded message and no limit when
-encoding. Compression needs a Tonic feature such as `gzip`, which
-`protobuf-tonic` turns on.
+Both ways keep these settings on the generated client and server. Tonic's
+defaults still apply: 4 MiB for a decoded message and no limit when encoding.
+Compression needs a Tonic feature such as `gzip`, which `protobuf-tonic` turns
+on.
 
 ```rust recipe=limits
 use tonic::codec::CompressionEncoding::Gzip;
@@ -283,42 +344,28 @@ A process can serve Prost and pbrs messages side by side, on one Tonic server
 and one port. Clients and servers can also move separately, because both
 libraries read each other's bytes.
 
-`codec_path` applies to a whole `tonic-prost-build` run, so do one run for each
-group. Every request and response type in a pbrs run must be a pbrs type.
+Run each generator on its own packages:
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Still on Prost.
-    tonic_prost_build::configure()
+    // Still on Prost, with the fast codec.
+    protobuf_tonic_build::configure()
         .compile_protos(&["proto/billing.proto"], &["proto"])?;
 
     // Moved to pbrs.
     pbrs::codegen::Config::new()
-        .stubs(pbrs::codegen::Stubs::None)
-        .compile_protos(&["proto/orders.proto"], &["proto"])?;
-    tonic_prost_build::configure()
-        .codec_path("::protobuf_tonic::ProtobufCodec")
-        .extern_path(".orders.v1", "crate::pb")
+        .tonic_prost_layout(true)
         .compile_protos(&["proto/orders.proto"], &["proto"])?;
     Ok(())
 }
 ```
 
-Keep `prost` and `tonic-prost` in `Cargo.toml` until the last package moves.
+Both generators also write the packages that these files import. If they share
+an import, the second run would replace the first one's file. Give pbrs another
+directory with `.out_dir(...)`, and include its files from there.
 
-### Imported packages
-
-Add an `extern_path` for each package whose types the services use. For
-methods that take or return a Google type such as `Empty`, add the last
-two settings here to the pbrs run.
-
-```rust
-let services = tonic_prost_build::configure()
-    .codec_path("::protobuf_tonic::ProtobufCodec")
-    .extern_path(".orders.v1", "crate::pb")
-    .compile_well_known_types(true)
-    .extern_path(".google.protobuf", "::pbrs::wkt");
-```
+Google's types come from `pbrs::wkt` after the move, as `prost-types` supplied
+them before. `Empty` is still `()` in unary methods.
 
 ### Convert between the two
 
@@ -341,42 +388,28 @@ fn downgrade(address: &pb::Address) -> Result<legacy::Address, ConversionError> 
 Each call encodes one message and decodes the other, so keep conversions out
 of hot paths.
 
-## Generate everything with pbrs
+<a id="generate-everything-with-pbrs"></a>
 
-You can drop `tonic-prost-build` and let pbrs generate the Tonic client and
-server too. This suits new services. The
-[protobuf-tonic README](../../protobuf-tonic/README.md) has a complete one.
+### Other ways to generate the services
 
-```rust
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    pbrs::codegen::Config::new()
-        .emit_tonic_stubs(true)
-        .compile_protos(&["proto/orders.proto"], &["proto"])?;
-    Ok(())
-}
-```
-
-Add `http = "1"` to your dependencies, and `tokio-stream = "0.1"` for
-streaming methods. Existing code then needs a few more edits:
-
-| `tonic-prost-build` | pbrs stubs |
-| --- | --- |
-| `orders_server::{Orders, OrdersServer}` | `Orders` and `OrdersServer` beside the messages |
-| `#[tonic::async_trait]` on the handler | Remove it |
-| `OrdersClient::connect(url)` | Connect a `Channel`, then `OrdersClient::new(channel)` |
-| `client.get_order(message)` | `client.get_order(Request::new(message))` |
-| `client.upload(stream)` | `client.upload(Request::new(stream))` |
+- **A new service** can use the shorter `.emit_tonic_stubs(true)`. It puts each
+  trait, client and server beside the messages, and handlers are plain
+  `async fn`. The [protobuf-tonic README](../../protobuf-tonic/README.md) has a
+  complete example.
+- **To keep `tonic-prost-build` for the services**, set its `codec_path` to
+  `::protobuf_tonic::ProtobufCodec` and map each package to your pbrs module
+  with `extern_path`.
 
 ## What does not carry over
+
+With Prost messages everything carries over. With pbrs messages, check these:
 
 - **`prost::Message` bounds.** pbrs messages implement `Parse` and `Serialize`
   instead. Code that requires `prost::Message` needs a
   [conversion](#convert-between-the-two). Services that bring their own
   messages, such as `tonic-health` and `tonic-reflection`, keep working.
-- **Message options in `tonic-prost-build`.** Settings such as `bytes`,
-  `btree_map` and `type_attribute` no longer reach your messages. Set the
-  [matching pbrs option](codegen.md#port-a-prost-or-tonic-build).
-  Attributes that rely on field types need a check, because fields are private.
+- **Attributes that rely on field types.** Settings such as `type_attribute`
+  exist, but fields are private. A derive that reads them can fail to compile.
 - **Exact bytes.** Both encoders produce valid protobuf, but field order can
   differ. Refresh caches, signatures and golden files
   [keyed on encoded bytes](migration.md#serialized-byte-order).
@@ -386,17 +419,25 @@ streaming methods. Existing code then needs a few more edits:
 
 ## What to expect from performance
 
-Only the message work changes, because Tonic still runs the transport.
+Only the message work changes, because Tonic still runs the transport. The
+gain depends on how much of a call that work is.
 
-In [codec tests from December 31, 2026](../benchmarks/protobuf.md), pbrs
-parsed and read 35 of 36 inputs faster than Prost 0.14.4. It trailed Prost on 9
-of 22 inputs when building a message and encoding it once, mostly small
-messages and lists of byte strings.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../benchmarks/charts/tonic-codecs-dark.svg">
+  <img src="../benchmarks/charts/tonic-codecs.svg" width="760" alt="Bar chart of calls per second in one Tonic server, relative to its Prost codec, for the fast Prost codec and for pbrs messages. Tiny calls are level. Calls with many records or integers gain the most. The chart also shows the limit that no codec can pass.">
+</picture>
 
-No current study compares the two on the same Tonic server. An
-[earlier one](../plan/adoption/README.md#where-we-stand) from September 29, 2026,
-before the decoder work, found that pbrs messages cost 10% to 60% more instructions per call when handlers
-read every field. Measure with your own messages before you decide.
+- **Tiny calls stay level.** The transport does nearly all of their work, so no
+  codec can change much. Nearly empty messages can come out slightly behind
+  Prost with the fast codec.
+- **Records and long lists gain the most.** pbrs leads on records, and the fast
+  Prost codec leads on packed integers.
+- **Long streams of small messages** change little either way.
+
+Handlers in this test read every field and build a new reply.
+[The study](../evidence/tonic-codec-20261231/) has latency, CPU, allocations and
+the losses, and the [message benchmarks](../benchmarks/protobuf.md) time the
+codecs alone. Measure with your own messages before you decide.
 
 ## Next steps
 

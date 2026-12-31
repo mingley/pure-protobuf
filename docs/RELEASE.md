@@ -20,8 +20,8 @@ creates a GitHub build-provenance attestation over the SBOM and packaged crate
 archives, retains them as a workflow artifact, and attaches them to tagged
 GitHub Releases.
 
-An owner must configure a trusted publisher separately for **each** of `pbrs`,
-`protobuf-tonic`, and `pbrs-grpc` in that crate's crates.io settings. Select
+An owner must configure a trusted publisher separately for **each** of the
+[crates](#crates) in that crate's crates.io settings. Select
 GitHub Actions and enter this repository's owner/name and workflow filename
 `release.yml` (leave the environment blank unless the workflow is later moved
 to a protected GitHub environment). The crates.io configuration is an external
@@ -36,15 +36,23 @@ response targets live in [the security policy](../SECURITY.md).
 
 ## Crates
 
-Read each version from its `Cargo.toml` at the release SHA.
+The publisher uploads these in the order shown. Read each version from its
+`Cargo.toml` at the release SHA.
 [Documentation checks](../tests/documentation.rs) require the adapters to
 share a version and a published baseline. The core version is independent.
 
 | Crate | Role |
 |---|---|
 | `pbrs` | Core kernel. Publish first. |
-| `protobuf-tonic` | tonic adapter. Depends on the `pbrs` version in its manifest. |
+| `protobuf-tonic-derive` | Derive macro that `protobuf-tonic` re-exports. No dependency on our other crates. |
+| `protobuf-tonic` | tonic adapter. Depends on the `pbrs` and `protobuf-tonic-derive` versions in its manifest. |
 | `pbrs-grpc` | Native gRPC kernel. Depends on the `pbrs` version in its manifest. |
+| `protobuf-tonic-build` | Build script crate for Tonic users who keep Prost messages. Its output needs `protobuf-tonic`, so it goes last. |
+
+`protobuf-tonic-derive` and `protobuf-tonic-build` have never been published.
+A trusted publisher can only be added to a crate that exists, so their first
+upload needs `CRATES_IO_TOKEN`. Add them to the `semver` job in the commit that
+records their first published version.
 
 `examples/greeter` is `publish = false`.
 
@@ -71,11 +79,11 @@ the [release checklist](release-readiness.md#release-checklist). Select the
 corresponding branch for the hosted Release rehearsal. Verify the source
 and archive digests in the resulting attestation before signing.
 
-The next production-ready release must publish **new versions of all three**
-crates: `pbrs`, `protobuf-tonic`, and `pbrs-grpc`. Before tagging, update every
+The next production-ready release must publish **new versions of all five**
+[crates](#crates). Before tagging, update every
 package version and both adapters' `pbrs` dependency requirements, then
 validate the lockfile, package contents, unpacked consumers, and exact-SHA
-required CI. Rehearse all three packages with the existing dry-run publisher.
+required CI. Rehearse all five packages with the existing dry-run publisher.
 Do not trigger the publisher until each crate's applicable qualification and
 promotion evidence has been reviewed.
 
@@ -87,21 +95,21 @@ adapter pair, subject to the adapter dependency preflight.
 
 The [adapter naming decision](decisions/better-tonic.md) keeps `pbrs`,
 `pbrs-grpc` and `protobuf-tonic`. New adoption paths use optional features in
-those crates. A future rename would need a consumer migration and publisher
+those crates, plus the build crate and the derive macro behind it. A future rename would need a consumer migration and publisher
 update; it is not part of this release plan.
 
 The publisher checks both runtime and build-time `pbrs` requirements in each
-adapter against the core manifest version and local source path **before**
-packaging or contacting crates.io. Mismatched constraints fail both the dry
+adapter, and the derive macro that `protobuf-tonic` requires, against the
+manifest version and local source path **before** packaging or contacting crates.io. Mismatched constraints fail both the dry
 run and real upload, leaving idempotent partial-release retries intact. This
 preflight uses Python 3.11+ standard-library `tomllib`; it does not replace
-the separate requirement that all three package versions be new.
+the separate requirement that all five package versions be new.
 
 The publisher deliberately skips a name/version already present on crates.io
 so partial uploads can be retried safely. A successful workflow with unchanged
 manifest versions would **not** meet this all-crate release goal. After the
 tagged workflow publishes, verify that each new name/version is present on
-crates.io and that the workflow recorded all three on the same release SHA.
+crates.io and that the workflow recorded all five on the same release SHA.
 Adapters remain free to use different versions from the core crate.
 
 ## CI budget and release qualification
@@ -164,7 +172,7 @@ Choose a workflow according to the decision you need to make:
 | Is this change ready for development on main? | Push the commit or open a PR. Quick checks run automatically. |
 | Is main healthy? | Read the latest `ci` run on main and compare its commit with the head. |
 | Is finished work ready to build on, or do we need a full result for a source? | Manually dispatch `ci` for the selected ref. |
-| Is a specific crate candidate ready to sign? | Dispatch `Release` with `dry_run=true`. It runs the full matrix, packages all three crates and attests the archives for that commit. |
+| Is a specific crate candidate ready to sign? | Dispatch `Release` with `dry_run=true`. It runs the full matrix, packages all five crates and attests the archives for that commit. |
 | Should the approved candidate be published? | A maintainer pushes a verified signed version tag to the qualified SHA. |
 
 Publishing decisions belong to an immutable commit. Development can continue
@@ -189,10 +197,10 @@ tag or an explicit rehearsal. All required jobs must pass.
 | `conformance` | `./scripts/conformance.sh` runs the binary reported by Cargo, including when `CARGO_TARGET_DIR` or `build.target` is configured. Two required passes and one recommended pass must each record 5,631 binary/JSON and 909 text cases. A fresh invocation clears previous pass logs, so a failed build produces an incomplete report. CI also checks bundled bindings and adapter descriptor/codegen parity with pinned protoc. |
 | `msrv-core` | rustc **1.85**: `cargo test -p pbrs --lib` and `cargo test -p pbrs-grpc --lib` |
 | `grpc-i686` | Rust 1.85 and stable: i686 native build, built-in TLS error ordering, plaintext RPC, and caller-configured TLS and no-downgrade controls; stable also checks all features. |
-| `msrv-tonic` | rustc **1.88**: `cargo test -p protobuf-tonic` |
+| `msrv-tonic` | rustc **1.88**: tests of `protobuf-tonic`, its derive macro and its build crate. Then [tests/prost-swap](../tests/prost-swap/) compares accelerated Prost messages with Prost and runs one application under both build crates, and the [Tonic codec benchmark](../rpc-bench/tonic-codec/) must compile. |
 | `macos` | stable, `brew` protoc: `pbrs-grpc` `tcp::tests`, `--test pbrs_build`, `--test onboarding` |
 | `package-consumers` | `cargo test --test package_consumer`: assert the core archive excludes unrelated `third_party/`, docs and tests, then unpack all `.crate` archives outside the workspace and build consumers |
-| `dep-audit` | `scripts/pure-rust-audit.sh`: check the all-feature, all-target normal/build dependency graphs of core, native gRPC, tonic and codegen for denied native build dependencies, unapproved `links` keys and licenses |
+| `dep-audit` | `scripts/pure-rust-audit.sh`: check the all-feature, all-target normal/build dependency graphs of core, native gRPC, tonic, its build crate and codegen for denied native build dependencies, unapproved `links` keys and licenses |
 | `generated-output` | onboarding `committed_hello_and_wkt_copies_match` and `codegen_stub_flavours_are_explicit` |
 
 A failed or skipped required job blocks publish. Do not treat a previous green
@@ -220,7 +228,7 @@ development push; the publisher still requires every job on its exact SHA.
 ## Cutting a release
 
 1. Set `version` in the crate manifest(s) you intend to publish. For the
-   **next coordinated release**, all three versions must be new and both
+   **next coordinated release**, all five versions must be new and both
    adapters must require that core version. In later per-crate releases,
    unchanged package versions can be skipped only if both adapters' runtime
    and build dependency requirements still match the core manifest. A new
@@ -244,10 +252,10 @@ development push; the publisher still requires every job on its exact SHA.
    directly to the commit that passed CI and was checked out for publication.
 4. The tag run re-executes required CI, obtains a short-lived crates.io token
    through OIDC, then runs `./scripts/publish-crates.sh`
-   in order `pbrs`, `protobuf-tonic`, `pbrs-grpc`. Already-published
-   name/version pairs are skipped. After a new `pbrs` upload it waits for the
-   crates.io index before the adapters.
-5. It packages all three crates, records the source SHA, release mode and CI
+   in the [order above](#crates). Already-published
+   name/version pairs are skipped. After each upload it waits for the
+   crates.io index before the next crate.
+5. It packages all five crates, records the source SHA, release mode and CI
    authority in `release-context.json`, generates a CycloneDX JSON SBOM, and
    requests a GitHub build-provenance attestation for those artifacts. On a
    successful tag publish it creates a GitHub Release containing the `.crate`
@@ -270,7 +278,7 @@ dry-run described below.
 
 - `dry_run` defaults to **true**: the publisher packs each crate with
   `cargo package --no-verify --offline` in a disposable checkout of the
-  committed SHA. Adapters resolve the matching local `pbrs` there without
+  committed SHA. Adapters resolve the matching local crates there without
   rewriting the source lockfile; the patch does not change packaged manifests
   or real uploads. A fresh runner first fetches cached dependencies (network
   required), but the rehearsal never queries the crates.io **version-status
@@ -300,7 +308,7 @@ Run the offline Git and Cargo regression fixtures with
 
 Set `CANDIDATE_SHA` to the full commit SHA under review. In **Actions → Release**,
 open the successful dry run for that SHA and set `REHEARSAL_RUN` to the numeric
-run ID in its URL. Verify the three crate archives, the CycloneDX SBOM and
+run ID in its URL. Verify the five crate archives, the CycloneDX SBOM and
 `release-context.json` with a current GitHub CLI.
 
 ```bash
@@ -316,7 +324,7 @@ jq -e --arg sha "$CANDIDATE_SHA" --arg run "$REHEARSAL_RUN" \
    and .workflow.run_id == $run and .required_ci.result == "success"' "$dist/release-context.json"
 shopt -s nullglob
 crates=("$dist"/*.crate)
-[[ ${#crates[@]} == 3 ]]
+[[ ${#crates[@]} == 5 ]]
 for file in "${crates[@]}" "$dist/pure-protobuf-$CANDIDATE_SHA.cdx.json" "$dist/release-context.json"; do
   gh attestation verify "$file" --repo "$repo" --source-digest "$CANDIDATE_SHA" \
     --signer-workflow "$repo/.github/workflows/release.yml" --deny-self-hosted-runners
@@ -324,7 +332,7 @@ done
 sha256sum "${crates[@]}"
 ```
 
-Record the three SHA-256 values alongside the candidate SHA and rehearsal run ID.
+Record the five SHA-256 values alongside the candidate SHA and rehearsal run ID.
 The maintainer's signed Git tag selects the qualified source for publication.
 After publication, verify each registry archive against the tagged GitHub
 Release asset and the tagged publisher's build provenance. Update the
@@ -343,7 +351,7 @@ If `pbrs` reached crates.io and an adapter failed (index lag, token, network):
 3. The script probes `https://crates.io/api/v1/crates/<name>/<version>` from
    the manifests. Versions already on the index succeed without
    `cargo publish`. Existing versions are packaged again from the selected
-   checkout so retries retain all three archives. These are local rebuilds;
+   checkout so retries retain all five archives. These are local rebuilds;
    the retry does not compare their bytes with the registry archives.
    Missing versions are published and waited on.
    Only an explicit HTTP 404 means a version is missing: network failures,
@@ -366,20 +374,21 @@ This local command does not have a GitHub OIDC identity and therefore cannot
 produce the hosted attestation. Use the dry workflow dispatch for the required
 provenance rehearsal.
 
-It packs `pbrs`, `protobuf-tonic`, and `pbrs-grpc` in a disposable checkout,
-reusing the root Cargo target. This does not query crates.io or verify that
+It packs all five crates in a disposable checkout, reusing the root Cargo target. This does not query crates.io or verify that
 the manifest versions are new. Individual packaging checks from a clean tree
 are also available:
 
 ```bash
 cargo publish -p pbrs --dry-run
+cargo publish -p protobuf-tonic-derive --dry-run
 cargo publish -p protobuf-tonic --dry-run
 cargo publish -p pbrs-grpc --dry-run
+cargo publish -p protobuf-tonic-build --dry-run
 ```
 
-Adapter dry-runs may warn or skip verify when the in-tree `pbrs` version is
-not on crates.io yet. Isolated consumers of the unpacked `.crate` are
-`tests/package_consumer.rs`; it packs all three crates in one `cargo package`
+Adapter dry-runs fail while the in-tree `pbrs` or `protobuf-tonic-derive`
+version is not on crates.io. Isolated consumers of the unpacked `.crate` are
+`tests/package_consumer.rs`; it packs all five crates in one `cargo package`
 call so adapters resolve the unpublished core without rewriting `Cargo.lock`.
 A core change that adapters rely on (for example a new feature) therefore
 needs a new core version: an already-published version wins over the local
