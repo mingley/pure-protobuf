@@ -598,6 +598,20 @@ macro_rules! fixed_codec {
         impl PackedCodec for $name {
             type Elem = $elem;
             const MEMCPY_SAFE: bool = true;
+            // An aligned payload already has the layout of its values.
+            #[cfg(target_endian = "little")]
+            #[inline]
+            fn borrowed_values(buf: &[u8]) -> Option<&[$elem]> {
+                const { assert!(core::mem::size_of::<$elem>() == $width) };
+                let values = buf.as_ptr().cast::<$elem>();
+                if !values.is_aligned() || buf.len() % $width != 0 {
+                    return None;
+                }
+                // SAFETY: the pointer is aligned, the length covers whole
+                // elements inside the borrow, and every bit pattern is a
+                // valid value of the six types that use this macro.
+                Some(unsafe { core::slice::from_raw_parts(values, buf.len() / $width) })
+            }
             fn validate(buf: &[u8]) -> Result<(), ParseError> {
                 if buf.len() % $width != 0 {
                     return Err(ParseError::new("truncated packed fixed"));
@@ -708,7 +722,7 @@ macro_rules! fixed_codec {
                     return Ok(());
                 }
                 let Some(inner) = self.inner.as_mut() else {
-                    self.inner = Some(PackedInner::from_run(Run::detached(buf)));
+                    self.inner = Some(PackedInner::from_fixed(buf)?);
                     return Ok(());
                 };
                 // Retain the offset limit even when we skip building a Wire.
@@ -961,6 +975,16 @@ impl<C: PackedCodec> Packed<C> {
             return Ok(());
         }
         match self.inner.as_mut() {
+            None if C::MEMCPY_SAFE => {
+                let payload = w.as_slice();
+                self.inner = Some(
+                    if payload.len() > Run::WORDS && w.should_window_span(payload.len()) {
+                        PackedInner::from_run(Run::Wire(w))
+                    } else {
+                        PackedInner::from_fixed(payload)?
+                    },
+                );
+            }
             None => {
                 self.inner = Some(PackedInner::from_run(Run::retain(w)));
             }
@@ -1096,6 +1120,26 @@ impl<C: PackedCodec> PackedInner<C> {
         let mut inner = Box::<Self>::default();
         inner.caches.set_decoded(values);
         inner
+    }
+
+    /// Copy the first run of a fixed-width field. The run is validated.
+    ///
+    /// The values of a medium run go straight to a vector, which an edit can
+    /// then reuse. A larger one stays behind a reference count, so cloning
+    /// an unedited field does not copy it.
+    fn from_fixed(payload: &[u8]) -> Result<Box<Self>, ParseError> {
+        const SHARED: usize = 1024;
+        if payload.len() <= Run::WORDS {
+            return Ok(Self::from_run(Run::words(payload)));
+        }
+        // Just past the aligned space, saving an allocation is still worth
+        // decoding on the first read.
+        if payload.len() <= Run::INLINE || payload.len() >= SHARED {
+            return Ok(Self::from_run(Run::detached(payload)));
+        }
+        let mut values = Vec::new();
+        C::decode(payload, &mut values)?;
+        Ok(Self::from_values(values))
     }
 
     fn from_run(run: Run) -> Box<Self> {

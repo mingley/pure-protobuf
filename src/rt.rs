@@ -1,5 +1,7 @@
 //! Runtime helpers for generated code. Not a Google upb kernel.
 
+#[cfg(not(pbrs_std))]
+use alloc::boxed::Box;
 #[cfg(any(pbrs_std, target_has_atomic = "64"))]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -204,6 +206,28 @@ impl OptBool {
 #[inline(always)]
 pub unsafe fn zeroed_message<T>() -> T {
     unsafe { core::mem::zeroed() }
+}
+
+/// Box a default value without asking the allocator for zeroed memory.
+///
+/// The compiler turns a zero-filled box into a `calloc`. The one in glibc
+/// before 2.41 never reuses a thread's cached blocks, which costs more than
+/// parsing a short field. Large values still get fresh zero pages.
+#[doc(hidden)]
+#[inline]
+pub fn default_box<T: Default>() -> Box<T> {
+    if core::mem::size_of::<T>() > 1024 {
+        return Box::default();
+    }
+    let mut value = Box::<T>::new_uninit();
+    // Hide the origin of the pointer, so the write stays a separate step.
+    let slot = core::hint::black_box(value.as_mut_ptr());
+    // SAFETY: the slot is the box's own allocation for a T, and the write
+    // initializes all of it before the box changes type.
+    unsafe {
+        slot.write(T::default());
+        value.assume_init()
+    }
 }
 
 #[cfg(test)]

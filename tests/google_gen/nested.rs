@@ -597,8 +597,7 @@ mod __gen_rust_test_nested_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut OuterCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(OuterCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -2216,7 +2215,7 @@ mod __gen_rust_test_nested_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }

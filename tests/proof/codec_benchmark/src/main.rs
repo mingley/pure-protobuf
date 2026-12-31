@@ -9,12 +9,22 @@ mod p {
     pub mod packed {
         include!(concat!(env!("OUT_DIR"), "/pbrs/packed.rs"));
     }
+    pub mod records {
+        include!(concat!(env!("OUT_DIR"), "/pbrs/records.rs"));
+    }
 }
+use p as cases;
 #[allow(dead_code, clippy::all)]
 mod r {
     include!(concat!(env!("OUT_DIR"), "/prost/cases.rs"));
     pub mod packed {
         include!(concat!(env!("OUT_DIR"), "/prost/packed.rs"));
+    }
+    pub mod cases {
+        pub use super::{Meta, Rpc};
+    }
+    pub mod records {
+        include!(concat!(env!("OUT_DIR"), "/prost/records.rs"));
     }
 }
 
@@ -152,7 +162,7 @@ fn meta() -> r::Meta {
     }
 }
 fn touch_p_node(m: &p::Node) -> u64 {
-    let mut cur = m;
+    let mut cur = pbrs::AsView::as_view(m);
     let mut v = cur.n() as u64;
     while cur.has_child() {
         cur = cur.child();
@@ -202,6 +212,66 @@ fn touch_r_rpc(m: &r::Rpc) -> u64 {
             .sum::<u64>()
         + sum(&m.extra)
 }
+fn mixed_rpc() -> r::Rpc {
+    r::Rpc {
+        id: 99,
+        method: "Get".into(),
+        path: "/v1/items".into(),
+        user: "ada".into(),
+        meta: Some(meta()),
+        ids: (0..8).collect(),
+        tags: ["alpha", "beta", "gamma", "delta"]
+            .map(String::from)
+            .to_vec(),
+        headers: [
+            ("content-type", "application/json"),
+            ("accept", "*/*"),
+            ("user-agent", "probe"),
+            ("host", "example"),
+        ]
+        .map(|(k, v)| (k.into(), v.into()))
+        .into(),
+        extra: b"extra".to_vec(),
+    }
+}
+fn build_rpc(m: &r::Rpc) -> p::Rpc {
+    let mut out = p::Rpc::new();
+    out.set_id(m.id);
+    out.set_method(m.method.as_str());
+    out.set_path(m.path.as_str());
+    out.set_user(m.user.as_str());
+    if let Some(meta) = &m.meta {
+        let mut child = p::Meta::new();
+        child.set_id(meta.id);
+        child.set_ts(meta.ts);
+        child.set_trace(meta.trace.as_str());
+        out.set_meta(child);
+    }
+    out.ids_mut().extend(m.ids.iter().copied());
+    for tag in &m.tags {
+        out.tags_mut().push(tag.as_str());
+    }
+    for (key, value) in &m.headers {
+        out.headers_mut().insert(key.as_str(), value.as_str());
+    }
+    out.set_extra(m.extra.as_slice());
+    out
+}
+// The suffix is an element count, or a payload size when it ends in `mib`.
+fn length(case: &str) -> usize {
+    let (kind, size) = case.rsplit_once('_').unwrap();
+    match size.strip_suffix("mib") {
+        Some(size) => size.parse::<usize>().unwrap() << 20,
+        None => {
+            let width = match kind {
+                "fixed32" => 4,
+                "fixed64" | "double" => 8,
+                _ => 1,
+            };
+            size.parse::<usize>().unwrap() * width
+        }
+    }
+}
 // Keep the same prefix across lengths. The eight-value blocks exercise
 // every encoded width of each integer type, including negative int32.
 fn packed_values<T: Copy>(case: &str, block: [T; 8]) -> Vec<T> {
@@ -235,12 +305,59 @@ fn main() {
     assert!(backend == "pbrs" || backend == "prost");
     assert!(matches!(
         op.as_str(),
-        "parse_owned" | "read_all" | "round_trip"
+        "parse_owned" | "read_all" | "round_trip" | "build"
     ));
     macro_rules! measure {
         ($p:ty, $r:ty, $fixture:expr, $tp:expr, $tr:expr) => {
-            run::<$p, $r, _, _, 0>(case, backend, op, iters, samples, $fixture, $tp, $tr, [])
+            run::<$p, $r, _, _, 0>(
+                case,
+                backend,
+                op,
+                iters,
+                samples,
+                $fixture,
+                $tp,
+                $tr,
+                None,
+                [],
+            )
         };
+        ($p:ty, $r:ty, $fixture:expr, $tp:expr, $tr:expr, $build:expr) => {
+            run::<$p, $r, _, _, 0>(
+                case,
+                backend,
+                op,
+                iters,
+                samples,
+                $fixture,
+                $tp,
+                $tr,
+                Some($build),
+                [],
+            )
+        };
+    }
+    // `build` copies the values into a new message and encodes it once.
+    macro_rules! values {
+        ($name:ident, $values:expr, $bits:expr) => {{
+            measure!(
+                p::records::$name,
+                r::records::$name,
+                r::records::$name { values: $values },
+                |m: &p::records::$name| m.values().iter().map($bits).fold(0, u64::wrapping_add),
+                |m: &r::records::$name| m
+                    .values
+                    .iter()
+                    .copied()
+                    .map($bits)
+                    .fold(0, u64::wrapping_add),
+                |m: &r::records::$name| {
+                    let mut out = p::records::$name::new();
+                    out.values_mut().extend(m.values.iter().copied());
+                    out
+                }
+            )
+        }};
     }
     macro_rules! packed {
         ($p:ty, $r:ty, $fixture:expr, $tp:expr, $tr:expr) => {{
@@ -260,7 +377,7 @@ fn main() {
                     wire
                 });
                 run::<$p, $r, _, _, 128>(
-                    case, backend, op, iters, samples, reference, $tp, $tr, inputs,
+                    case, backend, op, iters, samples, reference, $tp, $tr, None, inputs,
                 )
             } else {
                 measure!($p, $r, reference, $tp, $tr)
@@ -304,11 +421,11 @@ fn main() {
                 |m: &r::Name| sum(m.name.as_bytes())
             );
         }
-        "blob_8" | "blob_32" | "blob_33" | "blob_34" | "blob_35" | "blob_4kib" => {
+        "blob_1mib" | "blob_8" | "blob_32" | "blob_33" | "blob_34" | "blob_35" | "blob_4kib" => {
             let len = if case == "blob_4kib" {
                 4096
             } else {
-                case[5..].parse().unwrap()
+                length(case)
             };
             let payload = (0..len).map(|i| (i % 251) as u8).collect();
             measure!(
@@ -400,6 +517,133 @@ fn main() {
             |m: &p::packed::Flags| m.values().iter().map(u64::from).sum(),
             |m: &r::packed::Flags| m.values.iter().copied().map(u64::from).sum()
         ),
+        _ if case.starts_with("fixed32_") => {
+            let n = length(case) / 4;
+            values!(
+                Fixed32s,
+                (0..n)
+                    .map(|i| (i as u32).wrapping_mul(0x9e37_79b9))
+                    .collect(),
+                u64::from
+            )
+        }
+        _ if case.starts_with("fixed64_") => {
+            let n = length(case) / 8;
+            values!(
+                Fixed64s,
+                (0..n)
+                    .map(|i| (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))
+                    .collect(),
+                std::convert::identity
+            )
+        }
+        _ if case.starts_with("double_") => {
+            let n = length(case) / 8;
+            values!(
+                Doubles,
+                (0..n).map(|i| i as f64 * 0.37).collect(),
+                f64::to_bits
+            )
+        }
+        _ if case.starts_with("tags_") => {
+            // Lengths from 4 to 35 bytes straddle the inline string limit.
+            let tags = (0..length(case))
+                .map(|i| format!("tag-{:0>1$}", i % 10, i * 7 % 32))
+                .collect();
+            measure!(
+                p::Tags,
+                r::Tags,
+                r::Tags { tags },
+                |m: &p::Tags| m.tags().iter().map(|v| sum(v.as_bytes())).sum::<u64>(),
+                |m: &r::Tags| m.tags.iter().map(|v| sum(v.as_bytes())).sum::<u64>(),
+                |m: &r::Tags| {
+                    let mut out = p::Tags::new();
+                    for tag in &m.tags {
+                        out.tags_mut().push(tag.as_str());
+                    }
+                    out
+                }
+            )
+        }
+        _ if case.starts_with("chunks_") => {
+            let chunks = (0..length(case))
+                .map(|i| vec![i as u8; 16 + i * 37 % 240])
+                .collect();
+            measure!(
+                p::records::Chunks,
+                r::records::Chunks,
+                r::records::Chunks { chunks },
+                |m: &p::records::Chunks| m.chunks().iter().map(sum).sum::<u64>(),
+                |m: &r::records::Chunks| m.chunks.iter().map(|v| sum(v)).sum::<u64>(),
+                |m: &r::records::Chunks| {
+                    let mut out = p::records::Chunks::new();
+                    for chunk in &m.chunks {
+                        out.chunks_mut().push(chunk.as_slice());
+                    }
+                    out
+                }
+            )
+        }
+        _ if case.starts_with("page_") => {
+            let items = (0..length(case) as i64)
+                .map(|i| r::Meta {
+                    id: i * 131,
+                    ts: 1_700_000_000 + i,
+                    trace: format!("trace-{i:010}"),
+                })
+                .collect();
+            measure!(
+                p::records::Page,
+                r::records::Page,
+                r::records::Page { items },
+                |m: &p::records::Page| m
+                    .items()
+                    .iter()
+                    .map(|v| v.id() as u64 + v.ts() as u64 + sum(v.trace().as_bytes()))
+                    .sum::<u64>(),
+                |m: &r::records::Page| m
+                    .items
+                    .iter()
+                    .map(|v| v.id as u64 + v.ts as u64 + sum(v.trace.as_bytes()))
+                    .sum::<u64>(),
+                |m: &r::records::Page| {
+                    let mut out = p::records::Page::new();
+                    for item in &m.items {
+                        let mut child = p::Meta::new();
+                        child.set_id(item.id);
+                        child.set_ts(item.ts);
+                        child.set_trace(item.trace.as_str());
+                        out.items_mut().push(child);
+                    }
+                    out
+                }
+            )
+        }
+        _ if case.starts_with("orders_") => {
+            let orders = (0..length(case) as i64)
+                .map(|i| {
+                    let mut order = mixed_rpc();
+                    order.id = i;
+                    // One header keeps the encoded map order fixed.
+                    order.headers = [("host".into(), format!("example-{i}"))].into();
+                    order
+                })
+                .collect();
+            measure!(
+                p::records::Orders,
+                r::records::Orders,
+                r::records::Orders { orders },
+                |m: &p::records::Orders| m.orders().iter().map(|v| touch_p_rpc(&v)).sum::<u64>(),
+                |m: &r::records::Orders| m.orders.iter().map(touch_r_rpc).sum::<u64>(),
+                |m: &r::records::Orders| {
+                    let mut out = p::records::Orders::new();
+                    for order in &m.orders {
+                        out.orders_mut().push(build_rpc(order));
+                    }
+                    out
+                }
+            )
+        }
         "envelope" => measure!(
             p::Envelope,
             r::Envelope,
@@ -452,28 +696,9 @@ fn main() {
                     ..Default::default()
                 }
             } else {
-                r::Rpc {
-                    id: 99,
-                    method: "Get".into(),
-                    path: "/v1/items".into(),
-                    user: "ada".into(),
-                    meta: Some(meta()),
-                    ids: (0..8).collect(),
-                    tags: ["alpha", "beta", "gamma", "delta"]
-                        .map(String::from)
-                        .to_vec(),
-                    headers: [
-                        ("content-type", "application/json"),
-                        ("accept", "*/*"),
-                        ("user-agent", "probe"),
-                        ("host", "example"),
-                    ]
-                    .map(|(k, v)| (k.into(), v.into()))
-                    .into(),
-                    extra: b"extra".to_vec(),
-                }
+                mixed_rpc()
             };
-            measure!(p::Rpc, r::Rpc, fixture, touch_p_rpc, touch_r_rpc);
+            measure!(p::Rpc, r::Rpc, fixture, touch_p_rpc, touch_r_rpc, build_rpc);
         }
         _ => panic!("unknown case {case}"),
     }
@@ -487,10 +712,11 @@ fn run<P, R, TP, TR, const N: usize>(
     reference: R,
     tp: TP,
     tr: TR,
+    build: Option<fn(&R) -> P>,
     inputs: [Vec<u8>; N],
 ) where
     P: Parse + Serialize,
-    R: Message + Default + PartialEq + std::fmt::Debug,
+    R: Message + Default + Clone + PartialEq + std::fmt::Debug,
     TP: Fn(&P) -> u64,
     TR: Fn(&R) -> u64,
 {
@@ -499,6 +725,11 @@ fn run<P, R, TP, TR, const N: usize>(
     let mut wire = reference.encode_to_vec();
     if case == "rpc_mixed" {
         wire = sorted_map_wire(&wire);
+    }
+    // Give peer.c the same input.
+    if let Some(path) = std::env::var_os("CODEC_WIRE") {
+        std::fs::write(path, &wire).unwrap();
+        return;
     }
     let p = P::parse(&wire).unwrap();
     let r = R::decode(wire.as_slice()).unwrap();
@@ -514,6 +745,16 @@ fn run<P, R, TP, TR, const N: usize>(
     );
     let checksum = tp(&p);
     assert_eq!(checksum, tr(&r), "byte-exhaustive populated-field checksum");
+    if let Some(build) = build {
+        assert_eq!(
+            R::decode(build(&reference).serialize().unwrap().as_slice()).unwrap(),
+            reference
+        );
+    }
+    assert!(
+        op != "build" || build.is_some(),
+        "{case} has no build operation"
+    );
     // N is constant. Fixed fixtures have no input selection in the timed loop.
     let execute = |index: u64| {
         let wire = if N == 0 {
@@ -521,7 +762,17 @@ fn run<P, R, TP, TR, const N: usize>(
         } else {
             &inputs[index as usize % N]
         };
-        if backend == "pbrs" {
+        if op == "build" {
+            if backend == "pbrs" {
+                let m = build.unwrap()(black_box(&reference));
+                black_box(m.serialize().unwrap());
+                black_box(m);
+            } else {
+                let m = black_box(&reference).clone();
+                black_box(m.encode_to_vec());
+                black_box(m);
+            }
+        } else if backend == "pbrs" {
             let m = P::parse(black_box(wire.as_slice())).unwrap();
             if op == "read_all" {
                 black_box(tp(&m));

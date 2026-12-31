@@ -718,7 +718,7 @@ pub(crate) fn emit_message(
     if use_cold {
         let _ = writeln!(
             src,
-            "    #[inline(always)] fn cold_mut(&mut self) -> &mut {cold_name} {{ self.cold.get_or_insert_with(|| {boxed}::new({cold_name}::default())) }}"
+            "    #[inline(always)] fn cold_mut(&mut self) -> &mut {cold_name} {{ self.cold.get_or_insert_with({runtime}::rt::default_box) }}"
         );
     }
     let empty_ok = !desc

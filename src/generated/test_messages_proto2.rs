@@ -9012,8 +9012,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllTypesProto2Cold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestAllTypesProto2Cold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -29005,8 +29004,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut UnknownToTestAllTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(UnknownToTestAllTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;

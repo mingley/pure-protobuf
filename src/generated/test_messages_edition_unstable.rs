@@ -1057,9 +1057,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllTypesEditionUnstableCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestAllTypesEditionUnstableCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -2077,54 +2075,13 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                         )?),
                 },
                 14 => match w {
-                    ::pbrs::rt::WIRE_LEN => {
-                        let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                        let mut rest = &data[e..];
-                        let mut count = 1;
-                        while let [114, first, tail @ ..] = rest {
-                            if *first < 128 {
-                                let ::core::option::Option::Some(next) =
-                                    tail.get(*first as usize..)
-                                else {
-                                    break;
-                                };
-                                rest = next;
-                            } else {
-                                let mut start = 1;
-                                let ::core::result::Result::Ok(len) =
-                                    ::pbrs::rt::decode_varint(rest, &mut start)
-                                else {
-                                    break;
-                                };
-                                if len > (rest.len() - start) as u64 {
-                                    break;
-                                }
-                                rest = &rest[start + len as usize..];
-                            }
-                            count += 1;
-                        }
-                        let run_end = data.len() - rest.len();
-                        if count > 1 {
-                            self.cold_mut().repeated_bytes.reserve(count);
-                        }
-                        loop {
-                            self.cold_mut()
-                                .repeated_bytes
-                                .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                            if e == run_end {
-                                break;
-                            }
-                            let first = data[e + 1];
-                            if first < 128 {
-                                s = e + 2;
-                                e = s + first as usize;
-                                *pos = e;
-                            } else {
-                                *pos = e + 1;
-                                (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            }
-                        }
-                    }
+                    ::pbrs::rt::WIRE_LEN => ::pbrs::rt::LazyBytes::merge_run(
+                        &mut self.cold_mut().repeated_bytes,
+                        wire,
+                        data,
+                        pos,
+                        114,
+                    )?,
                     _ => self
                         .unknown
                         .fields

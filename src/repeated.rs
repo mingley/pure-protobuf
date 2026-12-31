@@ -116,7 +116,7 @@ impl<T> Repeated<T> {
     }
 
     pub fn clear(&mut self) {
-        self.0 = None;
+        drop(core::mem::take(self));
     }
 
     pub fn iter(&self) -> core::slice::Iter<'_, T> {
@@ -135,8 +135,17 @@ impl<T> Repeated<T> {
         }
     }
 
-    pub fn into_vec(self) -> Vec<T> {
-        self.0.map(|b| *b).unwrap_or_default()
+    pub fn into_vec(mut self) -> Vec<T> {
+        self.0.take().map(|b| *b).unwrap_or_default()
+    }
+}
+
+impl<T> Drop for Repeated<T> {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(values) = self.0.take() {
+            crate::lazy::drop_values(*values);
+        }
     }
 }
 

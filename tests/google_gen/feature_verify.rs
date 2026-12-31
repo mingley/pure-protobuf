@@ -51,7 +51,7 @@
     clippy::let_underscore_must_use,
     reason = "ignoring results in generated wire helpers"
 )]
-mod __gen_rust_tests_shared_utf8_feature_verify_proto {
+mod __gen_utf8_feature_verify_proto {
     #![allow(
         unused,
         reason = "generated protobuf code may not exercise all fields, methods, or imports"
@@ -880,4 +880,4 @@ mod __gen_rust_tests_shared_utf8_feature_verify_proto {
     ::pbrs::impl_typed_message!(Verify, VerifyView, VerifyMut);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
-pub use __gen_rust_tests_shared_utf8_feature_verify_proto::*;
+pub use __gen_utf8_feature_verify_proto::*;

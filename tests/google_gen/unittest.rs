@@ -6803,51 +6803,7 @@ mod __gen_rust_test_unittest_proto {
                 match n {
                     1 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let mut rest = &data[e..];
-                            let mut count = 1;
-                            while let [10, first, tail @ ..] = rest {
-                                if *first < 128 {
-                                    let ::core::option::Option::Some(next) =
-                                        tail.get(*first as usize..)
-                                    else {
-                                        break;
-                                    };
-                                    rest = next;
-                                } else {
-                                    let mut start = 1;
-                                    let ::core::result::Result::Ok(len) =
-                                        ::pbrs::rt::decode_varint(rest, &mut start)
-                                    else {
-                                        break;
-                                    };
-                                    if len > (rest.len() - start) as u64 {
-                                        break;
-                                    }
-                                    rest = &rest[start + len as usize..];
-                                }
-                                count += 1;
-                            }
-                            let run_end = data.len() - rest.len();
-                            if count > 1 {
-                                self.data.reserve(count);
-                            }
-                            loop {
-                                self.data
-                                    .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                                if e == run_end {
-                                    break;
-                                }
-                                let first = data[e + 1];
-                                if first < 128 {
-                                    s = e + 2;
-                                    e = s + first as usize;
-                                    *pos = e;
-                                } else {
-                                    *pos = e + 1;
-                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                }
-                            }
+                            ::pbrs::rt::LazyBytes::merge_run(&mut self.data, wire, data, pos, 10)?
                         }
                         _ => self
                             .unknown
@@ -11744,8 +11700,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllExtensionsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestAllExtensionsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -14485,7 +14440,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14530,7 +14485,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14575,7 +14530,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14620,7 +14575,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14669,7 +14624,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14718,7 +14673,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14763,7 +14718,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14808,7 +14763,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14855,7 +14810,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14902,7 +14857,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14947,7 +14902,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -14992,7 +14947,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15037,7 +14992,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -18213,8 +18168,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestAllTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -20923,7 +20877,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -20968,7 +20922,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21013,7 +20967,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21058,7 +21012,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21109,7 +21063,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21160,7 +21114,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21205,7 +21159,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21250,7 +21204,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21295,7 +21249,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21340,7 +21294,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21385,7 +21339,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21430,7 +21384,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21475,7 +21429,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -25637,9 +25591,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestCamelCaseFieldNamesCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestCamelCaseFieldNamesCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -29132,8 +29084,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestDeprecatedFieldsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestDeprecatedFieldsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -30142,8 +30093,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestDynamicExtensionsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestDynamicExtensionsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -30714,7 +30664,7 @@ mod __gen_rust_test_unittest_proto {
                                     break;
                                 }
                                 ::core::result::Result::Err(e) => {
-                                    return ::core::result::Result::Err(e)
+                                    return ::core::result::Result::Err(e);
                                 }
                             }
                         }
@@ -37996,8 +37946,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestFieldOrderingsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestFieldOrderingsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -40970,8 +40919,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestHugeFieldNumbersCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestHugeFieldNumbersCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -41789,7 +41737,7 @@ mod __gen_rust_test_unittest_proto {
                                     break;
                                 }
                                 ::core::result::Result::Err(e) => {
-                                    return ::core::result::Result::Err(e)
+                                    return ::core::result::Result::Err(e);
                                 }
                             }
                         }
@@ -41833,7 +41781,7 @@ mod __gen_rust_test_unittest_proto {
                                     break;
                                 }
                                 ::core::result::Result::Err(e) => {
-                                    return ::core::result::Result::Err(e)
+                                    return ::core::result::Result::Err(e);
                                 }
                             }
                         }
@@ -55827,9 +55775,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestNestedRequiredForeignCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestNestedRequiredForeignCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -56766,8 +56712,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestOneofCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestOneofCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -61156,9 +61101,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestOneofBackwardsCompatibleCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestOneofBackwardsCompatibleCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -62430,8 +62373,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestPackedExtensionsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestPackedExtensionsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -62885,7 +62827,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -62929,7 +62871,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -62973,7 +62915,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63017,7 +62959,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63063,7 +63005,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63109,7 +63051,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63152,7 +63094,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63195,7 +63137,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63238,7 +63180,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63281,7 +63223,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63325,7 +63267,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63369,7 +63311,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63413,7 +63355,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -63973,8 +63915,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestPackedTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestPackedTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -64389,7 +64330,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64433,7 +64374,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64477,7 +64418,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64521,7 +64462,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64569,7 +64510,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64617,7 +64558,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64656,7 +64597,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64695,7 +64636,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64734,7 +64675,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64773,7 +64714,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64813,7 +64754,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64853,7 +64794,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -64897,7 +64838,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -70036,9 +69977,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestRepeatedScalarDifferentTagSizesCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestRepeatedScalarDifferentTagSizesCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -70381,7 +70320,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -70426,7 +70365,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -70471,7 +70410,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -70516,7 +70455,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -71059,53 +70998,13 @@ mod __gen_rust_test_unittest_proto {
                             )?),
                     },
                     11 => match w {
-                        ::pbrs::rt::WIRE_LEN => {
-                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let mut rest = &data[e..];
-                            let mut count = 1;
-                            while let [90, first, tail @ ..] = rest {
-                                if *first < 128 {
-                                    let ::core::option::Option::Some(next) =
-                                        tail.get(*first as usize..)
-                                    else {
-                                        break;
-                                    };
-                                    rest = next;
-                                } else {
-                                    let mut start = 1;
-                                    let ::core::result::Result::Ok(len) =
-                                        ::pbrs::rt::decode_varint(rest, &mut start)
-                                    else {
-                                        break;
-                                    };
-                                    if len > (rest.len() - start) as u64 {
-                                        break;
-                                    }
-                                    rest = &rest[start + len as usize..];
-                                }
-                                count += 1;
-                            }
-                            let run_end = data.len() - rest.len();
-                            if count > 1 {
-                                self.repeated_bytes11.reserve(count);
-                            }
-                            loop {
-                                self.repeated_bytes11
-                                    .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                                if e == run_end {
-                                    break;
-                                }
-                                let first = data[e + 1];
-                                if first < 128 {
-                                    s = e + 2;
-                                    e = s + first as usize;
-                                    *pos = e;
-                                } else {
-                                    *pos = e + 1;
-                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                }
-                            }
-                        }
+                        ::pbrs::rt::WIRE_LEN => ::pbrs::rt::LazyBytes::merge_run(
+                            &mut self.repeated_bytes11,
+                            wire,
+                            data,
+                            pos,
+                            90,
+                        )?,
                         _ => self
                             .unknown
                             .fields
@@ -71114,53 +71013,13 @@ mod __gen_rust_test_unittest_proto {
                             )?),
                     },
                     12 => match w {
-                        ::pbrs::rt::WIRE_LEN => {
-                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let mut rest = &data[e..];
-                            let mut count = 1;
-                            while let [98, first, tail @ ..] = rest {
-                                if *first < 128 {
-                                    let ::core::option::Option::Some(next) =
-                                        tail.get(*first as usize..)
-                                    else {
-                                        break;
-                                    };
-                                    rest = next;
-                                } else {
-                                    let mut start = 1;
-                                    let ::core::result::Result::Ok(len) =
-                                        ::pbrs::rt::decode_varint(rest, &mut start)
-                                    else {
-                                        break;
-                                    };
-                                    if len > (rest.len() - start) as u64 {
-                                        break;
-                                    }
-                                    rest = &rest[start + len as usize..];
-                                }
-                                count += 1;
-                            }
-                            let run_end = data.len() - rest.len();
-                            if count > 1 {
-                                self.repeated_bytes12.reserve(count);
-                            }
-                            loop {
-                                self.repeated_bytes12
-                                    .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                                if e == run_end {
-                                    break;
-                                }
-                                let first = data[e + 1];
-                                if first < 128 {
-                                    s = e + 2;
-                                    e = s + first as usize;
-                                    *pos = e;
-                                } else {
-                                    *pos = e + 1;
-                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                }
-                            }
-                        }
+                        ::pbrs::rt::WIRE_LEN => ::pbrs::rt::LazyBytes::merge_run(
+                            &mut self.repeated_bytes12,
+                            wire,
+                            data,
+                            pos,
+                            98,
+                        )?,
                         _ => self
                             .unknown
                             .fields
@@ -74714,8 +74573,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestRequiredForeignCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestRequiredForeignCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -76539,8 +76397,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestRequiredOneofCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestRequiredOneofCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -77946,8 +77803,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestSplitFieldsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestSplitFieldsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -78792,7 +78648,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -79331,9 +79187,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestUnpackedExtensionsCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestUnpackedExtensionsCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -79824,7 +79678,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -79869,7 +79723,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -79914,7 +79768,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -79959,7 +79813,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80008,7 +79862,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80057,7 +79911,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80102,7 +79956,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80147,7 +80001,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80194,7 +80048,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80241,7 +80095,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80286,7 +80140,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80331,7 +80185,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80376,7 +80230,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80884,8 +80738,7 @@ mod __gen_rust_test_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestUnpackedTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestUnpackedTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -81343,7 +81196,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81388,7 +81241,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81433,7 +81286,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81478,7 +81331,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81529,7 +81382,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81580,7 +81433,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81625,7 +81478,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81670,7 +81523,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81715,7 +81568,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81760,7 +81613,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81805,7 +81658,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81850,7 +81703,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -81895,7 +81748,7 @@ mod __gen_rust_test_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -97251,8 +97104,8 @@ mod __gen_rust_test_unittest_proto {
     }
     pub mod test_nested_extension {
         pub use super::__EXTENSION_TestNestedExtension_NESTED_STRING_EXTENSION as NESTED_STRING_EXTENSION;
-        pub use super::__EXTENSION_TestNestedExtension_OPTIONALGROUP_EXTENSION as OPTIONALGROUP_EXTENSION;
         pub use super::__EXTENSION_TestNestedExtension_OPTIONAL_FOREIGN_ENUM_EXTENSION as OPTIONAL_FOREIGN_ENUM_EXTENSION;
+        pub use super::__EXTENSION_TestNestedExtension_OPTIONALGROUP_EXTENSION as OPTIONALGROUP_EXTENSION;
         pub use super::__EXTENSION_TestNestedExtension_TEST as TEST;
         pub use super::TestNestedExtensionOptionalGroup_extension as OptionalGroup_extension;
         pub use super::TestNestedExtensionOptionalGroup_extensionMut as OptionalGroup_extensionMut;

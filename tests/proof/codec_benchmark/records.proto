@@ -1,0 +1,28 @@
+syntax = "proto3";
+package records;
+
+import "codec_cases.proto";
+
+message Fixed32s {
+  repeated fixed32 values = 1;
+}
+
+message Fixed64s {
+  repeated fixed64 values = 1;
+}
+
+message Doubles {
+  repeated double values = 1;
+}
+
+message Chunks {
+  repeated bytes chunks = 1;
+}
+
+message Page {
+  repeated cases.Meta items = 1;
+}
+
+message Orders {
+  repeated cases.Rpc orders = 1;
+}

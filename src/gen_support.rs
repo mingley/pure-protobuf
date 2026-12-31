@@ -1036,8 +1036,13 @@ macro_rules! impl_typed_message {
                     until: ::core::option::Option<u32>,
                 ) -> ::core::result::Result<(), $crate::ParseError> {
                     let data = wire.as_slice();
-                    let mut w = ::core::option::Option::Some(wire.clone());
-                    $Owned::$prevalidated(self, data, &mut w, pos, depth, enforce, until)
+                    // SAFETY: the generated parser fills its parent slot
+                    // only when the slot is empty.
+                    unsafe {
+                        wire.lend(|w| {
+                            $Owned::$prevalidated(self, data, w, pos, depth, enforce, until)
+                        })
+                    }
                 }
             )?
         }

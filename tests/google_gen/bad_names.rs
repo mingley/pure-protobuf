@@ -2148,8 +2148,7 @@ mod __gen_rust_test_bad_names_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut Self_Cold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(Self_Cold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -3287,9 +3286,9 @@ mod __gen_rust_test_bad_names_proto {
         pub use super::SetX;
         pub use super::SetXMut;
         pub use super::SetXView;
+        pub use super::X;
         pub use super::XMut;
         pub use super::XView;
-        pub use super::X;
         /// Value of the `o` oneof.
         #[non_exhaustive]
         #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]

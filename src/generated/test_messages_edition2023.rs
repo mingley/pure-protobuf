@@ -1847,9 +1847,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllTypesEdition2023Cold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestAllTypesEdition2023Cold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;

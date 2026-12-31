@@ -1129,8 +1129,7 @@ mod __gen_google_protobuf_struct_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut ValueCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(ValueCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
