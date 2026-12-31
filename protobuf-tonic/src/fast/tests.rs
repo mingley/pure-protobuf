@@ -594,7 +594,7 @@ fn shared_bytes_alias_the_input() {
 #[test]
 fn a_moved_buffer_restarts_the_decode() {
     let input = Shared {
-        one: Bytes::from_static(b"payload"),
+        one: vec![1; 100].into(),
         ..Shared::default()
     }
     .encode_to_vec();
