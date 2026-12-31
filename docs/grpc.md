@@ -103,7 +103,10 @@ use rustls, Graviola and WebPKI certificate verification. For
 [application-owned configs](decisions/caller-rustls-config.md), use
 `ClientTls::from_rustls` and `ServerTls::from_rustls`. Callers manage
 verification, rotation and session policy in custom configs. Disabling
-verification is unsupported. [Authorize mTLS callers](guides/production-service.md#tls)
+verification is unsupported. A custom config also chooses the crypto
+provider. `rustls-graviola` 0.4 encrypts large messages about 2.5 times
+faster than the built-in 0.2.1 on x86-64 CPUs with AVX-512 and VAES. It
+needs Rust 1.89 and no C compiler. [Authorize mTLS callers](guides/production-service.md#tls)
 using the verified `Request::peer_identity`.
 
 For local processes, see [Unix sockets](guides/production-service.md#unix-sockets).

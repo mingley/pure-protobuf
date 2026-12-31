@@ -40,6 +40,13 @@ use tokio_rustls::TlsConnector;
 
 const ALPN_H2: &[u8] = b"h2";
 
+/// Encrypted bytes one connection may hold while its socket is blocked.
+///
+/// rustls allows 64 KiB by default. A 64 KiB message is slightly larger with
+/// its gRPC and HTTP/2 headers, so its last few bytes needed a second socket
+/// write and sent the peer an extra tiny packet.
+const TLS_WRITE_BUFFER_BYTES: usize = 128 * 1024;
+
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn provider() -> Result<Arc<rustls::crypto::CryptoProvider>, Status> {
     Ok(Arc::new(rustls_graviola::default_provider()))
@@ -890,7 +897,11 @@ impl ServerTls {
         tcp: TcpStream,
     ) -> Result<tokio_rustls::server::TlsStream<TcpStream>, std::io::Error> {
         let started = Instant::now();
-        let stream = self.acceptor.accept(tcp).await?;
+        let mut stream = self.acceptor.accept(tcp).await?;
+        stream
+            .get_mut()
+            .1
+            .set_buffer_limit(Some(TLS_WRITE_BUFFER_BYTES));
         if stream.get_ref().1.alpn_protocol() == Some(ALPN_H2) {
             if let Some(observer) = self.observer.as_ref() {
                 let (tcp, conn) = stream.get_ref();
@@ -1286,6 +1297,10 @@ impl ClientTls {
             .await
             .map_err(tls_handshake_status)?;
         require_h2(stream.get_ref().1.alpn_protocol())?;
+        stream
+            .get_mut()
+            .1
+            .set_buffer_limit(Some(TLS_WRITE_BUFFER_BYTES));
         // TLS 1.3 lets the client finish before the server has applied a
         // mandatory client-certificate check. The alert is already in the
         // socket; pull it in so connect fails instead of the first RPC.
@@ -1765,6 +1780,48 @@ mod handshake {
         };
         assert_eq!(err.code(), Code::Unauthenticated, "{err}");
         let _server_outcome = server_task.await;
+    }
+
+    /// One write takes a 64 KiB message together with its headers.
+    #[tokio::test]
+    async fn a_64_kib_message_and_its_headers_fit_one_write() {
+        use std::io::IoSlice;
+        use std::pin::Pin;
+        use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+        const LEN: usize = 14 + 64 * 1024;
+        async fn exchange(mut stream: impl tokio::io::AsyncRead + AsyncWrite + Unpin) {
+            let body = vec![7_u8; 64 * 1024];
+            let frame = [IoSlice::new(&[1; 14]), IoSlice::new(&body)];
+            let wrote =
+                std::future::poll_fn(|cx| Pin::new(&mut stream).poll_write_vectored(cx, &frame))
+                    .await
+                    .expect("write");
+            assert_eq!(wrote, LEN);
+            // Both ends send first. Read while flushing so neither can block.
+            let (mut read, mut write) = tokio::io::split(stream);
+            let mut got = vec![0; LEN];
+            let (flushed, filled) = tokio::join!(write.flush(), read.read_exact(&mut got));
+            flushed.expect("flush");
+            filled.expect("read");
+            assert_eq!(got.get(..14), Some([1; 14].as_slice()));
+            assert_eq!(got.get(14..), Some(body.as_slice()));
+        }
+
+        let identity = Identity::from_pem(SERVER_CERT, SERVER_KEY).expect("identity");
+        let server = ServerTls::new(identity).expect("server");
+        let client = ClientTls::ca("localhost", CA).expect("client");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let accepted = async {
+            let (tcp, _) = listener.accept().await.expect("accept");
+            exchange(server.accept(tcp).await.expect("tls accept")).await;
+        };
+        let connected = async {
+            let tcp = TcpStream::connect(addr).await.expect("connect");
+            exchange(client.connect(tcp).await.expect("tls connect")).await;
+        };
+        tokio::join!(accepted, connected);
     }
 
     /// A second connection through shared configs must resume (RX-04): the
