@@ -149,7 +149,7 @@ impl RandomSubsetting {
     pub(super) async fn pick_tracked(
         &self,
         hash: Option<u64>,
-        selection: Option<&mut super::Selection>,
+        selection: Option<&mut super::Selection<'_>>,
     ) -> Pick {
         self.child.pick_child(hash, selection).await
     }

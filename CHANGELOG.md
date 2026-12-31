@@ -92,6 +92,19 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 ### pbrs-grpc
 
+- **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
+  wildcard arm where you match on them.
+- Applications can supply their own load balancing policies. Implement
+  `lb::LoadBalancer`, return it from `LbPolicyFactory::build` and name it in
+  `loadBalancingConfig`. A policy sees each call's path and metadata and
+  learns how each attempt ended.
+  [Example](docs/service-config.md#write-your-own-load-balancing-policy)
+- Applications can supply their own resolvers for one channel with
+  `ResolverConfig::with_resolver` or for all with
+  `register_resolver_factory`. `BuiltResolver::spawn` runs the update loop.
+  [Example](docs/resolver-contract.md#write-your-own-resolver)
+- A failed connection now brings the next DNS lookup forward, no sooner than
+  `min_refresh` after the last one.
 - A method `timeout` in the service config now also limits requests that set a
   longer timeout of their own, as in other gRPC implementations. The request's
   timeout used to win.

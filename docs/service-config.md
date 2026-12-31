@@ -312,6 +312,25 @@ pool's load balancer and existing health watches in place.
   Set `serviceName` to watch one service. Missing, null or empty names
   request server-wide health.
 
+### Write your own load balancing policy
+
+Register an `LbPolicyFactory` before connecting, then name it in
+`loadBalancingConfig`. Its `build` receives the options as JSON and returns a
+`LoadBalancer`. An error there rejects the service config.
+
+- `LoadBalancer::picker` runs when the set of usable endpoints changes. An
+  endpoint that fails to connect leaves the set until its retry delay ends.
+- `EndpointPicker::pick` runs for every attempt with the call's path and
+  metadata. Return `endpoint`, `fail` with a status, or `wait`.
+  `wait` holds only calls that wait for ready. Others fail as unavailable.
+- `endpoint_with` also takes a closure that runs when the attempt ends. Its
+  outcome has the status code, or `None` if the attempt was abandoned, and
+  any ORCA load the server reported.
+
+A custom policy can be the child of `outlier_detection` or `priority`.
+[Complete example](https://docs.rs/pbrs-grpc/latest/pbrs_grpc/lb/trait.LbPolicyFactory.html) ·
+[Tests](../pbrs-grpc/tests/custom_routing.rs)
+
 <a id="13-test-vectors-for-fl-07-invalid-config"></a>
 <a id="open-questions-for-maintainer"></a>
 

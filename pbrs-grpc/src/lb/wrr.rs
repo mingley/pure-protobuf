@@ -440,7 +440,7 @@ impl WeightedRoundRobin {
 
     pub(super) async fn pick_tracked(
         self: &Arc<Self>,
-        selection: Option<&mut super::Selection>,
+        selection: Option<&mut super::Selection<'_>>,
     ) -> Pick {
         let mut state = self.state.lock().await;
         let pick = self.pick_locked(&mut state);

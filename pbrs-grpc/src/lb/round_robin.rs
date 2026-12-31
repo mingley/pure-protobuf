@@ -233,6 +233,29 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
         }
     }
 
+    pub(crate) fn generation(&self) -> u64 {
+        *self.changed.borrow()
+    }
+
+    /// The addresses that can take a call, and when a failed one can join
+    /// them. [`Self::generation`] moves on every other change.
+    pub(crate) async fn eligible(&self) -> (HashSet<K>, Option<tokio::time::Instant>) {
+        let mut state = self.state.lock().await;
+        let now = tokio::time::Instant::now();
+        let retry = state.backoffs.next_retry(now, |_| {});
+        let eligible = state
+            .addresses
+            .iter()
+            .filter(|addr| {
+                state.backoffs.ready(addr, now)
+                    && !state.unhealthy.contains(*addr)
+                    && !state.health_pending.contains(*addr)
+            })
+            .cloned()
+            .collect();
+        (eligible, retry)
+    }
+
     /// Record a successful dial: the address is ready and its failure
     /// state clears.
     pub(crate) async fn note_success(&self, addr: &K) {

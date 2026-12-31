@@ -690,7 +690,7 @@ fn spawn_hedge_attempt<Resp>(
                 () = commit.wait_lost(attempt) => {
                     break None;
                 }
-                res = channel.grab(&cancel_rx, deadline, wait, Some(&md)) => res,
+                res = channel.grab(&cancel_rx, deadline, wait, path, Some(&md)) => res,
             };
             let live = match grab_res {
                 Ok(live) => {

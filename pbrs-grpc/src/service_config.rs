@@ -714,6 +714,7 @@ impl CallRetryThrottle {
 /// Unknown policy names parse as [`Self::Unknown`] so selection can skip them
 /// per A24 instead of failing the whole document.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum LbPolicyConfig {
     /// `pick_first` with optional address-list shuffling (A62/A113).
     PickFirst {
@@ -734,8 +735,21 @@ pub enum LbPolicyConfig {
     Priority(PriorityConfig),
     /// Heuristic ejection over a child policy (A50).
     OutlierDetection(OutlierDetectionConfig),
+    /// A policy from a registered [`LbPolicyFactory`](crate::lb::LbPolicyFactory)
+    /// outside this crate.
+    Custom(CustomLbConfig),
     /// A policy name this kernel does not implement. Selection skips it.
     Unknown(String),
+}
+
+/// The `loadBalancingConfig` entry of a custom policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CustomLbConfig {
+    /// Registered policy name.
+    pub name: String,
+    /// The options object, as JSON.
+    pub options: String,
 }
 
 impl LbPolicyConfig {
@@ -752,6 +766,7 @@ impl LbPolicyConfig {
             Self::RandomSubsetting(_) => "random_subsetting_experimental",
             Self::Priority(_) => "priority",
             Self::OutlierDetection(_) => "outlier_detection",
+            Self::Custom(config) => &config.name,
             Self::Unknown(name) => name,
         }
     }
@@ -779,6 +794,7 @@ impl LbPolicyConfig {
             | Self::RoundRobin
             | Self::WeightedRoundRobin(_)
             | Self::LeastRequest(_)
+            | Self::Custom(_)
             | Self::Unknown(_) => false,
         }
     }
@@ -809,6 +825,7 @@ impl LbPolicyConfig {
             | Self::RoundRobin
             | Self::WeightedRoundRobin(_)
             | Self::LeastRequest(_)
+            | Self::Custom(_)
             | Self::Unknown(_) => None,
         }
     }
@@ -1474,7 +1491,20 @@ fn parse_named_lb(name: &str, config: &serde_json::Value) -> Result<LbPolicyConf
         "outlier_detection" => Ok(LbPolicyConfig::OutlierDetection(parse_outlier_detection(
             config,
         )?)),
-        other => Ok(LbPolicyConfig::Unknown(other.to_owned())),
+        other => {
+            let options = config.to_string();
+            match crate::lb::build_custom(other, &options) {
+                Some(built) => {
+                    // Built only to validate the options.
+                    built?;
+                    Ok(LbPolicyConfig::Custom(CustomLbConfig {
+                        name: other.to_owned(),
+                        options,
+                    }))
+                }
+                None => Ok(LbPolicyConfig::Unknown(other.to_owned())),
+            }
+        }
     }
 }
 

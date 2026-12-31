@@ -4,7 +4,7 @@
 //! ([`register_resolver_factory`]); [`resolver_for`] builds the
 //! resolver for a parsed target. Built-in schemes (`dns`,
 //! `passthrough`, `ipv4`, `ipv6`, `unix`, `unix-abstract`) register on
-//! first use.
+//! first use. [`ResolverConfig::with_resolver`] adds one for a single channel.
 
 #![allow(
     clippy::disallowed_types,
@@ -18,12 +18,20 @@ use super::txt::TxtLookup;
 use crate::status::Status;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 /// Builds the resolver for one scheme.
 pub trait ResolverFactory: Send + Sync + 'static {
-    /// Scheme name this factory builds (`dns`, `passthrough`, …).
+    /// Scheme name this factory builds (`dns`, `passthrough`, …). Targets
+    /// match it in any case. `xds` is reserved.
     fn scheme(&self) -> &str;
+
+    /// The `:authority` that calls send, which TLS also verifies unless the
+    /// channel names a server. The default is [`ParsedTarget::authority`].
+    /// A resolver must not take it from an untrusted answer.
+    fn authority(&self, target: &ParsedTarget) -> String {
+        target.authority()
+    }
 
     /// Resolve the initial snapshot and start refreshing. The initial
     /// lookup runs now, so an unresolvable target fails here instead of
@@ -43,6 +51,7 @@ pub struct ResolverConfig {
     dns: Option<DnsConfig>,
     dns_provider: Option<Arc<dyn DnsLookup>>,
     txt_provider: Option<Arc<dyn TxtLookup>>,
+    resolvers: Vec<Arc<dyn ResolverFactory>>,
     pub(crate) service_config_fallback: Option<ServiceConfigFallback>,
     #[cfg(feature = "xds")]
     xds_bootstrap: Option<crate::xds::XdsBootstrap>,
@@ -61,6 +70,14 @@ impl core::fmt::Debug for ResolverConfig {
             .field("dns_provider", &self.dns_provider.is_some())
             .field("txt_provider", &self.txt_provider.is_some())
             .field(
+                "resolvers",
+                &self
+                    .resolvers
+                    .iter()
+                    .map(|r| r.scheme())
+                    .collect::<Vec<_>>(),
+            )
+            .field(
                 "service_config_fallback",
                 &self.service_config_fallback.is_some(),
             )
@@ -69,8 +86,8 @@ impl core::fmt::Debug for ResolverConfig {
 }
 
 impl ResolverConfig {
-    /// Static schemes only (`passthrough:`, `ipv4:`, `ipv6:`, `unix:`,
-    /// `unix-abstract:`). `dns:` targets are rejected: DNS needs
+    /// Static schemes (`passthrough:`, `ipv4:`, `ipv6:`, `unix:`,
+    /// `unix-abstract:`) and custom resolvers. `dns:` targets are rejected: DNS needs
     /// explicit refresh bounds, and no numerical default is approved.
     #[must_use]
     pub fn static_only() -> Self {
@@ -103,6 +120,25 @@ impl ResolverConfig {
     pub fn with_txt_provider(mut self, provider: Arc<dyn TxtLookup>) -> Self {
         self.txt_provider = Some(provider);
         self
+    }
+
+    /// Resolve targets of [`ResolverFactory::scheme`] with `factory`.
+    ///
+    /// It takes precedence over a built-in or registered resolver for the
+    /// same scheme, and the last call for a scheme wins. See the
+    /// [module documentation](super) for an example.
+    #[must_use]
+    pub fn with_resolver(mut self, factory: Arc<dyn ResolverFactory>) -> Self {
+        self.resolvers.push(factory);
+        self
+    }
+
+    pub(crate) fn factory_for(&self, scheme: &str) -> Option<Arc<dyn ResolverFactory>> {
+        self.resolvers
+            .iter()
+            .rfind(|factory| factory.scheme().eq_ignore_ascii_case(scheme))
+            .cloned()
+            .or_else(|| registry().lock().ok()?.get(scheme).cloned())
     }
 
     /// Use this service config when the resolver supplies none.
@@ -222,6 +258,40 @@ pub struct BuiltResolver {
     /// `Arc` without awaiting, so updates never block picks.
     pub watch: watch::Receiver<Arc<Resolution>>,
     task: Option<ResolverTask>,
+    refresh: Option<Arc<Notify>>,
+}
+
+/// Publishes the later answers of a resolver from [`BuiltResolver::spawn`].
+#[derive(Debug)]
+pub struct ResolverUpdates {
+    snapshots: watch::Sender<Arc<Resolution>>,
+    refresh: Arc<Notify>,
+}
+
+impl ResolverUpdates {
+    /// Replace the endpoints. New calls use them, and calls in progress on a
+    /// removed address may finish. The generation is assigned here. An answer
+    /// that equals the current one is ignored.
+    ///
+    /// After a failed lookup, publish nothing to keep the last answer.
+    pub fn publish(&self, mut next: Resolution) {
+        self.snapshots.send_if_modified(|current| {
+            if current.same_endpoints(&next) && current.config == next.config {
+                return false;
+            }
+            next.set_generation(current.generation().wrapping_add(1));
+            *current = Arc::new(std::mem::replace(&mut next, Resolution::empty(0)));
+            true
+        });
+    }
+
+    /// Wait until the channel fails to connect to an address, which may mean
+    /// that the last answer is out of date.
+    ///
+    /// Failures can repeat quickly, so bound how often you look up again.
+    pub async fn refresh_requested(&self) {
+        self.refresh.notified().await;
+    }
 }
 
 impl core::fmt::Debug for BuiltResolver {
@@ -234,6 +304,31 @@ impl core::fmt::Debug for BuiltResolver {
 }
 
 impl BuiltResolver {
+    /// A resolver that starts with `initial` and keeps `task` running to
+    /// publish later answers. The task is stopped with the channel.
+    ///
+    /// Must be called on a Tokio runtime.
+    #[must_use]
+    pub fn spawn<F>(initial: Resolution, task: impl FnOnce(ResolverUpdates) -> F) -> Self
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let initial = Arc::new(initial);
+        let (snapshots, watch) = watch::channel(Arc::clone(&initial));
+        let refresh = Arc::new(Notify::new());
+        let task = tokio::spawn(task(ResolverUpdates {
+            snapshots,
+            refresh: Arc::clone(&refresh),
+        }));
+        Self::refreshing(initial, watch, ResolverTask::new(task)).on_failure(refresh)
+    }
+
+    /// Notify `refresh` when the channel fails to connect to an address.
+    pub(crate) fn on_failure(mut self, refresh: Arc<Notify>) -> Self {
+        self.refresh = Some(refresh);
+        self
+    }
+
     /// A resolver with no refresh task (static schemes).
     #[must_use]
     pub fn once(initial: Arc<Resolution>) -> Self {
@@ -242,6 +337,7 @@ impl BuiltResolver {
             initial,
             watch,
             task: None,
+            refresh: None,
         }
     }
 
@@ -252,6 +348,7 @@ impl BuiltResolver {
             initial,
             watch,
             task: None,
+            refresh: None,
         }
     }
 
@@ -266,6 +363,7 @@ impl BuiltResolver {
             initial,
             watch,
             task: Some(task),
+            refresh: None,
         }
     }
 
@@ -276,6 +374,7 @@ impl BuiltResolver {
         ResolverHandle {
             watch: self.watch,
             tasks: self.task.into_iter().collect(),
+            refresh: self.refresh,
         }
     }
 }
@@ -287,9 +386,17 @@ pub struct ResolverHandle {
     pub watch: watch::Receiver<Arc<Resolution>>,
     #[allow(dead_code, reason = "task guards: dropping the handle aborts refresh")]
     tasks: Vec<ResolverTask>,
+    refresh: Option<Arc<Notify>>,
 }
 
 impl ResolverHandle {
+    /// Tell the resolver that an address could not be reached.
+    pub(crate) fn request_refresh(&self) {
+        if let Some(refresh) = &self.refresh {
+            refresh.notify_one();
+        }
+    }
+
     /// Guard another channel-owned task (service-config adoption).
     pub(crate) fn guard(&mut self, task: ResolverTask) {
         self.tasks.push(task);
@@ -340,7 +447,7 @@ fn registry() -> &'static Mutex<HashMap<String, Arc<dyn ResolverFactory>>> {
 /// replaces its factory.
 pub fn register_resolver_factory(factory: Arc<dyn ResolverFactory>) {
     if let Ok(mut guard) = registry().lock() {
-        guard.insert(factory.scheme().to_owned(), factory);
+        guard.insert(factory.scheme().to_ascii_lowercase(), factory);
     }
 }
 
@@ -349,11 +456,7 @@ pub async fn resolver_for(
     target: &ParsedTarget,
     config: &ResolverConfig,
 ) -> Result<BuiltResolver, Status> {
-    let factory = registry()
-        .lock()
-        .ok()
-        .and_then(|guard| guard.get(&target.scheme).cloned());
-    match factory {
+    match config.factory_for(&target.scheme) {
         Some(factory) => factory.build(target, config).await,
         None => Err(Status::invalid_argument(format!(
             "no resolver registered for scheme {:?}",

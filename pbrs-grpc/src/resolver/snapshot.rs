@@ -176,6 +176,10 @@ impl Resolution {
         &self.addresses
     }
 
+    pub(crate) fn set_generation(&mut self, generation: u64) {
+        self.generation = generation;
+    }
+
     /// Monotonic publication counter.
     #[must_use]
     pub fn generation(&self) -> u64 {

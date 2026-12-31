@@ -991,13 +991,18 @@ impl super::Channel {
     /// What a hashing policy hashes for this RPC.
     fn request_metadata<'a>(
         &'a self,
+        path: &'a str,
         md: Option<&'a crate::metadata::Metadata>,
     ) -> Option<super::pool::RequestMetadata<'a>> {
         #[cfg(feature = "xds")]
-        if let Some(routed) = &self.local.xds {
-            return Some(super::pool::RequestMetadata::Routed(routed));
+        if let (Some(routed), Some(metadata)) = (&self.local.xds, md) {
+            return Some(super::pool::RequestMetadata::Routed {
+                path,
+                metadata,
+                routed,
+            });
         }
-        md.map(super::pool::RequestMetadata::Native)
+        md.map(|metadata| super::pool::RequestMetadata::Native { path, metadata })
     }
 
     /// Wait for a live HTTP/2 sender, redialing this slot if the current one
@@ -1009,9 +1014,10 @@ impl super::Channel {
         cancel_rx: &crate::rpc_cancel::RpcCancel,
         deadline: Option<tokio::time::Instant>,
         wait_for_ready: bool,
+        path: &'a str,
         md: Option<&'a crate::metadata::Metadata>,
     ) -> impl std::future::Future<Output = Result<LiveConn, Status>> {
-        self.grab_in::<TokioRuntime>(cancel_rx, deadline, wait_for_ready, md)
+        self.grab_in::<TokioRuntime>(cancel_rx, deadline, wait_for_ready, path, md)
     }
 
     /// [`grab`](Self::grab) on runtime `R`; production callers use Tokio.
@@ -1024,6 +1030,7 @@ impl super::Channel {
         cancel_rx: &crate::rpc_cancel::RpcCancel,
         deadline: Option<tokio::time::Instant>,
         wait_for_ready: bool,
+        path: &'a str,
         md: Option<&'a crate::metadata::Metadata>,
     ) -> impl Future<Output = Result<LiveConn, Status>> + Send {
         if let Err(status) = remaining_timeout(deadline) {
@@ -1054,7 +1061,7 @@ impl super::Channel {
             inner,
             obs,
             self.health_directive(),
-            self.request_metadata(md),
+            self.request_metadata(path, md),
             cancel_rx.clone(),
             deadline,
             wait_for_ready,
@@ -1117,7 +1124,7 @@ impl super::Channel {
                 route,
                 channelz_socket,
             } = self
-                .grab_in::<R>(&cancel_rx, deadline, wait, Some(md))
+                .grab_in::<R>(&cancel_rx, deadline, wait, path, Some(md))
                 .await?;
             let routing = self.local.for_attempt(route.balanced());
             match open_in::<R>(

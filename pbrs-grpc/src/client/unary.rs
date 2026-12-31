@@ -786,7 +786,10 @@ impl super::Channel {
                         )
                     });
                     let queue_start = observer.as_ref().map(|_| tokio::time::Instant::now());
-                    let live = match channel.grab(&cancel_rx, deadline, wait, Some(&md)).await {
+                    let live = match channel
+                        .grab(&cancel_rx, deadline, wait, path, Some(&md))
+                        .await
+                    {
                         Ok(live) => {
                             if let (Some(obs), Some(queue_start)) = (&observer, &queue_start) {
                                 obs.on_queue_wait(&labels(), queue_start.elapsed());

@@ -470,7 +470,7 @@ impl Priority {
     pub(super) async fn pick_tracked(
         &self,
         hash: Option<u64>,
-        selection: Option<&mut super::Selection>,
+        selection: Option<&mut super::Selection<'_>>,
     ) -> Pick {
         let child = {
             let mut state = self.state.lock().await;

@@ -159,5 +159,10 @@ rustls-graviola = "0.2.1"
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+# Deliberate breaks in 0.2.0. Remove these once 0.2.0 is the published baseline.
+[package.metadata.cargo-semver-checks.lints]
+# `LbPolicy` and `LbPolicyConfig` gained custom policies and can now grow.
+enum_marked_non_exhaustive = "allow"
+
 [lints]
 workspace = true

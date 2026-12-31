@@ -47,6 +47,26 @@ addresses, not a fleet of unrelated authorities. TLS and HTTP authority stay
 stable across updates. Unix sockets and already-connected `from_io` channels
 retain their current path and non-redialable semantics.
 
+## Write your own resolver
+
+Implement `ResolverFactory` for a URI scheme. Pass it to one channel with
+`ResolverConfig::with_resolver`, or to every channel in the process with
+`register_resolver_factory`. The channel's own resolvers are looked up first.
+
+- `ParsedTarget::uri_authority` and `endpoint` split the target. In
+  `table://directory:1/prod/greeter` they are `directory:1` and `prod/greeter`.
+- `BuiltResolver::spawn` takes the first addresses and an async update loop.
+  `publish` replaces the addresses. Open calls stay on their connections.
+- `refresh_requested` completes when a connection fails. Look the name up
+  again then, and limit how often you do it.
+- The HTTP authority is the last path segment. Override
+  `ResolverFactory::authority` to change it. TLS still verifies the name in
+  `ClientTls`.
+
+The [module documentation](https://docs.rs/pbrs-grpc/latest/pbrs_grpc/resolver/)
+has a complete file-based resolver. The
+[tests](../pbrs-grpc/tests/custom_routing.rs) cover both ways to register one.
+
 ## Choosing a policy before connecting
 
 `ResolverConfig::with_default_service_config(json)` sets the default for
@@ -178,8 +198,8 @@ An injectable resolver returns a full `Resolution` snapshot:
 
 The internal async provider may use a boxed future per refresh. It needs no
 per-RPC allocation and no new runtime dependency. A fake provider and Tokio's
-paused clock drive unit tests. No public resolver trait is promised until the
-transport integration has a tested API.
+paused clock drive unit tests. The public trait for custom schemes is
+[`ResolverFactory`](#write-your-own-resolver).
 
 The system `tokio::net::lookup_host` does not expose a DNS TTL. FL-02 must
 report `ttl = None` for that provider and use a caller-specified refresh
@@ -191,6 +211,8 @@ Configuration must explicitly bound `min_refresh`, `max_refresh`,
 zero, overflow, and inverted bounds before starting a task. Clamp a real TTL to
 the configured refresh bounds. A failed lookup uses bounded backoff instead of
 being treated as an empty answer. No numerical default is approved here.
+A failed connection brings the next lookup forward, but never closer than
+`min_refresh` to the last one.
 
 Only one refresh task belongs to each resolver-managed channel. Snapshot
 publication is atomic and monotonic by generation, with a latest-value

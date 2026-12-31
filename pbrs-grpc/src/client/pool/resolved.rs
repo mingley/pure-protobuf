@@ -285,22 +285,54 @@ fn trace_change(channel_id: ChannelId, prev: usize, count: usize) {
 /// The Tower bridge only converts headers for policies that need them.
 #[derive(Clone, Copy)]
 pub(crate) enum RequestMetadata<'a> {
-    Native(&'a Metadata),
+    Native {
+        path: &'a str,
+        metadata: &'a Metadata,
+    },
     #[cfg(feature = "tonic")]
-    Headers(&'a http::HeaderMap),
+    Headers {
+        path: &'a str,
+        headers: &'a http::HeaderMap,
+    },
     /// The xDS route already hashed the request if its policy needs that.
     #[cfg(feature = "xds")]
-    Routed(&'a crate::xds::Routed),
+    Routed {
+        path: &'a str,
+        metadata: &'a Metadata,
+        routed: &'a crate::xds::Routed,
+    },
 }
 
 impl RequestMetadata<'_> {
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            Self::Native { path, .. } => path,
+            #[cfg(feature = "tonic")]
+            Self::Headers { path, .. } => path,
+            #[cfg(feature = "xds")]
+            Self::Routed { path, .. } => path,
+        }
+    }
+
+    pub(crate) fn metadata(&self) -> std::borrow::Cow<'_, Metadata> {
+        match self {
+            Self::Native { metadata, .. } => std::borrow::Cow::Borrowed(metadata),
+            #[cfg(feature = "tonic")]
+            Self::Headers { headers, .. } => {
+                std::borrow::Cow::Owned(Metadata::from_headers(headers))
+            }
+            #[cfg(feature = "xds")]
+            Self::Routed { metadata, .. } => std::borrow::Cow::Borrowed(metadata),
+        }
+    }
+
     fn hash(self, policy: &LbPolicy) -> Option<u64> {
         match self {
-            Self::Native(md) => policy.request_hash(md),
+            Self::Native { metadata, .. } => policy.request_hash(metadata),
             #[cfg(feature = "xds")]
-            Self::Routed(routed) => routed.hash,
+            Self::Routed { routed, .. } => routed.hash,
             #[cfg(feature = "tonic")]
-            Self::Headers(headers) => {
+            Self::Headers { headers, .. } => {
                 if !policy.uses_request_hash() {
                     return None;
                 }
@@ -317,13 +349,14 @@ pub(super) struct Call<'a> {
     pub(super) wait_for_ready: bool,
     pub(super) observer: Option<&'a dyn LifecycleObserver>,
     pub(super) health: Option<&'a HealthDirective>,
+    pub(super) request: Option<RequestMetadata<'a>>,
     #[cfg(feature = "xds")]
     pub(super) routed: Option<&'a crate::xds::Routed>,
 }
 
 impl Call<'_> {
     /// Occupancy for an attempt on `address`, which starts now.
-    pub(super) fn load(&self, address: &ResolvedAddress, selection: Selection) -> AttemptLoad {
+    pub(super) fn load(&self, address: &ResolvedAddress, selection: Selection<'_>) -> AttemptLoad {
         #[cfg(feature = "xds")]
         let selection = {
             let mut selection = selection;
@@ -354,9 +387,10 @@ pub(super) fn acquire<'a>(
             wait_for_ready,
             observer,
             health: health.as_ref(),
+            request: metadata,
             #[cfg(feature = "xds")]
             routed: match metadata {
-                Some(RequestMetadata::Routed(routed)) => Some(routed),
+                Some(RequestMetadata::Routed { routed, .. }) => Some(routed),
                 _ => None,
             },
         };

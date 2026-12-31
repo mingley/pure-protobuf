@@ -14,7 +14,7 @@ use crate::limits::{ByteBudgetTracker, BytePermit};
 use crate::metadata::Metadata;
 use crate::orca::{OrcaLoadReport, OrcaLoadReportRequest};
 use crate::resolver::{
-    Resolution, ResolvedAddress, ResolverConfig, ResolverHandle, ResolverTask, parse_target_uri,
+    Resolution, ResolvedAddress, ResolverConfig, ResolverHandle, ResolverTask, parse_target,
     resolver_for,
 };
 use crate::service_config::{LbPolicyConfig, ServiceConfig, SharedServiceConfig};
@@ -230,7 +230,7 @@ impl AttemptLoad {
         Self::Direct { _guard: guard }
     }
 
-    fn selected(selection: Selection) -> Self {
+    fn selected(selection: Selection<'_>) -> Self {
         let (guard, reports) = selection.start();
         Self::Selected {
             _guard: guard,
@@ -246,9 +246,9 @@ impl AttemptLoad {
     }
 
     #[cfg(feature = "tonic")]
-    pub(crate) fn note_status(&self, code: Code) {
+    pub(crate) fn note_status(&mut self, code: Code) {
         if let Self::Selected { reports, .. } = self {
-            reports.outlier.record(code);
+            reports.note_code(code);
         }
     }
 
@@ -373,7 +373,7 @@ pub(crate) struct ChannelInner {
     pub(crate) authority: Authority,
     pub(crate) endpoint: Endpoint,
     /// Dropping the channel aborts both the resolver and picker driver.
-    _resolver: Option<ResolverHandle>,
+    resolver: Option<ResolverHandle>,
     pub(crate) tls: Option<ClientTls>,
     /// Settings used to dial. Per-clone overlays on [`Channel`] (timeout,
     /// wait-for-ready, send_compressed, gzip_compression_level, message sizes,
@@ -623,7 +623,7 @@ pub(crate) async fn connect_uri_inner(
     if let Some(target) = crate::xds::Target::parse(uri) {
         return connect_xds(uri, target?, config, tls, resolver).await;
     }
-    let target = parse_target_uri(uri)?;
+    let target = parse_target(uri, &resolver)?;
     if tls.is_some() && matches!(target.scheme.as_str(), "unix" | "unix-abstract") {
         return Err(Status::invalid_argument(
             "TLS over a Unix socket is not supported",
@@ -637,7 +637,11 @@ pub(crate) async fn connect_uri_inner(
     }
     let authority = match target.scheme.as_str() {
         "unix" | "unix-abstract" => unix_authority(),
-        _ => Target::from(target.authority()).parse()?,
+        _ => {
+            let name = resolver.factory_for(&target.scheme);
+            let name = name.map_or_else(|| target.authority(), |f| f.authority(&target));
+            Target::from(name).parse()?
+        }
     };
     let channelz = crate::channelz::Registry::global_shared().register_channel(uri, uri);
     let shared = SharedServiceConfig::default();
@@ -796,7 +800,7 @@ pub(crate) fn finish_channel_with_executor(
         next: AtomicUsize::new(0),
         authority: authority.clone(),
         endpoint,
-        _resolver: resolver,
+        resolver,
         tls,
         dial,
         channelz,
@@ -1304,7 +1308,7 @@ impl ChannelInner {
         let mut updates = policy.watch();
         let mut attempt = 0usize;
         loop {
-            let mut selection = Selection::default();
+            let mut selection = Selection::new(call.request);
             // Selection and lazy slot creation share a lock with refresh.
             // A stale pick cannot put a removed address back in the table.
             let mut conns = table.conns.lock().await;
@@ -1557,6 +1561,9 @@ impl ChannelInner {
     /// Channelz: a dial failed. Moves the subchannel (or channel) to
     /// TRANSIENT_FAILURE and traces the error (A3).
     fn note_dial_err(&self, slot: Option<&ConnSlot>, status: &Status) {
+        if let Some(resolver) = &self.resolver {
+            resolver.request_refresh();
+        }
         let global = crate::channelz::Registry::global();
         let sub = slot
             .and_then(|slot| slot.channelz_subchannel.as_ref())
