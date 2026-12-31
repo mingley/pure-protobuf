@@ -42,15 +42,16 @@ cargo run --locked -p pbrs-grpc-example-greeter
 
 ## Benchmarks
 
-Local medians on shared x86-64 Linux, December 19, 2026. Ratios use
+Local medians on shared x86-64 Linux, December 19, 2026. The three packed
+integer rows ran December 31 on a different host. Ratios use
 paired runs. Above 1× favors pbrs. CPU times include drop. gRPC compares
 complete stacks with Prost on both endpoints and 1 KiB per message.
 
 | Workload | Unit | pbrs | Peer | Peer result | Relative speed |
 | --- | --- | ---: | --- | ---: | ---: |
-| 256 shuffled `uint64` · parse and read | CPU ns | 557.7 | Prost | 1,083 | 1.93× |
-| 256 shuffled `uint32` · parse and read | CPU ns | 2,078 | Prost | 1,817 | 0.87× |
-| 256 shuffled `uint32` · round trip | CPU ns | 200.5 | Prost | 4,148 | 20.60× |
+| 256 shuffled `uint64` · parse and read | CPU ns | 400.2 | Prost | 2,062 | 5.17× |
+| 256 shuffled `uint32` · parse and read | CPU ns | 557.2 | Prost | 2,868 | 5.15× |
+| 256 shuffled `uint32` · round trip | CPU ns | 214.8 | Prost | 6,168 | 28.44× |
 | 1,024 distinct byte strings · parse | CPU ns | 550.6 | C upb FASTTABLE | 5,032 | 9.33× |
 | 1,024 distinct byte strings · scan | CPU ns | 1,478 | C upb FASTTABLE | 2,358 | 1.62× |
 | GoogleMessage2 · parse and edit access | CPU ns | 2,289 | C upb FASTTABLE | 624.9 | 0.27× |
@@ -75,8 +76,8 @@ a latency comparison.
 
 The experimental Google kernel led FASTTABLE in 228 of 280 cases.
 FASTTABLE still won all ten mixed-record parses followed by mutable
-access. The shipping decoder trailed Prost in seven of eleven shuffled
-full reads.
+access. The native decoder led Prost in all 24
+[packed full reads](docs/evidence/packed-windows-20261231/) on one Intel host.
 
 [Full results, versions and allocation counts](docs/benchmarks/README.md) ·
 [Run locally](docs/benchmarks/running.md)

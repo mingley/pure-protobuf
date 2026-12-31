@@ -10218,6 +10218,7 @@
    ],
    "status": "done",
    "evidence": [
+    "c566e8b2 \u00b7 docs/evidence/packed-windows-20261231/replay.sh \u00b7 64-byte window decoder and inline short runs. All 24 full reads lead Prost on one Intel host. Ascending sint64 reads slowed 8%. Large packed-fixed encode remains open.",
     "docs/decisions/borrowed-views.md"
    ],
    "notes": "Closed 2026-09-29: draft landed; maintainer sign-off on O1-O5 required before PK-20 starts."

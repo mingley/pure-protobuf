@@ -4,6 +4,11 @@
 
 ### pbrs
 
+- Reading packed integers decodes 64 bytes at a time. On one Intel host a
+  parse and read of 256 shuffled `uint32` values fell from 3,182 to 557 ns.
+  Packed payloads of up to 46 bytes are copied into the field, so they no
+  longer keep a shared input buffer alive. See the
+  [measurements](docs/evidence/packed-windows-20261231/).
 - Setting a bytes member of a oneof, or editing a message member through
   its `_mut` accessor, now clears the other members in native bindings.
   Regenerate bindings to get the fix.

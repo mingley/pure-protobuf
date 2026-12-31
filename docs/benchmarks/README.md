@@ -12,67 +12,44 @@ dedicated hosts and additional architectures.
 
 ## Generated Rust
 
-[Shipping decoder](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · Prost 0.14.4 · [Fixed inputs](../evidence/upload-20261219/packed/packed.csv) · [Shuffled inputs](../evidence/upload-20261219/packed/shuffled.csv)
+[pbrs](https://github.com/mingley/pure-protobuf/commit/c566e8b298d877c6e373107deee3eee844a6e1e4) · Prost 0.14.4 · [Every case and raw data](../evidence/packed-windows-20261231/)
 
-CPU ns per message, including drop. Each full read parses a message and
-visits every value. Round trips write a new buffer without visiting fields
-first. Shuffling cycles through 128 orders and changes the cache footprint.
+December 31, 2026 · shared Intel Xeon virtual machine, a different host from
+the other sections. CPU ns per message, including drop. Each full read parses
+a message and visits every value. Round trips write a new buffer without
+visiting fields first. Shuffling cycles through 128 orders and changes the
+cache footprint.
 
 | Input | Values | Work | pbrs | Prost | vs Prost |
 | --- | ---: | --- | ---: | ---: | ---: |
-| Fixed `int32` | 8 | Full read | 85.1 | 65.7 | 0.78× |
-| Fixed `int32` | 256 | Full read | 813.1 | 945.4 | 1.16× |
-| Fixed `uint32` | 8 | Full read | 90.2 | 60.8 | 0.69× |
-| Fixed `uint32` | 256 | Full read | 771.9 | 833.5 | 1.09× |
-| Fixed `sint32` | 256 | Full read | 213.5 | 750.0 | 3.58× |
-| Shuffled `int32` | 256 | Full read | 2,109 | 2,302 | 1.09× |
-| Shuffled `uint32` | 8 | Full read | 101.8 | 68.4 | 0.67× |
-| Shuffled `uint32` | 16 | Full read | 148.6 | 137.5 | 0.93× |
-| Shuffled `uint32` | 256 | Full read | 2,078 | 1,817 | 0.87× |
-| Shuffled `uint32` | 256 | Round trip | 200.5 | 4,148 | 20.60× |
-| Shuffled `uint64` | 256 | Full read | 557.7 | 1,083 | 1.93× |
-| Shuffled wide | 8 | Full read | 119.0 | 74.5 | 0.63× |
-| Shuffled wide | 256 | Full read | 2,535 | 2,483 | 0.98× |
+| Fixed `int32` | 1 | Round trip | 46.9 | 46.9 | 1.00× |
+| Fixed `int32` | 8 | Full read | 70.0 | 92.2 | 1.30× |
+| Fixed `int32` | 256 | Full read | 577.4 | 1,231 | 2.11× |
+| Fixed `uint32` | 8 | Full read | 67.0 | 90.6 | 1.36× |
+| Fixed `uint32` | 256 | Full read | 524.1 | 1,233 | 2.34× |
+| Fixed `sint32` | 256 | Full read | 229.5 | 926.5 | 4.04× |
+| Fixed `sint64` | 256 | Full read | 359.9 | 844.7 | 2.35× |
+| Shuffled `int32` | 256 | Full read | 627.8 | 3,384 | 5.35× |
+| Shuffled `uint32` | 8 | Full read | 68.0 | 90.9 | 1.35× |
+| Shuffled `uint32` | 16 | Full read | 79.0 | 200.3 | 2.53× |
+| Shuffled `uint32` | 256 | Full read | 557.2 | 2,868 | 5.15× |
+| Shuffled `uint32` | 256 | Round trip | 214.8 | 6,168 | 28.44× |
+| Shuffled `uint64` | 256 | Full read | 400.2 | 2,062 | 5.17× |
+| Shuffled wide | 8 | Full read | 80.7 | 94.4 | 1.17× |
+| Shuffled wide | 256 | Full read | 1,046 | 3,340 | 3.21× |
 
-Against Prost the shipping decoder won 10 of 13 fixed parses, 8 reads
-and 11 round trips. It won every shuffled parse and round trip but
-only 4 of 11 shuffled reads. Eight shuffled wide values were the
-weakest full read at 0.63×.
+pbrs led Prost on the median of all 72 fixed and shuffled comparisons. The
+previous decoder lost eight of the 24 full reads on this host. Reading 256
+ascending `sint64` values is 8% slower than before, and parsing eight
+`uint32` values without reading them is up to 6% slower. AMD and Arm hosts
+have not been timed with this decoder.
 
-The [disabled decoder](../evidence/upload-20261219/packed/window.patch)
-examined up to 64 continuation bits together. Shuffled 256-value
-`int32` and `uint32` reads improved 2.52× and 2.74× over shipping
-in the eight-block comparison. Fixed `int32` reads of 8 and 256 values
-each lost seven blocks. Shuffled `uint64` lost all eight. The raw
-files label shipping as `before` and the trial as `pbrs`.
-
-A [second trial](../evidence/scheduling-20261219/packed) decoded mixed
-32-bit values from a shared mask of the continuation bits. All four
-eight-value targets improved in every block. They reached 0.77–0.96×
-Prost. Two 256-value reads slowed, and one public vector needed to grow
-on its second edit. This change also stays disabled.
-
-A [direct view](../evidence/scheduling-20261219/packed/view) beat Prost
-1.13–1.27× on the same four reads. Both singletons slowed. Reading the
-field eight times lost all six blocks to both peers. It stays disabled.
-
-[Decoding into reserved space](../evidence/scheduling-20261219/packed/reserved/)
-kept allocation counts unchanged and gained 22–32% on shuffled eight-value
-reads. The fixed 256-value `int32` read lost every block. This trial also
-stays disabled.
-
-A [uint32 trial](../evidence/scheduling-20261219/packed/starts/) read
-256 shuffled values 3.104× faster than Before and 2.827× faster than
-Prost. Mixed prefixes with uniform tails lost all 12 control blocks.
-A check of the final 32 bytes recovered those three cases. The
-ascending `int64` read then lost all eight standard blocks and nine
-of 12 control blocks. The [alignment control](../evidence/scheduling-20261219/packed/starts/#instruction-alignment)
-also lost on ascending IDs and one-byte values. Both patches remain disabled.
-
-[Sharing a continuation mask](../evidence/scheduling-20261219/packed/first/)
-cut a fixed eight-value `uint32` read from 92.6 to 85.4 ns, with Prost
-at 64.0 ns. It beat Prost on sixteen shuffled values but lost ten of
-24 full-read cases. The trial stays disabled.
+Six earlier trials stayed disabled: [wide masks](../evidence/upload-20261219/packed/window.patch),
+[shared masks](../evidence/scheduling-20261219/packed),
+[direct views](../evidence/scheduling-20261219/packed/view),
+[reserved space](../evidence/scheduling-20261219/packed/reserved/),
+[value starts](../evidence/scheduling-20261219/packed/starts/) and
+[one mask per read](../evidence/scheduling-20261219/packed/first/).
 
 ## Google wire kernel
 
