@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const PLACES: usize = 12;
 /// Entries per chunk before the index grows.
-const FILL: usize = 10;
+const FILL: usize = 8;
 /// Full chunks that a new entry may pass.
 const PATIENCE: usize = 16;
 
@@ -215,6 +215,23 @@ impl Place {
     }
 }
 
+/// A place for a new entry, and how many full chunks come before it.
+#[derive(Clone, Copy)]
+pub(super) struct Free {
+    place: Place,
+    passed: usize,
+}
+impl Free {
+    #[inline(always)]
+    unsafe fn in_chunk(chunk: *mut Chunk, passed: usize) -> Option<Free> {
+        // SAFETY: the chunk is live.
+        let free = unsafe { matches(chunk, 0) };
+        let i = free.trailing_zeros() as usize;
+        let place = Place { chunk, i };
+        (free != 0).then_some(Free { place, passed })
+    }
+}
+
 impl Index {
     fn chunks_for(entries: usize) -> usize {
         entries.div_ceil(FILL).max(1).next_power_of_two()
@@ -311,31 +328,79 @@ impl Index {
             None
         }
     }
-    /// Adds an entry. The caller checked that there is room, and that the key is
-    /// new. False when the entry had to go suspiciously far. It is added anyway.
+    /// Like [`find`](Self::find), and says where a new entry goes.
     #[inline(always)]
-    pub(super) unsafe fn add(this: *mut Index, hash: u64, at: usize) -> bool {
+    pub(super) unsafe fn find_or_free(
+        this: *const Index,
+        hash: u64,
+        mut is: impl FnMut(usize) -> bool,
+    ) -> Result<(usize, Place), Free> {
+        // SAFETY: as in `find`.
+        unsafe {
+            let (chunks, mask) = ((*this).chunks, (*this).mask as usize);
+            let mut i = hash as usize;
+            let mut free = None;
+            for passed in 0..=mask {
+                let chunk = chunks.add(i & mask);
+                let mut hits = matches(chunk, tag_of(hash));
+                while hits != 0 {
+                    let i = hits.trailing_zeros() as usize;
+                    let at = *(&raw const (*chunk).at).cast::<u32>().add(i) as usize;
+                    if is(at) {
+                        return Ok((at, Place { chunk, i }));
+                    }
+                    hits &= hits - 1;
+                }
+                if free.is_none() {
+                    free = Free::in_chunk(chunk, passed);
+                }
+                if let (0, Some(free)) = ((*chunk).passed, free) {
+                    return Err(free);
+                }
+                i = i.wrapping_add(step_of(hash));
+            }
+            Err(free.unwrap_or_else(|| Self::free(this, hash)))
+        }
+    }
+    /// Where an entry with this hash goes.
+    #[inline(always)]
+    pub(super) unsafe fn free(this: *const Index, hash: u64) -> Free {
         // SAFETY: as in `find`. Some chunk has a free place.
         unsafe {
             let (chunks, mask) = ((*this).chunks, (*this).mask as usize);
             let mut i = hash as usize;
             let mut passed = 0;
             loop {
-                let chunk = chunks.add(i & mask);
-                let free = matches(chunk, 0);
-                if free != 0 {
-                    let i = free.trailing_zeros() as usize;
-                    (&raw mut (*chunk).tags)
-                        .cast::<u8>()
-                        .add(i)
-                        .write(tag_of(hash));
-                    Place { chunk, i }.set(at);
-                    return passed < PATIENCE || (*this).seed.strong;
+                if let Some(free) = Free::in_chunk(chunks.add(i & mask), passed) {
+                    return free;
                 }
-                (*chunk).passed = (*chunk).passed.saturating_add(1);
                 passed += 1;
                 i = i.wrapping_add(step_of(hash));
             }
+        }
+    }
+    /// Adds an entry. The caller checked that there is room, and that the key is
+    /// new. False when the entry had to go suspiciously far. It is added anyway.
+    #[inline(always)]
+    pub(super) unsafe fn add(this: *mut Index, free: Free, hash: u64, at: usize) -> bool {
+        // SAFETY: as in `find`.
+        unsafe {
+            if free.passed != 0 {
+                let (chunks, mask) = ((*this).chunks, (*this).mask as usize);
+                let mut i = hash as usize;
+                for _ in 0..free.passed {
+                    let chunk = chunks.add(i & mask);
+                    (*chunk).passed = (*chunk).passed.saturating_add(1);
+                    i = i.wrapping_add(step_of(hash));
+                }
+            }
+            let Place { chunk, i } = free.place;
+            (&raw mut (*chunk).tags)
+                .cast::<u8>()
+                .add(i)
+                .write(tag_of(hash));
+            free.place.set(at);
+            free.passed < PATIENCE || (*this).seed.strong
         }
     }
     /// Removes the entry at `place`, which has this hash.
@@ -402,7 +467,7 @@ mod tests {
                 for at in 0..entries * 3 {
                     if all.len() < entries && !rng.one_in(3) {
                         let hash = Seed::fast().number(rng.below(hashes) as u64);
-                        Index::add(index, hash, at);
+                        Index::add(index, Index::free(index, hash), hash, at);
                         all.push((hash, at));
                     } else if !all.is_empty() {
                         let (hash, at) = all.swap_remove(rng.below(all.len()));

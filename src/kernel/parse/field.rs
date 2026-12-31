@@ -2,8 +2,8 @@
 //! paths leave out. These functions work on memory only, so that both engines
 //! and both instruction sets use one copy.
 //!
-//! [`strings`] and [`scalars`] take a whole run of elements with one tag, and
-//! return the position after the run. So does [`map`](super::map).
+//! `scalars` takes a whole run of elements with one tag, and returns the
+//! position after the run. So do `strings` and `map` in their own modules.
 //!
 //! # Safety
 //!
@@ -18,7 +18,7 @@ use super::super::node::{
 use super::super::table::{Field, Kind, Table, Tag};
 use super::context::{Context, Frame, GROUP, INCOMPLETE, index_of, run_tag};
 use super::scan::{
-    Base, is_short_ascii, is_text, length, load16, load32, load64, varint, varint_long,
+    Base, TOPS, is_short_ascii, is_text, length, load16, load32, load64, varint, varint_long,
 };
 use super::strings::strings;
 use super::{extension, map};
@@ -191,7 +191,7 @@ pub(super) unsafe fn scalar(kind: Kind, q: *const u8, to: *mut u8) -> *const u8 
 #[inline(never)]
 pub(super) unsafe fn scalars(
     cx: &mut Context,
-    mut q: *const u8,
+    q: *const u8,
     msg: *mut Node,
     list: *mut List,
     kind: Kind,
@@ -200,25 +200,72 @@ pub(super) unsafe fn scalars(
 ) -> *const u8 {
     // SAFETY: see the module.
     unsafe {
-        let width = kind.width();
         if packed {
             return scalars_packed(cx, q, msg, list, kind);
         }
+        // One loop for each kind.
+        macro_rules! loops { ($($kind:ident)*) => {
+            match kind {
+                $(Kind::$kind => loose(cx, q, list, Kind::$kind, tag),)*
+                kind => loose(cx, q, list, kind, tag),
+            }
+        }}
+        loops!(V32 V64 Z32 Z64 Bool F32 F64)
+    }
+}
+/// Values that are not packed.
+#[inline(always)]
+unsafe fn loose(
+    cx: &mut Context,
+    mut q: *const u8,
+    list: *mut List,
+    kind: Kind,
+    tag: u16,
+) -> *const u8 {
+    let width = kind.width();
+    // Values to read before the next look for short ones.
+    let mut wait = 0;
+    let may_be_short = !matches!(kind, Kind::F32 | Kind::F64) && tag < 128 && tag != 0;
+    // SAFETY: see the module.
+    unsafe {
         loop {
-            if (*list).len == (*list).cap && !list_grow(cx, list, 1, width, q) {
+            let (len, cap) = ((*list).len as usize, (*list).cap as usize);
+            if len == cap && !list_grow(cx, list, 1, width, q) {
                 return null();
             }
-            let p = scalar(kind, q, (*list).ptr.add((*list).len as usize * width));
+            let to = (*list).ptr.add(len * width);
+            let p = if may_be_short && wait == 0 && cap - len >= 8 && short(cx, q, tag) {
+                for i in 0..8 {
+                    store_varint(kind, to.add(i * width), *q.add(2 * i) as u64);
+                }
+                (*list).len += 8;
+                q.add(15)
+            } else {
+                wait = if wait == 0 { 8 } else { wait - 1 };
+                (*list).len += 1;
+                scalar(kind, q, to)
+            };
             if p.is_null() {
                 return p;
             }
-            (*list).len += 1;
             let n = again(cx, p, tag);
             if n == 0 {
                 return p;
             }
             q = p.add(n);
         }
+    }
+}
+/// Whether eight values of one byte start at `q`, with this tag between them.
+#[inline(always)]
+unsafe fn short(cx: &Context, q: *const u8, tag: u16) -> bool {
+    const TAGS: u64 = 0x00ff_00ff_00ff_00ff;
+    let tags = tag as u64 * (TAGS / 255);
+    // SAFETY: the tag before `q` and 15 bytes after it are in the message.
+    unsafe {
+        cx.limit.addr().wrapping_sub(q.addr()) as isize >= 15
+            && (load64(q.sub(1)) ^ tags) & (TAGS | TOPS) == 0
+            && (load64(q.add(7)) ^ tags) & (TAGS | TOPS) == 0
     }
 }
 unsafe fn scalars_packed(
@@ -252,7 +299,11 @@ unsafe fn scalars_packed(
                 if payload[len - 1] >= 128 {
                     return null();
                 }
-                payload.iter().map(|&b| (b < 128) as usize).sum()
+                if len < BULK {
+                    payload.iter().map(|&b| (b < 128) as usize).sum()
+                } else {
+                    crate::wire::count_varints(payload)
+                }
             }
         };
         let (used, cap) = ((*list).len as usize, (*list).cap as usize);

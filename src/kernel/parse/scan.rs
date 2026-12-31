@@ -51,7 +51,7 @@ impl Cpu for V3 {
     }
 }
 
-const TOPS: u64 = 0x8080_8080_8080_8080;
+pub const TOPS: u64 = 0x8080_8080_8080_8080;
 /// The value of a varint of up to eight bytes and its length, or a length of 0.
 #[inline(always)]
 pub unsafe fn varint8<C: Cpu>(q: *const u8) -> (u64, usize) {

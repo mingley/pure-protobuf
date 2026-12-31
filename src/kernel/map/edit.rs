@@ -41,10 +41,11 @@ unsafe fn rebuild<K: Key>(
             }
             Header::waste(h, Index::bytes(old));
         }
+        let unique = !old.is_null();
         loop {
             let p = Header::alloc(h, Index::size(room));
             let new = Index::write(p, room, seed);
-            if refill::<K>(new, list, width) {
+            if refill::<K>(new, list, width, unique) {
                 (*head(*list)).index = AtomicPtr::new(new);
                 return new;
             }
@@ -77,20 +78,30 @@ unsafe fn move_entry(list: List, width: usize, from: usize, to: usize) {
     }
 }
 /// Fills a new index. An entry whose key is known takes the place of the old
-/// one. False when the seed is a bad one.
-unsafe fn refill<K: Key>(index: *mut Index, list: *mut List, width: usize) -> bool {
+/// one, unless the caller says that all keys are different. False when the seed
+/// is a bad one.
+unsafe fn refill<K: Key>(index: *mut Index, list: *mut List, width: usize, unique: bool) -> bool {
     // SAFETY: by the contract.
     unsafe {
         let (all, len) = (*list, (*list).len as usize);
         let (mut kept, mut good) = (0, true);
+        if unique {
+            for i in 0..len {
+                let q = (*key_at::<K>(all, width, i)).query();
+                let hash = K::hash(q, Index::seed(index));
+                good &= Index::add(index, Index::free(index, hash), hash, i);
+            }
+            return good;
+        }
         for i in 0..len {
             let q = (*key_at::<K>(all, width, i)).query();
             let hash = K::hash(q, Index::seed(index));
-            match Index::find(index, hash, |i| (*key_at::<K>(all, width, i)).is(q)) {
-                Some((old, _)) => move_entry(all, width, i, old),
-                None => {
+            let is = |i| (*key_at::<K>(all, width, i)).is(q);
+            match Index::find_or_free(index, hash, is) {
+                Ok((old, _)) => move_entry(all, width, i, old),
+                Err(free) => {
                     move_entry(all, width, i, kept);
-                    good &= Index::add(index, hash, kept);
+                    good &= Index::add(index, free, hash, kept);
                     kept += 1;
                 }
             }
@@ -111,22 +122,25 @@ pub unsafe fn entry<K: Key, V>(
     let width = size_of::<Entry<K, V>>();
     // SAFETY: by the contract. The new key is stored before the entry counts.
     unsafe {
-        let mut index = index(*list);
-        let mut hash = 0;
+        let index = index(*list);
+        // What the index has to know about a new entry.
+        let mut new = None;
         if index.is_null() && (*list).len as usize <= SMALL {
             if let Some(i) = find_small::<K>(*list, width, q) {
                 return ((*list).ptr.cast::<Entry<K, V>>().add(i), false);
             }
             if (*list).len as usize == SMALL {
-                index = prepare::<K>(h, list, width);
-                hash = K::hash(q, Index::seed(index));
+                let index = prepare::<K>(h, list, width);
+                let hash = K::hash(q, Index::seed(index));
+                new = Some((index, Index::free(index, hash), hash));
             }
         } else {
-            index = prepare::<K>(h, list, width);
-            hash = K::hash(q, Index::seed(index));
+            let index = prepare::<K>(h, list, width);
+            let hash = K::hash(q, Index::seed(index));
             let is = |i| (*key_at::<K>(*list, width, i)).is(q);
-            if let Some((i, _)) = Index::find(index, hash, is) {
-                return ((*list).ptr.cast::<Entry<K, V>>().add(i), false);
+            match Index::find_or_free(index, hash, is) {
+                Ok((i, _)) => return ((*list).ptr.cast::<Entry<K, V>>().add(i), false),
+                Err(free) => new = Some((index, free, hash)),
             }
         }
         let len = (*list).len as usize;
@@ -136,9 +150,11 @@ pub unsafe fn entry<K: Key, V>(
         let entry = (*list).ptr.cast::<Entry<K, V>>().add(len);
         (&raw mut (*entry).key).write(K::store(h, q));
         (*list).len += 1;
-        if !index.is_null() && !Index::add(index, hash, len) {
-            // The value is not there yet, but no entry moves.
-            rebuild_strong::<K>(h, list, width);
+        if let Some((index, free, hash)) = new {
+            if !Index::add(index, free, hash, len) {
+                // The value is not there yet, but no entry moves.
+                rebuild_strong::<K>(h, list, width);
+            }
         }
         (entry, true)
     }
@@ -153,7 +169,7 @@ unsafe fn rebuild_strong<K: Key>(h: *mut Header, list: *mut List, width: usize) 
         let room = Index::room(old);
         Header::waste(h, Index::bytes(old));
         let new = Index::write(Header::alloc(h, Index::size(room)), room, Index::strong());
-        refill::<K>(new, list, width);
+        refill::<K>(new, list, width, true);
         (*head(*list)).index = AtomicPtr::new(new);
     }
 }

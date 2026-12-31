@@ -11,7 +11,7 @@
 //! it also serve as the unused end of the bump space.
 //!
 //! Readers of a shared message can add a chunk too, for something that they
-//! computed: see [`Header::attach`]. Such chunks go behind the first block.
+//! computed: see `Header::attach`. Such chunks go behind the first block.
 //!
 //! Joining the memory of a child to its parent links two chains. No bytes
 //! move, so the child keeps its address and its input.
