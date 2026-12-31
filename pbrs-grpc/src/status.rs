@@ -1003,9 +1003,10 @@ impl Status {
     /// Map a stream reset by its reason, or a connection failure to [`Code::Unavailable`].
     ///
     /// If the remote peer explicitly resets with `REFUSED_STREAM` or sends `GOAWAY` with
-    /// `last_stream_id < stream_id`, transparent retry is proven safe. Ambiguous connection
-    /// drops (I/O error, broken pipe) are marked [`TransportEvidence::AmbiguousLoss`] and
-    /// must not be transparently retried.
+    /// `last_stream_id < stream_id`, transparent retry is proven safe. A `GOAWAY` which this
+    /// side sends after a connection error proves nothing about calls the peer received.
+    /// It and ambiguous connection drops (I/O error, broken pipe) are marked
+    /// [`TransportEvidence::AmbiguousLoss`] and must not be transparently retried.
     pub(crate) fn from_h2_post_dispatch(err: impl Into<TransportError>) -> Self {
         let err = err.into();
         if err.is_reset() {
@@ -1016,7 +1017,7 @@ impl Status {
             status.mark_transport(TransportEvidence::RefusedStream);
         } else if err.is_unsent() {
             status.mark_transport(TransportEvidence::PreHeaders);
-        } else if err.is_go_away() {
+        } else if err.is_go_away() && err.is_remote() {
             status.mark_transport(TransportEvidence::GoawayUnprocessed);
         } else if h2_lost_connection(&err) {
             status.mark_transport(TransportEvidence::AmbiguousLoss);
@@ -1026,7 +1027,7 @@ impl Status {
 
     /// Map an HTTP/2 reset or connection failure after dispatch.
     ///
-    /// Explicit `REFUSED_STREAM` and `GOAWAY` are recognized as unexecuted; general
+    /// The peer's `REFUSED_STREAM` and `GOAWAY` are recognized as unexecuted; general
     /// connection drops default safely to [`TransportEvidence::AmbiguousLoss`].
     pub(crate) fn from_h2(err: impl Into<TransportError>) -> Self {
         Self::from_h2_post_dispatch(err)
@@ -1046,7 +1047,7 @@ impl Status {
                 status.mark_transport(TransportEvidence::RefusedStream);
             } else if err.is_unsent() {
                 status.mark_transport(TransportEvidence::PreHeaders);
-            } else if err.is_go_away() {
+            } else if err.is_go_away() && err.is_remote() {
                 status.mark_transport(TransportEvidence::GoawayUnprocessed);
             } else {
                 status.mark_transport(TransportEvidence::AmbiguousLoss);
