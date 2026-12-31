@@ -486,6 +486,7 @@ pub(crate) fn is_reserved_accessor(name: &str) -> bool {
             | "to_text_with_unknown"
             | "from_text"
             | "cold_mut"
+            | "open_cold"
     )
 }
 

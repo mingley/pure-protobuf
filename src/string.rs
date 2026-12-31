@@ -238,6 +238,56 @@ pub(crate) fn copy_inline<const N: usize>(s: &[u8]) -> [u8; N] {
     buf
 }
 
+/// Read a payload of at most `8 * N` bytes as little-endian words, with zeros
+/// after the last byte. `N` is at most 5.
+///
+/// Setters build a short value from these words in registers. Copying the
+/// payload into a buffer takes two overlapping stores, and moving the value
+/// from there into its message has to wait until both reach the cache.
+#[cfg(target_pointer_width = "64")]
+#[inline(always)]
+pub(crate) fn load_words<const N: usize>(s: &[u8]) -> [u64; N] {
+    const { assert!(N == 4 || N == 5) };
+    let n = s.len();
+    assert!(n <= 8 * N);
+    let mut words = [0; N];
+    // Give the words after `skip` bytes that an earlier load has. The shift
+    // is less than 128 because the last load covers at least one new byte.
+    let tail = |last: &[u8; 16], skip: usize| u128::from_le_bytes(*last) >> (8 * skip);
+    let mut put = |at: usize, value: u128| {
+        words[at] = value as u64;
+        if let Some(next) = words.get_mut(at + 1) {
+            *next = (value >> 64) as u64;
+        }
+    };
+    if let (Some(first), Some(last)) = (s.first_chunk::<16>(), s.last_chunk::<16>()) {
+        put(0, u128::from_le_bytes(*first));
+        if N == 5 && n > 32 {
+            put(
+                2,
+                u128::from_le_bytes(*s[16..].first_chunk().unwrap_or(last)),
+            );
+            put(4, tail(last, 48 - n));
+        } else if n > 16 {
+            put(2, tail(last, 32 - n));
+        }
+    } else if let (Some(first), Some(last)) = (s.first_chunk::<8>(), s.last_chunk::<8>()) {
+        // Bytes in both loads are equal, so the overlap can be combined.
+        let (first, last) = (u64::from_le_bytes(*first), u64::from_le_bytes(*last));
+        put(0, u128::from(first) | u128::from(last) << (8 * (n - 8)));
+    } else if let (Some(first), Some(last)) = (s.first_chunk::<4>(), s.last_chunk::<4>()) {
+        let (first, last) = (u32::from_le_bytes(*first), u32::from_le_bytes(*last));
+        words[0] = u64::from(first) | u64::from(last) << (8 * (n - 4));
+    } else if let [first, .., last] = s {
+        words[0] = u64::from(*first)
+            | u64::from(s[n / 2]) << (8 * (n / 2))
+            | u64::from(*last) << (8 * (n - 1));
+    } else if let [byte] = s {
+        words[0] = u64::from(*byte);
+    }
+    words
+}
+
 #[inline(always)]
 pub(crate) fn copy_inline_into(dst: &mut [u8], s: &[u8]) {
     let n = s.len();
@@ -280,6 +330,7 @@ enum Repr {
 
 /// Inline or heap storage for an owned string.
 #[derive(Clone)]
+#[repr(transparent)]
 pub(crate) struct OwnedStr(Repr);
 
 impl OwnedStr {
@@ -447,9 +498,14 @@ impl AsView for &ProtoStr {
 }
 
 impl IntoProxied<ProtoString> for &str {
-    #[inline]
+    #[inline(always)]
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
-        ProtoString::from(self)
+        ProtoString::copied(self.as_bytes())
+    }
+
+    #[inline(always)]
+    fn push_proxied(self, _private: crate::internal::Private, values: &mut Vec<ProtoString>) {
+        ProtoString::push_copied(values, self.as_bytes());
     }
 }
 impl IntoProxied<ProtoString> for String {
@@ -551,9 +607,14 @@ impl AsView for ProtoBytes {
     }
 }
 impl IntoProxied<ProtoBytes> for &[u8] {
-    #[inline]
+    #[inline(always)]
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::copied(self)
+    }
+
+    #[inline(always)]
+    fn push_proxied(self, _private: crate::internal::Private, values: &mut Vec<ProtoBytes>) {
+        ProtoBytes::push_copied(values, self);
     }
 }
 impl IntoProxied<ProtoBytes> for Vec<u8> {

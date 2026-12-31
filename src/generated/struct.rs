@@ -676,8 +676,9 @@ mod __gen_google_protobuf_struct_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, Value>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.fields = v.into_proxied(::pbrs::__internal::Private);
+            self.fields = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -1363,6 +1364,9 @@ mod __gen_google_protobuf_struct_proto {
         }
         /// Clears field `struct_value`, marking it unset.
         pub fn clear_struct_value(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().struct_value.clear();
         }
@@ -1414,6 +1418,9 @@ mod __gen_google_protobuf_struct_proto {
         }
         /// Clears field `list_value`, marking it unset.
         pub fn clear_list_value(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().list_value.clear();
         }

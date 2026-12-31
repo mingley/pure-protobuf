@@ -1559,6 +1559,10 @@ mod __gen_rust_test_unittest_proto3_proto {
         fn cold_mut(&mut self) -> &mut TestAllTypesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestAllTypesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -1945,6 +1949,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_int32`.
         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
@@ -1968,6 +1977,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_int64`.
         pub fn repeated_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
@@ -1991,6 +2005,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_uint32`.
         pub fn repeated_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint32.as_mut()
         }
         /// Sets the value of `repeated_uint32`.
@@ -2014,6 +2033,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_uint64`.
         pub fn repeated_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
@@ -2037,6 +2061,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_sint32`.
         pub fn repeated_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint32.as_mut()
         }
         /// Sets the value of `repeated_sint32`.
@@ -2060,6 +2089,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_sint64`.
         pub fn repeated_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint64.as_mut()
         }
         /// Sets the value of `repeated_sint64`.
@@ -2191,6 +2225,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_bool`.
         pub fn repeated_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_bool.as_mut()
         }
         /// Sets the value of `repeated_bool`.
@@ -2315,6 +2354,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_nested_enum`.
         pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_nested_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_nested_enum.as_mut()
         }
         /// Sets the value of `repeated_nested_enum`.
@@ -2341,6 +2385,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_foreign_enum`.
         pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_foreign_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
@@ -10847,6 +10896,10 @@ mod __gen_rust_test_unittest_proto3_proto {
         fn cold_mut(&mut self) -> &mut TestPackedTypesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestPackedTypesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -10863,6 +10916,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_int32`.
         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int32.as_mut()
         }
         /// Sets the value of `packed_int32`.
@@ -10886,6 +10944,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_int64`.
         pub fn packed_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int64.as_mut()
         }
         /// Sets the value of `packed_int64`.
@@ -10909,6 +10972,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_uint32`.
         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint32.as_mut()
         }
         /// Sets the value of `packed_uint32`.
@@ -10932,6 +11000,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_uint64`.
         pub fn packed_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint64.as_mut()
         }
         /// Sets the value of `packed_uint64`.
@@ -10955,6 +11028,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_sint32`.
         pub fn packed_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint32.as_mut()
         }
         /// Sets the value of `packed_sint32`.
@@ -10978,6 +11056,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_sint64`.
         pub fn packed_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint64.as_mut()
         }
         /// Sets the value of `packed_sint64`.
@@ -11103,6 +11186,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_bool`.
         pub fn packed_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_bool.as_mut()
         }
         /// Sets the value of `packed_bool`.
@@ -11126,6 +11214,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `packed_enum`.
         pub fn packed_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_enum.as_mut()
         }
         /// Sets the value of `packed_enum`.
@@ -12347,6 +12440,10 @@ mod __gen_rust_test_unittest_proto3_proto {
         fn cold_mut(&mut self) -> &mut TestUnpackedTypesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestUnpackedTypesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -12363,6 +12460,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_int32`.
         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
@@ -12386,6 +12488,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_int64`.
         pub fn repeated_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
@@ -12409,6 +12516,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_uint32`.
         pub fn repeated_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint32.as_mut()
         }
         /// Sets the value of `repeated_uint32`.
@@ -12432,6 +12544,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_uint64`.
         pub fn repeated_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
@@ -12455,6 +12572,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_sint32`.
         pub fn repeated_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint32.as_mut()
         }
         /// Sets the value of `repeated_sint32`.
@@ -12478,6 +12600,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_sint64`.
         pub fn repeated_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint64.as_mut()
         }
         /// Sets the value of `repeated_sint64`.
@@ -12501,6 +12628,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_fixed32`.
         pub fn repeated_fixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_fixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
@@ -12524,6 +12656,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_fixed64`.
         pub fn repeated_fixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_fixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
@@ -12547,6 +12684,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_sfixed32`.
         pub fn repeated_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sfixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sfixed32.as_mut()
         }
         /// Sets the value of `repeated_sfixed32`.
@@ -12573,6 +12715,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_sfixed64`.
         pub fn repeated_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sfixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sfixed64.as_mut()
         }
         /// Sets the value of `repeated_sfixed64`.
@@ -12599,6 +12746,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_float`.
         pub fn repeated_float_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_float.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
@@ -12622,6 +12774,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_double`.
         pub fn repeated_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_double.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_double.as_mut()
         }
         /// Sets the value of `repeated_double`.
@@ -12645,6 +12802,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_bool`.
         pub fn repeated_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_bool.as_mut()
         }
         /// Sets the value of `repeated_bool`.
@@ -12668,6 +12830,11 @@ mod __gen_rust_test_unittest_proto3_proto {
         /// Returns a mutable view of field `repeated_nested_enum`.
         pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_nested_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_nested_enum.as_mut()
         }
         /// Sets the value of `repeated_nested_enum`.

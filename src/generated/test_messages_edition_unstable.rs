@@ -1075,6 +1075,10 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         fn cold_mut(&mut self) -> &mut TestAllTypesEditionUnstableCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestAllTypesEditionUnstableCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -1149,6 +1153,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         /// Clears field `optional_foreign_message`, marking it unset.
         pub fn clear_optional_foreign_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_foreign_message.clear();
         }
@@ -1220,6 +1227,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         /// Clears field `recursive_message`, marking it unset.
         pub fn clear_recursive_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().recursive_message.clear();
         }
@@ -1237,6 +1247,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Returns a mutable view of field `repeated_int32`.
         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
@@ -1264,6 +1279,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ForeignMessageEditionUnstable> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_foreign_message.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_foreign_message.as_mut()
         }
         /// Sets the value of `repeated_foreign_message`.
@@ -1294,6 +1314,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ForeignEnumEditionUnstable> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_foreign_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
@@ -1322,12 +1347,21 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Returns a mutable view of field `map_int32_int32`.
         pub fn map_int32_int32_mut(&mut self) -> ::pbrs::MapMut<'_, i32, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::MapMut::deferred(&mut self.cold, |slot| {
+                    &mut Self::open_cold(slot).map_int32_int32
+                });
+            }
             self.cold_mut().map_int32_int32.as_mut()
         }
         /// Sets the value of `map_int32_int32`.
         pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
+            self.cold_mut().map_int32_int32 = v;
         }
         /// Field `map_bool_bool` (number 9).
         ///
@@ -1341,12 +1375,21 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Returns a mutable view of field `map_bool_bool`.
         pub fn map_bool_bool_mut(&mut self) -> ::pbrs::MapMut<'_, bool, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::MapMut::deferred(&mut self.cold, |slot| {
+                    &mut Self::open_cold(slot).map_bool_bool
+                });
+            }
             self.cold_mut().map_bool_bool.as_mut()
         }
         /// Sets the value of `map_bool_bool`.
         pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
+            self.cold_mut().map_bool_bool = v;
         }
         /// Field `map_string_string` (number 10).
         ///
@@ -1364,6 +1407,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
         ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::MapMut::deferred(&mut self.cold, |slot| {
+                    &mut Self::open_cold(slot).map_string_string
+                });
+            }
             self.cold_mut().map_string_string.as_mut()
         }
         /// Sets the value of `map_string_string`.
@@ -1371,8 +1419,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().map_string_string = v.into_proxied(::pbrs::__internal::Private);
+            self.cold_mut().map_string_string = v;
         }
         /// Field `map_string_foreign_message` (number 11).
         ///
@@ -1390,6 +1442,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
         ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ForeignMessageEditionUnstable> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::MapMut::deferred(&mut self.cold, |slot| {
+                    &mut Self::open_cold(slot).map_string_foreign_message
+                });
+            }
             self.cold_mut().map_string_foreign_message.as_mut()
         }
         /// Sets the value of `map_string_foreign_message`.
@@ -1397,9 +1454,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageEditionUnstable>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().map_string_foreign_message =
-                v.into_proxied(::pbrs::__internal::Private);
+            self.cold_mut().map_string_foreign_message = v;
         }
         /// Field `map_string_foreign_enum` (number 12).
         ///
@@ -1417,6 +1477,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
         ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ForeignEnumEditionUnstable> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::MapMut::deferred(&mut self.cold, |slot| {
+                    &mut Self::open_cold(slot).map_string_foreign_enum
+                });
+            }
             self.cold_mut().map_string_foreign_enum.as_mut()
         }
         /// Sets the value of `map_string_foreign_enum`.
@@ -1424,8 +1489,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnumEditionUnstable>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().map_string_foreign_enum = v.into_proxied(::pbrs::__internal::Private);
+            self.cold_mut().map_string_foreign_enum = v;
         }
         /// Returns `true` if field `optional_bytes` is set.
         pub fn has_optional_bytes(&self) -> bool {
@@ -1477,6 +1546,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Returns a mutable view of field `repeated_bytes`.
         pub fn repeated_bytes_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyBytes> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_bytes.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_bytes.as_mut()
         }
         /// Sets the value of `repeated_bytes`.
@@ -1507,6 +1581,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
         ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::MapMut::deferred(&mut self.cold, |slot| {
+                    &mut Self::open_cold(slot).map_string_bytes
+                });
+            }
             self.cold_mut().map_string_bytes.as_mut()
         }
         /// Sets the value of `map_string_bytes`.
@@ -1514,8 +1593,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().map_string_bytes = v.into_proxied(::pbrs::__internal::Private);
+            self.cold_mut().map_string_bytes = v;
         }
         /// Returns `true` if field `extension_int32` is set.
         pub fn has_extension_int32(&self) -> bool {

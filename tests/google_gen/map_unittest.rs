@@ -7035,8 +7035,9 @@ mod __gen_rust_test_map_unittest_proto {
                 ::pbrs::Map<::pbrs::rt::LazyStr, MessageContainingEnumCalledType>,
             >,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.r#type = v.into_proxied(::pbrs::__internal::Private);
+            self.r#type = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -7387,8 +7388,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `entry`.
         pub fn set_entry(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.entry = v.into_proxied(::pbrs::__internal::Private);
+            self.entry = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -10771,8 +10773,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_redacted_string = v.into_proxied(::pbrs::__internal::Private);
+            self.map_redacted_string = v;
         }
         /// Field `map_unredacted_string` (number 10).
         ///
@@ -10794,8 +10797,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_unredacted_string = v.into_proxied(::pbrs::__internal::Private);
+            self.map_unredacted_string = v;
         }
         /// Returns `true` if field `optional_redacted_false_string` is set.
         pub fn has_optional_redacted_false_string(&self) -> bool {
@@ -12969,6 +12973,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestAllExtensionsCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestAllExtensionsCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -13724,6 +13732,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_extension`.
         pub fn repeated_int32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_extension.as_mut()
         }
         /// Sets the value of `repeated_int32_extension`.
@@ -13750,6 +13763,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int64_extension`.
         pub fn repeated_int64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int64_extension.as_mut()
         }
         /// Sets the value of `repeated_int64_extension`.
@@ -13776,6 +13794,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_uint32_extension`.
         pub fn repeated_uint32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint32_extension.as_mut()
         }
         /// Sets the value of `repeated_uint32_extension`.
@@ -13802,6 +13825,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_uint64_extension`.
         pub fn repeated_uint64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint64_extension.as_mut()
         }
         /// Sets the value of `repeated_uint64_extension`.
@@ -13828,6 +13856,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sint32_extension`.
         pub fn repeated_sint32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint32_extension.as_mut()
         }
         /// Sets the value of `repeated_sint32_extension`.
@@ -13854,6 +13887,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sint64_extension`.
         pub fn repeated_sint64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint64_extension.as_mut()
         }
         /// Sets the value of `repeated_sint64_extension`.
@@ -13880,6 +13918,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_fixed32_extension`.
         pub fn repeated_fixed32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .repeated_fixed32_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed32_extension.as_mut()
         }
         /// Sets the value of `repeated_fixed32_extension`.
@@ -13906,6 +13951,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_fixed64_extension`.
         pub fn repeated_fixed64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .repeated_fixed64_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed64_extension.as_mut()
         }
         /// Sets the value of `repeated_fixed64_extension`.
@@ -13932,6 +13984,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sfixed32_extension`.
         pub fn repeated_sfixed32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .repeated_sfixed32_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sfixed32_extension.as_mut()
         }
         /// Sets the value of `repeated_sfixed32_extension`.
@@ -13958,6 +14017,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sfixed64_extension`.
         pub fn repeated_sfixed64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .repeated_sfixed64_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sfixed64_extension.as_mut()
         }
         /// Sets the value of `repeated_sfixed64_extension`.
@@ -13984,6 +14050,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_float_extension`.
         pub fn repeated_float_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_float_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_float_extension.as_mut()
         }
         /// Sets the value of `repeated_float_extension`.
@@ -14010,6 +14081,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_double_extension`.
         pub fn repeated_double_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_double_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_double_extension.as_mut()
         }
         /// Sets the value of `repeated_double_extension`.
@@ -14036,6 +14112,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_bool_extension`.
         pub fn repeated_bool_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_bool_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_bool_extension.as_mut()
         }
         /// Sets the value of `repeated_bool_extension`.
@@ -14198,6 +14279,13 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .repeated_nested_enum_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_nested_enum_extension.as_mut()
         }
         /// Sets the value of `repeated_nested_enum_extension`.
@@ -14226,6 +14314,13 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .repeated_foreign_enum_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_foreign_enum_extension.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum_extension`.
@@ -14254,6 +14349,13 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ImportEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .repeated_import_enum_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_import_enum_extension.as_mut()
         }
         /// Sets the value of `repeated_import_enum_extension`.
@@ -19891,6 +19993,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestAllTypesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestAllTypesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -20599,6 +20705,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32`.
         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
@@ -20622,6 +20733,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int64`.
         pub fn repeated_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
@@ -20645,6 +20761,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_uint32`.
         pub fn repeated_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint32.as_mut()
         }
         /// Sets the value of `repeated_uint32`.
@@ -20668,6 +20789,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_uint64`.
         pub fn repeated_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
@@ -20691,6 +20817,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sint32`.
         pub fn repeated_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint32.as_mut()
         }
         /// Sets the value of `repeated_sint32`.
@@ -20714,6 +20845,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sint64`.
         pub fn repeated_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sint64.as_mut()
         }
         /// Sets the value of `repeated_sint64`.
@@ -20737,6 +20873,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_fixed32`.
         pub fn repeated_fixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_fixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
@@ -20760,6 +20901,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_fixed64`.
         pub fn repeated_fixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_fixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
@@ -20783,6 +20929,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sfixed32`.
         pub fn repeated_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sfixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sfixed32.as_mut()
         }
         /// Sets the value of `repeated_sfixed32`.
@@ -20809,6 +20960,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_sfixed64`.
         pub fn repeated_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_sfixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_sfixed64.as_mut()
         }
         /// Sets the value of `repeated_sfixed64`.
@@ -20835,6 +20991,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_float`.
         pub fn repeated_float_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_float.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
@@ -20858,6 +21019,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_double`.
         pub fn repeated_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_double.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_double.as_mut()
         }
         /// Sets the value of `repeated_double`.
@@ -20881,6 +21047,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_bool`.
         pub fn repeated_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_bool.as_mut()
         }
         /// Sets the value of `repeated_bool`.
@@ -21024,6 +21195,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_nested_enum`.
         pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_nested_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_nested_enum.as_mut()
         }
         /// Sets the value of `repeated_nested_enum`.
@@ -21050,6 +21226,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_foreign_enum`.
         pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_foreign_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
@@ -21076,6 +21257,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_import_enum`.
         pub fn repeated_import_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ImportEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_import_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_import_enum.as_mut()
         }
         /// Sets the value of `repeated_import_enum`.
@@ -27862,8 +28048,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int32_int32`.
         pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_int32 = v;
         }
         /// Field `map_int64_int64` (number 2).
         ///
@@ -27878,8 +28065,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int64_int64`.
         pub fn set_map_int64_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int64_int64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int64_int64 = v;
         }
         /// Field `map_uint32_uint32` (number 3).
         ///
@@ -27897,8 +28085,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint32_uint32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint32_uint32 = v;
         }
         /// Field `map_uint64_uint64` (number 4).
         ///
@@ -27916,8 +28105,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint64_uint64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint64_uint64 = v;
         }
         /// Field `map_sint32_sint32` (number 5).
         ///
@@ -27935,8 +28125,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint32_sint32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint32_sint32 = v;
         }
         /// Field `map_sint64_sint64` (number 6).
         ///
@@ -27954,8 +28145,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint64_sint64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint64_sint64 = v;
         }
         /// Field `map_fixed32_fixed32` (number 7).
         ///
@@ -27973,8 +28165,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed32_fixed32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed32_fixed32 = v;
         }
         /// Field `map_fixed64_fixed64` (number 8).
         ///
@@ -27992,8 +28185,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed64_fixed64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed64_fixed64 = v;
         }
         /// Field `map_sfixed32_sfixed32` (number 9).
         ///
@@ -28011,8 +28205,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed32_sfixed32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed32_sfixed32 = v;
         }
         /// Field `map_sfixed64_sfixed64` (number 10).
         ///
@@ -28030,8 +28225,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed64_sfixed64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed64_sfixed64 = v;
         }
         /// Field `map_int32_float` (number 11).
         ///
@@ -28046,8 +28242,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int32_float`.
         pub fn set_map_int32_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_float = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_float = v;
         }
         /// Field `map_int32_double` (number 12).
         ///
@@ -28062,8 +28259,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int32_double`.
         pub fn set_map_int32_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_double = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_double = v;
         }
         /// Field `map_bool_bool` (number 13).
         ///
@@ -28078,8 +28276,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_bool_bool`.
         pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
+            self.map_bool_bool = v;
         }
         /// Field `map_string_string` (number 14).
         ///
@@ -28101,8 +28300,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_string = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_string = v;
         }
         /// Field `map_int32_bytes` (number 15).
         ///
@@ -28120,8 +28320,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, ::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_bytes = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_bytes = v;
         }
         /// Field `map_int32_enum` (number 16).
         ///
@@ -28139,8 +28340,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, MapEnum>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_enum = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_enum = v;
         }
         /// Field `map_int32_foreign_message` (number 17).
         ///
@@ -28158,8 +28360,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, ForeignMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_foreign_message = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_foreign_message = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -30443,6 +30646,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestCamelCaseFieldNamesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestCamelCaseFieldNamesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -30565,6 +30772,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `MessageField`, marking it unset.
         pub fn clear_MessageField(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().MessageField.clear();
         }
@@ -30653,6 +30863,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `RepeatedPrimitiveField`.
         pub fn RepeatedPrimitiveField_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).RepeatedPrimitiveField.as_mut_vec()
+                });
+            }
             self.cold_mut().RepeatedPrimitiveField.as_mut()
         }
         /// Sets the value of `RepeatedPrimitiveField`.
@@ -30679,6 +30894,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `RepeatedStringField`.
         pub fn RepeatedStringField_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).RepeatedStringField.as_mut_vec()
+                });
+            }
             self.cold_mut().RepeatedStringField.as_mut()
         }
         /// Sets the value of `RepeatedStringField`.
@@ -30705,6 +30925,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `RepeatedEnumField`.
         pub fn RepeatedEnumField_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).RepeatedEnumField.as_mut_vec()
+                });
+            }
             self.cold_mut().RepeatedEnumField.as_mut()
         }
         /// Sets the value of `RepeatedEnumField`.
@@ -30731,6 +30956,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `RepeatedMessageField`.
         pub fn RepeatedMessageField_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignMessage> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).RepeatedMessageField.as_mut_vec()
+                });
+            }
             self.cold_mut().RepeatedMessageField.as_mut()
         }
         /// Sets the value of `RepeatedMessageField`.
@@ -30759,6 +30989,11 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).RepeatedStringPieceField.as_mut_vec()
+                });
+            }
             self.cold_mut().RepeatedStringPieceField.as_mut()
         }
         /// Sets the value of `RepeatedStringPieceField`.
@@ -30785,6 +31020,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `RepeatedCordField`.
         pub fn RepeatedCordField_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).RepeatedCordField.as_mut_vec()
+                });
+            }
             self.cold_mut().RepeatedCordField.as_mut()
         }
         /// Sets the value of `RepeatedCordField`.
@@ -34117,6 +34357,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestDeprecatedFieldsCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestDeprecatedFieldsCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -34228,6 +34472,9 @@ mod __gen_rust_test_map_unittest_proto {
         /// Clears field `deprecated_message`, marking it unset.
         #[deprecated]
         pub fn clear_deprecated_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().deprecated_message.clear();
         }
@@ -34249,6 +34496,13 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .deprecated_repeated_string
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().deprecated_repeated_string.as_mut()
         }
         /// Sets the value of `deprecated_repeated_string`.
@@ -34298,6 +34552,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `nested`, marking it unset.
         pub fn clear_nested(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().nested.clear();
         }
@@ -35183,6 +35440,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestDynamicExtensionsCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestDynamicExtensionsCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -35295,6 +35556,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `message_extension`, marking it unset.
         pub fn clear_message_extension(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().message_extension.clear();
         }
@@ -35339,6 +35603,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `dynamic_message_extension`, marking it unset.
         pub fn clear_dynamic_message_extension(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().dynamic_message_extension.clear();
         }
@@ -35354,6 +35621,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_extension`.
         pub fn repeated_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_extension.as_mut()
         }
         /// Sets the value of `repeated_extension`.
@@ -35380,6 +35652,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_extension`.
         pub fn packed_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_extension.as_mut()
         }
         /// Sets the value of `packed_extension`.
@@ -43563,6 +43840,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `test_ext_orderings2`, marking it unset.
         pub fn clear_test_ext_orderings2(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().test_ext_orderings2.clear();
         }
@@ -43607,6 +43887,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `test_ext_orderings1`, marking it unset.
         pub fn clear_test_ext_orderings1(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().test_ext_orderings1.clear();
         }
@@ -43651,6 +43934,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `test_ext_orderings3`, marking it unset.
         pub fn clear_test_ext_orderings3(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().test_ext_orderings3.clear();
         }
@@ -43761,6 +44047,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `optional_nested_message`, marking it unset.
         pub fn clear_optional_nested_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_nested_message.clear();
         }
@@ -46575,6 +46864,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestHugeFieldNumbersCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestHugeFieldNumbersCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -46615,6 +46908,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `test_all_types`, marking it unset.
         pub fn clear_test_all_types(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().test_all_types.clear();
         }
@@ -46678,6 +46974,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32`.
         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
@@ -46701,6 +47002,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_int32`.
         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int32.as_mut()
         }
         /// Sets the value of `packed_int32`.
@@ -46844,6 +47150,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `optional_message`, marking it unset.
         pub fn clear_optional_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_message.clear();
         }
@@ -46914,6 +47223,11 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
         ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::MapMut::deferred(&mut self.cold, |slot| {
+                    &mut Self::open_cold(slot).string_string_map
+                });
+            }
             self.cold_mut().string_string_map.as_mut()
         }
         /// Sets the value of `string_string_map`.
@@ -46921,8 +47235,12 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().string_string_map = v.into_proxied(::pbrs::__internal::Private);
+            self.cold_mut().string_string_map = v;
         }
         /// Returns `true` if field `oneof_uint32` is set.
         pub fn has_oneof_uint32(&self) -> bool {
@@ -46997,6 +47315,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `oneof_test_all_types`, marking it unset.
         pub fn clear_oneof_test_all_types(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().oneof_test_all_types.clear();
         }
@@ -48668,8 +48989,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.m_32_str = v.into_proxied(::pbrs::__internal::Private);
+            self.m_32_str = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -51237,8 +51559,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int32_int32`.
         pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_int32 = v;
         }
         /// Field `map_int64_int64` (number 2).
         ///
@@ -51253,8 +51576,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int64_int64`.
         pub fn set_map_int64_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int64_int64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int64_int64 = v;
         }
         /// Field `map_uint32_uint32` (number 3).
         ///
@@ -51272,8 +51596,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint32_uint32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint32_uint32 = v;
         }
         /// Field `map_uint64_uint64` (number 4).
         ///
@@ -51291,8 +51616,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint64_uint64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint64_uint64 = v;
         }
         /// Field `map_sint32_sint32` (number 5).
         ///
@@ -51310,8 +51636,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint32_sint32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint32_sint32 = v;
         }
         /// Field `map_sint64_sint64` (number 6).
         ///
@@ -51329,8 +51656,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint64_sint64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint64_sint64 = v;
         }
         /// Field `map_fixed32_fixed32` (number 7).
         ///
@@ -51348,8 +51676,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed32_fixed32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed32_fixed32 = v;
         }
         /// Field `map_fixed64_fixed64` (number 8).
         ///
@@ -51367,8 +51696,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed64_fixed64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed64_fixed64 = v;
         }
         /// Field `map_sfixed32_sfixed32` (number 9).
         ///
@@ -51386,8 +51716,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed32_sfixed32 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed32_sfixed32 = v;
         }
         /// Field `map_sfixed64_sfixed64` (number 10).
         ///
@@ -51405,8 +51736,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed64_sfixed64 = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed64_sfixed64 = v;
         }
         /// Field `map_int32_float` (number 11).
         ///
@@ -51421,8 +51753,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int32_float`.
         pub fn set_map_int32_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_float = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_float = v;
         }
         /// Field `map_int32_double` (number 12).
         ///
@@ -51437,8 +51770,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_int32_double`.
         pub fn set_map_int32_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_double = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_double = v;
         }
         /// Field `map_bool_bool` (number 13).
         ///
@@ -51453,8 +51787,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map_bool_bool`.
         pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
+            self.map_bool_bool = v;
         }
         /// Field `map_string_string` (number 14).
         ///
@@ -51476,8 +51811,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_string = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_string = v;
         }
         /// Field `map_int32_bytes` (number 15).
         ///
@@ -51495,8 +51831,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, ::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_bytes = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_bytes = v;
         }
         /// Field `map_int32_enum` (number 16).
         ///
@@ -51514,8 +51851,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, MapEnum>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_enum = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_enum = v;
         }
         /// Field `map_int32_foreign_message` (number 17).
         ///
@@ -51533,8 +51871,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, ForeignMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_foreign_message = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_foreign_message = v;
         }
         /// Field `map_string_foreign_message` (number 18).
         ///
@@ -51556,8 +51895,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_foreign_message = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_foreign_message = v;
         }
         /// Field `map_int32_all_types` (number 19).
         ///
@@ -51575,8 +51915,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_all_types = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -54551,8 +54892,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_all_types = v;
         }
         /// Field `map_int64_all_types` (number 2).
         ///
@@ -54570,8 +54912,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int64_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int64_all_types = v;
         }
         /// Field `map_uint32_all_types` (number 3).
         ///
@@ -54589,8 +54932,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint32_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint32_all_types = v;
         }
         /// Field `map_uint64_all_types` (number 4).
         ///
@@ -54608,8 +54952,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_uint64_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_uint64_all_types = v;
         }
         /// Field `map_sint32_all_types` (number 5).
         ///
@@ -54627,8 +54972,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint32_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint32_all_types = v;
         }
         /// Field `map_sint64_all_types` (number 6).
         ///
@@ -54646,8 +54992,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sint64_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sint64_all_types = v;
         }
         /// Field `map_fixed32_all_types` (number 7).
         ///
@@ -54665,8 +55012,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed32_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed32_all_types = v;
         }
         /// Field `map_fixed64_all_types` (number 8).
         ///
@@ -54684,8 +55032,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_fixed64_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_fixed64_all_types = v;
         }
         /// Field `map_sfixed32_all_types` (number 9).
         ///
@@ -54703,8 +55052,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed32_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed32_all_types = v;
         }
         /// Field `map_sfixed64_all_types` (number 10).
         ///
@@ -54722,8 +55072,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_sfixed64_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_sfixed64_all_types = v;
         }
         /// Field `map_bool_all_types` (number 11).
         ///
@@ -54741,8 +55092,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_bool_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_bool_all_types = v;
         }
         /// Field `map_string_all_types` (number 12).
         ///
@@ -54764,8 +55116,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_string_all_types = v.into_proxied(::pbrs::__internal::Private);
+            self.map_string_all_types = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -57163,8 +57516,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestAllTypes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_int32_message = v.into_proxied(::pbrs::__internal::Private);
+            self.map_int32_message = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -68713,6 +69067,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `child`, marking it unset.
         pub fn clear_child(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().child.clear();
         }
@@ -68750,6 +69107,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `payload`, marking it unset.
         pub fn clear_payload(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().payload.clear();
         }
@@ -68815,6 +69175,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `required_enum`, marking it unset.
         pub fn clear_required_enum(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().required_enum.clear();
         }
@@ -68859,6 +69222,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `required_enum_no_mask`, marking it unset.
         pub fn clear_required_enum_no_mask(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().required_enum_no_mask.clear();
         }
@@ -68903,6 +69269,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `required_enum_multi`, marking it unset.
         pub fn clear_required_enum_multi(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().required_enum_multi.clear();
         }
@@ -68947,6 +69316,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `required_no_mask`, marking it unset.
         pub fn clear_required_no_mask(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().required_no_mask.clear();
         }
@@ -69776,6 +70148,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `foo_message`, marking it unset.
         pub fn clear_foo_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().foo_message.clear();
         }
@@ -74561,6 +74936,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `foo_message`, marking it unset.
         pub fn clear_foo_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().foo_message.clear();
         }
@@ -75786,6 +76164,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestPackedExtensionsCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestPackedExtensionsCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -75802,6 +76184,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_int32_extension`.
         pub fn packed_int32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int32_extension.as_mut()
         }
         /// Sets the value of `packed_int32_extension`.
@@ -75828,6 +76215,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_int64_extension`.
         pub fn packed_int64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int64_extension.as_mut()
         }
         /// Sets the value of `packed_int64_extension`.
@@ -75854,6 +76246,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_uint32_extension`.
         pub fn packed_uint32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint32_extension.as_mut()
         }
         /// Sets the value of `packed_uint32_extension`.
@@ -75880,6 +76277,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_uint64_extension`.
         pub fn packed_uint64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint64_extension.as_mut()
         }
         /// Sets the value of `packed_uint64_extension`.
@@ -75906,6 +76308,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_sint32_extension`.
         pub fn packed_sint32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint32_extension.as_mut()
         }
         /// Sets the value of `packed_sint32_extension`.
@@ -75932,6 +76339,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_sint64_extension`.
         pub fn packed_sint64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint64_extension.as_mut()
         }
         /// Sets the value of `packed_sint64_extension`.
@@ -76078,6 +76490,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_bool_extension`.
         pub fn packed_bool_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_bool_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_bool_extension.as_mut()
         }
         /// Sets the value of `packed_bool_extension`.
@@ -76104,6 +76521,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_enum_extension`.
         pub fn packed_enum_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_enum_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_enum_extension.as_mut()
         }
         /// Sets the value of `packed_enum_extension`.
@@ -77417,6 +77839,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestPackedTypesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestPackedTypesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -77433,6 +77859,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_int32`.
         pub fn packed_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int32.as_mut()
         }
         /// Sets the value of `packed_int32`.
@@ -77456,6 +77887,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_int64`.
         pub fn packed_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_int64.as_mut()
         }
         /// Sets the value of `packed_int64`.
@@ -77479,6 +77915,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_uint32`.
         pub fn packed_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint32.as_mut()
         }
         /// Sets the value of `packed_uint32`.
@@ -77502,6 +77943,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_uint64`.
         pub fn packed_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_uint64.as_mut()
         }
         /// Sets the value of `packed_uint64`.
@@ -77525,6 +77971,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_sint32`.
         pub fn packed_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint32.as_mut()
         }
         /// Sets the value of `packed_sint32`.
@@ -77548,6 +77999,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_sint64`.
         pub fn packed_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_sint64.as_mut()
         }
         /// Sets the value of `packed_sint64`.
@@ -77673,6 +78129,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_bool`.
         pub fn packed_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_bool.as_mut()
         }
         /// Sets the value of `packed_bool`.
@@ -77696,6 +78157,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `packed_enum`.
         pub fn packed_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).packed_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().packed_enum.as_mut()
         }
         /// Sets the value of `packed_enum`.
@@ -83393,8 +83859,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, TestRecursiveMapMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.a = v.into_proxied(::pbrs::__internal::Private);
+            self.a = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -84287,6 +84754,12 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestRepeatedScalarDifferentTagSizesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(
+            slot: &mut ::pbrs::rt::ColdSlot,
+        ) -> &mut TestRepeatedScalarDifferentTagSizesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -84307,6 +84780,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_fixed32`.
         pub fn repeated_fixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_fixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
@@ -84332,6 +84810,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32`.
         pub fn repeated_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
@@ -84357,6 +84840,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_fixed64`.
         pub fn repeated_fixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_fixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
@@ -84380,6 +84868,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int64`.
         pub fn repeated_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
@@ -84405,6 +84898,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_float`.
         pub fn repeated_float_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_float.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
@@ -84428,6 +84926,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_uint64`.
         pub fn repeated_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
@@ -89119,6 +89622,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestRequiredForeignCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestRequiredForeignCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -89159,6 +89666,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `optional_message`, marking it unset.
         pub fn clear_optional_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_message.clear();
         }
@@ -89174,6 +89684,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_message`.
         pub fn repeated_message_mut(&mut self) -> ::pbrs::RepeatedMut<'_, TestRequired> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_message.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_message.as_mut()
         }
         /// Sets the value of `repeated_message`.
@@ -89255,6 +89770,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `optional_lazy_message`, marking it unset.
         pub fn clear_optional_lazy_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().optional_lazy_message.clear();
         }
@@ -90352,8 +90870,9 @@ mod __gen_rust_test_map_unittest_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, TestRequired>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map_field = v.into_proxied(::pbrs::__internal::Private);
+            self.map_field = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -91469,6 +91988,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `foo_message`, marking it unset.
         pub fn clear_foo_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().foo_message.clear();
         }
@@ -91521,6 +92043,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Clears field `foo_lazy_message`, marking it unset.
         pub fn clear_foo_lazy_message(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().foo_lazy_message.clear();
         }
@@ -92765,8 +93290,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map1`.
         pub fn set_map1(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map1 = v.into_proxied(::pbrs::__internal::Private);
+            self.map1 = v;
         }
         /// Field `map2` (number 2).
         ///
@@ -92781,8 +93307,9 @@ mod __gen_rust_test_map_unittest_proto {
         }
         /// Sets the value of `map2`.
         pub fn set_map2(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.map2 = v.into_proxied(::pbrs::__internal::Private);
+            self.map2 = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -93273,6 +93800,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestSplitFieldsCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestSplitFieldsCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -93481,6 +94012,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_1`.
         pub fn repeated_int32_1_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_1.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_1.as_mut()
         }
         /// Sets the value of `repeated_int32_1`.
@@ -93504,6 +94040,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_2`.
         pub fn repeated_int32_2_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_2.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_2.as_mut()
         }
         /// Sets the value of `repeated_int32_2`.
@@ -93527,6 +94068,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_3`.
         pub fn repeated_int32_3_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_3.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_3.as_mut()
         }
         /// Sets the value of `repeated_int32_3`.
@@ -93550,6 +94096,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_4`.
         pub fn repeated_int32_4_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_4.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_4.as_mut()
         }
         /// Sets the value of `repeated_int32_4`.
@@ -93573,6 +94124,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_5`.
         pub fn repeated_int32_5_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_5.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_5.as_mut()
         }
         /// Sets the value of `repeated_int32_5`.
@@ -93596,6 +94152,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_6`.
         pub fn repeated_int32_6_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_6.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_6.as_mut()
         }
         /// Sets the value of `repeated_int32_6`.
@@ -93619,6 +94180,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_7`.
         pub fn repeated_int32_7_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_7.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_7.as_mut()
         }
         /// Sets the value of `repeated_int32_7`.
@@ -93642,6 +94208,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `repeated_int32_8`.
         pub fn repeated_int32_8_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).repeated_int32_8.as_mut_vec()
+                });
+            }
             self.cold_mut().repeated_int32_8.as_mut()
         }
         /// Sets the value of `repeated_int32_8`.
@@ -94738,6 +95309,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestUnpackedExtensionsCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestUnpackedExtensionsCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -94754,6 +95329,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_int32_extension`.
         pub fn unpacked_int32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_int32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_int32_extension.as_mut()
         }
         /// Sets the value of `unpacked_int32_extension`.
@@ -94780,6 +95360,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_int64_extension`.
         pub fn unpacked_int64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_int64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_int64_extension.as_mut()
         }
         /// Sets the value of `unpacked_int64_extension`.
@@ -94806,6 +95391,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_uint32_extension`.
         pub fn unpacked_uint32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_uint32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_uint32_extension.as_mut()
         }
         /// Sets the value of `unpacked_uint32_extension`.
@@ -94832,6 +95422,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_uint64_extension`.
         pub fn unpacked_uint64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_uint64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_uint64_extension.as_mut()
         }
         /// Sets the value of `unpacked_uint64_extension`.
@@ -94858,6 +95453,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sint32_extension`.
         pub fn unpacked_sint32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sint32_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sint32_extension.as_mut()
         }
         /// Sets the value of `unpacked_sint32_extension`.
@@ -94884,6 +95484,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sint64_extension`.
         pub fn unpacked_sint64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sint64_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sint64_extension.as_mut()
         }
         /// Sets the value of `unpacked_sint64_extension`.
@@ -94910,6 +95515,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_fixed32_extension`.
         pub fn unpacked_fixed32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .unpacked_fixed32_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_fixed32_extension.as_mut()
         }
         /// Sets the value of `unpacked_fixed32_extension`.
@@ -94936,6 +95548,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_fixed64_extension`.
         pub fn unpacked_fixed64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .unpacked_fixed64_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_fixed64_extension.as_mut()
         }
         /// Sets the value of `unpacked_fixed64_extension`.
@@ -94962,6 +95581,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sfixed32_extension`.
         pub fn unpacked_sfixed32_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .unpacked_sfixed32_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sfixed32_extension.as_mut()
         }
         /// Sets the value of `unpacked_sfixed32_extension`.
@@ -94988,6 +95614,13 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sfixed64_extension`.
         pub fn unpacked_sfixed64_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot)
+                        .unpacked_sfixed64_extension
+                        .as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sfixed64_extension.as_mut()
         }
         /// Sets the value of `unpacked_sfixed64_extension`.
@@ -95014,6 +95647,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_float_extension`.
         pub fn unpacked_float_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_float_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_float_extension.as_mut()
         }
         /// Sets the value of `unpacked_float_extension`.
@@ -95040,6 +95678,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_double_extension`.
         pub fn unpacked_double_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_double_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_double_extension.as_mut()
         }
         /// Sets the value of `unpacked_double_extension`.
@@ -95066,6 +95709,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_bool_extension`.
         pub fn unpacked_bool_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_bool_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_bool_extension.as_mut()
         }
         /// Sets the value of `unpacked_bool_extension`.
@@ -95092,6 +95740,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_enum_extension`.
         pub fn unpacked_enum_extension_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_enum_extension.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_enum_extension.as_mut()
         }
         /// Sets the value of `unpacked_enum_extension`.
@@ -96378,6 +97031,10 @@ mod __gen_rust_test_map_unittest_proto {
         fn cold_mut(&mut self) -> &mut TestUnpackedTypesCold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut TestUnpackedTypesCold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -96394,6 +97051,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_int32`.
         pub fn unpacked_int32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_int32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_int32.as_mut()
         }
         /// Sets the value of `unpacked_int32`.
@@ -96417,6 +97079,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_int64`.
         pub fn unpacked_int64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_int64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_int64.as_mut()
         }
         /// Sets the value of `unpacked_int64`.
@@ -96440,6 +97107,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_uint32`.
         pub fn unpacked_uint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_uint32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_uint32.as_mut()
         }
         /// Sets the value of `unpacked_uint32`.
@@ -96463,6 +97135,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_uint64`.
         pub fn unpacked_uint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_uint64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_uint64.as_mut()
         }
         /// Sets the value of `unpacked_uint64`.
@@ -96486,6 +97163,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sint32`.
         pub fn unpacked_sint32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sint32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sint32.as_mut()
         }
         /// Sets the value of `unpacked_sint32`.
@@ -96509,6 +97191,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sint64`.
         pub fn unpacked_sint64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sint64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sint64.as_mut()
         }
         /// Sets the value of `unpacked_sint64`.
@@ -96532,6 +97219,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_fixed32`.
         pub fn unpacked_fixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_fixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_fixed32.as_mut()
         }
         /// Sets the value of `unpacked_fixed32`.
@@ -96555,6 +97247,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_fixed64`.
         pub fn unpacked_fixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_fixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_fixed64.as_mut()
         }
         /// Sets the value of `unpacked_fixed64`.
@@ -96578,6 +97275,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sfixed32`.
         pub fn unpacked_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sfixed32.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sfixed32.as_mut()
         }
         /// Sets the value of `unpacked_sfixed32`.
@@ -96604,6 +97306,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_sfixed64`.
         pub fn unpacked_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_sfixed64.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_sfixed64.as_mut()
         }
         /// Sets the value of `unpacked_sfixed64`.
@@ -96630,6 +97337,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_float`.
         pub fn unpacked_float_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_float.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_float.as_mut()
         }
         /// Sets the value of `unpacked_float`.
@@ -96653,6 +97365,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_double`.
         pub fn unpacked_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_double.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_double.as_mut()
         }
         /// Sets the value of `unpacked_double`.
@@ -96676,6 +97393,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_bool`.
         pub fn unpacked_bool_mut(&mut self) -> ::pbrs::RepeatedMut<'_, bool> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_bool.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_bool.as_mut()
         }
         /// Sets the value of `unpacked_bool`.
@@ -96699,6 +97421,11 @@ mod __gen_rust_test_map_unittest_proto {
         /// Returns a mutable view of field `unpacked_enum`.
         pub fn unpacked_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).unpacked_enum.as_mut_vec()
+                });
+            }
             self.cold_mut().unpacked_enum.as_mut()
         }
         /// Sets the value of `unpacked_enum`.

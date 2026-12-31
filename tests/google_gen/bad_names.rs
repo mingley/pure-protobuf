@@ -2261,6 +2261,10 @@ mod __gen_rust_test_bad_names_proto {
         fn cold_mut(&mut self) -> &mut Self_Cold {
             self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
+        #[inline(always)]
+        fn open_cold(slot: &mut ::pbrs::rt::ColdSlot) -> &mut Self_Cold {
+            ::pbrs::rt::open_cold(slot)
+        }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
         /// The fully-qualified protobuf name of this message.
@@ -2323,6 +2327,9 @@ mod __gen_rust_test_bad_names_proto {
         }
         /// Clears field `self`, marking it unset.
         pub fn clear_self(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().self_.clear();
         }
@@ -2398,6 +2405,11 @@ mod __gen_rust_test_bad_names_proto {
         /// Returns a mutable view of field `match`.
         pub fn r#match_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
+            if self.cold.is_none() {
+                return ::pbrs::RepeatedMut::deferred(&mut self.cold, |slot| {
+                    Self::open_cold(slot).r#match.as_mut_vec()
+                });
+            }
             self.cold_mut().r#match.as_mut()
         }
         /// Sets the value of `match`.

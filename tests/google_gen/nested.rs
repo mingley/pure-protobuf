@@ -647,6 +647,9 @@ mod __gen_rust_test_nested_proto {
         }
         /// Clears field `inner`, marking it unset.
         pub fn clear_inner(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().inner.clear();
         }
@@ -684,6 +687,9 @@ mod __gen_rust_test_nested_proto {
         }
         /// Clears field `deep`, marking it unset.
         pub fn clear_deep(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().deep.clear();
         }
@@ -721,6 +727,9 @@ mod __gen_rust_test_nested_proto {
         }
         /// Clears field `notinside`, marking it unset.
         pub fn clear_notinside(&mut self) {
+            if self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
             self.cold_mut().notinside.clear();
         }
@@ -1891,8 +1900,9 @@ mod __gen_rust_test_nested_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.string_map = v.into_proxied(::pbrs::__internal::Private);
+            self.string_map = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {

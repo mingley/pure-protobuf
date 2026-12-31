@@ -302,10 +302,16 @@ fn main() {
     let iters: u64 = args[4].parse().unwrap();
     let samples: usize = args[5].parse().unwrap();
     assert!(iters > 0 && samples > 0);
-    assert!(backend == "pbrs" || backend == "prost");
+    assert!(matches!(backend.as_str(), "pbrs" | "prost" | "prost-push"));
     assert!(matches!(
         op.as_str(),
-        "parse_owned" | "read_all" | "round_trip" | "build"
+        "parse_owned"
+            | "read_all"
+            | "round_trip"
+            | "build"
+            | "phase_build"
+            | "phase_encode"
+            | "phase_drop"
     ));
     macro_rules! measure {
         ($p:ty, $r:ty, $fixture:expr, $tp:expr, $tr:expr) => {
@@ -703,6 +709,54 @@ fn main() {
         _ => panic!("unknown case {case}"),
     }
 }
+/// Time building, encoding and dropping apart, in batches of 32 messages.
+/// These are wall times, since reading the CPU clock costs a system call.
+fn phases<M>(iters: u64, build: impl Fn() -> M, encode: impl Fn(&M)) -> [u64; 3] {
+    const BATCH: usize = 32;
+    let mut batch: Vec<M> = Vec::with_capacity(BATCH);
+    let mut total = [0u128; 3];
+    let rounds = iters.div_ceil(BATCH as u64);
+    for round in 0..rounds + rounds.div_ceil(10) {
+        let start = std::time::Instant::now();
+        for _ in 0..BATCH {
+            batch.push(build());
+        }
+        black_box(batch.as_mut_slice());
+        let built = std::time::Instant::now();
+        for m in &batch {
+            encode(black_box(m));
+        }
+        let encoded = std::time::Instant::now();
+        batch.clear();
+        let dropped = std::time::Instant::now();
+        // The first tenth warms the allocator.
+        if round >= rounds.div_ceil(10) {
+            total[0] += (built - start).as_nanos();
+            total[1] += (encoded - built).as_nanos();
+            total[2] += (dropped - encoded).as_nanos();
+        }
+    }
+    total.map(|ns| (ns as f64 * iters as f64 / (rounds * BATCH as u64) as f64) as u64)
+}
+/// Build a Prost message as an application does when it collects a list,
+/// where `clone` allocates each vector at its final size.
+fn pushed<R: Clone + 'static>(reference: &R) -> R {
+    use std::any::Any;
+    let mut out = None;
+    let from: &dyn Any = reference;
+    let to: &mut dyn Any = &mut out;
+    if let (Some(from), Some(to)) = (
+        from.downcast_ref::<r::records::Chunks>(),
+        to.downcast_mut::<Option<r::records::Chunks>>(),
+    ) {
+        let mut m = r::records::Chunks::default();
+        for chunk in &from.chunks {
+            m.chunks.push(chunk.as_slice().to_vec());
+        }
+        *to = Some(m);
+    }
+    out.expect("only chunks have a pushed build")
+}
 fn run<P, R, TP, TR, const N: usize>(
     case: &str,
     backend: &str,
@@ -716,7 +770,7 @@ fn run<P, R, TP, TR, const N: usize>(
     inputs: [Vec<u8>; N],
 ) where
     P: Parse + Serialize,
-    R: Message + Default + Clone + PartialEq + std::fmt::Debug,
+    R: Message + Default + Clone + PartialEq + std::fmt::Debug + 'static,
     TP: Fn(&P) -> u64,
     TR: Fn(&R) -> u64,
 {
@@ -752,7 +806,7 @@ fn run<P, R, TP, TR, const N: usize>(
         );
     }
     assert!(
-        op != "build" || build.is_some(),
+        !(op == "build" || op.starts_with("phase_")) || build.is_some(),
         "{case} has no build operation"
     );
     // N is constant. Fixed fixtures have no input selection in the timed loop.
@@ -766,6 +820,10 @@ fn run<P, R, TP, TR, const N: usize>(
             if backend == "pbrs" {
                 let m = build.unwrap()(black_box(&reference));
                 black_box(m.serialize().unwrap());
+                black_box(m);
+            } else if backend == "prost-push" {
+                let m = pushed(black_box(&reference));
+                black_box(m.encode_to_vec());
                 black_box(m);
             } else {
                 let m = black_box(&reference).clone();
@@ -790,6 +848,36 @@ fn run<P, R, TP, TR, const N: usize>(
             black_box(m);
         }
     };
+    if let Some(phase) = op.strip_prefix("phase_") {
+        let build = build.unwrap();
+        let times: Vec<_> = (0..samples)
+            .map(|_| {
+                if backend == "pbrs" {
+                    phases(iters, || build(black_box(&reference)), |m| {
+                        black_box(m.serialize().unwrap());
+                    })
+                } else {
+                    phases(iters, || black_box(&reference).clone(), |m| {
+                        black_box(m.encode_to_vec());
+                    })
+                }
+            })
+            .collect();
+        let index = ["build", "encode", "drop"]
+            .iter()
+            .position(|p| *p == phase)
+            .unwrap();
+        let samples: Vec<_> = times
+            .iter()
+            .map(|t| serde_json::json!({"cpu_ns": t[index], "iterations": iters}))
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({"case": case, "backend": backend, "operation": op,
+            "checksum": checksum, "samples": samples})
+        );
+        return;
+    }
     for index in 0..(iters / 10).max(1) {
         execute(index);
     }

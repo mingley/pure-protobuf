@@ -1,4 +1,6 @@
 use crate::internal::SealedInternal;
+#[cfg(not(pbrs_std))]
+use alloc::vec::Vec;
 
 /// A type that can be accessed through a reference-like proxy.
 pub trait Proxied: SealedInternal + AsView<Proxied = Self> + Sized + 'static {
@@ -38,6 +40,17 @@ pub trait IntoMut<'msg>: SealedInternal + AsMut {
 /// A value-to-`Proxied` conversion that consumes the input.
 pub trait IntoProxied<T> {
     fn into_proxied(self, _private: crate::internal::Private) -> T;
+
+    /// Append the converted value to a list. String and bytes slices build
+    /// it in place.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn push_proxied(self, private: crate::internal::Private, values: &mut Vec<T>)
+    where
+        Self: Sized,
+    {
+        crate::repeated::push_value(values, self.into_proxied(private));
+    }
 }
 
 impl<T> IntoProxied<T> for T {
