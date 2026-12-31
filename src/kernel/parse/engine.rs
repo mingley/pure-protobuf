@@ -268,7 +268,7 @@ pub(super) mod $name {
             if K == Kind::Enum as u8 {
                 let f = t.fields.get_unchecked(e.bit() as usize);
                 if !f.enum_values().contains(v as i32) {
-                    return wide_field(cx, p, q, msg, has, t, f, 0);
+                    return wide_field(cx, p, q, msg, has, t, f);
                 }
             }
             store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
@@ -290,7 +290,7 @@ pub(super) mod $name {
             }
             if K == Kind::Enum as u8 {
                 let f = t.fields.get_unchecked(e.bit() as usize);
-                return wide_field(cx, p, q, msg, has, t, f, 0);
+                return wide_field(cx, p, q, msg, has, t, f);
             }
             store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
             next(cx, r, msg, with::<ONE>(has, t, e), t)
@@ -415,7 +415,7 @@ pub(super) mod $name {
                 if len >= 128 {
                     let high = *q.add(1) as usize;
                     if high >= 128 {
-                        return wide_field(cx, p, tag_end, msg, has, t, f, 2);
+                        return wide_field(cx, p, tag_end, msg, has, t, f);
                     }
                     len = len - 128 + (high << 7);
                     q = q.add(1);
@@ -431,8 +431,7 @@ pub(super) mod $name {
                 || space < size + if LIST { ARRAY } else { 0 }
                 || known && (!LIST || (*list).len == (*list).cap)
             {
-                let wire_type = if GR { 3 } else { 2 };
-                return wide_field(cx, p, tag_end, msg, has, t, f, wire_type);
+                return wide_field(cx, p, tag_end, msg, has, t, f);
             }
             let mut m = cx.cur;
             if !LIST {
@@ -501,19 +500,30 @@ pub(super) mod $name {
         // SAFETY: see the module.
         unsafe {
             let f = t.fields.get_unchecked(e.index());
-            wide_field(cx, p, p.add(1 + TWO as usize), msg, has, t, f, (*p & 7) as u32)
+            wide_field(cx, p, p.add(1 + TWO as usize), msg, has, t, f)
         }
     }
-    /// Any field, through memory.
-    #[inline(never)]
+    /// Any field, through memory. The tag is at `p`, the value at `q`.
+    #[inline(always)]
     unsafe fn wide_field(
         cx: &mut Context, p: *const u8, q: *const u8, msg: *mut Node, has: u64, t: &'static Table,
-        f: &'static Field, wire_type: u32,
+        f: &'static Field,
     ) -> *const u8 {
         // SAFETY: see the module.
         unsafe {
             (*msg).has = has;
-            let r = value(cx, p, q, msg, t, f, wire_type);
+            in_memory(cx, p, q, msg, t, f)
+        }
+    }
+    /// Not more arguments than registers, or the call could not be a jump.
+    #[inline(never)]
+    unsafe fn in_memory(
+        cx: &mut Context, p: *const u8, q: *const u8, msg: *mut Node, t: &'static Table,
+        f: &'static Field,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let r = value(cx, p, q, msg, t, f, u32::from(*p & 7));
             if r.is_null() {
                 return BAD;
             }
@@ -532,7 +542,7 @@ pub(super) mod $name {
             match slow_tag(cx, p, msg, t) {
                 Slow::Bad => BAD,
                 Slow::Next(q) => next(cx, q, msg, (*msg).has, t),
-                Slow::Known(f, q, wire_type) => wide_field(cx, p, q, msg, has, t, f, wire_type),
+                Slow::Known(f, q) => wide_field(cx, p, q, msg, has, t, f),
                 Slow::End(q) => {
                     let number = (*msg).state & GROUP;
                     group_ended(cx, p, q, msg, has, t, number)
