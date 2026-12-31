@@ -839,6 +839,11 @@ impl<T> Request<T> {
         });
     }
 
+    /// Hooks from [`Outgoing::on_end`]. Costs one check without extensions.
+    pub(crate) fn take_end_hooks(&mut self) -> Option<crate::interceptor::EndHooks> {
+        self.extensions.initialized_mut()?.remove()
+    }
+
     pub(crate) fn outgoing<'a>(
         &'a mut self,
         path: &'static str,
@@ -1153,6 +1158,19 @@ impl<'a> Outgoing<'a> {
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
         self.extensions
+    }
+
+    /// Run `hook` once with the final status of this call.
+    ///
+    /// A call with a response stream ends when the stream ends or is dropped.
+    /// Retries share one end. Hooks run in reverse order. The hook is dropped
+    /// without running if the call is never polled, or if it carries a Tonic
+    /// body through [`crate::Channel`]'s Tower service. Keep it short, because
+    /// it runs on the task that finished the call.
+    pub fn on_end(&mut self, hook: impl FnOnce(&Status) + Send + 'static) {
+        self.extensions
+            .get_or_insert_default::<crate::interceptor::EndHooks>()
+            .push(hook);
     }
 
     /// Edit the local extensions shared with later interceptors.

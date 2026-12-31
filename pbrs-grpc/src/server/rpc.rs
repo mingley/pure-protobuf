@@ -568,6 +568,16 @@ impl Rpc {
         self.extensions.get_mut()
     }
 
+    /// Run `hook` once with the final status of this call.
+    ///
+    /// It runs after the response is sent, so it also sees handler errors,
+    /// resets, expired deadlines and the end of a response stream. Hooks run
+    /// in reverse order. Keep them short, because they run on the task that
+    /// finished the call.
+    pub fn on_end(&mut self, hook: impl FnOnce(&Status) + Send + 'static) {
+        self.call_cancel.deadline.on_end(hook);
+    }
+
     /// Stack `hook` after any [`crate::Server::on_response`] already on this RPC.
     pub(crate) fn push_response_hook(&mut self, hook: crate::interceptor::ResponseHook) {
         self.response_interceptor = Some(match self.response_interceptor.take() {
@@ -1367,6 +1377,12 @@ pub(crate) fn end_call(
                 status,
                 elapsed.unwrap_or_default(),
             );
+        }
+        if let Some(hooks) = flag.deadline.take_end_hooks() {
+            // A second panic while unwinding would abort the process.
+            if !std::thread::panicking() {
+                hooks.run(status);
+            }
         }
     }
 }

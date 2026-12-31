@@ -92,6 +92,10 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 ### pbrs-grpc
 
+- `otel::trace::ClientSpans` records a client span for each call.
+  `ServerTracing` spans now end with the call instead of the handler, and
+  carry the status code of failed calls. `Outgoing::on_end` and `Rpc::on_end`
+  let other interceptors run code with the final status.
 - Client observers, channelz and OpenTelemetry now end a server-streaming or
   bidirectional call when its response stream ends. They reported `OK` as
   soon as headers arrived, so later failures and early drops were invisible.

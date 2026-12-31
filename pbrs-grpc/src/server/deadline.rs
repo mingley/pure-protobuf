@@ -44,6 +44,7 @@ struct DeadlineState {
     /// Counts request bytes. A detached reader can outlive this call, so
     /// the count cannot live in the reused allocation.
     received: Option<Arc<ByteMeter>>,
+    end_hooks: Option<crate::interceptor::EndHooks>,
 }
 
 impl CallDeadline {
@@ -53,6 +54,7 @@ impl CallDeadline {
     const CLOSED: u8 = 8;
     const WEB_PARTIAL: u8 = 16;
     const CANCELLATION: u8 = 32;
+    const HOOKED: u8 = 64;
 
     pub(crate) fn new() -> Self {
         #[allow(
@@ -64,6 +66,7 @@ impl CallDeadline {
             binlog: None,
             web_carry: ([0; 2], 0),
             received: None,
+            end_hooks: None,
         });
         Self {
             flags: AtomicU8::new(0),
@@ -71,6 +74,29 @@ impl CallDeadline {
             sent: AtomicU64::new(0),
             inner,
         }
+    }
+
+    pub(crate) fn on_end(&self, hook: impl FnOnce(&Status) + Send + 'static) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .end_hooks
+            .get_or_insert_default()
+            .push(hook);
+        self.flags.fetch_or(Self::HOOKED, Ordering::AcqRel);
+    }
+
+    /// Take the hooks for the terminal owner. Calls without any skip the lock.
+    pub(crate) fn take_end_hooks(&self) -> Option<crate::interceptor::EndHooks> {
+        if self.flags.load(Ordering::Acquire) & Self::HOOKED == 0 {
+            return None;
+        }
+        self.flags.fetch_and(!Self::HOOKED, Ordering::AcqRel);
+        self.inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .end_hooks
+            .take()
     }
 
     /// Start counting request bytes. A closed call has nobody to tell.
@@ -113,6 +139,9 @@ impl CallDeadline {
         }
         if flags & Self::ACTIVE != 0 {
             self.inner.lock().unwrap_or_else(|p| p.into_inner()).at = None;
+        }
+        if flags & Self::HOOKED != 0 {
+            drop(self.take_end_hooks());
         }
         // Only an observed call writes the total, so read before storing.
         if self.sent.load(Ordering::Relaxed) != 0 {

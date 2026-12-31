@@ -7,32 +7,23 @@
 //! server or router to extract the remote parent and record one server
 //! span per RPC. Span names follow the RPC semantic conventions
 //! (`{service}/{method}`); attributes are exactly `rpc.system`,
-//! `rpc.service`, `rpc.method`, and (on the success path)
-//! `rpc.grpc.status_code`. Metadata, payloads, and peer identity never
+//! `rpc.service`, `rpc.method`, and `rpc.grpc.status_code`. Metadata, payloads, and peer identity never
 //! become span attributes.
 //!
 //! Propagation is plain W3C Trace Context, the same bytes the Go and
 //! Java OTel SDKs emit, implemented against the API crate only so this
 //! module needs no SDK dependency.
 //!
-//! Boundaries (GF-02b): automatic client spans need a per-call client
-//! completion hook, which the channel does not expose — `ClientTracing`
-//! injects the ambient context, so wrap the call in your own span (see
-//! the module test). Error-path server spans end without a status code
-//! attribute: the response hook that reports success never runs for
-//! handler errors, and the drop fallback cannot see the status.
-//! Streaming server spans end when the handler future completes, before
-//! the response drain finishes.
+//! [`ClientSpans`](crate::otel::trace::ClientSpans) records one client span
+//! per call instead, and sends that span as the parent. Client and server
+//! spans end with the call, including any response stream, and carry its
+//! final status. Status messages stay out of spans because they can hold
+//! application data.
+//!
+//! Retries share one client span. There are no attempt spans or message
+//! events, and `grpc-trace-bin` is not propagated.
 
-#![allow(
-    clippy::disallowed_types,
-    reason = "span handoff inside sync interceptor hooks; never held across await"
-)]
-
-use crate::{
-    ClientInterceptor, Interceptor, Metadata, Outgoing, ResponseInterceptor, ResponseParts, Rpc,
-    Status,
-};
+use crate::{ClientInterceptor, Interceptor, Metadata, Outgoing, Rpc, Status};
 use opentelemetry::propagation::text_map_propagator::FieldIter;
 use opentelemetry::propagation::{Extractor, Injector, TextMapPropagator};
 use opentelemetry::trace::{
@@ -40,7 +31,6 @@ use opentelemetry::trace::{
 };
 use opentelemetry::{Context, KeyValue};
 use std::fmt::Write;
-use std::sync::Mutex;
 
 /// W3C Trace Context header names.
 pub mod header {
@@ -58,7 +48,7 @@ pub mod attr {
     pub const RPC_SERVICE: &str = "rpc.service";
     /// Method half of the path (e.g. `SayHello`).
     pub const RPC_METHOD: &str = "rpc.method";
-    /// Numeric gRPC status code; set on the success path only.
+    /// Numeric gRPC status code.
     pub const RPC_GRPC_STATUS_CODE: &str = "rpc.grpc.status_code";
 }
 
@@ -325,9 +315,7 @@ impl Injector for MetadataInjector<'_> {
 /// Client-side trace propagation: inject `traceparent` / `tracestate`
 /// from the ambient [`Context`] into outbound metadata.
 ///
-/// Automatic client spans are GF-02b (the channel exposes no per-call
-/// completion hook): wrap the call in your own span and this injector
-/// parents the server span under it.
+/// This records nothing itself. Use [`ClientSpans`] for a span per call.
 #[derive(Clone, Debug, Default)]
 pub struct ClientTracing {
     propagator: W3CPropagator,
@@ -350,13 +338,115 @@ impl ClientInterceptor for ClientTracing {
     }
 }
 
+/// Client-side tracing: record one client span per call, as a child of the
+/// ambient [`Context`], and propagate it to the server.
+///
+/// Install with [`Channel::intercept`](crate::Channel::intercept) in place of
+/// [`ClientTracing`]. The span starts when the call is created, and ends with
+/// its final status after all retries and any response stream.
+///
+/// ```
+/// use opentelemetry::{global, trace::TracerProvider as _};
+/// use pbrs_grpc::{Channel, otel::trace::ClientSpans};
+///
+/// # fn demo() -> Result<(), pbrs_grpc::Status> {
+/// let tracer = global::tracer_provider().tracer("my-client");
+/// let channel = Channel::connect_lazy("http://localhost:50051")?
+///     .intercept(ClientSpans::new(tracer));
+/// # drop(channel);
+/// # Ok(())
+/// # }
+/// ```
+pub struct ClientSpans<T> {
+    tracer: T,
+    propagator: W3CPropagator,
+}
+
+impl<T: Tracer> ClientSpans<T> {
+    /// Record spans with `tracer`.
+    #[must_use]
+    pub fn new(tracer: T) -> Self {
+        Self {
+            tracer,
+            propagator: W3CPropagator::new(),
+        }
+    }
+}
+
+impl<T: Clone> Clone for ClientSpans<T> {
+    fn clone(&self) -> Self {
+        Self {
+            tracer: self.tracer.clone(),
+            propagator: self.propagator.clone(),
+        }
+    }
+}
+
+impl<T> std::fmt::Debug for ClientSpans<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientSpans").finish_non_exhaustive()
+    }
+}
+
+impl<T> ClientInterceptor for ClientSpans<T>
+where
+    T: Tracer + Send + Sync + 'static,
+    T::Span: Send + Sync + 'static,
+{
+    fn intercept(&self, call: &mut Outgoing<'_>) -> Result<(), Status> {
+        let parent = Context::current();
+        let span = start_span(
+            &self.tracer,
+            SpanKind::Client,
+            call.service(),
+            call.method(),
+            &parent,
+        );
+        let context = parent.with_remote_span_context(span.span_context().clone());
+        self.propagator
+            .inject_context(&context, &mut MetadataInjector(call.metadata_mut()));
+        call.on_end(move |status| end_span(span, status));
+        Ok(())
+    }
+}
+
+/// Start a span with the RPC semantic-convention name and attributes.
+fn start_span<T: Tracer>(
+    tracer: &T,
+    kind: SpanKind,
+    service: &str,
+    method: &str,
+    parent: &Context,
+) -> T::Span {
+    let builder = tracer
+        .span_builder(format!("{service}/{method}"))
+        .with_kind(kind)
+        .with_attributes([
+            KeyValue::new(attr::RPC_SYSTEM, RPC_SYSTEM_GRPC),
+            KeyValue::new(attr::RPC_SERVICE, service.to_owned()),
+            KeyValue::new(attr::RPC_METHOD, method.to_owned()),
+        ]);
+    tracer.build_with_context(builder, parent)
+}
+
+/// End a span with the call's status. Only the code name describes an error.
+fn end_span(mut span: impl Span, status: &Status) {
+    let code = status.code();
+    span.set_attribute(KeyValue::new(attr::RPC_GRPC_STATUS_CODE, code as i64));
+    span.set_status(if status.is_ok() {
+        opentelemetry::trace::Status::Ok
+    } else {
+        opentelemetry::trace::Status::error(code.name())
+    });
+    span.end();
+}
+
 /// Server-side tracing: extract the remote parent from inbound metadata
 /// and record one server span per RPC.
 ///
 /// Install with `Server::intercept`, `Router::intercept`, or
-/// `ServiceExt::intercept`. The span ends when the handler future
-/// completes on the success path (reporting `rpc.grpc.status_code` 0);
-/// on error paths a drop fallback ends it without a status attribute.
+/// `ServiceExt::intercept`. The span ends with the call and carries its final
+/// status, including handler errors and failures during a response stream.
 pub struct ServerTracing<T> {
     tracer: T,
     propagator: W3CPropagator,
@@ -398,63 +488,14 @@ where
 {
     fn intercept(&self, rpc: &mut Rpc) -> Result<(), Status> {
         let parent = self.propagator.extract(&MetadataExtractor(rpc.metadata()));
-        let service = rpc.service().to_owned();
-        let method = rpc.method().to_owned();
-        let builder = self
-            .tracer
-            .span_builder(format!("{service}/{method}"))
-            .with_kind(SpanKind::Server)
-            .with_attributes([
-                KeyValue::new(attr::RPC_SYSTEM, RPC_SYSTEM_GRPC),
-                KeyValue::new(attr::RPC_SERVICE, service),
-                KeyValue::new(attr::RPC_METHOD, method),
-            ]);
-        let span = self.tracer.build_with_context(builder, &parent);
-        rpc.push_response_hook(std::sync::Arc::new(FinishSpan::new(span)));
+        let span = start_span(
+            &self.tracer,
+            SpanKind::Server,
+            rpc.service(),
+            rpc.method(),
+            &parent,
+        );
+        rpc.on_end(move |status| end_span(span, status));
         Ok(())
-    }
-}
-
-/// Ends the server span. Runs on the success path, reporting status 0;
-/// the [`Drop`] fallback covers handler errors, where the hook never runs.
-struct FinishSpan<S: Span> {
-    span: Mutex<Option<S>>,
-}
-
-impl<S: Span> FinishSpan<S> {
-    fn new(span: S) -> Self {
-        Self {
-            span: Mutex::new(Some(span)),
-        }
-    }
-
-    /// Take the span unless a poisoning thread left the lock behind; a
-    /// poisoned lock still ends the span best-effort via the guard.
-    fn take(&self) -> Option<S> {
-        self.span.lock().ok().and_then(|mut slot| slot.take())
-    }
-}
-
-impl<S> ResponseInterceptor for FinishSpan<S>
-where
-    S: Span + Send + Sync + 'static,
-{
-    fn intercept(&self, _parts: &mut ResponseParts) -> Result<(), Status> {
-        if let Some(mut span) = self.take() {
-            span.set_attribute(KeyValue::new(attr::RPC_GRPC_STATUS_CODE, 0i64));
-            span.set_status(opentelemetry::trace::Status::Ok);
-            span.end();
-        }
-        Ok(())
-    }
-}
-
-impl<S: Span> Drop for FinishSpan<S> {
-    fn drop(&mut self) {
-        if let Ok(mut slot) = self.span.lock() {
-            if let Some(mut span) = slot.take() {
-                span.end();
-            }
-        }
     }
 }

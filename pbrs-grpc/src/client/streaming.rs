@@ -1636,6 +1636,7 @@ impl super::Channel {
         let channel = self.clone();
         let state = channel.local.service_config.get();
         let prepared = channel.prepare_outbound(path, &mut req, state.as_deref());
+        let end_hooks = req.take_end_hooks();
         let cancel = crate::rpc_cancel::RpcCancel::new_unary(channel.local.binlog.is_some());
         let cancel_rx = cancel.clone();
         let reset = cancel.clone();
@@ -1674,6 +1675,7 @@ impl super::Channel {
                     channel.inner.channelz.entry(),
                 );
 
+                call_guard.on_end(end_hooks);
                 if let Err(status) = prepared {
                     call_guard.reject(RejectionReason::ClientInterceptor, &status);
                     return Err(status);
@@ -2156,6 +2158,7 @@ impl super::Channel {
         }
         let state = self.local.service_config.get();
         let prepared = self.prepare_outbound(path, &mut req, state.as_deref());
+        let end_hooks = req.take_end_hooks();
         let wire = self.wire_for(path, state.as_deref());
         let throttle = Self::request_stream_throttle(state.as_deref(), path);
         let (tx, mut rx) = input(wire, req.compress());
@@ -2195,6 +2198,7 @@ impl super::Channel {
                     channel.inner.channelz.entry(),
                 );
 
+                call_guard.on_end(end_hooks);
                 if let Err(status) = prepared {
                     call_guard.reject(RejectionReason::ClientInterceptor, &status);
                     return Err(status);
@@ -2563,6 +2567,7 @@ impl super::Channel {
         let channel = self.clone();
         let state = channel.local.service_config.get();
         let prepared = channel.prepare_outbound(path, &mut req, state.as_deref());
+        let end_hooks = req.take_end_hooks();
         let wire = channel.wire_for(path, state.as_deref());
         let throttle = Self::request_stream_throttle(state.as_deref(), path);
         let (tx, rx) = input(wire, req.compress());
@@ -2602,6 +2607,7 @@ impl super::Channel {
                     channel.inner.channelz.entry(),
                 );
 
+                call_guard.on_end(end_hooks);
                 if let Err(status) = prepared {
                     call_guard.reject(RejectionReason::ClientInterceptor, &status);
                     return Err(status);
