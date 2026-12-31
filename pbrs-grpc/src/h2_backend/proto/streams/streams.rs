@@ -920,6 +920,15 @@ fn receive_headers<B>(
 }
 
 impl<B> DynStreams<'_, B> {
+    /// Streams the peer has open, and a counter of the frames queued for it.
+    pub fn ping_load(&self) -> (usize, u32) {
+        let me = self.inner.lock().unwrap();
+        (
+            me.counts.num_recv_streams(),
+            me.actions.send.frames_queued(),
+        )
+    }
+
     // Keep detached-frame owners before the mutex guard in every resetting
     // entry point. A peer error may clear another stream's outbound queue;
     // those buffers must also be destroyed after the callee's send guard.

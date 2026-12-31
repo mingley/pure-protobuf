@@ -1147,6 +1147,7 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ServerConnection for ServerConne
 pub(crate) struct ServerBuilder {
     inner: crate::h2_backend::server::Builder,
     adaptive: Option<bdp::Config>,
+    pings: Option<crate::h2_backend::PingPolicy>,
 }
 
 impl fmt::Debug for ServerBuilder {
@@ -1161,13 +1162,25 @@ impl ServerBuilder {
         Self {
             inner: crate::h2_backend::server::Builder::new(),
             adaptive: None,
+            pings: None,
         }
     }
 
     pub(crate) fn configured(settings: &Http2Settings) -> Self {
         let mut inner = crate::h2_backend::server::Builder::new();
         let adaptive = configure_http2!(inner, settings);
-        Self { inner, adaptive }
+        Self {
+            inner,
+            adaptive,
+            pings: None,
+        }
+    }
+
+    /// Close connections whose peer sends PINGs more often than `policy`
+    /// permits.
+    pub(crate) fn enforce_pings(mut self, policy: crate::h2_backend::PingPolicy) -> Self {
+        self.pings = Some(policy);
+        self
     }
 
     pub(crate) fn handshake<IO>(
@@ -1181,10 +1194,14 @@ impl ServerBuilder {
         // capture so a suspended future holds only one full TLS stream.
         let builder = self.inner;
         let adaptive = self.adaptive;
+        let pings = self.pings;
         let io = Box::new(io);
         async move {
             let mut inner = builder.handshake::<IO, DataBuf>(*io).await.map_err(Error)?;
             inner.gather_output();
+            if let Some(policy) = pings {
+                inner.enforce_pings(policy);
+            }
             let mut conn = ServerConnection::new(inner);
             if let Some(config) = adaptive {
                 if let Some(ping_pong) = conn.inner.ping_pong().map(PingPong) {

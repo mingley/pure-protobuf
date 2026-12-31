@@ -566,6 +566,11 @@ where
         self.connection.gather_output();
     }
 
+    /// Close the connection when the peer sends PINGs too often.
+    pub(crate) fn enforce_pings(&mut self, policy: proto::PingPolicy) {
+        self.connection.enforce_pings(policy);
+    }
+
     #[cfg(test)]
     pub(crate) fn frames_queued(&self) -> u32 {
         self.connection.frames_queued()

@@ -211,6 +211,7 @@ mod share;
 pub(crate) mod fuzz_bridge;
 
 pub use crate::h2_backend::error::{Error, Reason};
+pub(crate) use crate::h2_backend::proto::PingPolicy;
 pub use crate::h2_backend::share::{FlowControl, Ping, PingPong, Pong, RecvStream, SendStream, StreamId};
 
 #[cfg(any())]

@@ -277,6 +277,11 @@ where
         self.gather = Some(OutputGather::default());
     }
 
+    /// Close the connection when the peer sends PINGs too often.
+    pub(crate) fn enforce_pings(&mut self, policy: PingPolicy) {
+        self.inner.ping_pong.enforce(policy);
+    }
+
     #[cfg(test)]
     pub(crate) fn frames_queued(&self) -> u32 {
         self.inner.streams.frames_queued()
@@ -755,6 +760,12 @@ where
                 *self.error = Some(frame);
             }
             Some(Ping(frame)) => {
+                if !frame.is_ack() && !self.ping_pong.permits_ping(|| self.streams.ping_load()) {
+                    return Err(Error::library_go_away_data(
+                        Reason::ENHANCE_YOUR_CALM,
+                        "too_many_pings",
+                    ));
+                }
                 let status = self.ping_pong.recv_ping(frame);
                 if status.is_shutdown() {
                     assert!(

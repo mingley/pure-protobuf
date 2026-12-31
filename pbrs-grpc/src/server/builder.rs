@@ -93,6 +93,10 @@ config_setters! {
     keep_alive_interval(interval: Duration);
     /// Set the wait for a keepalive acknowledgement.
     keep_alive_timeout(timeout: Duration);
+    /// Set the shortest interval at which clients may send PINGs.
+    permit_keep_alive_time(interval: Duration);
+    /// Permit client PINGs at that interval without an active RPC.
+    permit_keep_alive_without_calls(permit: bool);
     /// Set `TCP_NODELAY` on accepted TCP sockets.
     tcp_nodelay(enabled: bool);
     /// Configure idle time before the first TCP keepalive probe.
