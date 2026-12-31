@@ -822,11 +822,12 @@ pub fn optional<'a, K: Ty<T: Default>>(
 }
 
 /// Number of consecutive length-delimited fields with the key `tag`,
-/// starting after the first key.
+/// starting after the first key. Stops at `limit`.
 #[inline(never)]
-fn count_run(tag: u32, mut cur: Cur<'_>) -> usize {
+fn count_run(tag: u32, mut cur: Cur<'_>, limit: usize) -> usize {
     let mut n = 1;
-    while let Some((_, rest)) = cur.delimited()
+    while n < limit
+        && let Some((_, rest)) = cur.delimited()
         && let Some(rest) = rest.next_is(tag)
     {
         n += 1;
@@ -848,7 +849,7 @@ pub fn repeated<'a, K: Ty<T: Default>>(
     loop {
         if K::WIRE == 2 && values.len() == values.capacity() {
             // Exactly the elements that follow, so the input bounds it.
-            values.reserve(count_run(tag, cur));
+            values.reserve(count_run(tag, cur, usize::MAX));
         }
         values.push(K::T::default());
         cur = ty.merge(values.last_mut()?, cur, depth, cx)?;
@@ -894,6 +895,9 @@ fn entry<'a, K: Ty<T: Default>, V: Ty>(
     }
 }
 
+/// Entries that a map can reserve before it holds as many keys.
+const MAP_RESERVE: usize = 64;
+
 /// Merge this and any directly following entries of a `HashMap` field.
 #[inline]
 pub fn hash_map<'a, K: Ty<T: Default + Eq + Hash>, V: Ty, S: BuildHasher>(
@@ -907,7 +911,9 @@ pub fn hash_map<'a, K: Ty<T: Default + Eq + Hash>, V: Ty, S: BuildHasher>(
 ) -> Option<Cur<'a>> {
     loop {
         if map.len() == map.capacity() {
-            map.reserve(count_run(tag, cur));
+            // Entries can repeat one key, and then prost needs room for one
+            // value. Let the distinct keys so far bound the new capacity.
+            map.reserve(count_run(tag, cur, map.len().max(MAP_RESERVE)));
         }
         let (key, value, rest) = entry(types, default(), cur, depth, cx)?;
         map.insert(key, value);

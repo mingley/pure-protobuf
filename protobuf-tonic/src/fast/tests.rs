@@ -904,3 +904,68 @@ fn a_group_cut_off_after_bytes_keeps_its_input() {
     let actual = LastBytes::fast_decode(input).unwrap_err();
     assert_eq!(actual.to_string(), expected.to_string());
 }
+
+/// Prost keeps one value for a repeated key, so many copies of an entry must
+/// not make room for as many values.
+#[test]
+fn repeated_map_keys_do_not_reserve_room() {
+    let entries = if cfg!(miri) { 300 } else { 100_000 };
+    let mut input = vec![0xf2, 0x01, 0x00].repeat(entries);
+    assert!(agree::<Everything>(&input, true));
+    let message = decode_only::<Everything>(&input).unwrap();
+    assert_eq!(message.map.len(), 1);
+    assert!(message.map.capacity() < 256, "{}", message.map.capacity());
+    // Distinct keys still all fit.
+    for key in 0..200_u8 {
+        input.extend([0xf2, 0x01, 0x04, 0x0a, 0x02, b'a' + key / 26, b'a' + key % 26]);
+    }
+    assert_eq!(decode_only::<Everything>(&input).unwrap().map.len(), 201);
+}
+
+/// An encoder that an application writes itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Handmade(Outside);
+
+impl Message for Handmade {
+    fn encode_raw(&self, _: &mut impl BufMut) {
+        panic!("the codec has to call `fast_encode`");
+    }
+    fn merge_field(
+        &mut self,
+        tag: u32,
+        wire_type: prost::encoding::WireType,
+        buf: &mut impl Buf,
+        ctx: prost::encoding::DecodeContext,
+    ) -> Result<(), prost::DecodeError> {
+        self.0.merge_field(tag, wire_type, buf, ctx)
+    }
+    fn encoded_len(&self) -> usize {
+        self.0.encoded_len()
+    }
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+impl FastMessage for Handmade {
+    fn fast_encode<B: BufMut>(&self, buf: &mut B) {
+        self.0.encode_raw(buf);
+    }
+}
+
+#[tokio::test]
+async fn the_codec_calls_a_handwritten_encoder() {
+    use futures_util::TryStreamExt;
+    use tonic::codec::{Codec, EncodeBody, Streaming};
+
+    let message = Handmade(Outside {
+        n: 5,
+        ..Outside::default()
+    });
+    let mut codec = super::FastProstCodec::<Handmade, Handmade>::default();
+    let items = tokio_stream::iter([Ok(message.clone())]);
+    let body = EncodeBody::new_client(codec.encoder(), items, None, None);
+    let stream = Streaming::new_request(codec.decoder(), body, None, None);
+    let decoded: Vec<Handmade> = stream.try_collect().await.unwrap();
+    assert_eq!(decoded, [message]);
+}

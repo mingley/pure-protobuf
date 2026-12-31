@@ -72,9 +72,9 @@ pub trait FastMessage: prost::Message + Default {
     /// Append to one tonic frame if the message is tiny. Returns `false`,
     /// with nothing written, if it is not.
     #[doc(hidden)]
-    fn __encode_tiny_frame(&self, buf: &mut EncodeBuf<'_>) -> bool {
-        self.encode_raw(buf);
-        true
+    fn __encode_tiny_frame(&self, _: &mut EncodeBuf<'_>) -> bool {
+        // `__encode_frame` calls a hand-written `fast_encode`.
+        false
     }
 
     /// Append to one tonic frame.

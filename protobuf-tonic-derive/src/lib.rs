@@ -468,7 +468,7 @@ fn message(input: &DeriveInput, fields: &Fields) -> Result<TokenStream> {
                     __p::decode(bytes)
                 }
                 #[inline]
-                fn fast_encode_to_vec(&self) -> ::std::vec::Vec<u8> {
+                fn fast_encode_to_vec(&self) -> __p::prost::alloc::vec::Vec<u8> {
                     __p::encode_to_vec(self)
                 }
                 #[inline]
