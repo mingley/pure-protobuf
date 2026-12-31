@@ -281,7 +281,7 @@ fn check_getters(left: MessagePtr<()>, right: MessagePtr<()>, index: u32, field:
 fn frame(schema: &Schema, rng: &mut Rng) -> Vec<u8> {
     loop {
         let wire = random_wire(schema, rng);
-        if canonical::verify(MiniTablePtr(schema.table), &wire).is_some() {
+        if passes(MiniTablePtr(schema.table), &wire) {
             return wire;
         }
     }
@@ -304,7 +304,7 @@ fn random_wire(schema: &Schema, rng: &mut Rng) -> Vec<u8> {
 
 fn open(schema: &Schema, arena: &Arena, wire: &[u8]) -> MessagePtr<()> {
     let table = MiniTablePtr(schema.table);
-    assert!(canonical::verify(table, wire).is_some());
+    assert!(passes(table, wire));
     let message = schema.message(arena);
     let frame = match Short::new(wire, u16::MAX, 0) {
         Some(short) if wire.len() % 2 == 0 => Deferred::short(table, &short),
@@ -318,6 +318,18 @@ fn tree(schema: &Schema, arena: &Arena, wire: &[u8]) -> MessagePtr<()> {
     let message = schema.message(arena);
     decode::parse_into(message.raw, wire, arena, false, 0).unwrap();
     message
+}
+
+/// Whether the check accepts this input. It must keep exactly these bytes,
+/// and nothing of an input that it refuses.
+fn passes(table: MiniTablePtr, bytes: &[u8]) -> bool {
+    let mut wire = canonical::Wire::new(None);
+    let passed = canonical::verify(table, bytes, &mut wire).is_some();
+    assert_eq!(
+        wire.as_ref().map(canonical::Frame::bytes),
+        passed.then_some(bytes)
+    );
+    passed
 }
 
 #[test]
@@ -601,7 +613,7 @@ fn a_checked_build_matches_verification_and_the_reader() {
                     _ => wire[at] ^= 1 << rng.below(8),
                 }
             }
-            let verified = canonical::verify(table, &wire).is_some();
+            let verified = passes(table, &wire);
             let Some(arena) = decode::build_checked(table, &wire) else {
                 assert!(!verified, "{wire:?}");
                 continue;
