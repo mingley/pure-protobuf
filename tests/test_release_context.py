@@ -322,7 +322,6 @@ class ReleaseWorkflowWiringTest(unittest.TestCase):
             ("ci.yml", {"workflow_dispatch", "workflow_call"}),
             ("compatibility.yml", {"workflow_dispatch"}),
             ("quick.yml", {"pull_request", "push"}),
-            ("main.yml", {"push"}),
         ):
             with self.subTest(workflow=filename):
                 source = (workflows / filename).read_text()
@@ -330,13 +329,19 @@ class ReleaseWorkflowWiringTest(unittest.TestCase):
                 self.assertIsNotNone(triggers)
                 self.assertEqual(set(re.findall(r"^  (\w+):", triggers[1], re.MULTILINE)), expected)
 
-    def test_main_pushes_run_the_full_policy_to_completion(self):
-        source = (ROOT / ".github/workflows/main.yml").read_text()
-        self.assertIn("  push:\n    branches: [main]\n", source)
-        self.assertIn("    uses: ./.github/workflows/ci.yml\n", source)
+    def test_only_quick_checks_and_release_tags_run_on_pushes(self):
+        # The full suite costs about 115 runner minutes, so it is started by hand.
+        pushed = {
+            path.name for path in (ROOT / ".github/workflows").glob("*.yml")
+            if re.search(r"^  push:", path.read_text(), re.MULTILINE)
+        }
+        self.assertEqual(pushed, {"quick.yml", "release.yml"})
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("  push:\n    tags:\n      - 'v*'\n  workflow_run:", release)
+
+    def test_a_requested_full_run_finishes(self):
+        source = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("  cancel-in-progress: false\n", source)
-        # release.yml starts a rehearsal after a push run of the `ci` workflow.
-        self.assertNotRegex(source, r"(?m)^name: ci$")
 
     def test_publisher_still_requires_ci_and_automatic_dry_mode(self):
         source = (ROOT / ".github/workflows/release.yml").read_text()

@@ -39,8 +39,8 @@ for outstanding workload, resource and duration requirements.
 ### Workspace and CI
 
 [Quick checks](../.github/workflows/quick.yml) run on commits to main and
-pull requests. [Full tests](../.github/workflows/main.yml) also run on main.
-[Release CI](../.github/workflows/ci.yml) includes Rust 1.85
+pull requests. The [full suite](../.github/workflows/ci.yml) runs when someone
+starts it, and before a release. It includes Rust 1.85
 for core and native gRPC, Rust 1.88 for the Tonic adapter, compatibility,
 package and protocol checks. [Release workflow](RELEASE.md)
 

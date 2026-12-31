@@ -117,11 +117,19 @@ task lists on every run. Other JSON, workflow edits and changes to runtime
 or benchmark code outside the archive retain the Rust suites. Quick checks
 the whole push and keeps both suites if it cannot recover the base commit.
 
-Every push to main also starts [Full tests](../.github/workflows/main.yml),
-which calls the same [CI matrix](../.github/workflows/ci.yml) as a release.
-A run in progress always finishes. When several pushes arrive meanwhile, only
-the newest waits, and its run covers the others. It does not start a release
-rehearsal.
+The [full suite](../.github/workflows/ci.yml) does not run on pushes. One run
+used 116 runner-minutes on December 31, 14 of them on macOS. Start it once a
+piece of work is finished, tested locally and pushed:
+
+```sh
+gh api -X POST repos/mingley/pure-protobuf/actions/workflows/ci.yml/dispatches -f ref=main
+```
+
+It tests the head of the branch at that moment. First check whether a run
+already covers the commit, because other work may have included it. A run in
+progress always finishes. If more requests arrive for the same branch, only the
+newest waits, and its run covers the others.
+[Run and job times](https://github.com/mingley/pure-protobuf/actions/runs/52937927215)
 
 Across the 100 first-parent commits ending at `c0daf5a`, 33 individual
 diffs matched the previous docs rule. Including both task lists matched
@@ -154,8 +162,8 @@ Choose a workflow according to the decision you need to make:
 | Decision | What to run |
 |---|---|
 | Is this change ready for development on main? | Push the commit or open a PR. Quick checks run automatically. |
-| Is main healthy? | Read the latest Full tests run on main. |
-| Do we need a full qualification result for a particular source? | Manually dispatch `ci` for the selected ref. |
+| Is main healthy? | Read the latest `ci` run on main and compare its commit with the head. |
+| Is finished work ready to build on, or do we need a full result for a source? | Manually dispatch `ci` for the selected ref. |
 | Is a specific crate candidate ready to sign? | Dispatch `Release` with `dry_run=true`. It runs the full matrix, packages all three crates and attests the archives for that commit. |
 | Should the approved candidate be published? | A maintainer pushes a verified signed version tag to the qualified SHA. |
 

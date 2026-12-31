@@ -1,17 +1,18 @@
 name: ci
 
 on:
-  # The one full test policy. main.yml calls it for pushes to main and
+  # The one full test policy. It costs about 115 runner minutes, so nothing
+  # starts it for a push: start it by hand for work that is ready.
   # release.yml calls it for the source it is about to package.
   workflow_call:
   workflow_dispatch:
 
-# Superseded development SHAs need no CI; a release's reusable CI must never
-# cancel the publisher running on its exact SHA. The event name keeps a
-# dispatched checkpoint from being cancelled by later pushes.
+# Several people can ask for a run on the same branch. The one in progress
+# finishes, and a newer request replaces the one that is waiting. A release's
+# reusable CI must never cancel the publisher running on its exact SHA.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.workflow == 'ci' }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always

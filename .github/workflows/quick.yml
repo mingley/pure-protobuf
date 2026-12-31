@@ -47,8 +47,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: python3 scripts/plan-lint.py
       - name: Check that every workflow file parses
-        # GitHub starts no jobs for an invalid file, so Full tests cannot
-        # report this itself.
+        # GitHub starts no jobs for an invalid file, so a broken ci.yml
+        # cannot report this itself.
         run: |
           /usr/bin/python3 - <<'PY'
           import pathlib, yaml
