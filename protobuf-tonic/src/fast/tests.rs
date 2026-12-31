@@ -480,6 +480,19 @@ fn recursion_limit_matches_prost() {
     }
 }
 
+/// Input decides how deep the decoder recurses, also in debug builds.
+#[test]
+#[cfg_attr(miri, ignore = "a hundred levels take minutes")]
+fn the_deepest_input_needs_little_stack() {
+    let input = nested(99, &[8, 1], false);
+    let decode = move || {
+        let message = decode_only::<Everything>(&input).unwrap();
+        assert_eq!(message.fast_encode_to_vec(), message.encode_to_vec());
+    };
+    let thread = std::thread::Builder::new().stack_size(768 * 1024);
+    thread.spawn(decode).unwrap().join().unwrap();
+}
+
 #[test]
 fn context_table_covers_every_depth() {
     let table = ty::contexts();

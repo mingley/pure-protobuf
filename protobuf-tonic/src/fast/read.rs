@@ -20,7 +20,7 @@ pub struct Cur<'a> {
 }
 
 /// Drop the continuation bits of eight varint bytes and pack the rest.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 const fn compact(x: u64) -> u64 {
     let x = (x & 0x007f_007f_007f_007f) | ((x & 0x7f00_7f00_7f00_7f00) >> 1);
     let x = (x & 0x0000_3fff_0000_3fff) | ((x & 0x3fff_0000_3fff_0000) >> 2);
@@ -30,7 +30,7 @@ const fn compact(x: u64) -> u64 {
 pub(super) const CONTINUATION: u64 = 0x8080_8080_8080_8080;
 
 impl<'a> Cur<'a> {
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn new(input: &'a [u8]) -> Self {
         let range = input.as_ptr_range();
         // SAFETY: a slice pointer is never null.
@@ -42,26 +42,26 @@ impl<'a> Cur<'a> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn remaining(self) -> usize {
         // The invariant `p <= end` makes this exact.
         self.end as usize - self.p.as_ptr() as usize
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn as_slice(self) -> &'a [u8] {
         // SAFETY: the invariant covers exactly these bytes for `'a`.
         unsafe { std::slice::from_raw_parts(self.p.as_ptr(), self.remaining()) }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn at_end(self) -> bool {
         self.p.as_ptr().cast_const() == self.end
     }
 
     /// # Safety
     /// `n` must not exceed [`Self::remaining`].
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     unsafe fn skip(self, n: usize) -> Self {
         Self {
             // SAFETY: the caller keeps the result at or before `end`.
@@ -71,7 +71,7 @@ impl<'a> Cur<'a> {
     }
 
     /// Split `n` bytes off the front.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn split(self, n: usize) -> Option<(Self, Self)> {
         if n > self.remaining() {
             return None;
@@ -86,7 +86,7 @@ impl<'a> Cur<'a> {
     }
 
     /// Read a little-endian fixed-width value.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn array<const N: usize>(self) -> Option<([u8; N], Self)> {
         if self.remaining() < N {
             return None;
@@ -96,7 +96,7 @@ impl<'a> Cur<'a> {
     }
 
     /// Read a varint. Prost rejects one whose tenth byte exceeds 1.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn varint(self) -> Option<(u64, Self)> {
         if self.at_end() {
             return None;
@@ -157,7 +157,7 @@ impl<'a> Cur<'a> {
     }
 
     /// Read a length and split off that many bytes.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn delimited(self) -> Option<(Self, Self)> {
         let (len, rest) = self.varint()?;
         if len > rest.remaining() as u64 {
@@ -168,7 +168,7 @@ impl<'a> Cur<'a> {
 
     /// Read a field key. Returns 0 without advancing at the end of the
     /// input, and also for a zero byte. [`Self::finish`] tells them apart.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub fn tag(self) -> Option<(u32, Self)> {
         if self.at_end() {
             return Some((0, self));
@@ -205,14 +205,14 @@ impl<'a> Cur<'a> {
 
     /// Accept the end of a message. `close` is 0 for a message that ends
     /// with its input, or the end-group key that was just read.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub fn finish(self, close: u32) -> Option<Self> {
         (close != 0 || self.at_end()).then_some(self)
     }
 
     /// Skip the key `tag` if it comes next in its shortest encoding. A
     /// longer encoding of the same key goes through [`Self::tag`].
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) fn next_is(self, tag: u32) -> Option<Self> {
         if tag < 0x80 {
             let ([byte], rest) = self.array()?;
