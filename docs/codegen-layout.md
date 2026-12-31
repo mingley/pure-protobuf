@@ -224,7 +224,7 @@ and attribute strings. The generator preserves user paths and doc literals.
 ### Plugin invocation
 
 With `protoc-gen-pbrs` on `PATH`, pass each mapping as a separate option.
-Use [`stubs=tonic`](guides/codegen.md#stub-generation-summary) for the
+Use [`stubs=tonic`](guides/codegen.md#choose-the-service-stubs) for the
 Tonic adapter.
 
 ```bash
@@ -284,7 +284,7 @@ at the output root, distinct from the helper and application files.
 Root packages and emitted items cannot claim the reserved module.
 `shared_pool=true` uses the bundled conformance pool and conflicts with
 active descriptor sharing. Message APIs, binary wire format, reflection
-data, JSON and text stay the same. See [pool lifetime and reuse](guides/codegen.md#descriptor-sharing-and-lazy-loading).
+data, JSON and text stay the same. See [pool lifetime and reuse](guides/reflection.md#share-and-reload-schemas).
 
 <a id="8-migration--backwards-compatibility-guide"></a>
 <a id="8-migration-backwards-compatibility-guide"></a>

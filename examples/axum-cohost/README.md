@@ -1,16 +1,19 @@
-# Serve gRPC and HTTP routes together
+# Serve gRPC and HTTP on one port
 
-This example serves an axum `/ready` route, a native Greeter service, gRPC
-health, and reflection on `127.0.0.1:50051`. The native router becomes a Tower
-service and `tonic_web::GrpcWebLayer` adds gRPC-Web handling.
+This example serves an Axum `/ready` route and a gRPC Greeter on
+`127.0.0.1:50051`, with gRPC health checks and reflection. The native router
+becomes a Tower service, and `tonic_web::GrpcWebLayer` adds gRPC-Web.
 
-From the repository root:
+## Run it
+
+Start the server from the repository root, with `protoc` on your `PATH`. It
+runs until you stop it.
 
 ```sh
-cargo run -p pbrs-grpc-example-axum-cohost
+cargo run --locked -p pbrs-grpc-example-axum-cohost
 ```
 
-In another terminal:
+Call both sides from another terminal.
 
 ```sh
 curl http://127.0.0.1:50051/ready
@@ -18,16 +21,20 @@ grpcurl -plaintext 127.0.0.1:50051 list
 grpcurl -plaintext -d '{"name":"Ada"}' 127.0.0.1:50051 helloworld.Greeter/SayHello
 ```
 
-The server runs until stopped. `/ready` returns a fixed `ok`; connect real
-readiness logic before adapting this for deployment.
+`/ready` always returns `ok`. Connect real readiness logic before you deploy
+something based on this example.
 
-The [HTTP/1.1 gRPC-Web test](tests/grpc_web_http1.rs) checks the adapter with a
-raw HTTP client:
+## How it works
 
-```sh
-cargo test -p pbrs-grpc-example-axum-cohost
-```
+- [src/main.rs](src/main.rs) builds the combined service.
+- [tests/grpc_web_http1.rs](tests/grpc_web_http1.rs) sends gRPC-Web over
+  HTTP/1.1 with a raw client. Run it with
+  `cargo test --locked -p pbrs-grpc-example-axum-cohost`.
 
-See [the source](src/main.rs), [Tower integration](../../docs/grpc.md#message-codecs-and-tower-integration),
-and [the HTTP/1.1 decision](../../docs/decisions/http1-grpc-web.md).
-The native `pbrs-grpc` listener itself remains HTTP/2-only.
+Axum accepts HTTP/1.1 here. The native `pbrs-grpc` listener
+[speaks only HTTP/2](../../docs/decisions/http1-grpc-web.md).
+
+## Next steps
+
+- [Use Tower and custom codecs](../../docs/grpc.md#message-codecs-and-tower-integration)
+- [Report health and readiness](../../docs/guides/operations.md#health-checks)

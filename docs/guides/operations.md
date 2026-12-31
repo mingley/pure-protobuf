@@ -1,29 +1,34 @@
-# Operations, Health Checking, and Diagnostics
+# Operate a gRPC service
 
-Use this guide to add readiness checks, reflection, keepalive, error details,
-and telemetry to a generated service. Start with health and resource limits;
-enable other diagnostics as your deployment needs them. For the built-in
-PEM-based TLS constructors, replace TLS material by constructing new
-server/client objects.
+Add health checks, structured errors, metrics and traces to a running service,
+replace its certificates and test it in memory. Each section stands alone.
+Start with health, then add what your deployment needs.
 
-The named Rust recipes below use the generated types and `MyGreeter` from
-the [greeter example](../../examples/greeter/src/lib.rs). The
-[onboarding tests](../../tests/onboarding.rs) extract these recipes, compile
-them as a fresh consumer, and exercise their RPC behavior. They use the default
-`pbrs-grpc` feature set and Tokio's `rt-multi-thread`, `macros`, `net`, `time`,
-`sync`, and `io-util` features; health, reflection and rich errors need no
-optional crate feature. The [production recipe](production-service.md) supplies
-the separately compiled TLS/mTLS and resource-limit example.
+**On this page**
 
----
+- [Report health](#report-health)
+- [Let tools discover your services](#let-tools-discover-your-services)
+- [Return structured errors](#return-structured-errors)
+- [Record metrics](#record-metrics)
+- [Trace calls](#trace-calls)
+- [Log requests safely](#log-requests-safely)
+- [Replace a certificate](#replace-a-certificate)
+- [Diagnose a failed call](#diagnose-a-failed-call)
+- [Test a service in memory](#test-a-service-in-memory)
+
+The recipes use the generated types and `MyGreeter` from the
+[greeter example](../../examples/greeter/src/lib.rs). They need no optional
+feature unless the section names one. The in-memory test also needs Tokio's
+`io-util` feature.
 
 <a id="health-checks"></a>
-## 1. Health Checking (`grpc.health.v1`)
+<a id="1-health-checking-grpchealthv1"></a>
+<a id="mounting-the-health-service"></a>
 
-Mount the built-in official gRPC Health Checking protocol
-(`grpc.health.v1`) when clients or load balancers need readiness state.
+## Report health
 
-### Mounting the Health Service
+Mount the standard `grpc.health.v1` service so that load balancers and
+orchestrators can tell whether to send traffic.
 
 ```rust recipe=health
 use pbrs_grpc::health;
@@ -41,12 +46,12 @@ pub fn health_router() -> (Router, health::HealthReporter) {
 }
 ```
 
-Serve the returned router with your chosen listener and shutdown signal;
-retain the reporter for readiness updates.
+Keep the reporter. You need it to change the status later. The empty name
+stands for the whole process.
 
-### Dynamic Status Updates
+<a id="dynamic-status-updates"></a>
 
-Update status during startup, shutdown, or health probes:
+### Change the status
 
 ```rust recipe=readiness
 use pbrs_grpc::health::HealthReporter;
@@ -59,17 +64,22 @@ pub fn mark_not_ready(health_reporter: &HealthReporter) {
 }
 ```
 
-Clients can run unary `Check` calls or subscribe to long-lived streaming
-`Watch` calls. `Health::list` returns a snapshot of all registered service
-names.
+`shutdown()` marks every known name as not serving. To take a single service
+out, use `set_not_serving` alone. `resume()` turns every name back on.
 
----
+Clients can ask once with `Check` or subscribe with `Watch`. `List` returns
+every registered name.
+
+Not serving is only a signal. The server keeps accepting calls until you
+[shut it down](production-service.md#graceful-shutdown).
 
 <a id="reflection"></a>
-## 2. Server Reflection (`grpc.reflection.v1`)
+<a id="2-server-reflection-grpcreflectionv1"></a>
 
-Enable server reflection when developer tools such as `grpcurl` or Postman may
-inspect and call services without local `.proto` files:
+## Let tools discover your services
+
+Server reflection lets tools such as `grpcurl` and Postman call your service
+without its `.proto` files.
 
 ```rust recipe=reflection
 use pbrs_grpc::{reflection, Router, Status};
@@ -84,99 +94,57 @@ pub fn reflection_router() -> Result<Router, Status> {
 }
 ```
 
-### Inspecting with `grpcurl`
+<a id="inspecting-with-grpcurl"></a>
 
-Use plaintext only for local or otherwise authorized endpoints:
+Then explore the service:
 
 ```bash
-# List available services
+# List services
 grpcurl -plaintext 127.0.0.1:50051 list
 
-# Describe a specific service
+# Describe one service
 grpcurl -plaintext 127.0.0.1:50051 describe hello.Greeter
 
-# Invoke an RPC directly
+# Make a call
 grpcurl -plaintext -d '{"name": "Ada"}' 127.0.0.1:50051 hello.Greeter/SayHello
 ```
 
-Mount `pbrs_grpc::reflection::v1alpha_service` after the v1 reflection service
-when older tools need `grpc.reflection.v1alpha.ServerReflection`; it uses the
-same wire-compatible reflection messages through a distinct service route.
+Older tools ask for `grpc.reflection.v1alpha`. Mount
+`reflection::v1alpha_service` as well to support them.
 
----
-
-<a id="keepalive"></a>
-<a id="tuning"></a>
-## 3. Keepalive and Socket Tuning
-
-Network middleboxes, such as firewalls or Network Address Translation (NAT)
-gateways, can terminate idle TCP connections. `pbrs-grpc` provides HTTP/2
-keepalive and operating-system TCP keepalive knobs.
-
-### HTTP/2 Protocol PINGs
-
-Configure protocol PINGs with `keep_alive_interval` and
-`keep_alive_timeout`:
-
-- Sends HTTP/2 `PING` frames on idle connections.
-- If the peer does not acknowledge within `keep_alive_timeout`, the connection
-  is closed. A later eligible call can redial; replay still follows the
-  [retry safety contract](../retry-contract.md).
-
-```rust
-use pbrs_grpc::ChannelConfig;
-use std::time::Duration;
-
-let config = ChannelConfig::new()
-    .keep_alive_interval(Duration::from_secs(30))
-    .keep_alive_timeout(Duration::from_secs(10));
-
-let client = GreeterClient::connect_with("127.0.0.1:50051", config).await?;
-```
-
-### OS-Level TCP Keepalive
-
-Configure these on `ChannelConfig` or `ServerConfig`:
-
-| Setting | Effect |
-|---|---|
-| `tcp_keepalive_interval` | Sets the `TCP_KEEPINTVL` interval between keepalive probes |
-| `tcp_keepalive_retries` | Sets `TCP_KEEPCNT`, the number of unacknowledged probes before the operating system drops the socket |
-| `TCP_NODELAY` | Enabled by default to minimize RPC latency |
-
----
+Reflection shows your whole schema to anyone who can call it. Leave it off
+public listeners, or restrict it with an
+[authorization policy](interceptors.md#authorize-calls-with-a-policy).
 
 <a id="status-codes"></a>
-## 4. Status Codes and Rich Error Details
+<a id="4-status-codes-and-rich-error-details"></a>
+<a id="standard-status-codes"></a>
 
-### Standard Status Codes
+## Return structured errors
 
-Use `pbrs_grpc::Status` constructors for standard gRPC status codes:
+Return a `Status` with the code that fits the problem:
 
 ```rust
-Status::ok();
-Status::invalid_argument("missing user id");
-Status::not_found("record does not exist");
-Status::permission_denied("insufficient privileges");
-Status::resource_exhausted("rate limit exceeded");
-Status::internal("database connection failed");
-Status::unavailable("service temporarily overloaded");
+use pbrs_grpc::Status;
+
+fn find(id: u64) -> Result<String, Status> {
+    if id == 0 {
+        return Err(Status::invalid_argument("id must be positive"));
+    }
+    Err(Status::not_found("no such record"))
+}
 ```
 
-### Rich Errors with `ErrorDetails`
+There is a constructor for each code, such as `permission_denied`,
+`resource_exhausted`, `internal` and `unavailable`. Clients can read the
+message, so keep secrets out of it.
 
-Use `ErrorDetails` when a server needs to return a structured
-`google.rpc.Status` in the `grpc-status-details-bin` trailer. On the
-client, `status.rpc()?` and `status.error_details()?` verify the packed
-code against `status.code()`. A conflicting code returns `INTERNAL`.
-A proxy can read the original bytes through `status.details()`. When the codes
-match, `status.rpc()?.message()` gives the packed text and `status.message()`
-gives the text from `grpc-message`. [gRPC response trailers](https://github.com/grpc/grpc/blob/d1487957db6658bc532b72871775148229836627/doc/PROTOCOL-HTTP2.md#responses)
+<a id="rich-errors-with-errordetails"></a>
 
-A missing trailer produces a typed status with the outer code and message.
-A present, zero-byte trailer contains the default protobuf with code zero,
-which conflicts with any non-OK gRPC code. Native servers send
-`grpc-status-details-bin` only on errors.
+### Add details a program can read
+
+`ErrorDetails` attaches typed information, such as which field was wrong or
+when to try again.
 
 ```rust recipe=rich_error
 use pbrs_grpc::pb::{BadRequest, ErrorDetails, ErrorInfo, RetryInfo};
@@ -192,7 +160,7 @@ pub fn quota_status() -> Result<Status, Status> {
 }
 ```
 
-On the client, inspect the unpacked details from the returned `Status`:
+Read the details on the client:
 
 ```rust recipe=inspect_error
 pub fn invalid_fields(status: &pbrs_grpc::Status) -> Vec<String> {
@@ -204,216 +172,216 @@ pub fn invalid_fields(status: &pbrs_grpc::Status) -> Vec<String> {
 }
 ```
 
----
+The details travel in the `grpc-status-details-bin` trailer, which carries its
+own copy of the status code. `status.rpc()` and `status.error_details()` check
+that both codes match and return `INTERNAL` if they do not. To forward the
+original bytes without checking, use `status.details()`.
+
+When the trailer is missing, `status.rpc()` returns the plain code and message.
 
 <a id="lifecycle-metrics"></a>
-## 5. Lifecycle Metrics and Bounded Labels
+<a id="5-lifecycle-metrics-and-bounded-labels"></a>
 
-`Server::observer`, `Router::observer`, and `Channel::observer` expose
-`LifecycleObserver` events for calls, attempts, queue delay, bytes, reconnects,
-rejections, and cancellations.
+## Record metrics
 
-Treat observer identity as untrusted input:
+Attach an observer with `Server::observer`, `Router::observer` or
+`Channel::observer`. It receives events for calls, attempts, queue delay,
+bytes, reconnects, rejections and cancellations.
 
-- Callbacks receive **raw** RPC paths and authorities.
-- An inbound peer can supply arbitrarily many distinct values.
-- Never use `CallLabels::path()`, `CallLabels::authority()`,
-  `ReconnectEvent::target`, or the numeric attempt index directly as metric
-  dimensions.
+### Use OpenTelemetry
 
-Classify raw call identity with a reviewed static allowlist:
+Enable the `otel` feature and install the ready-made observer:
+
+```rust
+use pbrs_grpc::otel::Metrics;
+use pbrs_grpc::{Channel, Router};
+
+fn measure(router: Router, channel: Channel) -> (Router, Channel) {
+    (router.observer(Metrics::new()), channel.observer(Metrics::new()))
+}
+```
+
+`Metrics::new` uses the global meter provider. Your application installs the
+OpenTelemetry SDK and exporter. Without them, nothing is exported.
+
+### Send metrics somewhere else
+
+Implement `MetricSink` and wrap it in a `BoundedMetricObserver`. You list the
+methods to report, and every other path is counted under one shared label:
 
 ```rust
 use pbrs_grpc::{CallLabels, CallRole, MetricLabelPolicy, OTHER_METRIC_LABEL};
 
-let policy = MetricLabelPolicy::new(&["/helloworld.Greeter/SayHello"], &[])
-    .expect("reviewed method allowlist");
-let raw = CallLabels::new(
-    "/unknown.Service/Method123",
-    Some("peer-supplied-authority"),
-    CallRole::Server,
-);
-assert_eq!(policy.call(&raw).rpc(), OTHER_METRIC_LABEL);
+let policy = MetricLabelPolicy::new(&["/hello.Greeter/SayHello"], &[])
+    .expect("valid method list");
+let unknown = CallLabels::new("/unknown.Service/Method", None, CallRole::Server);
+assert_eq!(policy.call(&unknown).rpc(), OTHER_METRIC_LABEL);
 ```
 
-For an exporter, implement `MetricSink::record(MetricEvent)` and register
-`BoundedMetricObserver::new(policy, sink)` with `Server::observer`,
-`Router::observer`, or `Channel::observer`. The
-[compiled API example](../../pbrs-grpc/src/telemetry.rs) shows this adapter.
+Pass the policy and your sink to `BoundedMetricObserver::new`, then register
+the result with `observer`. A policy holds up to 256 methods and 16 reconnect
+targets, with labels up to 256 bytes. The
+[telemetry module](../../pbrs-grpc/src/telemetry.rs) has a full example.
 
-The bounded observer forwards only:
+The bounded observer never forwards status messages, authorities, metadata or
+payloads.
 
-- allowlisted or `_other` RPC/target labels;
-- a bounded initial/retry/invalid attempt class;
-- status, rejection, and cancellation enums;
-- durations and byte counts.
+### Do not use raw paths as labels
 
-It never forwards raw status messages, authorities, metadata, payloads, or
-diagnostic telemetry contexts. Direct `LifecycleObserver` implementations still
-receive raw identity and require explicit classification before exporting.
+If you implement `LifecycleObserver` yourself, you get the path and authority
+exactly as the peer sent them. A client can invent as many as it likes, and
+each would create a new time series. Never use `CallLabels::path()`,
+`CallLabels::authority()`, `ReconnectEvent::target` or the attempt number as a
+label.
 
-Configuration rejects:
+The server's queue wait covers the time from admission until the call's task
+starts. It does not include time in the listener or the network. Calls rejected
+before admission have their own event.
 
-- more than 256 RPC paths;
-- more than 16 reconnect targets;
-- malformed paths;
-- duplicate entries;
-- labels over 256 bytes.
+<a id="propagate-w3c-trace-context"></a>
 
-The policy itself has no exporter dependency or per-call label allocation.
-Enabled observers may still copy identity across async lifecycles.
+## Trace calls
 
-Server queue wait measures post-admission scheduling until the dispatch task
-starts. It does **not** measure full listener or transport queue delay.
-Pre-admission rejections have their own event. The optional `otel` feature
-provides OpenTelemetry observers; the application supplies its SDK/exporter
-configuration and installs those observers explicitly.
+Enable the `otel` feature. Install `ClientSpans` on the channel and
+`ServerTracing` on the server:
 
-### Propagate W3C trace context
+```rust
+use opentelemetry::{global, trace::TracerProvider as _};
+use pbrs_grpc::otel::trace::{ClientSpans, ServerTracing};
+use pbrs_grpc::{Channel, Router};
 
-Enable the `pbrs-grpc` feature `otel`, install `otel::trace::ClientTracing`
-on the channel and `otel::trace::ServerTracing` on the server. The client forwards the
-active context. To record a client span for each call as well, install
-`otel::trace::ClientSpans` instead of `ClientTracing`. Each attempt, including
-retries and hedges, gets a child span named `Attempt.{service}.{method}`, and
-the server's span is a child of that. Spans end with the final status, after
-any response stream.
+fn trace(router: Router, channel: Channel) -> (Router, Channel) {
+    let provider = global::tracer_provider();
+    (
+        router.intercept(ServerTracing::new(provider.tracer("greeter-server"))),
+        channel.intercept(ClientSpans::new(provider.tracer("greeter-client"))),
+    )
+}
+```
 
-The server reads all `tracestate` metadata fields in arrival
-order and keeps up to 32 supported members. For example, two fields
-containing `first=one` and `last=~` propagate as `first=one,last=~`.
-If a vendor key repeats among the retained entries, the server keeps the
-parent trace and drops its vendor list. A client injecting a context built
-by the application omits a list with a duplicate key, more than 32 entries
-or an invalid value. It still sends the valid `traceparent`.
-The pinned OpenTelemetry Rust 0.31 API drops a member with a 14-byte system
-identifier in a multi-tenant key. Other valid members still propagate.
-[Working interceptor setup](../../pbrs-grpc/tests/otel_trace.rs) ·
-[Python peer results and wire examples](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-w3c-tracestate-20261207/README.md)
+Each call gets a client span. Each attempt, including retries and hedges, gets
+a child span named `Attempt.{service}.{method}`, and the server's span sits
+under that. A span ends with the final status, after any response stream.
 
-### Safe Diagnostic Formatting
+To pass on an existing trace without recording client spans, install
+`ClientTracing` instead of `ClientSpans`.
 
-Default `Debug` output is redacted. Use it first during incident triage.
+Context travels as W3C `traceparent` and `tracestate` metadata. The server
+reads repeated `tracestate` fields in order and keeps up to 32 members. If a
+vendor key repeats, it keeps the parent trace and drops the vendor list. A
+client leaves out an invalid list and still sends `traceparent`.
+OpenTelemetry Rust 0.31 also drops a member whose multi-tenant key has a
+14-byte system identifier. See the
+[tracing tests](../../pbrs-grpc/tests/otel_trace.rs) and the
+[results against a Python peer](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-w3c-tracestate-20261207/README.md).
 
-| Type | Default redaction behavior |
-|---|---|
-| `Request`, `Response`, split `Parts` / `ResponseParts`, server `Rpc`, `TelemetryContext` | Mask unverified path and authority fields |
-| `Response` and `ResponseParts` | Also mask received `grpc-encoding` text |
-| `Request`, `Parts`, and `Rpc` | Also mask remote/local socket addresses, peer certificate identity, Unix peer credentials, untrusted scheme, and `grpc-encoding` text |
-| `Request` and `Parts` | Also mask user-agent override |
-| Peer fields | Keep presence visible as `Some("[REDACTED]")` |
-| `Outgoing` | Keep the application-defined static RPC path; mask destination authority and user-agent |
-| `Channel` | Mask authority, endpoint, and user-agent |
-| `ConnectionInfo` | Mask peer addresses, certificate identity, Unix credentials, and scheme |
-| `TelemetryContext` | Keep status **code** and metadata key names; mask all peer-supplied values, including `x-request-id`, `traceparent`, and the free-form status message |
-| `Status::Debug` | Keep code, transport evidence, and value-redacted metadata; mask message and source error; report only the length of binary rich details |
-| Metadata default formatting | Show at most 64 entries and 256 bytes per key name; never show a value |
+<a id="safe-diagnostic-formatting"></a>
 
-Use explicit consent for controlled diagnostics:
+## Log requests safely
 
-- To reveal raw identity on a `Request`, `Parts`, `Response`, or
-  `ResponseParts`, use `DiagnosticConfig::with_consent(true)` with
-  `with_raw_identity(true)`.
-- To apply that setting to an inbound RPC and its handler `Request` / split
-  `Parts`, call `Rpc::set_diagnostic_config`.
-- To include status text in a telemetry context, enable
-  `with_status_message(true)` separately.
-- To inspect a `Status` message without changing default `Debug`, format
-  `status.diagnostic_debug(&config)` with both `with_consent(true)` and
-  `with_status_message(true)`.
-- To inspect metadata values, call `Metadata::safe_debug` explicitly.
+`{:?}` on requests, responses, statuses, channels and metadata hides values
+that came from the peer. Use it first when you investigate a problem.
 
-Even in the controlled `Status` diagnostic view, binary details and the source
-error stay hidden, and all metadata values stay masked, even if unclassified
-metadata disclosure is separately permitted. Revealed identity and status text
-are truncated on UTF-8 boundaries to `with_max_value_length` bytes, 256 by
-default, plus a truncation marker. Certificate `Debug` reveals only a bounded
-certificate count, never DER bytes.
+By default, `Debug` output hides:
 
-Consent switches are independent:
+- peer addresses, certificates and Unix credentials
+- unverified paths and authorities on requests and responses
+- status messages, source errors and error details
+- every metadata value
 
-- `with_sensitive_headers(true)` and `with_payload(true)` do not follow from
-  consent to inspect peer identity.
-- `Metadata::safe_debug` reveals byte-bounded unclassified ASCII values only
-  with both `with_consent(true)` and `with_metadata_values(true)`.
-- A peer can place secrets under *any* custom header name, so use metadata
-  value disclosure only for controlled diagnostics.
-- Inbound `user-agent`, credentials, and binary metadata remain redacted.
-- Showing sensitive ASCII values also requires `with_sensitive_headers(true)`.
-- Showing binary values requires both `with_sensitive_headers(true)` and
-  `with_binary_metadata(true)`.
-- Unclassified-value, sensitive-value, identity, and payload permissions are
-  independent.
+It keeps the status code and the names of metadata keys. A hidden field shows
+as `[REDACTED]`, so you can still tell that it was set. Metadata shows at most
+64 entries.
 
-Invalid non-ASCII header values never print raw bytes. The opt-in view defaults
-to 64 entries and 256 bytes per value. Raising those limits also accepts the
-extra log-volume and disclosure risk.
+`Display` on a `Status`, and getters such as `message()` and `details()`,
+return the real content. Do not log them unless you accept what a peer may have
+put there.
 
-Direct `Status::Display` and raw getters (`message()`, `details()`, and
-`Error::source()`) remain application-controlled and may expose untrusted
-content. `Channel`, `ConnectionInfo`, and `Outgoing` do not provide a consent
-switch for their masked `Debug` fields; use explicit getters under your own
-logging policy. Do not put credentials in status messages, and do not log raw
-peer fields without explicit consent. The policy boundary is that Display and
-raw getters stay application-controlled, while the kernel puts no peer
-credential values into messages.
+### Show more while debugging
 
----
+Build a `DiagnosticConfig` and turn on only what you need. Nothing is shown
+without `with_consent(true)`, and no switch implies another.
+
+| To show | Also set | Then use |
+| --- | --- | --- |
+| Peer identity, path and authority | `with_raw_identity` | `Rpc::set_diagnostic_config` on inbound calls |
+| Status messages | `with_status_message` | `Status::diagnostic_debug` |
+| Ordinary metadata values | `with_metadata_values` | `Metadata::safe_debug` |
+| Values of sensitive keys | `with_sensitive_headers` | `Metadata::safe_debug` |
+| Binary metadata values | `with_sensitive_headers` and `with_binary_metadata` | `Metadata::safe_debug` |
+
+Shown values are cut to 256 bytes unless you raise the limit. Certificates only
+ever show a count, never their bytes. `Channel`, `ConnectionInfo` and
+`Outgoing` have no switch, so use their getters.
+
+A client can put a secret under any header name. Turn metadata values on only
+for a controlled investigation.
 
 <a id="credential-refresh"></a>
-## 6. Certificate and Trust Replacement
+<a id="6-certificate-and-trust-replacement"></a>
 
-The built-in PEM-based TLS constructors do not watch or reload files. Editing a
-PEM file later does not change the configuration, and a `Channel` created with
-it keeps that configuration across reconnects. An already negotiated TLS
-connection is not reverified. Use the bounded replacement procedure below.
+## Replace a certificate
 
-Applications using `from_rustls` can supply a custom server certificate
-resolver that changes the certificate selected for future full handshakes.
-Existing connections and resumed sessions have their own state, so the
-application must manage trust and resumption as well. See the
-[caller-config contract](../decisions/caller-rustls-config.md).
+`Identity::from_pem` and the other built-in constructors read certificates
+once. Editing the file changes nothing. A `Channel` also keeps the settings it
+was created with, even when it reconnects.
 
-For the built-in constructors:
+To replace a certificate:
 
-1. Set health to `NOT_SERVING`, let upstream routing observe it, then drain and
-   stop the old TLS listener with `serve_tls_with_shutdown`. A readiness update
-   by itself does not reject new calls or close existing connections.
-2. Obtain replacement material through an approved secret source; create a new
-   `Identity` and `ServerTls::new` or `ServerTls::mtls`, and start a new listener.
-   Never log the key, certificate bytes, peer metadata, or status message.
-3. Construct fresh `ClientTls` and `Channel` instances with the new CA and, for
-   mTLS, client identity. Retire old channels; they retain their original
-   connector even when they reconnect. Do not assume the new policy applies to
-   connections that were never closed.
-4. Probe with an authorized new client, reject an untrusted CA and a missing
-   client identity, then restore `SERVING`. If probes fail, keep readiness off
-   and roll back the listener/credentials through the same drain path.
+1. Set health to not serving and wait for your load balancer to react.
+   Readiness alone does not close connections.
+2. Drain and stop the old listener with `serve_tls_with_shutdown`.
+3. Load the new certificate, create a new `Identity` and `ServerTls`, and start
+   a new listener.
+4. Create new `ClientTls` and `Channel` values wherever the CA or the client
+   certificate changed. Retire the old channels.
+5. Test with an allowed client. Check that an untrusted CA and a missing client
+   certificate are both rejected. Then set health back to serving.
 
-The [loopback policy-change test](../../pbrs-grpc/tests/tls.rs) exercises a
-restart from ordinary TLS to mTLS: the old credential-less channel cannot
-bypass the new policy on redial, while a newly constructed mTLS client works
-across all four RPC shapes. This proves new-connection behavior with public
-test fixtures, **not** live rotation of a server certificate or a production
-rollout. The [production recipe](production-service.md) covers readiness,
-drain and the fixture boundaries.
+If a check fails, stay not ready and roll back the same way.
 
-For incident triage, distinguish a dial failure (`UNAVAILABLE`), failed TLS
-trust/client identity (`UNAUTHENTICATED`), protocol negotiation errors (which
-can also surface as `UNAVAILABLE` or `INTERNAL`), deadline exhaustion
-(`DEADLINE_EXCEEDED`), and admission overload (`RESOURCE_EXHAUSTED`). Use
-redacted `Debug` and bounded observer labels from section 5; raw `Status`
-messages and metadata are application-controlled and may contain secrets.
-Keep reflection disabled on exposed production listeners unless access to
-descriptors is separately authorized.
+Connections that were never closed keep the trust they started with. The
+[TLS tests](../../pbrs-grpc/tests/tls.rs) cover a restart from TLS to mutual
+TLS: an old client cannot get around the new rule by reconnecting.
 
----
+To change certificates without a restart, pass your own rustls configuration
+with a certificate resolver to `ServerTls::from_rustls`. New handshakes use the
+new certificate. Existing connections and resumed sessions do not, so plan for
+both. See [application-owned rustls configs](../decisions/caller-rustls-config.md).
+
+## Diagnose a failed call
+
+| Status | Likely cause |
+| --- | --- |
+| `UNAVAILABLE` | The client could not connect, or the connection was lost |
+| `UNAUTHENTICATED` | A TLS certificate was not trusted, or a client certificate is missing |
+| `DEADLINE_EXCEEDED` | The deadline passed, possibly while waiting to connect |
+| `RESOURCE_EXHAUSTED` | A call, byte or message size limit was reached |
+| `UNIMPLEMENTED` | The service or method is not mounted, or the compression format is not supported |
+
+A failed protocol negotiation can appear as `UNAVAILABLE` or `INTERNAL`. Your
+handlers can return any of these codes too.
+
+`Router::add_admin_services` mounts channelz, which lists connections and call
+counts for the whole process. Serve it on an address that only operators can
+reach.
+
+<a id="keepalive"></a>
+<a id="tuning"></a>
+<a id="3-keepalive-and-socket-tuning"></a>
+<a id="http2-protocol-pings"></a>
+<a id="os-level-tcp-keepalive"></a>
+
+If idle connections drop behind a firewall or NAT gateway,
+[turn on keepalive](transport-controls.md#keep-connections-alive).
 
 <a id="testing"></a>
-## 7. Testing with In-Memory Channels (`from_io`)
+<a id="7-testing-with-in-memory-channels-from_io"></a>
 
-Use `Channel::from_io` for deterministic service tests that should not open TCP
-sockets or manage ports:
+## Test a service in memory
+
+`Channel::from_io` connects a client to a server without opening a port, so
+tests need no free address and can run in parallel.
 
 ```rust recipe=from_io
 use pbrs_grpc::{Channel, Request, Server, Status};
@@ -444,3 +412,12 @@ pub async fn greeter_in_process() -> Result<(), Status> {
     result
 }
 ```
+
+This channel has no address, so it cannot reconnect after the connection ends.
+Test retries and reconnects over a real listener.
+
+## Next steps
+
+- [Prepare a service for production](production-service.md)
+- [Check callers and send credentials](interceptors.md)
+- [Set limits and test overload](../resource-budgets.md)

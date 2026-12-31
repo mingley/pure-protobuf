@@ -1,6 +1,6 @@
 # Packed integers in 64-byte windows · December 31, 2026
 
-[Results](../../benchmarks/README.md#generated-rust) · [Replay](replay.sh) · [Fixed samples](packed.csv) · [Shuffled samples](shuffled.csv) · [Binary hashes](binaries.sha256)
+[Results](../../benchmarks/protobuf.md#packed-integers) · [Replay](replay.sh) · [Fixed samples](packed.csv) · [Shuffled samples](shuffled.csv) · [Binary hashes](binaries.sha256)
 
 Before is [cd51c093](https://github.com/mingley/pure-protobuf/commit/cd51c093496e60a803c1a5ac35756a1ab6758c82).
 pbrs is [c566e8b2](https://github.com/mingley/pure-protobuf/commit/c566e8b298d877c6e373107deee3eee844a6e1e4),

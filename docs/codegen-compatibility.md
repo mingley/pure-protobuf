@@ -1,17 +1,32 @@
 <a id="codegen-compatibility-upstream-rust-shared-consumers"></a>
 
-# Generated code compatibility
+# Upgrade generated code safely
 
-Use the same revision of `pbrs` for [native code generation](guides/codegen.md)
-and your application runtime. For Google's `protoc --rust_out` output,
-[prepare the generated proxies](upb.md#prepare-google-generated-bindings) before linking the experimental
-Rust kernel. Tests of the two paths exercise different consumers.
+This page explains which generated files work with which `pbrs` runtime, what
+survives a schema change, and how to test both.
+
+The short rule: use the same version of `pbrs` to generate code and to run it.
+
+"Native" bindings come from the [pbrs generator](guides/codegen.md). Bindings
+from Google's `protoc --rust_out` use an experimental runtime and need a
+[preparation step](upb.md#prepare-google-generated-bindings).
+
+## On this page
+
+- [Match the generator to the runtime](#match-the-generator-to-the-runtime)
+- [Fix a missing runtime helper](#troubleshoot-a-missing-runtime-helper)
+- [Test an upgrade](#test-an-upgrade)
+- [Schema changes that are safe](#schema-changes-covered)
+- [Run Google's shared tests](#run-the-shared-rust-tests)
+- [Limits of the Rust kernel](#c-kernel-boundaries)
 
 <a id="1-architecture-kernel-layer-vs-application-trait-layer"></a>
 <a id="7-generated-code-and-runtime-evolution-matrix"></a>
 <a id="9-semver-and-abi-expectations"></a>
 
-## 1. Match the generator to the runtime
+<a id="1-match-the-generator-to-the-runtime"></a>
+
+## Match the generator to the runtime
 
 | Bindings | What to check |
 | --- | --- |
@@ -40,9 +55,11 @@ The [packed-field example](https://github.com/mingley/pure-protobuf/blob/770d5d5
 <a id="8-schema-evolution--wire-invariants-cg-11-verification"></a>
 <a id="8-schema-evolution-wire-invariants-cg-11-verification"></a>
 
-## 2. Check a schema or runtime upgrade
+<a id="2-check-a-schema-or-runtime-upgrade"></a>
 
-### Test a runtime upgrade with frozen bindings
+## Test an upgrade
+
+### With your old generated files
 
 Test a message you store or send, first with your old generated files,
 then after regenerating with the matching plugin. In this repository,
@@ -58,6 +75,7 @@ The [v1 setter](../tests/fixtures/codegen-compat/v1_generated.rs) replaces a ser
 clears it with an empty iterator and appends `16_384`. Each step checks
 the new length, exact bytes and values read by [v2](../tests/fixtures/codegen-compat/v2_generated.rs).
 
+<a id="test-a-runtime-upgrade-with-frozen-bindings"></a>
 <a id="81-forward-compatibility-old-consumer-reading-new-wire-data"></a>
 <a id="82-backward-compatibility-new-consumer-reading-old-wire-data"></a>
 <a id="83-presence-semantics--mutation-invalidation"></a>
@@ -95,7 +113,9 @@ the `protobuf-tonic` codec and disabling stubs.
 <a id="2-historical-shared-consumer-baseline"></a>
 <a id="3-distinguishing-original-shared-consumers-from-locally-ported-tests"></a>
 
-## 3. Run the shared Rust tests
+<a id="3-run-the-shared-rust-tests"></a>
+
+## Run the shared Rust tests
 
 | Consumers | Coverage |
 | --- | --- |
@@ -152,7 +172,9 @@ For the earlier `test_map_int32_enum` [failure](https://github.com/mingley/pure-
 <a id="4-why-c-and-arena-internals-rusttestupb-are-excluded"></a>
 <a id="91-application-level-compatibility-vs-internal-c-abi"></a>
 
-## 4. C kernel boundaries
+<a id="4-c-kernel-boundaries"></a>
+
+## C kernel boundaries
 
 The [pbrs runtime](../src/runtime.rs) provides Rust-owned storage and
 MiniTables for prepared bindings. Consumers can use `Parse`, `Serialize`,
@@ -166,7 +188,9 @@ lifetime checks.
 
 <a id="5-documented-exclusions-and-skipped-files"></a>
 
-## 5. Shared test exclusions
+<a id="5-shared-test-exclusions"></a>
+
+## Shared test exclusions
 
 The [inventory](../scripts/shared_consumer_inventory.py) excludes three
 files under Google's `rust/test/shared` at v35.1.
@@ -175,8 +199,14 @@ files under Google's `rust/test/shared` at v35.1.
 | --- | --- |
 | `no_internal_access_test.rs` | Expects `__internal == ()`. Generated code here uses a module with sealed traits. |
 | `package_disambiguation_test.rs` | Contains no test cases. |
-| `extensions_test.rs` | Contains no test cases. [Typed extensions](guides/codegen.md#read-and-write-typed-extensions) are tested separately. |
+| `extensions_test.rs` | Contains no test cases. [Typed extensions](guides/reflection.md#typed-extensions) are tested separately. |
 
 Two more limits apply inside included files. The Edition 2023 `str_view`
 tests exercise ordinary Rust strings without the C++ `VIEW` layout.
 Cargo skips Bazel-only `#[cfg(bzl)]` paths in `proto!`.
+
+## Next steps
+
+- [Generate code](guides/codegen.md)
+- [Check what works today](status.md)
+- [Use bindings from Google's generator](upb.md)

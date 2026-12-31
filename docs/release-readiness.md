@@ -1,5 +1,9 @@
 # Release readiness
 
+This page is for maintainers. It records the versions on crates.io and lists what
+must pass before the next release. The `main` branch is ahead of these versions:
+it is `pbrs` 0.3.0 with `pbrs-grpc` and `protobuf-tonic` 0.2.0, not yet released.
+
 <a id="candidate-versions"></a>
 ## Published versions
 
@@ -14,7 +18,6 @@ still require a source checkout.
 | [pbrs-grpc 0.1.3](https://crates.io/crates/pbrs-grpc/0.1.3) | `0d414687f6bcefe418f7fcc0af67e58ba57b5039e0fbddd415ecae90abf9041c` |
 | [protobuf-tonic 0.1.3](https://crates.io/crates/protobuf-tonic/0.1.3) | `5aa1da123ee697e1a637f017e86c8c08977239e068e1855bf300e5290a192750` |
 
-
 [Previous rehearsals and archive checks](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/release-readiness.md)
 
 ## Release checklist
@@ -24,10 +27,10 @@ still require a source checkout.
    balancing; dynamic endpoint and retry claims have additional gates. The
    tonic adapter needs its own interoperability evidence.
 2. **Complete sustained qualification (for production promotion).** Apply
-   [GR-11](ROADMAP.md#production-qualification):
+   the [production qualification rules](ROADMAP.md#production-qualification):
    24-hour qualification, a 7-day controlled soak, two independent adopter
    workloads, rollback triggers, and a rollback rehearsal. Meet the applicable
-   [QG-06 and QG-08 requirements](plan/world-class/tasks.json), including finite
+   [resource and security requirements](plan/world-class/tasks.json) (tasks QG-06 and QG-08), including finite
    resource and recovery bounds and the security packet with at least
    24 aggregate CPU-hours of fuzzing. Retain failures, seeds, and exclusions.
    For native transport workloads, follow the
@@ -70,10 +73,15 @@ target and chosen provider support them. The
 exercise plaintext RPC, built-in TLS error ordering, and caller-configured mTLS
 on Rust 1.85 and stable; they must pass again on the final release SHA.
 
-
 ## Production checks
 
 Verify [transport memory](resource-budgets.md) with the intended limits and
 workload, including slow readers and resets. Include [retry commitment](retry-contract.md),
 [logging and peer interoperability](grfc.md) in qualification. A performance
 comparison also needs [matched work and controlled hosts](benchmark-contract.md).
+
+## Next steps
+
+- [Cut a release](RELEASE.md#cutting-a-release)
+- [Roadmap](ROADMAP.md): what wider deployment still needs
+- [Support policy](support-policy.md)

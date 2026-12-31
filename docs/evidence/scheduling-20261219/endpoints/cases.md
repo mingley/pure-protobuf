@@ -1,6 +1,6 @@
 # Per-case measurements · December 19, 2026
 
-[Reproduction](../../../benchmarks/running.md#grpc) · [Overview](../../../benchmarks/README.md#grpc-with-the-same-codec)
+[Reproduction](../../../benchmarks/running.md#grpc) · [Overview](../../../benchmarks/grpc.md#grpc-with-the-same-codec)
 
 ## gRPC
 

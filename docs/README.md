@@ -1,35 +1,77 @@
-# pbrs guides
+# Documentation
 
-[Generate your first message](guides/first-message.md) or [run the Greeter service](../examples/greeter/README.md).
-If you already use Prost or Tonic, [choose a migration path](guides/comparison.md#choose-a-migration-path).
-You can change the message types and the transport separately.
+Pick a starting point, or jump to the guide for your task.
 
-## Protocol Buffers
+## Start here
 
-| Task | Guide |
+| You have | Follow |
 | --- | --- |
-| Generate Rust types | [Build scripts and plugins](guides/codegen.md) · [Build without protoc](guides/codegen.md#generating-from-a-checked-descriptor-set) · [Bare metal](guides/alloc-only.md) |
-| Work with a schema at runtime | [Descriptors and dynamic messages](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors) |
-| Choose field storage | [Nested messages](guides/codegen.md#owned-nested-message-fields) · [Bytes and lifetimes](guides/bytes.md) · [Ordered maps](guides/maps.md) |
-| Send and apply updates | [Buffer reuse and merging](guides/performance.md) |
-| Check compatibility | [Edition 2024](edition-2024.md) · [Google-generated Rust bindings](upb.md) |
+| A Tonic service with Prost messages | [Use pbrs messages with Tonic](guides/tonic.md) |
+| A new gRPC service to build | [Build your first gRPC service](guides/first-service.md) |
+| A `.proto` file and no gRPC | [Generate your first message](guides/first-message.md) |
+| A choice to make | [Compare pbrs-grpc, Tonic and gRPC-Go](guides/comparison.md) |
+
+**On this page:** [Messages](#messages) · [gRPC](#grpc) · [Benchmarks and evidence](#benchmarks-and-evidence) · [Compatibility](#compatibility) · [Reference](#reference) · [Contributing](#contributing)
+
+## Messages
+
+- [Set up code generation](guides/codegen.md): build scripts, the plugin, Cargo features and builds without `protoc`
+- [Use generated messages](guides/messages.md): every field type, with a cheat sheet
+- [Use extensions and reflection](guides/reflection.md): typed extensions, descriptors and dynamic messages
+- [Merge updates into a message](guides/performance.md): apply partial changes and reuse buffers
+
+For special cases:
+
+- [Share `bytes` without copying](guides/bytes.md)
+- [Keep maps in order](guides/maps.md)
+- [Build without the standard library](guides/alloc-only.md)
 
 ## gRPC
 
+The [gRPC home page](grpc.md) lists every task. The most common ones:
+
 | Task | Guide |
 | --- | --- |
-| Build a client and server | [Native gRPC](grpc.md) · [Unary and streaming examples](guides/rpc-shapes.md) |
-| Integrate an existing stack | [Tonic transport](../protobuf-tonic/README.md) · [Prost messages](../examples/tonic-ports/README.md) · [Axum and Tower](../examples/axum-cohost/README.md) |
-| Deploy a service | [TLS, overload and shutdown](guides/production-service.md) · [Interceptors](guides/interceptors.md) · [Health and diagnostics](guides/operations.md) |
-| Tune calls | [Connections](guides/transport-controls.md) · [Retries](retry-contract.md) · [Resource limits](resource-budgets.md) |
-| Check interoperability | [Feature comparison](parity.md) · [gRFC coverage](grfc.md) · [Peer tests](../tests/interop/README.md) |
+| Write unary and streaming methods | [Call shapes](guides/rpc-shapes.md) |
+| Go to production | [TLS, limits and shutdown](guides/production-service.md) |
+| Add authentication and metadata | [Interceptors](guides/interceptors.md) |
+| Add health checks, metrics and traces | [Operations](guides/operations.md) |
+| Configure retries and load balancing | [Service config](service-config.md) |
+| Tune connections | [Transport controls](guides/transport-controls.md) |
+| Route with a control plane | [xDS](guides/xds.md) |
+
+Examples you can run: [Greeter](../examples/greeter/README.md) ·
+[Tonic examples ported](../examples/tonic-ports/README.md) ·
+[One port with Axum](../examples/axum-cohost/README.md)
+
+## Benchmarks and evidence
+
+- [Results at a glance](benchmarks/README.md): charts against Prost, Tonic and C upb, with the losses
+- Full tables: [messages](benchmarks/protobuf.md) · [Google kernel](benchmarks/google-kernel.md) · [gRPC](benchmarks/grpc.md)
+- [Find a result by question](benchmarks.md)
+- [Check or repeat the measurements](benchmarks/running.md)
+- [Every study](evidence/README.md): the question, the answer and the method
+- [Experiments that did not pay off](benchmarks/experiments.md)
+
+## Compatibility
+
+- [What works today](status.md), what works in part and what is missing
+- [Migrate from Prost, Tonic or Google's crate](guides/migration.md)
+- [Tonic and Prost, feature by feature](parity.md)
+- [gRPC proposals](grfc.md)
+- [Edition 2024](edition-2024.md)
+- [Google-generated Rust bindings](upb.md) (experimental)
 
 ## Reference
 
-- **API** · [pbrs](https://docs.rs/pbrs) · [pbrs-grpc](https://docs.rs/pbrs-grpc) · [protobuf-tonic](https://docs.rs/protobuf-tonic)
-- **Performance** · [Benchmark tables](benchmarks/README.md) · [Reproduce the measurements](benchmarks/running.md)
-- **Contributing** · [Architecture](architecture.md) · [Test commands](documentation-map.md) · [Open work](../TODO.md) · [Release procedure](RELEASE.md)
-- **Releases** · [Implementation status](status.md) · [Support policy](support-policy.md) · [Changelog](../CHANGELOG.md) · [Report a vulnerability](../SECURITY.md)
+- API: [pbrs](https://docs.rs/pbrs) · [pbrs-grpc](https://docs.rs/pbrs-grpc) · [protobuf-tonic](https://docs.rs/protobuf-tonic)
+- Exact rules: [retries](retry-contract.md) · [name resolution](resolver-contract.md) · [credentials](credentials-contract.md) · [memory limits](resource-budgets.md)
+- Project: [release notes](../CHANGELOG.md) · [support policy](support-policy.md) · [security](../SECURITY.md)
 
-To build the API reference for this checkout, run
-`cargo doc --locked --workspace --no-deps --open` from the repository root.
+docs.rs covers the published versions. For the API of this checkout, run
+`cargo doc --locked --workspace --no-deps --open`.
+
+## Contributing
+
+[How to contribute](../CONTRIBUTING.md) links the architecture, the tests to
+run and the open work.

@@ -1,0 +1,397 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="924" viewBox="0 0 640 924" role="img" aria-label="Dot plot of 310 cases against C upb with FASTTABLE on a log scale. Parse: ahead in 30 of 32. Parse, read all: ahead in 21 of 22. Parse, read one field: ahead in 10 of 10. Parse, compare views: ahead in 10 of 10. Parse, compare messages: ahead in 10 of 10. Read a parsed list: ahead in 17 of 22. Parse, read via mut: ahead in 4 of 10. Parse, edit a list: ahead in 13 of 18. Edit one field: ahead in 9 of 10. Edit a child: ahead in 6 of 10. Edit every part: ahead in 3 of 10. Serialize: ahead in 32 of 32. Serialize after mut: ahead in 10 of 10. Parse and forward: ahead in 10 of 10. Clone: ahead in 32 of 32. Clone, read all: ahead in 22 of 22. Clone, read one field: ahead in 10 of 10. Clone, compare views: ahead in 10 of 10. Clone, compare messages: ahead in 10 of 10. Clone, read via mut: ahead in 10 of 10." font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title>Dot plot of 310 cases against C upb with FASTTABLE on a log scale. Parse: ahead in 30 of 32. Parse, read all: ahead in 21 of 22. Parse, read one field: ahead in 10 of 10. Parse, compare views: ahead in 10 of 10. Parse, compare messages: ahead in 10 of 10. Read a parsed list: ahead in 17 of 22. Parse, read via mut: ahead in 4 of 10. Parse, edit a list: ahead in 13 of 18. Edit one field: ahead in 9 of 10. Edit a child: ahead in 6 of 10. Edit every part: ahead in 3 of 10. Serialize: ahead in 32 of 32. Serialize after mut: ahead in 10 of 10. Parse and forward: ahead in 10 of 10. Clone: ahead in 32 of 32. Clone, read all: ahead in 22 of 22. Clone, read one field: ahead in 10 of 10. Clone, compare views: ahead in 10 of 10. Clone, compare messages: ahead in 10 of 10. Clone, read via mut: ahead in 10 of 10.</title>
+<rect width="640" height="924" rx="8" fill="#ffffff"/>
+<text x="20.0" y="34.0" font-size="21" fill="#191919" text-anchor="start" font-weight="600">Google kernel vs C upb: 279 of 310 cases ahead</text>
+<text x="20.0" y="56.0" font-size="15" fill="#666666" text-anchor="start" font-weight="400">One dot per case. Upright bars mark medians. Right: cases ahead.</text>
+<text x="289.8" y="88.0" font-size="14" fill="#666666" text-anchor="end" font-weight="400">← C upb faster</text>
+<text x="305.8" y="88.0" font-size="14" fill="#666666" text-anchor="start" font-weight="400">pbrs faster →</text>
+<line x1="236.0" y1="98.0" x2="236.0" y2="836.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="236.0" y="854.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">0.25×</text>
+<line x1="297.8" y1="98.0" x2="297.8" y2="836.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="297.8" y="854.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">1×</text>
+<line x1="359.6" y1="98.0" x2="359.6" y2="836.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="359.6" y="854.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">4×</text>
+<line x1="421.4" y1="98.0" x2="421.4" y2="836.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="421.4" y="854.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">16×</text>
+<line x1="483.2" y1="98.0" x2="483.2" y2="836.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="483.2" y="854.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">64×</text>
+<line x1="545.0" y1="98.0" x2="545.0" y2="836.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="545.0" y="854.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">256×</text>
+<line x1="297.8" y1="98.0" x2="297.8" y2="836.0" stroke="#666666" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="20.0" y="122.0" font-size="16" fill="#191919" text-anchor="start" font-weight="600">Parse and read</text>
+<text x="212.0" y="146.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse</text>
+<text x="624.0" y="146.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">30 of 32</text>
+<circle cx="258.4" cy="141.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="295.8" cy="141.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="299.4" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="302.1" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="306.1" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="307.5" cy="135.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="309.4" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="314.6" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="317.8" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="319.3" cy="135.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="319.4" cy="153.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="321.6" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="323.2" cy="129.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="328.7" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="331.2" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="332.8" cy="135.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="334.2" cy="153.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.6" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="342.0" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="342.7" cy="135.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="344.6" cy="153.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="353.6" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="386.7" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="393.4" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="393.5" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="393.9" cy="135.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="394.5" cy="153.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="395.0" cy="129.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="395.0" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="395.0" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="399.7" cy="147.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="441.3" cy="141.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="333.5" y1="129.0" x2="333.5" y2="154.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="177.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse, read all</text>
+<text x="624.0" y="177.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">21 of 22</text>
+<circle cx="266.6" cy="172.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.9" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="299.3" cy="178.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="299.3" cy="166.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="299.7" cy="184.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="301.4" cy="160.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="304.7" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="308.3" cy="178.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="316.3" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="318.3" cy="178.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="325.3" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="326.9" cy="178.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.1" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.2" cy="178.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.2" cy="166.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.3" cy="184.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.5" cy="160.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.5" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.6" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="340.3" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="361.0" cy="172.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="361.4" cy="178.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="326.1" y1="160.0" x2="326.1" y2="185.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="208.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse, read one field</text>
+<text x="624.0" y="208.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="308.0" cy="203.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="309.2" cy="209.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="310.1" cy="197.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="313.7" cy="215.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="318.4" cy="203.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="318.9" cy="209.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="326.2" cy="203.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="328.5" cy="209.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="331.8" cy="197.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="341.5" cy="203.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="318.6" y1="191.0" x2="318.6" y2="216.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="239.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse, compare views</text>
+<text x="624.0" y="239.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="347.8" cy="234.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="348.1" cy="240.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="352.5" cy="228.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="353.8" cy="246.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="355.8" cy="234.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="355.9" cy="240.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="374.4" cy="234.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="384.3" cy="234.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="386.2" cy="240.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="404.3" cy="234.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="355.9" y1="222.0" x2="355.9" y2="247.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="270.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse, compare messages</text>
+<text x="624.0" y="270.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="313.6" cy="265.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="317.9" cy="271.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="322.6" cy="265.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="328.5" cy="271.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="332.0" cy="265.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="332.8" cy="259.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="343.2" cy="265.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="343.6" cy="271.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="361.1" cy="265.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="363.4" cy="271.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="332.4" y1="253.0" x2="332.4" y2="278.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="301.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Read a parsed list</text>
+<text x="624.0" y="301.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">17 of 22</text>
+<circle cx="256.2" cy="296.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="283.3" cy="296.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="287.7" cy="302.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="290.7" cy="296.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="297.6" cy="296.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="297.8" cy="302.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.2" cy="290.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="300.9" cy="308.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="301.0" cy="284.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="301.7" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="303.6" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="303.6" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="303.8" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="304.1" cy="302.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="304.1" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="304.3" cy="290.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="304.4" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="304.5" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="305.0" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="311.0" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="311.2" cy="302.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="319.3" cy="296.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="303.6" y1="284.0" x2="303.6" y2="309.0" stroke="#191919" stroke-width="2"/>
+<text x="20.0" y="336.0" font-size="16" fill="#191919" text-anchor="start" font-weight="600">Change</text>
+<text x="212.0" y="360.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse, read via mut</text>
+<text x="624.0" y="360.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">4 of 10</text>
+<circle cx="280.9" cy="355.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="288.9" cy="355.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="289.7" cy="361.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="291.0" cy="349.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="293.5" cy="367.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="294.1" cy="343.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.1" cy="355.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.4" cy="361.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="303.8" cy="349.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="319.5" cy="355.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="293.8" y1="343.0" x2="293.8" y2="368.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="391.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse, edit a list</text>
+<text x="624.0" y="391.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">13 of 18</text>
+<circle cx="255.4" cy="386.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="256.7" cy="392.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="258.3" cy="380.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="271.2" cy="386.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="297.6" cy="386.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="300.3" cy="392.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="309.8" cy="386.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="313.2" cy="392.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="314.2" cy="380.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="348.0" cy="386.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.4" cy="386.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.5" cy="392.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.7" cy="380.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.7" cy="398.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.8" cy="374.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.9" cy="386.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="359.2" cy="386.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="372.0" cy="386.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="334.2" y1="374.0" x2="334.2" y2="399.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="422.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Edit one field</text>
+<text x="624.0" y="422.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">9 of 10</text>
+<circle cx="285.5" cy="417.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.7" cy="417.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="308.4" cy="417.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="308.7" cy="423.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="315.1" cy="417.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="320.5" cy="423.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="340.6" cy="417.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="345.7" cy="423.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="346.9" cy="417.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="347.0" cy="411.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="317.9" y1="405.0" x2="317.9" y2="430.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="453.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Edit a child</text>
+<text x="624.0" y="453.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">6 of 10</text>
+<circle cx="264.3" cy="448.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="267.7" cy="454.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="273.6" cy="448.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="285.8" cy="448.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="300.6" cy="448.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="307.4" cy="448.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="317.3" cy="448.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="323.8" cy="448.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="331.0" cy="448.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="333.0" cy="454.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="304.1" y1="436.0" x2="304.1" y2="461.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="484.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Edit every part</text>
+<text x="624.0" y="484.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">3 of 10</text>
+<circle cx="276.2" cy="479.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="276.3" cy="485.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="278.4" cy="473.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="291.8" cy="479.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="292.3" cy="485.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="293.6" cy="473.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="297.1" cy="491.5" r="3.5" fill="#ec4647" stroke="#ffffff" stroke-width="1"/>
+<circle cx="302.7" cy="479.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="309.0" cy="479.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="309.6" cy="485.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="293.0" y1="467.0" x2="293.0" y2="492.0" stroke="#191919" stroke-width="2"/>
+<text x="20.0" y="519.0" font-size="16" fill="#191919" text-anchor="start" font-weight="600">Write</text>
+<text x="212.0" y="543.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Serialize</text>
+<text x="624.0" y="543.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">32 of 32</text>
+<circle cx="298.1" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="315.1" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="322.2" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="335.3" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="337.2" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="346.9" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="348.9" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="353.5" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="359.7" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="364.7" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="372.0" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="376.5" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="382.0" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="397.9" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="407.5" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="414.1" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="420.6" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="424.8" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="434.9" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="443.1" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="443.5" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="443.6" cy="532.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.1" cy="550.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.2" cy="526.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.3" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.4" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.7" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="456.7" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="457.1" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="461.4" cy="532.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="465.3" cy="538.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="471.1" cy="544.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="417.5" y1="526.0" x2="417.5" y2="551.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="574.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Serialize after mut</text>
+<text x="624.0" y="574.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="345.8" cy="569.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="350.4" cy="575.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="355.7" cy="569.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="369.3" cy="569.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="375.2" cy="575.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="383.7" cy="569.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="419.3" cy="569.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="458.8" cy="569.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="462.4" cy="575.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="466.3" cy="569.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="379.6" y1="557.0" x2="379.6" y2="582.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="605.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse and forward</text>
+<text x="624.0" y="605.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="337.4" cy="600.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="340.3" cy="606.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="341.2" cy="594.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="352.7" cy="600.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="354.1" cy="606.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="354.9" cy="594.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="356.8" cy="612.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.4" cy="588.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="363.1" cy="600.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="365.7" cy="606.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="354.5" y1="588.0" x2="354.5" y2="613.0" stroke="#191919" stroke-width="2"/>
+<text x="20.0" y="640.0" font-size="16" fill="#191919" text-anchor="start" font-weight="600">Copy</text>
+<text x="212.0" y="664.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Clone</text>
+<text x="624.0" y="664.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">32 of 32</text>
+<circle cx="311.5" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="361.1" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="372.1" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="376.6" cy="665.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="376.8" cy="653.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="392.3" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="395.7" cy="665.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="400.8" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="410.7" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="412.8" cy="665.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="420.2" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="422.8" cy="665.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="432.7" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="441.0" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="451.1" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="451.8" cy="665.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="453.1" cy="653.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="478.9" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="500.1" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="502.6" cy="665.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="503.1" cy="653.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="539.2" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="539.4" cy="665.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="539.4" cy="653.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="539.7" cy="671.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="539.8" cy="647.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="539.9" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="540.0" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="540.1" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="540.1" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="540.1" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="540.6" cy="659.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="452.5" y1="647.0" x2="452.5" y2="672.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="695.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Clone, read all</text>
+<text x="624.0" y="695.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">22 of 22</text>
+<circle cx="303.6" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="311.6" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="315.0" cy="696.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="343.3" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="344.3" cy="696.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="345.1" cy="684.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="348.4" cy="702.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="354.0" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="359.1" cy="696.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="360.4" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="363.0" cy="684.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="363.3" cy="702.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="365.5" cy="696.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="365.8" cy="678.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="366.0" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="366.0" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="366.1" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="366.1" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="366.4" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="366.5" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="373.4" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="392.8" cy="690.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="363.1" y1="678.0" x2="363.1" y2="703.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="726.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Clone, read one field</text>
+<text x="624.0" y="726.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="336.0" cy="721.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="348.3" cy="721.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="350.1" cy="727.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="398.0" cy="721.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="398.5" cy="727.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="399.5" cy="715.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="403.1" cy="733.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="410.1" cy="721.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="423.5" cy="721.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="436.1" cy="721.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="399.0" y1="709.0" x2="399.0" y2="734.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="757.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Clone, compare views</text>
+<text x="624.0" y="757.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="396.2" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="396.6" cy="758.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="403.2" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="423.2" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="439.3" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="448.9" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="458.5" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="463.6" cy="758.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="468.5" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="482.4" cy="752.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="444.4" y1="740.0" x2="444.4" y2="765.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="788.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Clone, compare messages</text>
+<text x="624.0" y="788.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="327.2" cy="783.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="332.3" cy="789.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="335.3" cy="783.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="358.1" cy="783.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="359.4" cy="789.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="361.9" cy="777.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="363.6" cy="795.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="365.0" cy="783.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="379.8" cy="783.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="406.5" cy="783.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="360.6" y1="771.0" x2="360.6" y2="796.0" stroke="#191919" stroke-width="2"/>
+<text x="212.0" y="819.5" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Clone, read via mut</text>
+<text x="624.0" y="819.5" font-size="14" fill="#666666" text-anchor="end" font-weight="400">10 of 10</text>
+<circle cx="300.9" cy="814.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="302.3" cy="820.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="307.1" cy="814.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="307.3" cy="808.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="311.4" cy="820.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="314.1" cy="814.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="325.7" cy="814.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="336.6" cy="814.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="346.9" cy="814.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="372.3" cy="814.5" r="3.5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="312.8" y1="802.0" x2="312.8" y2="827.0" stroke="#191919" stroke-width="2"/>
+<text x="20.0" y="886.0" font-size="14" fill="#666666" text-anchor="start" font-weight="400">Log scale. C upb v35.1 with FASTTABLE. Medians of ten paired blocks,</text>
+<text x="20.0" y="906.0" font-size="14" fill="#666666" text-anchor="start" font-weight="400">December 31, 2026, x86-64. Clones share data in pbrs and copy it in C upb.</text>
+</svg>

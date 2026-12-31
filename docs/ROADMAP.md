@@ -1,27 +1,38 @@
 # Roadmap
 
-## Goal and next milestone
+The goal is to make the cost of parsing, editing and serving a message
+predictable. This page says what comes next and what each use needs before we
+recommend it for wider deployment.
 
-Make the cost of parsing, editing and serving a message predictable. The next
-milestone is to close the [measured gaps](gap-audit.md) without losing
-wire compatibility or exceeding the application's resource budget.
+## Next milestone
 
-## Product scope and promotion
+Close the [measured gaps](gap-audit.md) without losing wire compatibility and
+without exceeding the memory limits an application sets. [Open work](../TODO.md)
+lists the current priorities.
 
-| Profile | Evidence needed before wider deployment |
+## What each use still needs
+
+| Use | Evidence needed before wider deployment |
 | --- | --- |
-| Core protobuf | Conformance for the claimed editions, compatibility with existing generated code and checks on supported toolchains |
-| Bounded native gRPC service | Authenticated transport, verified limits, overload recovery, shutdown and peer interoperability |
-| Dynamic fleet | The service checks plus discovery churn, policy updates, retry and load-balancing behavior |
-| Tonic adapter | Supported Tonic versions, metadata and status behavior, compression and all four RPC shapes |
+| Protobuf messages | Conformance for the claimed editions, compatibility with existing generated code, and checks on supported toolchains |
+| A native gRPC service with fixed limits | Authenticated transport, verified limits, recovery from overload, shutdown, and interoperability with other implementations |
+| A fleet that changes at run time | The service checks, plus changing addresses, policy updates, retries and load balancing |
+| The Tonic adapter | Supported Tonic versions, metadata and status behavior, compression, and all four call shapes |
 
 ## Production qualification
 
-A deployment claim applies to a named profile. Rehearse rollback, qualify
-resource use for 24 hours and complete a seven-day controlled soak with
-two independent adopter workloads before promotion. Track security
-checks and maintainer commitments in the [release checklist](release-readiness.md).
-The [benchmark contract](benchmark-contract.md) defines a separate standard
-for comparative performance.
+A deployment claim applies to one of the uses above. Before promotion it needs:
 
-[Open tasks](../TODO.md) · [Previous milestones and acceptance criteria](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/ROADMAP.md)
+- a rehearsed rollback
+- 24 hours of resource testing
+- a seven-day controlled soak with two independent adopter workloads
+
+The [release checklist](release-readiness.md) tracks security checks and
+maintainer commitments. The [benchmark contract](benchmark-contract.md) sets a
+separate standard for performance comparisons.
+
+## Next steps
+
+- [Implementation status](status.md): what works today
+- [Open work](../TODO.md): what is being improved
+- [Previous milestones and acceptance criteria](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/ROADMAP.md)

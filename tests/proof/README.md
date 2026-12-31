@@ -1,8 +1,13 @@
 # Parity and performance checks
 
-These independent consumers test pbrs against pinned tonic/prost releases.
-They preserve counterexamples. A passing audit means the recorded behavior
-was reproduced; it does not mean full parity or a performance ranking.
+These small crates use pbrs the way an application would and compare it with
+pinned Tonic and Prost releases. Use them to check whether a behavior matches
+before you rely on it or change it.
+
+The checks also keep known differences on record. A pass means the recorded
+behavior was reproduced. It does not mean full parity or a performance ranking.
+
+## Choose a check
 
 | Check | Run | What it establishes |
 |---|---|---|
@@ -21,6 +26,8 @@ was reproduced; it does not mean full parity or a performance ranking.
 | gRPC message presence | `cargo test --locked --manifest-path tests/proof/tonic_parity/Cargo.toml -- --nocapture` | Compares missing and framed-empty messages against tonic, including peer-error precedence. |
 | Codec costs | See [codec benchmark](codec_benchmark/README.md) | Keeps parse-only and reading every field separate; saves all comparative results. |
 | RPC CPU claim preflight | `python3 scripts/verify-performance-claim.py --help` | Checks supplied campaign evidence and recomputes intervals; cannot certify a world ranking. |
+
+## Set up
 
 Install Rust, Python 3 and `protoc`. For the codegen audit, also run:
 
@@ -41,6 +48,8 @@ Before running the safe-default consumer, cache its dependencies too:
 cargo fetch --locked --manifest-path tests/proof/safe_defaults/Cargo.toml
 ```
 
+## What the checks cover
+
 The Python runners use the downloaded dependencies offline. Cortex checks
 establish target compilation, not firmware execution. The legacy no-default
 control preserves pbrs std behavior; the explicit alloc-only consumer qualifies
@@ -60,3 +69,9 @@ runner or a named consumer rather than building every binary in that package.
 The packages have independent lockfiles and stay outside the root workspace.
 Read each result's source revision, compiler versions, raw inputs and scope
 before using it as evidence.
+
+## Next steps
+
+- [Compare pbrs with Prost and Tonic](../../docs/guides/comparison.md)
+- [Peer interoperability tests](../interop/README.md)
+- [Run the benchmarks](../../docs/benchmarks/running.md)

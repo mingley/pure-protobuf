@@ -1,12 +1,19 @@
-# Official Interoperability and Conformance Case Registry
+# Interoperability and conformance tests
 
-Use this registry to choose an interoperability test and understand what its
-result proves. Run the main gRPC matrix with `./scripts/grpc-interop.sh`;
-the table below points to conformance and HTTP/2 probes. The full profile is
-not qualified: unresolved upstream procedures keep their individual statuses
-in `cases.json`, even when local substitutes pass.
+These tests run pbrs against other implementations: grpc-go, gRPC C++, Tonic and
+Google's protobuf conformance suite. Use this page to choose a test and to see
+what a pass proves.
 
-The registry lives in `cases.json`. It records the upstream source, peer direction, transport, profile, owner task, current disposition, and available evidence for each case.
+To run the main gRPC matrix, install Go and `protoc`, then:
+
+```sh
+./scripts/grpc-interop.sh
+```
+
+The full official profile is **not** qualified yet. Some upstream procedures
+cannot run here, and a passing local substitute does not count for them. The
+registry in [`cases.json`](cases.json) records each case with its source, peer,
+transport, status and evidence.
 
 ## Start here
 

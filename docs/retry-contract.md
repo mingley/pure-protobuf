@@ -1,18 +1,32 @@
-# gRPC Retry Safety & Commitment Boundaries Contract
+# Retry safety contract
+
+<a id="grpc-retry-safety--commitment-boundaries-contract"></a>
+<a id="grpc-retry-safety-commitment-boundaries-contract"></a>
+
+This page defines exactly when the `pbrs-grpc` client may send a call again.
+Read it to check a guarantee or to change the retry code. To set up retries in
+an application, use [service configuration](service-config.md) instead.
 
 Transparent retry requires proof that the server application never processed
 the request. Once an attempt enters `BodyStarted`, an ambiguous connection
 failure cannot be retried transparently. An explicit service-config policy
 may allow re-execution; the application must make that safe.
 
-This contract defines the implementation states and evidence needed to enforce
-that distinction. For application setup, start with the
-[gRPC guide](grpc.md) and [service-config contract](service-config.md).
+## On this page
 
-**Task:** RT-01 ("Specify and reproduce retry commitment boundaries")  
-**Pinned Standards:** gRFC A6 (Client-side retry support in gRPC) at `grpc/proposal@6342be729b96478a2897ceb208a8cddcd832a17b` (per [plan pins](plan/README.md)), RFC 7540 / RFC 9113 (HTTP/2)  
-**Work Package:** RT Lane (Reliability & Retry Correctness), Wave 0  
-**Test Harness:** `pbrs-grpc/tests/retry_safety.rs`  
+- [The two kinds of retry](#1-overview-and-problem-statement)
+- [The policy engine](#1b-shipped-policy-engine-unary), including [streaming requests](#streaming-request-accounting)
+- [The states of a call](#2-call-and-attempt-lifecycle-state-machine)
+- [What the original code got wrong](#3-pre-fix-baseline-analysis-pbrs-grpcsrcclientrs)
+- [When transparent retry is allowed](#4-official-grfc-a6-transparent-retry-rules)
+- [How transport errors are classified](#5-transport-evidence-based-replay-rules-for-rt-02)
+- [Regression tests](#6-retry-regression-tests)
+
+The rules follow gRFC A6 at `grpc/proposal@6342be729b96478a2897ceb208a8cddcd832a17b`
+(see the [pinned standards](plan/README.md)) and HTTP/2 (RFC 7540 and RFC 9113).
+The tests are in [`retry_safety.rs`](../pbrs-grpc/tests/retry_safety.rs).
+RT-01 is the task that wrote this contract, and RT-02 is the task that
+implemented its replay rules.
 
 ---
 

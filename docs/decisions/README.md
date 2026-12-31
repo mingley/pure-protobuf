@@ -1,26 +1,51 @@
 # Architecture decisions
 
-These records explain why a design was chosen, rejected, or left as a
-proposal. A completed design card does not imply that its implementation
-ships. Use the [execution plan](../plan/world-class/README.md) for work order
-and the [status page](../status.md) for qualification limits.
+These records explain why a design was chosen, rejected or left as a proposal.
+Read the one for your area before you propose a different design.
 
-| Area | Read this | Decision or boundary |
-|---|---|---|
-| Runtime features | [Runtime/build split](runtime-build-split.md) | Keep one `pbrs` crate; opt out of default features for smaller runtime builds. |
-| Parser | [Table-driven parse](table-driven-parse.md) | Keep small messages inline; generate tables for wider messages after PK-07 validation. |
-| Owned-message allocation | [Owned arena](owned-arena.md) | Per-request arenas were rejected for the current owned API. |
-| Borrowed messages | [Borrowed views](borrowed-views.md) | Proposed separate view roots; approval and implementation remain distinct. |
-| Google-generated messages | [upb kernel](upb-kernel.md) | Experimental Rust storage behind Google’s generated API. Prepare bindings at build time. |
-| Source compilation | [Rust frontend route](rust-frontend-route.md) | Proposed upstream-first route; checked descriptors remain the Rust-only generation path. |
-| Transport engine | [H2 decision](h2-engine.md), [current implementation](pbrs-h2.md) | Keep the embedded h2-based backend behind the transport adapter. |
-| Server scheduling | [Server dispatch](server-dispatch.md) | Poll once on the connection by default with multiple workers. Hand suspended calls to a worker. |
-| Resolver and balancing | [Channel architecture](channel-architecture.md) | Direct channels stay the default; resolver-managed channels are opt-in. |
-| xDS | [Build versus reuse](xds-build-vs-reuse.md) | Proposed native implementation with explicit review and interop gates. |
-| Compression | [Backend and formats](compression.md) | Keep miniz_oxide; optional zstd has a separate MSRV and evidence boundary. |
-| Tonic adoption | [Product shape](better-tonic.md) | Preserve crate names and provide optional adapters. |
-| Browser protocols | [gRPC-Web and Connect](grpc-web-connect.md), [HTTP/1.1 recipe](http1-grpc-web.md) | Native gRPC-Web is HTTP/2; HTTP/1.1 uses a Tower composition recipe. Connect is separate work. |
+A record describes a decision, not what ships. For what works today, see
+[implementation status](../status.md).
 
-Preserve dated measurements and rejected alternatives when updating a
-record. Add a clear status update when later work changes the conclusion;
-do not silently rewrite an old experiment as current evidence.
+## Messages
+
+| Topic | Decision |
+| --- | --- |
+| [Runtime and build features](runtime-build-split.md) | Keep one `pbrs` crate. Turn off default features for a smaller runtime. |
+| [Table-driven parsing](table-driven-parse.md) | Keep small messages inline. Tables for wider messages are planned, not built. |
+| [Arenas for owned messages](owned-arena.md) | Rejected for the current owned API. |
+| [Borrowed messages](borrowed-views.md) | Proposed as separate view types. Not approved or built. |
+| [Default map entries on the wire](map-entry-wire-parity.md) | Open. pbrs and Prost can write different byte counts for the same map. |
+| [Storage for Google-generated messages](upb-kernel.md) | Experimental Rust storage behind Google's generated API. |
+| [Compiling `.proto` files without protoc](rust-frontend-route.md) | Proposed: extend `protox` upstream. Until then, use checked descriptor sets. |
+
+## gRPC
+
+| Topic | Decision |
+| --- | --- |
+| [How an RPC runs](grpc-execution.md) | Who owns each deadline, permit and queued frame. |
+| [Why an h2-based engine](h2-engine.md), [how it works now](pbrs-h2.md) | Keep the embedded HTTP/2 backend behind the transport adapter. |
+| [Server dispatch](server-dispatch.md) | Poll a call once on its connection. Hand it to a worker if it waits. |
+| [Client routing](channel-architecture.md) | Direct channels stay the default. Resolvers are opt-in. |
+| [Caller-owned rustls](caller-rustls-config.md) | Accept the application's own TLS configuration. |
+| [Compression](compression.md) | Use `miniz_oxide` for gzip and deflate. Zstd is an optional feature that needs Rust 1.87. |
+| [xDS](xds-build-vs-reuse.md) | Build it in this repository. It ships as the optional `xds` feature. |
+
+## Tonic and browsers
+
+| Topic | Decision |
+| --- | --- |
+| [Tonic adoption paths](better-tonic.md) | Keep the crate names. Add optional adapters. |
+| [gRPC-Web and Connect](grpc-web-connect.md) | Native gRPC-Web runs over HTTP/2. Connect is separate work. |
+| [gRPC-Web over HTTP/1.1](http1-grpc-web.md) | Use a documented Tower recipe, not a native listener. |
+
+## Updating a record
+
+Keep dated measurements and rejected options. When later work changes the
+conclusion, add a status note with the date. Do not present an old experiment as
+current evidence.
+
+## Next steps
+
+- [Architecture](../architecture.md): how the code fits together
+- [Evidence index](../evidence/README.md): the studies behind these decisions
+- [Work plan](../plan/world-class/README.md): the order of the work

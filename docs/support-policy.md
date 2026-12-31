@@ -1,61 +1,71 @@
-# Support Policy (OB-05)
+# Support policy
 
-**Status:** proposed 2026-09-29 at `1a86bb57`; maintenance owner and
-response expectations are **not approved yet** and take effect only
-after approval. Until then this document describes current practice
-and proposed targets, not commitments. No staffing, timeline,
-automatic version bump, external submission, or publication is
-promised.
+This page says which versions get fixes, which Rust versions work, and which
+APIs you can build on.
 
-## Supported versions and MSRV
+**This is a proposal.** The maintainer has not approved an owner or response
+times. Until then, it describes current practice and targets, not promises.
 
-The proposed policy covers the
-[latest published version of each crate](release-readiness.md#published-versions).
+## On this page
 
-| Crate | MSRV | MSRV CI job |
-|---|---|---|
+- [Supported versions](#supported-versions-and-msrv)
+- [Deprecation](#deprecation)
+- [Stable API surface](#stable-integration-surface)
+- [Fixes and yanked versions](#patch-and-rollback-per-crate)
+- [What a release must pass](#release-evidence-requirements)
+- [Dependencies and licenses](#source-and-license-provenance)
+- [Who maintains this](#maintenance-owner-proposed)
+
+<a id="supported-versions-and-msrv"></a>
+
+## Supported versions
+
+Fixes go to the [latest published version](release-readiness.md#published-versions)
+of each crate. A pre-release is supported only while it is the newest one.
+
+| Crate | Minimum Rust | CI job that checks it |
+| --- | --- | --- |
 | `pbrs` | 1.85 | `msrv-core` |
 | `pbrs-grpc` | 1.85 | `msrv-core`, `grpc-i686` |
 | `protobuf-tonic` | 1.88 | `msrv-tonic` |
 
-Pre-release versions are supported only as the newest alpha of that
-crate. MSRV floors are enforced by the CI jobs above; raising a floor
-is a maintainer-level decision and must update the manifest, this
-table, and the release notes together.
+Some `pbrs-grpc` features need a newer Rust: 1.87 for `zstd`, and 1.88 for
+`tonic` and `tonic-gzip`. Compression with gzip needs neither feature.
 
-The `pbrs-grpc` minimum applies to its default features. Optional `zstd` needs
-Rust 1.87; `tonic` and `tonic-gzip` need Rust 1.88. Native gzip remains available
-with the default features; `tonic-gzip` enables Tonic's separate gzip decoder.
+Raising a minimum is the maintainer's decision. The manifest, this table and
+the release notes must change together.
+
+Support for a [Protobuf edition](edition-2024.md) is separate. Do not infer it
+from a crate version or a Rust edition.
 
 ## Deprecation
 
-The integration surface listed below is stable now, including in the current
-`0.x` and alpha releases. Additive changes are allowed. A removal, rename, or
-incompatible signature/trait change must first be deprecated in a published
-release, remain usable through at least the next published release, and have
-migration notes. Removing it then requires a version increment that Cargo
-semver treats as breaking. Other public APIs follow normal Cargo semver:
-stable (`>=1.0`) deprecations, once 1.0 exists, keep the old API working for
-at least one minor version with migration notes before removal; APIs outside
-the integration surface may change in a `0.x` minor or alpha, with every
-removal called out in the release notes.
-Protobuf Edition support is qualified separately (see
-[the Edition 2024 contract](edition-2024.md)) and must never be
-inferred from crate versions or Rust editions.
+The [stable API surface](#stable-integration-surface) can grow at any time.
+Before anything in it is removed, renamed or changed incompatibly:
 
-## Stable integration surface
+1. A published release marks it deprecated.
+2. It keeps working through at least the next published release.
+3. Migration notes explain the replacement.
+4. The version number changes in a way that Cargo treats as breaking.
 
-The deprecation rule covers these paths, their documented constructors,
+Other public APIs can change in a `0.x` minor or alpha release, and the release
+notes list every removal. After 1.0, a deprecated API will work for at least
+one more minor version.
+
+<a id="stable-integration-surface"></a>
+
+## Stable API surface
+
+The deprecation rule covers these paths, with their documented constructors,
 builder methods, trait methods and public associated types.
 
 - **TLS injection:** `pbrs_grpc::{Identity, ServerTls, ClientTls,
   TlsHandshakeInfo, PeerIdentity}`, the `serve_tls*` entry points on `Server`,
   `Router`, and `Incoming`, and the `connect_tls*` entry points on `Channel`.
-  The checkout also provides `ServerTls::from_rustls` and
-  `ClientTls::from_rustls` for trusted application-owned configs, preserving
-  their provider and verification policy. Callers must configure peer
-  authentication; the wrappers cannot certify an opaque custom verifier.
-  See the [caller-config contract](decisions/caller-rustls-config.md).
+  `ServerTls::from_rustls` and `ClientTls::from_rustls` keep the provider and
+  verification policy of your configuration. You must set up peer
+  authentication yourself. See the
+  [contract for your own configuration](decisions/caller-rustls-config.md).
 - **Resolution and load balancing:** public items under
   `pbrs_grpc::resolver`, public policies and factory traits under
   `pbrs_grpc::lb`, `Target`, and the resolver/LB configuration methods on
@@ -77,68 +87,69 @@ builder methods, trait methods and public associated types.
   same supported release line are a compatibility pair; generated source may
   use only public paths in this contract.
 
-The [full CI matrix](../.github/workflows/ci.yml) compares the public APIs
-of all three crates with their published versions. The explicit
-`--release-type minor` permits additions and prevents an unchanged version
-from skipping compatibility checks. Quick checks verify the baseline pins.
-Run [full CI](RELEASE.md#required-ci) for the actual API comparison.
+[Full CI](../.github/workflows/ci.yml) compares the public API of all three
+crates with their published versions, using a pinned `cargo-semver-checks`
+0.50.0. It allows additions. Changing that pin needs a new review.
+[Run full CI](RELEASE.md#required-ci) to see the result for a revision.
 
-Review generated source separately. The `runtime` module is hidden from
-rustdoc, and the experimental Google bindings now need a
+The comparison does not cover generated source. The `runtime` module is hidden
+from rustdoc, and bindings from Google's generator need a
 [preparation step](upb.md#prepare-google-generated-bindings).
 
-The maintainer approved installing pinned
-`cargo-semver-checks` 0.50.0 for this purpose on 2026-09-30; changing that pin
-requires renewed review.
+<a id="patch-and-rollback-per-crate"></a>
 
-## Patch and rollback per crate
+## Fixes and yanked versions
 
-- Security and soundness fixes ship as the next patch (or alpha)
-  version of the affected crate, alone, without bundling roadmap
-  features.
-- No backports to older minors except a coordinated, explicitly
-  approved exception; the exception names its versions and evidence.
-- Yank is reserved for broken or dangerous versions (fails to build,
-  unsound, or a security hole with no mitigation). Never yank to
-  retry a publish; partial-release recovery is defined in
-  [the release policy](RELEASE.md) (Recovery: re-run on the same tag;
-  the crates.io probe makes retries idempotent).
-- Adapter releases honor the dependency preflight: an adapter must
-  require the core version it was qualified against, verified before
-  packaging.
+- A security or soundness fix ships alone, as the next patch or alpha of the
+  affected crate.
+- Older minor versions get no backports, unless the maintainer approves an
+  exception that names the versions.
+- A version is yanked only when it does not build, is unsound, or has a
+  security hole without a workaround. A failed publish is
+  [resumed](RELEASE.md#recovery), not yanked.
+- An adapter requires the core version that it was tested with. The release
+  checks that before packaging.
 
-## Release evidence requirements
+<a id="release-evidence-requirements"></a>
 
-A publish requires the required CI table on the exact release SHA
-(see [the release policy](RELEASE.md)): fmt, strict Clippy, the
-workspace test suite, gRPC/C++ interop, conformance with retained
-reports, MSRV jobs, `macos`, package-consumer isolation (the core
-archive excludes unrelated `third_party/`, docs, and tests), and
-generated-output checks. Dry-run rehearsal via the existing publisher
-is required before any confirmed upload.
+## What a release must pass
 
-## Source and license provenance
+The [required CI jobs](RELEASE.md#required-ci) must pass on the exact commit
+that is released. They cover:
 
-- Registry sources are crates.io-only (`unknown-registry` and
-  `unknown-git` are denied in [deny.toml](../deny.toml)); no git or
-  alternate-registry dependencies ship.
-- Licenses are limited to the `deny.toml` allowlist (Apache-2.0, MIT,
-  BSD-3-Clause, ISC, Unicode-3.0, Zlib, plus the recorded
-  `webpki-roots` exception). The `dep-audit` CI job plus
-  [dependency audit](../scripts/pure-rust-audit.sh) check build dependencies
-  and licenses for each shipping profile.
-- The publisher packs from a disposable checkout of the committed
-  SHA, probes `https://crates.io/api/v1/crates/<name>/<version>`
-  before uploading, and records all published versions on the same
-  release SHA. Only an explicit HTTP 404 means a version is missing.
+- formatting, strict Clippy and the workspace tests
+- gRPC-Go and C++ interoperability
+- Protobuf conformance, with the reports kept
+- minimum Rust versions and macOS
+- packages built in isolation, and generated files without drift
 
-## Maintenance owner (proposed)
+A rehearsal of the publish comes before any real upload.
 
-- Publisher: there is exactly one, the `release.yml` workflow
-  ([release policy](RELEASE.md)); incremental `main` pushes never
-  publish.
-- Human owner: to be named by maintainer approval. Proposed response
-  targets (no SLA until approved): security-report triage
-  acknowledgment within five business days per
-  [the security policy](../SECURITY.md); coordinated fix, release,
-  and disclosure through the private advisory thread.
+<a id="source-and-license-provenance"></a>
+
+## Dependencies and licenses
+
+- Every dependency comes from crates.io. [deny.toml](../deny.toml) rejects git
+  sources and other registries.
+- Allowed licenses are Apache-2.0, MIT, BSD-3-Clause, ISC, Unicode-3.0 and
+  Zlib, with one recorded exception for `webpki-roots`.
+- CI and the [dependency audit](../scripts/pure-rust-audit.sh) check the
+  dependencies and licenses of each shipping profile.
+- The publisher packs from a clean checkout and asks crates.io whether the
+  version exists. Only an explicit 404 means that it is missing.
+
+<a id="maintenance-owner-proposed"></a>
+
+## Who maintains this
+
+Only the [release workflow](RELEASE.md) publishes. Pushes to `main` never do.
+
+The maintainer has not named an owner yet. The proposed target is to answer a
+security report within five business days, through the private advisory thread.
+The [security policy](../SECURITY.md) explains how to send one.
+
+## Next steps
+
+- [See what works today](status.md)
+- [Upgrade generated code](codegen-compatibility.md)
+- [Read the release process](RELEASE.md)

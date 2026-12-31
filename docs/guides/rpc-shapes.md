@@ -1,26 +1,51 @@
-# Implementing the four gRPC call shapes
+# Write the four gRPC call shapes
 
-Run the [Greeter](../../examples/greeter/README.md) from the repository
-root with `protoc` installed. Each `recipe_` test checks reply content,
-final status and shutdown.
+A gRPC method can stream in either direction. This page shows how to call each
+of the four shapes with `pbrs-grpc`, and what to watch for on the server.
+
+If you have not built a service yet, start with
+[your first gRPC service](first-service.md).
+
+**On this page**
+
+- [Compare the shapes](#compare-the-shapes)
+- [Set up the example](#set-up-the-example)
+- [Unary](#unary)
+- [Server streaming](#server-streaming)
+- [Client streaming](#client-streaming)
+- [Bidirectional streaming](#bidirectional-streaming)
+- [End, cancel or fail a stream](#end-cancel-or-fail-a-stream)
+- [Run the example](#run-the-example)
+
+## Compare the shapes
+
+| Shape | Handler receives | Handler returns | Client call returns |
+| --- | --- | --- | --- |
+| Unary | `Request<T>` | `Response<U>` | A future |
+| Server streaming | `Request<T>` | `Response<Streaming<U>>` | A future |
+| Client streaming | `Request<Streaming<T>>` | `Response<U>` | A sender and a future |
+| Bidirectional | `Request<Streaming<T>>` | `Response<Streaming<U>>` | A sender and a future |
+
+In the `.proto` file, `stream` on either side of a method means that side can
+send zero or more messages.
+
+<a id="1-proto-definition"></a>
+
+## Set up the example
+
+The code uses the [Greeter example](../../examples/greeter/README.md) in this
+repository. Its [schema](../../examples/greeter/proto/hello.proto) has one
+method of each shape, and [`MyGreeter`](../../examples/greeter/src/lib.rs)
+implements all four. The `serve` and `greeter` helpers come from that crate.
+
+The Rust blocks on this page form one client program. To run it, clone the
+repository and put them in order in
+`examples/greeter/examples/walkthrough.rs`. Create the inner `examples`
+directory if needed, then run this from the repository root.
 
 ```sh
-cargo test --locked -p pbrs-grpc-example-greeter --lib recipe_
-cargo run --locked -p pbrs-grpc-example-greeter
+cargo run --locked -p pbrs-grpc-example-greeter --example walkthrough
 ```
-
-## 1. Proto definition
-
-In [hello.proto](../../examples/greeter/proto/hello.proto), `stream` on
-either side of a method means that side can send zero or more messages.
-[build.rs](../../examples/greeter/build.rs) generates the `Greeter` trait
-and `GreeterClient`. See [MyGreeter and its tests](../../examples/greeter/src/lib.rs)
-for both sides of each call.
-
-The Rust blocks below form one client program. To try it separately, put
-them in order in `examples/greeter/examples/walkthrough.rs`, creating the
-`examples` subdirectory if needed. Run
-`cargo run --locked -p pbrs-grpc-example-greeter --example walkthrough`.
 
 ```rust
 use pbrs_grpc_example_greeter::{
@@ -36,8 +61,9 @@ fn hello(name: &str) -> HelloRequest {
 ```
 
 <a id="server-implementation"></a><a id="client-call"></a><a id="run-this-recipe"></a>
+<a id="2-unary-rpc"></a>
 
-## 2. Unary RPC
+## Unary
 
 `SayHello` returns one message or a `Status`. The server rejects an empty
 name with `INVALID_ARGUMENT`. Use `?` to propagate a failure or match
@@ -52,10 +78,10 @@ async fn unary(client: &GreeterClient) -> Result<(), Status> {
 ```
 
 <a id="reading-a-stream"></a>
-
 <a id="server-implementation-1"></a><a id="client-call-1"></a><a id="run-this-recipe-1"></a>
+<a id="3-server-streaming-rpc"></a>
 
-## 3. Server-streaming RPC
+## Server streaming
 
 `ServerHello` returns a stream of three replies. Each read can fail, even
 after the last expected message. Reading through `None` checks the final
@@ -75,16 +101,16 @@ async fn download(client: &GreeterClient) -> Result<(), Status> {
 }
 ```
 
-A server that fills a `Streaming::channel` before returning its response
-must fit the whole batch in the queue. This Greeter caps the name at
-128 bytes and queues exactly three replies in three slots. For a longer
-stream, return the reader first and [produce replies concurrently](../../examples/greeter/src/production.rs).
+**On the server,** return the reader first and let a task send the replies, as
+in [your first service](first-service.md#write-the-server). A handler can fill
+a `Streaming::channel` before it returns only if the whole batch fits in the
+queue. This Greeter does that with exactly three replies in three slots.
 
-<a id="writing-a-stream"></a><a id="client-streaming"></a>
-
+<a id="writing-a-stream"></a>
 <a id="server-implementation-2"></a><a id="client-call-2"></a><a id="run-this-recipe-2"></a>
+<a id="4-client-streaming-rpc"></a>
 
-## 4. Client-streaming RPC
+## Client streaming
 
 `ClientHello` returns a bounded sender and a call future. Poll them
 together. If the sender fills its queue before the call is polled,
@@ -108,14 +134,17 @@ async fn upload(client: &GreeterClient) -> Result<(), Status> {
 }
 ```
 
-The server reads through end-of-stream before replying `hello Grace, Alan`.
-Close or drop **every** sender handle to signal that the upload is done.
-The plaintext Greeter limits the combined greeting to 64 KiB. A per-message
-limit alone cannot bound a handler that accumulates many requests.
+Close or drop **every** sender handle to signal that the upload is done. The
+server reads to the end of the stream before it replies `hello Grace, Alan`.
+
+**On the server,** limit what a handler collects. The per-message limit does
+not bound a handler that keeps many messages, so this Greeter caps the
+combined greeting at 64 KiB.
 
 <a id="server-implementation-3"></a><a id="client-call-3"></a><a id="run-this-recipe-3"></a>
+<a id="5-bidirectional-streaming-rpc"></a>
 
-## 5. Bidirectional streaming RPC
+## Bidirectional streaming
 
 `StreamHello` allows both directions to progress independently. A server
 may wait for input before sending response headers. Start sending while
@@ -130,30 +159,34 @@ async fn bidi(client: &GreeterClient) -> Result<(), Status> {
 }
 ```
 
-The checkout's Greeter maps the input stream directly to replies with
-`Streaming::from_stream`. An input error ends the response with an error
-after earlier replies. Dropping the response also drops the input.
+**On the server,** this Greeter maps the input stream directly to replies with
+`Streaming::from_stream`. An input error ends the response with an error,
+after any earlier replies. Dropping the response also drops the input.
 
-## 6. Stream lifecycle, error handling, and clean shutdown
+<a id="6-stream-lifecycle-error-handling-and-clean-shutdown"></a>
+
+## End, cancel or fail a stream
 
 <a id="streaming-boundaries"></a><a id="explicit-error-handling--cancellation"></a>
 <a id="explicit-error-handling-cancellation"></a>
 
-- Use `trailers().await?` to read trailing metadata. Calling it early
+- **Read trailing metadata.** Use `trailers().await?`. Calling it early
   discards unread replies and checks the final status. The
   [deadline](../service-config.md#can-i-read-trailers-after-the-deadline)
   still applies while a stream is open.
-- Drop an unfinished client call or response stream to cancel it. In a
-  separate server producer, watch `Request::cancelled()` or `tx.closed()`
-  while waiting for work. Use `tx.fail(status).await` to end a response
-  with an error.
-- For a [bounded shutdown](production-service.md#graceful-shutdown),
-  withdraw readiness, signal the listener and wait for active calls to
-  drain within the grace period.
+- **Cancel.** Drop an unfinished client call or response stream to cancel it.
+- **Notice a cancel on the server.** In a task that produces replies, watch
+  `Request::cancelled()` or `tx.closed()` while it waits for work.
+- **End a response with an error.** Use `tx.fail(status).await`.
+- **Shut down.** [Withdraw readiness](production-service.md#graceful-shutdown),
+  signal the listener and wait for active calls to drain within the grace
+  period.
 
 <a id="clean-server-shutdown"></a>
 
-The example uses one loopback server and reuses its client. Wait for
+## Run the example
+
+The program uses one loopback server and reuses its client. It waits for
 shutdown even if one of the calls fails.
 
 ```rust
@@ -173,12 +206,18 @@ async fn main() -> Result<(), Status> {
 }
 ```
 
-## 7. Fresh-directory setup (published crates)
+The repository's own tests check the replies, the final status and the shutdown
+of each shape.
 
-For a new project, follow the [standalone unary quickstart](../../pbrs-grpc/README.md#installation).
-Use the [four-method schema](../../examples/greeter/proto/hello.proto)
-to generate streaming methods. The `serve` and `greeter` helpers above
-belong to this repository's example crate. In your own service implement
-the generated trait and use `GreeterClient::connect`.
+```sh
+cargo test --locked -p pbrs-grpc-example-greeter --lib recipe_
+```
 
-[Back to the gRPC guide](../grpc.md)
+<a id="7-fresh-directory-setup-published-crates"></a>
+
+## Next steps
+
+- [Build your first gRPC service](first-service.md) in a crate of your own.
+- [Prepare a service for production](production-service.md) with TLS, limits and health checks.
+- [Add authentication and metadata](interceptors.md) with interceptors.
+- [Read the gRPC guide](../grpc.md) for retries, codecs and Tower.

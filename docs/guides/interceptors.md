@@ -1,155 +1,266 @@
-# Interceptors, Metadata, and Request Context
+# Use interceptors, metadata and credentials
 
-Client interceptors prepare outbound calls; server interceptors validate
-incoming requests. Use metadata for values sent to the peer and extensions
-for Rust values kept within the process. The examples below assume generated
-client/server stubs and a service to wrap.
+Interceptors run code around every call. Use them to send credentials, check
+callers, set defaults and pass values to your handlers. This page also covers
+metadata, which carries values between client and server.
 
----
+**On this page**
 
-## 1. Interceptor Lifecycle Overview
+- [Choose where your code runs](#choose-where-your-code-runs)
+- [Read and write metadata](#read-and-write-metadata)
+- [Send a token with every call](#send-a-token-with-every-call)
+- [Set defaults for outgoing calls](#set-defaults-for-outgoing-calls)
+- [Check callers before the handler](#check-callers-before-the-handler)
+- [Authorize calls with a policy](#authorize-calls-with-a-policy)
+- [Pass values to a handler](#pass-values-to-a-handler)
+- [Change a response](#change-a-response)
 
-Choose the interceptor point based on when you need to act:
+<a id="1-interceptor-lifecycle-overview"></a>
 
-| Point | Runs when | Common uses |
-|---|---|---|
-| **`ClientInterceptor`** | Before the client opens an outbound HTTP/2 stream | Add headers, set timeout, set user-agent, add extensions |
-| **`Interceptor` (Server Inbound)** | After request headers arrive, before handler dispatch | Validate credentials, check rate limits, reject early with `Status` |
-| **`ResponseInterceptor` (Server Outbound)** | After the handler finishes | Inspect or modify outbound trailers, record metrics, log outcomes |
+## Choose where your code runs
 
----
+| You want to | Attach with | It runs |
+| --- | --- | --- |
+| Change outgoing calls | `Channel::intercept` | When the client creates the call, before it opens a stream |
+| Send credentials | `Channel::call_credentials` | After client interceptors, before the stream opens |
+| Check incoming calls | `Server::intercept`, `Router::intercept` | After the headers arrive, before the handler reads the body |
+| Change responses | `on_response` on a server, router or channel | After the handler returns `Ok`, or after the client receives a successful response |
+
+Attach as many as you like. They run in the order you add them. A closure or a
+plain function works for everything except credentials.
+
+To cover one service in a router, call `.intercept()` on that service instead.
+Return `Err(Status)` from any of them to fail the call.
 
 <a id="metadata"></a>
-## 2. Metadata Handling (ASCII vs Binary)
+<a id="2-metadata-handling-ascii-vs-binary"></a>
+<a id="reading-and-writing-metadata"></a>
 
-gRPC metadata travels as HTTP/2 headers and trailers.
+## Read and write metadata
 
-- **ASCII metadata** uses standard ASCII strings, such as `authorization` or
-  `x-request-id`.
-- **Binary metadata** uses keys ending in `-bin`, such as `auth-token-bin`.
-  Values are base64-encoded on the wire and decoded back into bytes.
-- **Reserved headers** are owned by the kernel. Do not insert pseudo-headers
-  (`:method`, `:scheme`, `:path`, `:authority`) or core transport headers
-  (`content-type`, `te`, `grpc-timeout`, `grpc-encoding`) as metadata.
+Metadata travels as HTTP/2 headers and trailers. There are two kinds:
 
-### Reading and Writing Metadata
-
-Use the ASCII and binary helpers instead of encoding binary values yourself.
+- **Text.** Keys such as `authorization` or `x-request-id` hold ASCII text.
+- **Binary.** Keys that end in `-bin` hold any bytes. The library encodes and
+  decodes them for you.
 
 ```rust
-// Client: attaching headers
-let mut req = Request::new(payload);
-req.metadata_mut().insert("x-request-id", "req-12345")?;
-req.metadata_mut().insert_bin("auth-token-bin", &[0x01, 0x02, 0x03])?;
+use pbrs_grpc::{Request, Status};
 
-// Server: reading headers
-let req_id = request.metadata().get("x-request-id");
-let token_bytes = request.metadata().get_bin("auth-token-bin");
+fn send<T>(payload: T) -> Result<Request<T>, Status> {
+    let mut request = Request::new(payload);
+    request.metadata_mut().insert("x-request-id", "req-12345")?;
+    request.metadata_mut().insert_bin("auth-token-bin", [0x01, 0x02, 0x03])?;
+    Ok(request)
+}
+
+fn receive<T>(request: &Request<T>) -> (Option<&str>, Option<Vec<u8>>) {
+    (
+        request.metadata().get("x-request-id"),
+        request.metadata().get_bin("auth-token-bin"),
+    )
+}
 ```
 
-Read helpers currently do not enforce the `-bin` suffix: `get` can return
-encoded binary text, and `get_bin` attempts to decode ASCII keys. Use `get`
-for ASCII keys and `get_bin` for binary keys. To inspect an encoded or
-malformed header directly, use `get_raw`. For repeats, use `get_all_raw`.
+`insert` keeps earlier values of the same key. Use `set` or `set_bin` to
+replace them, and `get_all` or `get_all_bin` to read repeats.
+
+Protocol keys such as `content-type`, `te` and `grpc-*` are reserved. Writing
+one returns `INVALID_ARGUMENT`.
+
+Use `get` for text keys and `get_bin` for binary keys. The read methods do not
+check the suffix, so `get` on a `-bin` key returns the encoded text. To see a
+malformed or still encoded value, use `get_raw`. `mark_sensitive` does not hide
+raw values, so do not log them unless you mean to.
+
+## Send a token with every call
+
+Use `call_credentials` for tokens. It caches the token, renews it before it
+expires, and shares one refresh between waiting calls.
 
 ```rust
-let encoded = request
-    .metadata()
-    .get_raw("auth-token-bin")
-    .map(|value| value.as_bytes());
+use pbrs_grpc::{AccessToken, BearerCredentials, Channel, Status};
+use std::time::Duration;
+
+async fn fetch_token() -> Result<(String, u64), Status> {
+    // Ask your identity provider for a token and its lifetime in seconds.
+    Ok(("token".to_owned(), 3600))
+}
+
+fn with_token(channel: Channel) -> Channel {
+    channel.call_credentials(BearerCredentials::refreshing(|| async {
+        let (token, seconds) = fetch_token().await?;
+        Ok(AccessToken::new(token).expires_in(Duration::from_secs(seconds)))
+    }))
+}
 ```
 
-Raw values are not redacted by `mark_sensitive`; avoid logging them unless
-you intend to disclose their contents.
+The channel must use TLS. Calls on a plaintext connection fail, so a token
+cannot leak. If fetching fails, the call fails too. It is never sent without
+its credentials.
 
----
+- `BearerCredentials::fixed` sends a token that does not change.
+- `BearerCredentials::jwt_file` reads a token from a file, such as a projected
+  Kubernetes token.
+- Implement `CallCredentials` for anything else.
 
-## 3. Client Interceptors and Outgoing Overlays
+<a id="3-client-interceptors-and-outgoing-overlays"></a>
+<a id="supported-outgoing-overlays"></a>
 
-Attach a client interceptor to a `Channel` with `.intercept()`. Return
-`Ok(())` to continue the call, or return `Err(Status)` to abort before the
-stream opens.
+## Set defaults for outgoing calls
+
+A client interceptor can change one call before it is sent. Check whether the
+caller already chose a value before you overwrite it.
 
 ```rust
-use pbrs_grpc::{Channel, ClientInterceptor, Outgoing, Status};
+use pbrs_grpc::{Channel, Outgoing, Status};
+use std::time::Duration;
 
-let channel = Channel::connect("127.0.0.1:50051").await?
-    .intercept(|outgoing: &mut Outgoing| {
-        // 1. Add authentication header
-        outgoing.metadata_mut().insert("authorization", "Bearer secret-token")?;
-
-        // 2. Adjust per-call configuration overlays
-        if !outgoing.user_agent_is_set() {
-            outgoing.set_user_agent("my-custom-client/1.0")?;
+async fn connect() -> Result<Channel, Status> {
+    let channel = Channel::connect("127.0.0.1:50051").await?;
+    Ok(channel.intercept(|call: &mut Outgoing| {
+        call.metadata_mut().set("x-region", "eu-west")?;
+        if call.timeout().is_none() {
+            call.set_timeout(Duration::from_secs(5));
         }
-
-        // Return Ok(()) to proceed, or Err(Status) to abort the call
+        if !call.user_agent_is_set() {
+            call.set_user_agent("inventory/1.0")?;
+        }
         Ok(())
-    });
+    }))
+}
 ```
 
-### Supported Outgoing Overlays
+| Setting | Effect on this call |
+| --- | --- |
+| `set_timeout` | Sets the deadline |
+| `set_wait_for_ready` | Waits for a connection, or fails at once |
+| `set_compress` | Compresses the request, or sends it plain |
+| `set_user_agent` | Puts your text before the default user agent |
 
-| Overlay | Effect |
-|---|---|
-| `outgoing.set_user_agent(prefix)` | Prepends a custom prefix to the kernel `user-agent` |
-| `outgoing.set_timeout(duration)` | Overrides the deadline duration |
-| `outgoing.set_wait_for_ready(true)` | Enables or disables wait-for-ready for this call |
-| `outgoing.set_compress(true)` | Enables outbound message gzip compression |
+The interceptor runs once per call, not once per retry.
 
----
+<a id="4-server-inbound-interceptors-authentication-example"></a>
 
-## 4. Server Inbound Interceptors (Authentication Example)
+## Check callers before the handler
 
-Use a server inbound interceptor when a request must be rejected before the
-handler runs. This example accepts only one authorization value.
+A server interceptor can reject a call before the handler sees it.
 
 ```rust
-use pbrs_grpc::{Interceptor, Rpc, Status};
+use pbrs_grpc::{Rpc, Server, Service, Status};
 
-let auth_interceptor = |rpc: &mut Rpc| -> Result<(), Status> {
-    let auth = rpc.metadata().get("authorization");
-    match auth {
+fn require_token(rpc: &mut Rpc) -> Result<(), Status> {
+    match rpc.metadata().get("authorization") {
         Some("Bearer valid-token") => Ok(()),
-        _ => Err(Status::unauthenticated("missing or invalid authorization header")),
+        _ => Err(Status::unauthenticated("missing or invalid token")),
     }
-};
+}
 
-Server::new(MyService)
-    .intercept(auth_interceptor)
-    .serve("0.0.0.0:50051".parse()?)
-    .await?;
+async fn run<S: Service>(service: S) -> Result<(), Box<dyn std::error::Error>> {
+    Server::new(service)
+        .intercept(require_token)
+        .serve("127.0.0.1:50051".parse()?)
+        .await?;
+    Ok(())
+}
 ```
 
----
+Replace the fixed string with your own token check. The interceptor is not
+async, so do slow work such as fetching keys in the background.
 
-## 5. Request and Response Extensions
+An interceptor can also read `rpc.peer_identity()` for a client certificate,
+shorten the deadline with `rpc.set_timeout`, and edit metadata.
 
-Use extensions for request-local Rust values that should not be serialized into
-HTTP/2 metadata. Insert them in middleware, then read them in the handler.
+## Authorize calls with a policy
+
+An authorization policy decides who may call which method. Rules in
+`deny_rules` are checked first, then `allow_rules`. A call that matches nothing
+is denied with `PERMISSION_DENIED`.
 
 ```rust
-#[derive(Clone, Debug)]
-struct AuthenticatedUser {
-    user_id: u64,
-    role: String,
-}
+use pbrs_grpc::authz::StaticDataProvider;
+use pbrs_grpc::{Router, Service};
 
-// In an inbound interceptor:
-rpc.extensions_mut().insert(AuthenticatedUser {
-    user_id: 42,
-    role: "admin".to_string(),
-});
-
-// Inside your service handler:
-impl Greeter for MyGreeter {
-    async fn say_hello(&self, req: Request<HelloRequest>) -> Result<Response<HelloReply>, Status> {
-        let user = req.extensions().get::<AuthenticatedUser>()
-            .ok_or_else(|| Status::unauthenticated("no user context"))?;
-        
-        println!("User {} (role: {}) executed RPC", user.user_id, user.role);
-        // ...
-        Ok(Response::new(reply))
-    }
+fn protected<S: Service>(service: S) -> Result<Router, Box<dyn std::error::Error>> {
+    let policy = StaticDataProvider::new(
+        r#"{
+            "name": "greeter",
+            "allow_rules": [{
+                "name": "frontend-may-greet",
+                "source": {"principals": ["frontend.example"]},
+                "request": {"paths": ["/hello.Greeter/*"]}
+            }]
+        }"#,
+    )?;
+    Ok(Router::new().add_service(service).authorization_policy(policy))
 }
 ```
+
+A principal is a name from the caller's verified certificate, so a policy with
+principals needs [mutual TLS](production-service.md#tls). Rules can also match
+request headers. An invalid policy is an error when you load it. Use
+`FileWatcherProvider` to reload the policy from a file. The
+[`authz` module](../../pbrs-grpc/src/authz.rs) documents the format.
+
+<a id="5-request-and-response-extensions"></a>
+
+## Pass values to a handler
+
+Extensions hold Rust values that stay in the process. Insert one in an
+interceptor and read it in the handler.
+
+```rust
+use pbrs_grpc::{Request, Rpc, Status};
+
+#[derive(Clone, Debug)]
+struct User {
+    id: u64,
+}
+
+fn identify(rpc: &mut Rpc) -> Result<(), Status> {
+    rpc.extensions_mut().insert(User { id: 42 });
+    Ok(())
+}
+
+// Call this from any handler.
+fn current_user<T>(request: &Request<T>) -> Result<&User, Status> {
+    request
+        .extensions()
+        .get::<User>()
+        .ok_or_else(|| Status::unauthenticated("no user"))
+}
+```
+
+<a id="response-interceptors"></a>
+
+## Change a response
+
+`on_response` can add headers and trailers or replace a success with an error.
+
+```rust
+use pbrs_grpc::{ResponseParts, Router, Status};
+
+fn stamp(parts: &mut ResponseParts) -> Result<(), Status> {
+    parts.metadata_mut().insert("x-served-by", "blue")?;
+    Ok(())
+}
+
+fn stamped(router: Router) -> Router {
+    router.on_response(stamp)
+}
+```
+
+**It does not run when the handler returns an error.** It also runs before any
+streamed reply is sent, so it cannot see how a stream ends. To record outcomes,
+use a [lifecycle observer](operations.md#lifecycle-metrics).
+
+On a client, `Channel::on_response` runs when a successful response arrives.
+For a response stream that means the initial headers. Read the stream to get
+its final status.
+
+## Next steps
+
+- [Turn on mutual TLS](production-service.md#tls)
+- [Record metrics and traces](operations.md#lifecycle-metrics)
+- [Use Tower middleware](../grpc.md#tower-and-custom-codecs)
+- [Compare with Tonic interceptors](comparison.md)

@@ -1,12 +1,16 @@
-# Profiling kit (SB-14)
+# Profile a change
 
-Use a profile to explain a measured bottleneck before changing the code.
-The script writes timing, allocation, sampled-symbol, and provenance artifacts
-under `target/profile/`. These are local diagnostics; the
-[benchmark contract](benchmark-contract.md) defines comparative claim evidence.
+Use a profile to find out where time goes before you change the code. One command
+profiles a single benchmark case, for messages or RPCs, on Linux or macOS. The
+results help you on your own machine. They are not evidence for a public
+comparison, which the [benchmark contract](benchmark-contract.md) defines.
 
-One command profiles any dev-loop cell, codec or RPC, on Linux or macOS with
-whatever sampler is installed:
+**On this page:** [Run a profile](#run-a-profile) · [Output](#output) ·
+[Choose a sampler](#tool-selection) · [Workload size](#workload-sizing) ·
+[Allocations](#allocation-profiling) · [Linux from macOS](#linux-dev-loop-from-macos) ·
+[Performance pull requests](#perf-pr-workflow)
+
+## Run a profile
 
 ```sh
 ./scripts/profile.sh --cell rpc.pbrs.unary
@@ -20,41 +24,7 @@ flags and workload sizes. Keep losses and missing metrics in the report.
 The [dev-loop guide](../bench/devloop/README.md) lists the cell families;
 the built harness's `devloop list` command is the current inventory.
 
-## Linux dev-loop from macOS
-
-On a contended macOS host, `scripts/devloop.sh` can report exact allocations
-but not retired instructions. When Docker Desktop is available, run the same
-dev-loop inside an arm64 Linux container:
-
-```sh
-./scripts/devloop-linux.sh --cells codec.pbrs.owned_decode --out target/devloop/linux.json
-```
-
-The `instructions` metric is the measured-loop instruction count per
-operation, not whole-process startup cost. On Linux the parent runs each cell
-under `perf` or callgrind at N and 2N measured-loop iterations with identical
-preparation, then reports `(instructions_2N - instructions_N) / N`. The
-`instruction_method` field in the JSON records the method, such as
-`differential_callgrind_2n_minus_n`. Older JSON without that field should be
-treated as legacy overhead-inclusive data.
-
-The wrapper builds a small image from pinned `rust:1.98-bookworm` with
-`valgrind`, `cmake`, `git`, `g++`, and `protoc`. It mounts the checkout at
-`/work`, caches Cargo registry/git data in the `pbrs-devloop-linux-cargo`
-Docker volume, and caches `bench/devloop/target` in
-`pbrs-devloop-linux-devloop-target`; the pinned Linux `libprotoc 35.1` build is
-cached under `/cargo/pinned-protoc-build` in the Cargo volume. The repo's
-pinned protobuf source and compiler build are prepared before
-`scripts/devloop.sh` runs, so the v4/upb peer uses gencode compatible with
-`protobuf = 4.35.1-release` without writing a Linux executable into the host
-`target/` directory.
-
-All arguments are forwarded to `scripts/devloop.sh`. Output paths inside the
-repository, such as `target/devloop/*.json`, remain on the host checkout. The
-container runs the dev-loop as the invoking uid/gid after fixing cache-volume
-ownership. Override the image or volumes with
-`PBRS_DEVLOOP_LINUX_IMAGE`, `PBRS_DEVLOOP_LINUX_BASE`,
-`PBRS_DEVLOOP_LINUX_CARGO_VOLUME`, or `PBRS_DEVLOOP_LINUX_TARGET_VOLUME`.
+## Output
 
 Output lands in `target/profile/<cell>-<stamp>/`:
 
@@ -98,10 +68,46 @@ happen outside the window.
 No separate allocator profiler is needed to answer "how many allocations per
 op." Use the sampler to answer "where does time go."
 
+## Linux dev-loop from macOS
+
+On a contended macOS host, `scripts/devloop.sh` can report exact allocations
+but not retired instructions. When Docker Desktop is available, run the same
+dev-loop inside an arm64 Linux container:
+
+```sh
+./scripts/devloop-linux.sh --cells codec.pbrs.owned_decode --out target/devloop/linux.json
+```
+
+The `instructions` metric is the measured-loop instruction count per
+operation, not whole-process startup cost. On Linux the parent runs each cell
+under `perf` or callgrind at N and 2N measured-loop iterations with identical
+preparation, then reports `(instructions_2N - instructions_N) / N`. The
+`instruction_method` field in the JSON records the method, such as
+`differential_callgrind_2n_minus_n`. Older JSON without that field should be
+treated as legacy overhead-inclusive data.
+
+The wrapper builds a small image from pinned `rust:1.98-bookworm` with
+`valgrind`, `cmake`, `git`, `g++`, and `protoc`. It mounts the checkout at
+`/work`, caches Cargo registry/git data in the `pbrs-devloop-linux-cargo`
+Docker volume, and caches `bench/devloop/target` in
+`pbrs-devloop-linux-devloop-target`; the pinned Linux `libprotoc 35.1` build is
+cached under `/cargo/pinned-protoc-build` in the Cargo volume. The repo's
+pinned protobuf source and compiler build are prepared before
+`scripts/devloop.sh` runs, so the v4/upb peer uses gencode compatible with
+`protobuf = 4.35.1-release` without writing a Linux executable into the host
+`target/` directory.
+
+All arguments are forwarded to `scripts/devloop.sh`. Output paths inside the
+repository, such as `target/devloop/*.json`, remain on the host checkout. The
+container runs the dev-loop as the invoking uid/gid after fixing cache-volume
+ownership. Override the image or volumes with
+`PBRS_DEVLOOP_LINUX_IMAGE`, `PBRS_DEVLOOP_LINUX_BASE`,
+`PBRS_DEVLOOP_LINUX_CARGO_VOLUME`, or `PBRS_DEVLOOP_LINUX_TARGET_VOLUME`.
+
 ## perf-PR workflow
 
-Worker protocol rule 3 requires this evidence on every PK, GN, CL, SV, H2, and
-RX optimization PR (template: `.github/pull_request_template.md`):
+Every pull request that claims to make something faster needs this evidence. The
+pull request template (`.github/pull_request_template.md`) has a place for it.
 
 1. On the base SHA: `devloop run` JSON for the target cells plus
    `./scripts/profile.sh --cell <id>` for the hottest cell.
@@ -110,6 +116,12 @@ RX optimization PR (template: `.github/pull_request_template.md`):
 4. Attach before/after JSON paths, the `top.txt` delta or flamegraph
    link, the correctness checks run, and the rollback criterion.
 
-Label every number `dev-loop` or `claim-grade` per the
-[benchmark contract](benchmark-contract.md); never write "fastest"
-without a named matrix.
+Label every number `dev-loop` or `claim-grade` as the
+[benchmark contract](benchmark-contract.md) defines them. Name the peer and the
+workload in any comparison.
+
+## Next steps
+
+- [Run the published benchmarks](benchmarks/running.md)
+- [Development benchmark guide](../bench/devloop/README.md)
+- [Check a change](documentation-map.md)

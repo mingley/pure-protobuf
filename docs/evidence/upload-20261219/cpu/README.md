@@ -50,7 +50,7 @@ more CPU or switched more often.
 | client_stream × 8 | 16.7% | 61.8% | 18.9% | 66.3% | 22/24 | 19/24 | 17/24 |
 | bidi_pipelined × 128 | 5.8% | 83.4% | 14.6% | 83.9% | 18/24 | 15/24 | 13/24 |
 
-The unary loss with a fixed server from the [longer runs](../../../benchmarks/README.md#longer-checks-against-the-previous-native-build)
+The unary loss with a fixed server from the [longer runs](../../../benchmarks/grpc-history.md#longer-checks-against-the-previous-native-build)
 appeared again. Short uploads changed direction and pipelining was close
 to even. In every same-binary unary pair the slower run used more client
 CPU. Both binaries varied enough to make attribution uncertain.

@@ -1,4 +1,16 @@
-# Security checks
+# Security
+
+| You want to | Go to |
+| --- | --- |
+| Report a vulnerability in private | [Security policy](../SECURITY.md) |
+| Secure a service you are deploying | [TLS and authorization](guides/production-service.md#tls) |
+| Protect a server from overload | [Resource budgets](resource-budgets.md) |
+| Check the dependencies of this repository | [Dependency checks](#dependency-checks), below |
+| Review the unsafe code | [Unsafe invariants](unsafe-invariants.md) |
+
+<a id="security-checks"></a>
+
+## Dependency checks
 
 The workspace keeps supply-chain checks local and CI-friendly:
 
@@ -42,6 +54,5 @@ Run the Cargo Deny command above from the repository root to check the current
 database. Applications that use the crates and standalone benchmark workspaces
 resolve dependencies through their own lockfiles.
 
-For private vulnerability reporting, use the
-[security policy](../SECURITY.md). For release and maintenance expectations,
-see the [support policy](support-policy.md).
+For release and maintenance expectations, see the
+[support policy](support-policy.md).

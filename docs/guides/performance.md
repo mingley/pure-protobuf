@@ -1,20 +1,35 @@
-# Encode an update and merge it locally
+# Merge updates into a message
 
-If your application sends a protobuf update and applies the same change
-locally, you can encode it once and merge from the message you still hold.
-Choose the operation by what you have and what you need to keep.
+Apply a partial update to a message you hold, from another message or from
+encoded bytes. This page also shows how to send an update and apply it locally
+without parsing your own output.
 
-| What you have | What you need | Call |
+**On this page**
+
+- [Choose a call](#choose-a-call)
+- [Send an update and apply it](#send-an-update-and-apply-it)
+- [When an update sets a field to zero](#when-an-update-sets-a-field-to-zero)
+- [Keep the original if a merge fails](#keep-the-original-if-a-merge-fails)
+- [Dynamic messages](#dynamic-messages)
+- [What it costs](#what-it-costs)
+
+## Choose a call
+
+| You have | You want | Call |
 | --- | --- | --- |
-| A generated update | Apply it locally | `current.merge_from(update.as_view())` |
-| A generated update | Send it and apply it | `update.encode(&mut payload)?`, then `current.merge_from(update.as_view())` |
-| Received protobuf bytes | Apply the fields that arrived | `current.merge_from_bytes(bytes)?` |
-| Received protobuf bytes | Replace the previous contents | `current.clear_and_parse(bytes)?` |
+| A message | To apply it | `current.merge_from(update.as_view())` |
+| Encoded bytes | To apply the fields in them | `current.merge_from_bytes(&bytes)?` |
+| Encoded bytes | To replace the old contents | `current.clear_and_parse(&bytes)?` |
 
-## Keep the payload and the message
+A merge overwrites single values, appends to lists, combines maps by key and
+merges nested messages. Fields that are not in the update keep their value.
 
-This example uses `pbrs` with its default features. The sender updates
-the seconds of a timestamp. The local nanoseconds survive both updates.
+<a id="keep-the-payload-and-the-message"></a>
+
+## Send an update and apply it
+
+Encode the update, then merge from the message you still have. There is no need
+to parse the bytes you just wrote.
 
 ```rust
 use pbrs::{prelude::*, wkt::Timestamp};
@@ -31,48 +46,34 @@ fn main() -> Result<(), pbrs::SerializeError> {
         update.encode(&mut payload)?;
         current.merge_from(update.as_view());
 
-        // Send or consume the payload before the next clear.
+        // Send the payload here, before the next clear.
         assert_eq!((current.seconds(), current.nanos()), (seconds, 42));
     }
-    assert_eq!(payload, [8, 7]);
     Ok(())
 }
 ```
 
-`encode` appends to the vector. Clearing it keeps the capacity and
-prevents the next update from including the previous one. The last
-assertion checks that only the second payload remains. If the receiver
-needs to own a separate vector, use `update.serialize()?`.
+`encode` appends, so clear the buffer between messages. If the receiver needs
+its own vector, use `update.serialize()?` instead.
 
-## When the original bytes matter
+<a id="when-the-original-bytes-matter"></a>
 
-`merge_from_bytes` borrows a slice for the call. If you already have
-a payload in memory, pass `current.merge_from_bytes(&payload)?`.
-You can reuse the payload buffer once the call returns. In a
-[local ID comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/merge-input-20261213/copy/README.md),
-copying each payload into a second reusable buffer before merging took
-2.16–2.37× as much pbrs CPU as reading the original. Neither path
-allocated during the measured loop.
+## When an update sets a field to zero
 
-If a complete message is already in one slice, pass it in one call.
-In a [520-byte ID test](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/varint-merge-20261213/splits/README.md),
-splitting that slice into 80 single-field merges used 52–56% more pbrs
-CPU. The test starts with one contiguous message. It excludes any cost
-to join separate buffers. Preserve RPC message boundaries.
+`Timestamp.seconds` has no [presence](messages.md#presence). A typed update with
+zero seconds looks the same as one without seconds, so merging it changes
+nothing.
 
-A missing field leaves the current value alone. An explicitly encoded
-zero can overwrite it. For example, `[8, 0]` sets `Timestamp.seconds`
-to zero. A typed `Timestamp` with zero seconds omits the field because
-it has [implicit presence](migration.md#how-do-i-merge-two-messages).
-Use the original bytes when that distinction matters.
+Encoded bytes can say more. The bytes `[8, 0]` set `seconds` to zero, and
+`merge_from_bytes` applies that. If this difference matters, merge the original
+bytes, or declare the field `optional`.
 
-## Keep the original on a failed merge
+<a id="keep-the-original-on-a-failed-merge"></a>
 
-A byte merge can apply earlier fields before it reports an error.
-Even decoders that reject the same input can leave [different values
-behind](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/varint-merge-20261213/splits/README.md#what-survives-an-error).
-If an update must succeed as a whole, merge into a clone and replace
-the original only on success.
+## Keep the original if a merge fails
+
+`merge_from_bytes` can apply some fields before it finds an error. If an update
+must apply fully or not at all, merge into a copy.
 
 ```rust
 use pbrs::{ClearAndParse, ParseError, wkt::Timestamp};
@@ -88,7 +89,7 @@ fn main() -> Result<(), ParseError> {
     let mut current = Timestamp::new();
     current.set_seconds(42);
 
-    // A complete seconds field followed by an incomplete nanos field.
+    // Complete seconds, then nanos cut off in the middle.
     assert!(apply_update(&mut current, &[8, 7, 16, 0x80]).is_err());
     assert_eq!(current.seconds(), 42);
 
@@ -98,35 +99,45 @@ fn main() -> Result<(), ParseError> {
 }
 ```
 
-Cloning can cost time and memory. When the destination is disposable,
-merge into it directly and discard it on error.
+If you discard the message on error anyway, skip the copy.
 
-## What happens with runtime descriptors?
+<a id="what-happens-with-runtime-descriptors"></a>
 
-On `main`, [`DynamicMessage`](codegen.md#read-and-edit-a-message-with-runtime-descriptors)
-also respects field presence in `current.merge_from(update.as_view())`.
-For [`Person`](../../proto/person.proto), start each row with `id = 150`
-and `email = "old"`.
+## Dynamic messages
 
-| Update | Result | Why |
-| --- | --- | --- |
-| `update.set(1, Value::Int32(0))`, then merge | `id` stays 150 | A typed update omits the implicit default. |
-| `update.set(3, Value::String("".into()))`, then merge | `email` becomes an empty string | The schema marks `email` as `optional`. |
-| `current.merge_from_bytes(&[8, 0])?` | `id` becomes 0 | The input explicitly supplies field 1. |
+A [`DynamicMessage`](reflection.md#dynamic-messages) follows the same rules.
+Take [`Person`](../../proto/person.proto) with `id = 150` and `email = "old"`.
+In the schema, `email` is `optional` and `id` is not.
 
-To set the local ID to zero directly, use `current.set(1, Value::Int32(0))`.
-If other processes must distinguish an omitted value from a reset,
-use [explicit presence](https://protobuf.dev/programming-guides/field_presence/)
-in your schema.
+| Update | Result |
+| --- | --- |
+| `update.set(1, Value::Int32(0))`, then merge | `id` stays 150 |
+| `update.set(3, Value::String("".into()))`, then merge | `email` becomes empty |
+| `current.merge_from_bytes(&[8, 0])?` | `id` becomes 0 |
 
-## What gets faster
+<a id="what-gets-faster"></a>
 
-With bindings generated on `main`, simple scalar messages like
-`Timestamp` can merge directly when the source has no unknown fields.
-Regenerate older bindings to pick up that path. Other message shapes
-and sources with unknown fields can still require a temporary encoding.
+## What it costs
 
-In a [local generated ID comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/merge-input-20261213/README.md),
-keeping the encoded bytes and merging from the typed source used 39–41%
-less pbrs CPU than merging those bytes immediately. The consumer started
-with a valid generated message. Incoming bytes still require validation.
+`merge_from` copies field by field and does not go through encoded bytes.
+Bindings generated before 0.3 can still encode the source first, so regenerate
+them.
+
+These results come from single-machine tests in December 2026. They compare
+ways of using pbrs with each other, not with another library.
+
+- Encoding an ID and merging the typed message used
+  [39% to 41% less CPU](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/merge-input-20261213/README.md)
+  than encoding it and merging the bytes.
+- `merge_from_bytes` borrows its input. Copying a payload to a second buffer
+  first used [2.16 to 2.37 times the CPU](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/merge-input-20261213/copy/README.md)
+  for a small ID.
+- Merging a 520-byte message in 80 pieces used
+  [52% to 56% more CPU](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/varint-merge-20261213/splits/README.md)
+  than one call.
+
+## Next steps
+
+- [Use generated messages](messages.md) for all other operations.
+- [Merge messages after moving from Prost](migration.md#merge-two-messages).
+- [Compare pbrs with Prost and C upb](../benchmarks/protobuf.md).

@@ -1,17 +1,32 @@
 # Route calls with xDS
 
-An `xds:` channel asks a control plane where to send each call. The control
-plane supplies the routes, clusters, endpoints and load balancing policies,
-and can change them while the channel is in use. [Servers](#servers) can take
-TLS settings and access rules from it too.
+Use xDS when a control plane, such as one built for Envoy, decides where calls
+go. An `xds:` channel gets its routes, clusters, endpoints and load balancing
+policies from the control plane, which can change them while the channel is in
+use. [Servers](#serve-with-xds) can take TLS settings and access rules from it too.
 
-Enable the feature:
+If you only need DNS and client-side balancing, use a
+[resolver target](../resolver-contract.md) instead.
+
+**On this page**
+
+- [Enable the feature](#enable-the-feature)
+- [Connect](#connect)
+- [Set up credentials](#set-up-credentials)
+- [Report load](#report-load)
+- [Serve with xDS](#serve-with-xds)
+- [See the current configuration](#see-the-current-configuration)
+- [Record metrics](#record-metrics)
+- [Limits](#limits)
+
+## Enable the feature
 
 ```toml
 pbrs-grpc = { version = "0.2", features = ["xds"] }
 ```
 
-The feature adds one dependency, the pure Rust `regex` crate. Without it, `xds:` targets are rejected.
+The feature adds one direct dependency, the pure Rust `regex` crate. Without
+the feature, `xds:` targets are rejected.
 
 ## Connect
 
@@ -31,6 +46,9 @@ Point `GRPC_XDS_BOOTSTRAP` at a bootstrap file, or put the document itself in
 Then connect to the service by name:
 
 ```rust,ignore
+use pbrs_grpc::resolver::ResolverConfig;
+use pbrs_grpc::Channel;
+
 let channel = Channel::connect_uri("xds:///greeter.example", ResolverConfig::static_only()).await?;
 let client = GreeterClient::new(channel);
 ```
@@ -46,13 +64,19 @@ then fail with `UNAVAILABLE` and the reason, and recover when the control
 plane does. After that, losing the control plane leaves the last
 configuration in place.
 
-## Credentials
+<a id="credentials"></a>
+
+## Set up credentials
+
+### To the control plane
 
 The bootstrap `channel_creds` protect the connection to the control plane.
 `insecure` and `tls` are supported. `tls` reads `ca_certificate_file`,
 `certificate_file` and `private_key_file`, and uses the bundled public roots
 when no CA file is set. Files are read again for every new connection. A server
 with `tls` can also list `call_creds` of type `jwt_token_file`.
+
+### To backends
 
 A cluster with a TLS `transport_socket` gets TLS connections with the
 settings the control plane sent, whichever function you connect with. Other
@@ -88,7 +112,9 @@ pass. A cluster is also rejected if it asks for anything else this client
 cannot enforce, such as certificate hashes or a CRL. It is never contacted in
 plaintext instead.
 
-## Load reports
+<a id="load-reports"></a>
+
+## Report load
 
 A cluster with `lrs_server: {self: {}}` has its load reported to the server
 that sent it, at the interval that server asks for (at least one second). Each
@@ -104,12 +130,17 @@ Reports use a connection of their own. Losing it does not affect calls, and
 the counts go out when it comes back. A cluster removed in the meantime is not
 reported.
 
-## Servers
+<a id="servers"></a>
+
+## Serve with xDS
 
 `Router::serve_xds` and `Server::serve_xds` take TLS settings, routes and
 access rules from the control plane:
 
 ```rust,ignore
+use pbrs_grpc::xds::{ServingMode, XdsServerConfig};
+use tokio::net::TcpListener;
+
 let listener = TcpListener::bind("0.0.0.0:50051").await?;
 let xds = XdsServerConfig::new().on_mode_change(|address, mode| match mode {
     ServingMode::Serving => println!("{address}: serving"),
@@ -128,17 +159,23 @@ for the listening address:
 "server_listener_resource_name_template": "grpc/server?xds.resource.listening_address=%s"
 ```
 
-**Serving.** The server closes connections until it has a usable listener,
+### When the server accepts connections
+
+The server closes connections until it has a usable listener,
 and again if the listener is deleted. A listener is usable only if its address
 is the one the server listens on. `on_mode_change` reports each change and its
 reason. Losing the control plane leaves the last configuration in place.
 
-**Updates.** Changed routes apply to open connections at once. A changed
+### How updates apply
+
+Changed routes apply to open connections at once. A changed
 listener applies to new connections. Older ones stop taking new calls, and
 have `update_grace` (ten minutes by default) to finish the calls they have.
 
+### TLS, routes and access rules
+
 **TLS.** A filter chain with a `DownstreamTlsContext` uses the
-`file_watcher` providers described [above](#credentials), and can require
+`file_watcher` providers described [above](#to-backends), and can require
 client certificates. A chain without one uses `XdsServerConfig::fallback_tls`,
 or plaintext if you did not set it.
 
@@ -151,7 +188,7 @@ route or virtual host can override it. Refused requests fail with
 `PERMISSION_DENIED`. Audit loggers are the ones the
 [`authz` module](../../pbrs-grpc/src/authz.rs) registers.
 
-Server limits:
+### Server limits
 
 - Filter chains match on addresses, source type and source ports. A chain
   that also asks for a server name, ALPN or destination port never matches.
@@ -170,7 +207,9 @@ the last rejection. It covers `xds:` channels and xDS servers.
 These services show the configuration and connections of the whole process.
 Serve them on an address that only operators can reach.
 
-## Metrics
+<a id="metrics"></a>
+
+## Record metrics
 
 With the `otel` feature, `otel::xds::observe(&meter)` records the
 `grpc.xds_client.*` instruments of
@@ -195,3 +234,9 @@ provider. It covers every `xds:` channel and xDS server in the process.
 - LOGICAL_DNS clusters need DNS bounds from `ResolverConfig::with_dns`.
 
 The [gRFC matrix](../grfc.md) lists the state of each xDS proposal.
+
+## Next steps
+
+- [Set method timeouts and retries](../service-config.md) without a control plane
+- [Tune connections](transport-controls.md)
+- [Add health checks, metrics and traces](operations.md)

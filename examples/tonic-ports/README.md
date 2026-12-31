@@ -1,32 +1,50 @@
-# Tonic example ports
+# Tonic examples on pbrs-grpc
 
-These examples show two ways to adopt the native `pbrs-grpc` transport:
-generate Tonic-shaped handlers with `pbrs` messages, or retain Prost messages
-and use native service stubs. Each executable starts its own local server,
-checks calls, and exits.
+Tonic's public examples, ported to the native `pbrs-grpc` transport. Use them
+to see what a move changes. They show two routes:
 
-Install `protoc`, then run from the repository root:
+- **Keep the handler style.** Generate Tonic-shaped handlers with pbrs messages.
+- **Keep the messages.** Use Prost messages with native clients and servers.
 
-```sh
-cargo run -p pbrs-grpc-example-tonic-ports --bin tonic-port-helloworld
-cargo test -p pbrs-grpc-example-tonic-ports --test ports
-```
+To stay on Tonic and change only the messages, see
+[Use pbrs messages with Tonic](../../docs/guides/tonic.md).
 
-The integration test exercises all ports: unary and streaming calls, RouteGuide,
-interceptors, health, reflection, TLS, Unix sockets, compression, error details,
-balancing, a custom JSON codec, tracing, authentication, cancellation, h2c, and
-Tower middleware. Unix-socket behavior is platform-dependent. TLS examples use
-public repository test keys; provide your own credentials for deployment.
+## Run them
 
-To include Zstandard compression, use Rust 1.87 or newer:
+Each program starts a local server, checks its calls and exits. Run these from
+the repository root, with `protoc` on your `PATH`.
 
 ```sh
-cargo test -p pbrs-grpc-example-tonic-ports --features zstd --test ports
+cargo run --locked -p pbrs-grpc-example-tonic-ports --bin tonic-port-helloworld
+cargo test --locked -p pbrs-grpc-example-tonic-ports --test ports
 ```
 
-Read [src/lib.rs](src/lib.rs) for implementations and [build.rs](build.rs) for
-both generation paths. The [migration guide](../../docs/guides/migration.md)
-explains the API choices; the [comparison matrix](../../docs/guides/comparison.md)
-records remaining differences. These local examples validate migration
-behavior; cross-stack interop evidence is maintained separately under
-[tests/interop/tonic](../../tests/interop/tonic/).
+Zstandard compression needs Rust 1.87 or later.
+
+```sh
+cargo test --locked -p pbrs-grpc-example-tonic-ports --features zstd --test ports
+```
+
+## What the tests cover
+
+- **Calls:** unary, streaming, RouteGuide, cancellation, compression and error
+  details.
+- **Connections:** TLS, Unix sockets, plaintext HTTP/2 and load balancing.
+- **Middleware:** interceptors, authentication, tracing and Tower.
+- **Services and codecs:** health, reflection and a custom JSON codec.
+
+Unix sockets need a Unix system. The TLS examples use public test keys from
+this repository, so supply your own credentials when you deploy.
+
+## Find the code
+
+- [src/lib.rs](src/lib.rs) has every implementation.
+- [build.rs](build.rs) sets up both routes.
+
+The [cross-stack tests](../../tests/interop/tonic/) check these services
+against real Tonic clients and servers.
+
+## Next steps
+
+- [Migrate from Tonic or Prost](../../docs/guides/migration.md)
+- [Compare Tonic and pbrs-grpc](../../docs/guides/comparison.md)

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="520" viewBox="0 0 640 520" role="img" aria-label="Bar chart of typical pbrs speed relative to its peers, where 1× is equal. against Prost: parse 1.74×, parse and read 1.53×, parse and serialize 1.51×, build and serialize 1.09×; against Tonic: unary 1.62×, server streaming 1.32×, client streaming 1.20×, bidirectional 1.18×." font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title>Bar chart of typical pbrs speed relative to its peers, where 1× is equal. against Prost: parse 1.74×, parse and read 1.53×, parse and serialize 1.51×, build and serialize 1.09×; against Tonic: unary 1.62×, server streaming 1.32×, client streaming 1.20×, bidirectional 1.18×.</title>
+<rect width="640" height="520" rx="8" fill="#ffffff"/>
+<text x="20.0" y="34.0" font-size="21" fill="#191919" text-anchor="start" font-weight="600">Typical speed against Prost and Tonic</text>
+<text x="20.0" y="56.0" font-size="15" fill="#666666" text-anchor="start" font-weight="400">Median over all measured workloads of each kind. Longer is better.</text>
+<text x="20.0" y="104.0" font-size="16" fill="#191919" text-anchor="start" font-weight="600">Messages: pbrs vs Prost</text>
+<text x="620.0" y="104.0" font-size="14" fill="#666666" text-anchor="end" font-weight="400">Cases ahead</text>
+<line x1="196.0" y1="116.0" x2="196.0" y2="232.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="186.0" y="135.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse</text>
+<path d="M196.0 121.0H457.2Q461.2 121.0 461.2 125.0V135.0Q461.2 139.0 457.2 139.0H196.0Z" fill="#257de0"/>
+<text x="469.2" y="135.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.74×</text>
+<text x="620.0" y="135.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">35 of 36</text>
+<text x="186.0" y="164.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse and read</text>
+<path d="M196.0 150.0H424.0Q428.0 150.0 428.0 154.0V164.0Q428.0 168.0 424.0 168.0H196.0Z" fill="#257de0"/>
+<text x="436.0" y="164.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.53×</text>
+<text x="620.0" y="164.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">35 of 36</text>
+<text x="186.0" y="193.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Parse and serialize</text>
+<path d="M196.0 179.0H422.0Q426.0 179.0 426.0 183.0V193.0Q426.0 197.0 422.0 197.0H196.0Z" fill="#257de0"/>
+<text x="434.0" y="193.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.51×</text>
+<text x="620.0" y="193.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">35 of 36</text>
+<text x="186.0" y="222.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Build and serialize</text>
+<path d="M196.0 208.0H357.8Q361.8 208.0 361.8 212.0V222.0Q361.8 226.0 357.8 226.0H196.0Z" fill="#257de0"/>
+<text x="369.8" y="222.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.09×</text>
+<text x="620.0" y="222.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">13 of 22</text>
+<line x1="348.0" y1="116.0" x2="348.0" y2="232.0" stroke="#666666" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="348.0" y="249.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">1× = same speed</text>
+<text x="20.0" y="280.0" font-size="16" fill="#191919" text-anchor="start" font-weight="600">gRPC: pbrs-grpc vs Tonic</text>
+<text x="620.0" y="280.0" font-size="14" fill="#666666" text-anchor="end" font-weight="400">Workloads ahead</text>
+<line x1="196.0" y1="292.0" x2="196.0" y2="408.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="186.0" y="311.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Unary</text>
+<path d="M196.0 297.0H439.0Q443.0 297.0 443.0 301.0V311.0Q443.0 315.0 439.0 315.0H196.0Z" fill="#257de0"/>
+<text x="451.0" y="311.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.62×</text>
+<text x="620.0" y="311.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">1 of 1</text>
+<text x="186.0" y="340.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Server streaming</text>
+<path d="M196.0 326.0H393.0Q397.0 326.0 397.0 330.0V340.0Q397.0 344.0 393.0 344.0H196.0Z" fill="#257de0"/>
+<text x="405.0" y="340.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.32×</text>
+<text x="620.0" y="340.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">4 of 4</text>
+<text x="186.0" y="369.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Client streaming</text>
+<path d="M196.0 355.0H374.1Q378.1 355.0 378.1 359.0V369.0Q378.1 373.0 374.1 373.0H196.0Z" fill="#257de0"/>
+<text x="386.1" y="369.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.20×</text>
+<text x="620.0" y="369.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">2 of 2</text>
+<text x="186.0" y="398.0" font-size="15" fill="#191919" text-anchor="end" font-weight="400">Bidirectional</text>
+<path d="M196.0 384.0H371.1Q375.1 384.0 375.1 388.0V398.0Q375.1 402.0 371.1 402.0H196.0Z" fill="#257de0"/>
+<text x="383.1" y="398.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">1.18×</text>
+<text x="620.0" y="398.0" font-size="15" fill="#666666" text-anchor="end" font-weight="400">2 of 2</text>
+<line x1="348.0" y1="292.0" x2="348.0" y2="408.0" stroke="#666666" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="348.0" y="425.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="400">1× = same speed</text>
+<text x="20.0" y="462.0" font-size="14" fill="#666666" text-anchor="start" font-weight="400">Messages: CPU time, 130 cases, December 31, 2026, Intel Xeon.</text>
+<text x="20.0" y="482.0" font-size="14" fill="#666666" text-anchor="start" font-weight="400">gRPC: calls per second, 9 workloads, both using Prost messages,</text>
+<text x="20.0" y="502.0" font-size="14" fill="#666666" text-anchor="start" font-weight="400">December 2026, AMD EPYC. Shared virtual machines.</text>
+</svg>

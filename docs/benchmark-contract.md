@@ -1,19 +1,20 @@
 # gRPC and Protobuf Benchmark Contract
 
-This contract defines the evidence needed for a performance claim about
-`pbrs` or `pbrs-grpc`. A working harness, a fast local run, or a completed
-implementation task is not a qualified comparative result.
+This page is for people who publish or review performance claims about `pbrs`
+or `pbrs-grpc`. It defines the evidence that a claim needs. A fast run on one
+machine is a useful measurement, but it is not a qualified result.
 
-- **Version:** 1.1.0
-- **Status:** Active Contract (Task BM-01)
-- **Revision note:** 1.1.0 closes the BM-01 acceptance gaps: network round-trip time (RTT) and core-scaling dimensions (§3.6), overload rule (§3.7), identical handler work (§5.4), and staged execution, claim scope and anti-gaming rules (§10).
-- **Applies to:** `pure-protobuf` (`pbrs`), `pbrs-grpc`, `rpc-bench`, and comparison suites
+If you only want the numbers, read [results at a glance](benchmarks/README.md).
+Those results come from shared machines and do not meet this contract yet.
+
+Version 1.1.0, active. It covers `pbrs`, `pbrs-grpc`, `rpc-bench` and the
+comparison suites.
 
 ## Use this contract
 
 | If you are… | Read first |
 |---|---|
-| Checking what has actually been measured | [Scoreboard](scoreboard.md) and [evidence index](evidence/README.md) |
+| Checking what has actually been measured | [Results](benchmarks/README.md) and [evidence index](evidence/README.md) |
 | Adding a workload or comparator | §2–§3 for equivalent work and required dimensions |
 | Implementing a load generator or result recorder | §4–§5 for offered-load accounting and endpoint attribution |
 | Preparing a publishable campaign | §6–§8 for repeats, intervals, acceptance margins, and host controls |

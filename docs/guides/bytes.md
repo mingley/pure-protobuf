@@ -1,11 +1,29 @@
-# Selected byte storage
+# Share large bytes fields
 
-Use `Config::bytes(paths)` (added in `pbrs` `0.2.1`) to store selected protobuf
-`bytes` fields as `ProtoBytes`, backed by immutable `bytes::Bytes`.
+Keep a `bytes` payload after its message is gone, without copying it. You choose
+the fields when you generate, and they gain a getter that returns an owned,
+shared buffer.
 
-[Choose when to share the input](#should-i-select-this-field) or
-try this example in a binary crate with `protoc` on your path.
-Add `pbrs` to both dependency sections in `Cargo.toml`.
+**On this page**
+
+- [Decide if you need it](#decide-if-you-need-it)
+- [Select a field](#select-a-field)
+- [Selectors and getters](#selectors-and-getters)
+- [What keeps the input in memory](#what-keeps-the-input-in-memory)
+
+<a id="should-i-select-this-field"></a>
+
+## Decide if you need it
+
+| You want to | What to do |
+| --- | --- |
+| Read a payload while you hold the message | Nothing. `payload()` borrows it. |
+| Pass a payload on after the message is dropped | Select the field and call `payload_shared()`. |
+| Keep a small value from a large input | Do not select it. Copy it with `payload().to_vec()`. |
+
+## Select a field
+
+Add `pbrs` and `bytes` to `Cargo.toml`.
 
 ```toml
 [dependencies]
@@ -16,7 +34,7 @@ bytes = "1"
 pbrs = "0.3"
 ```
 
-Define a message in `proto/blob.proto`.
+Save this schema as `proto/blob.proto`.
 
 ```proto
 syntax = "proto3";
@@ -35,10 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The singular getter `payload()` still returns `&[u8]`, borrowing the message.
-`payload_shared()` returns an owned `ProtoBytes`; `as_shared()` returns an
-owned `bytes::Bytes`. Both shared handles can outlive the message. Save
-the following as `src/main.rs` and run `cargo run`.
+Parse from a `Bytes` buffer, take the payload and drop the message.
 
 ```rust
 use pbrs::Parse;
@@ -47,73 +62,75 @@ include!(concat!(env!("OUT_DIR"), "/mod.rs"));
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wire = bytes::Bytes::from_static(b"\x0a\x03abc");
     let message = example::Blob::parse_bytes(wire)?;
-    let payload: pbrs::ProtoBytes = message.payload_shared();
-    let shared: bytes::Bytes = payload.as_shared();
+    let payload: bytes::Bytes = message.payload_shared().as_shared();
     drop(message);
-    assert_eq!(shared.as_ref(), b"abc");
+    assert_eq!(payload.as_ref(), b"abc");
     Ok(())
 }
 ```
 
+`payload_shared()` returns a `pbrs::ProtoBytes`. `as_shared()` turns it into a
+`bytes::Bytes`. Both only raise a reference count. Selecting a field does not
+change `payload()`, which still returns `&[u8]`.
+
+Use `parse_bytes`. `parse(&[u8])` only borrows its input, so it always copies
+what the message keeps.
+
 ## Selectors and getters
 
-`.` selects all bytes fields. Leading-dot selectors match qualified prefixes;
-relative selectors such as `Blob.payload` match suffixes. Matching uses whole
-name components; `*` is literal. Each `bytes()` call replaces the previous
-selection; an empty iterator clears it.
+Each call to `bytes()` replaces the previous selection. The plugin option is
+`--pbrs_opt=bytes=.example.Blob.payload`. Selectors follow the
+[common rules](codegen.md#selectors-and-attributes), and `.` selects every
+`bytes` field.
 
-| Field | Selector |
-|---|---|
-| Ordinary, optional or repeated `payload` | `.example.Blob.payload` |
-| `payload` in a real oneof | `.example.Blob.payload`, without the oneof name |
-| A map's bytes values | `.example.Blob.value`, using the synthetic `value` name |
+| Field | Selector | Shared getter |
+| --- | --- | --- |
+| Single | `.example.Blob.payload` | `payload_shared()` |
+| With presence | The same | Also `payload_shared_opt()` |
+| Repeated | The same | `payload_shared(index)`, returns an `Option` |
+| Member of a oneof | The same, without the oneof name | As for a field with presence |
+| Map values | `.example.Blob.value` | `payload_shared(key)`, returns an `Option` |
 
-The plugin equivalent is `--pbrs_opt=bytes=.example.Blob.payload`.
-Presence fields add `payload_shared_opt() -> Option<ProtoBytes>` to distinguish
-absence from an empty value. Repeated and map shared getters take an index or
-key and return `Option<ProtoBytes>`. Occupied helper names gain numbered
-suffixes. Selected repeated/map storage uses `ProtoBytes` elements.
+For map values, the selector ends in the word `value`, not in the name of the
+map. If a getter name is already taken, it gets a number as a suffix.
 
-`new()` and `Default` initialize selected storage correctly without a separate
-option. Choose `safe_message_defaults(true)` separately when generated
-bindings must forbid unsafe code.
+<a id="input-lifetime-and-costs"></a>
 
-## Should I select this field?
+## What keeps the input in memory
 
-For a singular `bytes` field on a message you generate, start with how
-long the value will live.
+A shared payload is a window into the buffer you parsed. As long as it lives,
+the **whole buffer** stays in memory.
 
-| Your use case | What to do |
-| --- | --- |
-| Read a payload while handling a request | Borrow `message.payload()`. Both configurations support this. |
-| Forward a payload from `parse_bytes` without copying it | Select that field in `build.rs` and pass `message.payload_shared().as_shared()` to the next owner. |
-| Keep a small value after dropping a large input | Copy just the value with `message.payload().to_vec()`, then drop the message and any other shared handles. |
+| | Not selected | Selected |
+| --- | --- | --- |
+| Payload under 4,096 bytes | Copied | Shares the input |
+| Payload of 4,096 bytes or more | Shares the input | Shares the input |
+| Empty payload | Keeps nothing | Keeps nothing |
 
-For an ordinary singular field, `parse_bytes` shares payloads of 4,096
-bytes or more by default and copies shorter ones.
-Selecting the field shares even a one-byte payload. An empty field keeps
-no input. `parse(&[u8])` has to own the data it keeps in either mode.
+Selecting a small field can therefore cost memory. In
+[one test](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-byte-sibling-20261214/README.md#what-stays-alive),
+a 1,019-byte payload kept a 64 KiB allocation alive. Without the selection, the
+buffer could be freed at once.
 
-**Check the size of the original buffer.** A `Bytes` slice can be a
-small view of a larger allocation. In a [generated example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-byte-sibling-20261214/README.md#what-stays-alive),
-a 1,025-byte message holds one packed ID and a 1,019-byte payload. With
-the default parser the original buffer can be released immediately.
-Selecting the payload keeps the entire buffer alive, even when the
-message was sliced from a 64 KiB allocation. Other fields can share the
-input independently, including [packed IDs](../benchmarks.md#when-does-a-packed-field-keep-the-input).
+Other fields decide on their own. A large string or packed list can keep the
+same input, even if you select no `bytes` field.
 
-## Input lifetime and costs
+Setters follow the usual Rust rule. A `Vec<u8>` or `Bytes` moves into the
+message, and a borrowed slice is copied.
 
-Moving a `Vec<u8>` or `Bytes` into a setter transfers ownership. Passing a
-borrowed slice copies it. A shared getter clones the buffer handle. If
-you already have a `ProtoBytes`, `into_vec()` makes an independent copy.
+## Limits
 
-Generate parent and child types with matching `bytes` selections. An
-older or unconfigured eager repeated or map parent can still copy child
-payloads when you regenerate only the child.
+- Generate parent and child messages with the same `bytes` settings. A parent
+  from an older or different build can still copy the payload of a child.
+- If you turn off reflection, some complex messages lose their JSON and text
+  methods.
 
-Without reflection, complex nested/imported schemas outside the typed-format
-subset omit JSON/text methods. Map removal still reveals older parsed
-duplicates; selected storage leaves that behavior unchanged. The
-[consumer controls](../../tests/proof/codegen_parity/bytes.md) record these
-limits and ownership checks.
+The [ownership tests](../../tests/proof/codegen_parity/bytes.md) compare the
+selectors with Prost and check when buffers are released.
+
+## Next steps
+
+- [Use generated messages](messages.md#numbers-strings-and-bytes) for the
+  ordinary bytes accessors.
+- [Follow large payloads through gRPC](../zero-copy.md).
+- [Set memory limits for a service](../resource-budgets.md).

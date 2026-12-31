@@ -1,17 +1,20 @@
 # Greeter example
 
-Run a native gRPC server and client in one process. Install `protoc` and
-run these commands from the repository root.
+A complete `pbrs-grpc` service with all four call shapes. The server and
+client run in one process. Put `protoc` on your `PATH`, then run these commands
+from the repository root.
 
 ```sh
 cargo run --locked -p pbrs-grpc-example-greeter
 cargo test --locked -p pbrs-grpc-example-greeter
 ```
 
-The binary prints `hello world` after the loopback service handles all
-four RPC shapes and drains. The tests also check health, reflection,
-interceptors, cancellation and error details. To build a new crate, follow
-the [standalone server and client quickstart](../../pbrs-grpc/README.md#installation).
+The program makes every kind of call, drains the server and prints
+`hello world`. The tests also check health, reflection, interceptors,
+cancellation and error details.
+
+To write your own service from an empty directory, follow
+[your first gRPC service](../../docs/guides/first-service.md).
 
 ## Find the code
 
@@ -47,5 +50,8 @@ A peer reset can prevent queued messages or trailers from arriving.
 A lazy first call can report `false` even with wait-for-ready enabled. The
 client waits for readiness when the `Call` is polled.
 
-See [interceptors and context](../../docs/guides/interceptors.md) for metadata,
-extensions, and per-call settings.
+## Next steps
+
+- [Write the four call shapes](../../docs/guides/rpc-shapes.md) step by step.
+- [Prepare a service for production](../../docs/guides/production-service.md).
+- [Use interceptors, metadata and credentials](../../docs/guides/interceptors.md).

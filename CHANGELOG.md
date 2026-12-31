@@ -38,7 +38,7 @@ The adapters expose `pbrs` types, so they need new versions too.
     `REQUEST_ID.get(&request)`. The `extensions` module and the
     `get_extension` family of methods are gone, and `typed_extension` has no
     effect.
-- Every extension has an [`ExtensionId`](docs/guides/codegen.md#read-and-write-typed-extensions)
+- Every extension has an [`ExtensionId`](docs/guides/reflection.md#typed-extensions)
   constant with `has`, `get`, `set`, `clear` and `get_mut`. It covers all
   field types, repeated extensions, proto2 and Edition 2023 files, and
   messages from other files and crates.

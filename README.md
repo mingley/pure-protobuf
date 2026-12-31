@@ -1,107 +1,126 @@
 # pbrs
 
-Protocol Buffers and gRPC for Rust. Generate Rust types from a schema, work with
-descriptors at runtime, or add a gRPC service. You can change the message codec
-and HTTP/2 transport independently.
+**Protocol Buffers and gRPC in pure Rust.** Generate messages with the API of
+Google's Rust protobuf. Use them in your Tonic service, or run them on our own
+gRPC server and client.
 
-[Guides](docs/README.md) · [API](https://docs.rs/pbrs) · [Benchmarks](docs/benchmarks/README.md) · [Architecture](docs/architecture.md)
+[Get started](#get-started) · [Guides](docs/README.md) · [Benchmarks](docs/benchmarks/README.md) · [What works today](docs/status.md) · [API](https://docs.rs/pbrs)
+
+<a id="benchmarks"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/headline-dark.svg">
+  <img src="docs/benchmarks/charts/headline.svg" width="760" alt="Bar chart of typical speed, where 1× is equal. pbrs messages lead Prost clearly on parsing, reading and serializing, and slightly on building. pbrs-grpc leads Tonic on all four kinds of call.">
+</picture>
+
+The chart is drawn from [raw samples in this repository](docs/benchmarks/README.md).
+Prost still builds many small messages faster, and short ping-pong calls are
+close to Tonic. We have not yet timed current pbrs messages inside a Tonic
+server. The [benchmarks](docs/benchmarks/README.md) show the wins, the losses
+and how to repeat a run.
 
 <a id="support-matrix"></a>
-## Choose a crate
 
-| Crate | Use it for | Minimum Rust |
-| --- | --- | ---: |
-| [pbrs](https://crates.io/crates/pbrs) | Code generation, binary messages, reflection, JSON and text | 1.85 |
-| [pbrs-grpc](pbrs-grpc/README.md) | Native gRPC with pbrs or [Prost messages](examples/tonic-ports/README.md) | 1.85 |
-| [protobuf-tonic](protobuf-tonic/README.md) | pbrs messages on Tonic 0.14 | 1.88 |
+## Get started
 
-## Quick start
+| You want to | Use | Start here |
+| --- | --- | --- |
+| Use pbrs messages in a Tonic service | `pbrs` + `protobuf-tonic` | [Use pbrs messages with Tonic](docs/guides/tonic.md) |
+| Build a gRPC server and client | `pbrs` + `pbrs-grpc` | [Build your first service](docs/guides/first-service.md) |
+| Read and write Protobuf | `pbrs` | [Generate your first message](docs/guides/first-message.md) |
 
-With `pbrs = "0.3"` and default features, you can try a built-in type immediately.
+Messages and transport are separate choices, so you can change one and keep
+the other. Not sure? [Compare the options](docs/guides/comparison.md).
 
 > [!NOTE]
-> This page describes main, which will be released as `pbrs` 0.3.0. Until then,
-> crates.io has 0.2.4, which has its own [documentation](https://docs.rs/pbrs/0.2.4).
+> This page describes `main`, which will be released as `pbrs` 0.3 and
+> `pbrs-grpc` and `protobuf-tonic` 0.2. crates.io still has `pbrs` 0.2.4, with
+> [its own documentation](https://docs.rs/pbrs/0.2.4). The guides show how to use
+> `main` until then.
+
+### Messages
+
+`build.rs` turns your schema into Rust types.
 
 ```rust
-use pbrs::{prelude::*, wkt::Timestamp};
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut stamp = Timestamp::new();
-    stamp.set_seconds(42);
-    let bytes = stamp.serialize()?;
-    assert_eq!(Timestamp::parse(&bytes)?.seconds(), 42);
+    pbrs::codegen::compile_protos(&["proto/person.proto"], &["proto"])?;
     Ok(())
 }
 ```
 
-For your own types, [compile a schema](docs/guides/first-message.md) or
-[use a descriptor set](docs/guides/codegen.md#generating-from-a-checked-descriptor-set).
-To run all four gRPC call shapes, install `protoc` and run the
-[Greeter](examples/greeter/README.md) from this checkout.
+Then build, encode and read them.
+
+```rust
+use pbrs::{prelude::*, proto};
+
+include!(concat!(env!("OUT_DIR"), "/person.rs"));
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let person = proto!(Person { name: "Ada Lovelace", id: 42 });
+    let bytes = person.serialize()?;
+    println!("{}", Person::parse(&bytes)?.name());
+    Ok(())
+}
+```
+
+### Services
+
+Implement the generated trait and serve it.
+
+```rust
+impl Greeter for MyGreeter {
+    async fn say_hello(
+        &self,
+        request: Request<HelloRequest>,
+    ) -> Result<Response<HelloReply>, Status> {
+        let message = format!("Hello, {}!", request.get_ref().name());
+        Ok(Response::new(proto!(HelloReply { message: message })))
+    }
+}
+
+GreeterServer::new(MyGreeter).serve(addr).await?;
+```
+
+To see all four kinds of call without writing anything, install `protoc` and
+run the [Greeter example](examples/greeter/README.md) from this checkout:
 
 ```sh
 cargo run --locked -p pbrs-grpc-example-greeter
 ```
 
-## Benchmarks
+## What you get
 
-Local medians on shared x86-64 Linux, December 19, 2026. The three packed
-integer rows ran December 31 on a different host. Ratios use
-paired runs. Above 1× favors pbrs. CPU times include drop. gRPC compares
-complete stacks with Prost on both endpoints and 1 KiB per message.
+- **Complete schemas.** Proto2, proto3, Editions 2023 and 2024, JSON, text
+  format, extensions and reflection. Native messages passed all 6,540 cases of
+  [Google's conformance suite](docs/status.md#protobuf-compatibility) on
+  December 20, 2026. The suite stops at Edition 2023, so our own tests cover 2024.
+- **A full gRPC stack.** TLS, deadlines, retries, load balancing, health
+  checks, metrics and optional xDS. Some parts have
+  [limits](docs/status.md#partly-supported).
+- **No C library to build or link.** You need `protoc` only to compile
+  schemas, and you can [build without it](docs/guides/codegen.md#build-without-protoc).
+- **Evidence you can check.** [Every study](docs/evidence/README.md) keeps its
+  method and results, including changes that did not work.
 
-| Workload | Unit | pbrs | Peer | Peer result | Relative speed |
-| --- | --- | ---: | --- | ---: | ---: |
-| 256 shuffled `uint64` · parse and read | CPU ns | 400.2 | Prost | 2,062 | 5.17× |
-| 256 shuffled `uint32` · parse and read | CPU ns | 557.2 | Prost | 2,868 | 5.15× |
-| 256 shuffled `uint32` · round trip | CPU ns | 214.8 | Prost | 6,168 | 28.44× |
-| 1,024 distinct byte strings · parse | CPU ns | 550.6 | C upb FASTTABLE | 5,032 | 9.33× |
-| 1,024 distinct byte strings · scan | CPU ns | 1,478 | C upb FASTTABLE | 2,358 | 1.62× |
-| GoogleMessage2 · parse, change a field, serialize | CPU ns | 487.9 | C upb FASTTABLE | 1,431 | 2.93× |
-| GoogleMessage2 · parse, change every part, serialize | CPU ns | 1,969 | C upb FASTTABLE | 1,582 | 0.81× |
-| gRPC · unary | RPC/s | 64,410 | Tonic | 40,871 | 1.625× |
-| gRPC · 4 streamed replies | RPC/s | 37,902 | Tonic | 29,888 | 1.210× |
-| gRPC · 128 streamed replies | RPC/s | 6,093 | Tonic | 4,501 | 1.342× |
-| gRPC · 128 uploads | RPC/s | 7,021 | Tonic | 5,404 | 1.334× |
-| gRPC · 8 ping-pongs | RPC/s | 7,678 | Tonic | 7,428 | 1.046× |
+## The crates
 
-In the [full matrix](docs/benchmarks/README.md#grpc-with-the-same-codec),
-both native pairs led Tonic on median throughput in nine workloads.
-Only four with Prost and six with generated pbrs won all six blocks.
-With the client fixed at Tonic, the server reached 0.960× on Prost
-ping-pong and 0.957× with pbrs. Eight-message uploads regressed
-against the previous pair. See the [longer repeat](docs/evidence/scheduling-20261219/readers/uploads.md).
-Later server changes reached [1.11× on those uploads](docs/evidence/upload-placement-20261231/README.md)
-and a level result on ping-pong on another host.
+| Crate | What it does | Minimum Rust |
+| --- | --- | ---: |
+| [`pbrs`](https://crates.io/crates/pbrs) | Messages, code generation, reflection, JSON and text | 1.85 |
+| [`pbrs-grpc`](pbrs-grpc/README.md) | gRPC server and client, for pbrs or Prost messages | 1.85 |
+| [`protobuf-tonic`](protobuf-tonic/README.md) | pbrs messages on Tonic 0.14 | 1.88 |
 
-Against a [fixed Tonic server](docs/benchmarks/README.md#two-replies-from-a-fixed-tonic-server)
-at 1,024 concurrent calls on a later host, the native client led Tonic by
-7.5% in throughput with first-reply p99 at 41.0 vs 48.0 ms. It opens
-[streams in arrival order](docs/evidence/slot-order-20261231/). None of the scheduled runs qualified for
-a latency comparison.
+An experimental [kernel for Google's own Rust bindings](docs/upb.md) also lives
+in `pbrs`.
 
-The experimental Google kernel led FASTTABLE in 279 of 310 cases in a
-[later run](docs/evidence/kernel-lists-20261231/) on December 31, which
-also supplies the GoogleMessage2 rows. FASTTABLE still won seven of
-ten mixed-record cases that change every part of a message. The native decoder
-led Prost in all 24 [packed full reads](docs/evidence/packed-windows-20261231/)
-on one Intel host. On [36 other inputs](docs/evidence/native-nested-20261231/)
-it led 35 parses and 35 full reads. Prost still builds many small messages
-faster.
+## Before production
 
-[Full results, versions and allocation counts](docs/benchmarks/README.md) ·
-[Run locally](docs/benchmarks/running.md)
+The project is young. Read [what works today](docs/status.md) and follow the
+[production guide](docs/guides/production-service.md) for TLS, limits and
+shutdown. Report vulnerabilities through the [security policy](SECURITY.md).
 
-## Deployment
-
-Read the [production guide](docs/guides/production-service.md) for TLS,
-resource limits and shutdown. The [compatibility table](docs/status.md)
-covers proto2, proto3 and Editions 2023 and 2024.
-The [kernel for Google-generated bindings](docs/upb.md) is experimental.
-
-[Migration](docs/guides/comparison.md#choose-a-migration-path) ·
-[Release notes](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](TODO.md)
+[Release notes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md)
 
 ## License
 

@@ -137,7 +137,7 @@ cat << 'SKIPS'
       Task: N/A (Bazel-specific; Cargo workspace build).
 SKIPS
 echo "  (Kernel-layout exclusions assert C++/arena implementation internals,"
-echo "   not application API behavior; see docs/codegen-compatibility.md sections 4-5.)"
+echo "   not application API behavior; see docs/codegen-compatibility.md#c-kernel-boundaries.)"
 
 echo "============================================================"
 echo " Summary"

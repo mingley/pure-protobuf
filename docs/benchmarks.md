@@ -1,42 +1,56 @@
-# Benchmark index
+# Find a benchmark result
 
-[Current measurements](benchmarks/README.md) · [Run locally](benchmarks/running.md) · [Qualification rules](benchmark-contract.md)
+Pick your question and go straight to the numbers. For the short version with
+charts, read [results at a glance](benchmarks/README.md).
 
-The current tables identify their dated source, peer versions and raw captures.
-Compare all nine endpoint pairs with [Prost](evidence/scheduling-20261219/readers/prost.md)
-and [generated pbrs](evidence/scheduling-20261219/readers/pbrs.md).
-The [eight-upload repeat](evidence/scheduling-20261219/readers/uploads.md)
-keeps both fixed peers and uses 65,536 calls per sample.
-The [worker comparison](evidence/scheduling-20261219/readers/workers/)
-repeats one unchanged client to measure variation against a Tonic server.
-The [longer native runs](evidence/scheduling-20261219/endpoints/long.csv)
-cover an earlier transport revision. The [codec and kernel
-tables](evidence/upload-20261219/cases.md) measure in-process operations.
+Each table names its dated source, peer versions and raw captures. None of
+them meets the stricter [rules for a qualified claim](benchmark-contract.md)
+yet, because they come from shared machines.
 
-| Question | Start here |
+## Messages
+
+| Question | Answer |
 | --- | --- |
-| How much does a generated message cost? | [Generated Rust](benchmarks/README.md#generated-rust) · [Packed integers](evidence/packed-windows-20261231/) · [Strings, bytes, nesting and records](evidence/native-nested-20261231/) |
-| How do verified field reads compare with C upb? | [Tiny RPCs and Google messages](evidence/kernel-short-owners/lookup/) · [Isolated varint](evidence/kernel-short-owners/scalar/) |
-| What happens with Google's bindings? | [Wire kernel](benchmarks/README.md#google-wire-kernel) · [Editing parsed messages](evidence/kernel-lists-20261231/) · [Clones after edits](evidence/kernel-short-owners/) · [Sparse replacements](evidence/kernel-short-owners/sparse/owned/) · [Allocator replay](evidence/kernel-short-owners/allocator/) · [Promotion and pages](benchmarks/README.md#repeated-byte-edits) |
-| How do the transports compare with one codec? | [gRPC](benchmarks/README.md#grpc-with-the-same-codec) |
-| Do more connections help both endpoints? | [One versus four](evidence/scheduling-20261219/connections.md) · [Equal counts against Tonic](evidence/scheduling-20261219/pool-peers.md) |
-| How does a blocked request scale with the queue? | [Arrival order](evidence/slot-order-20261231/) · [Admission timings](evidence/scheduling-20261219/admission-queue/indexed/) · [Waiting for a stream ID](evidence/scheduling-20261219/readers/overtakes/) · [Last available slot](evidence/scheduling-20261219/readers/challenge/) · [FIFO submission test](evidence/scheduling-20261219/readers/submission/) · [One fixed Tonic server](benchmarks/README.md#two-replies-from-a-fixed-tonic-server) |
-| How does the final status affect native calls? | [Fixed Tonic client](evidence/status-trailers-20261222/#native-server) · [All ten cases](evidence/status-trailers-20261222/cases.md) |
-| Why can short streaming calls fail under load? | [Queued DATA](evidence/server-readers-20261222/) · [Two fixed clients](evidence/server-readers-20261222/budgets.md) · [Four experiments](evidence/server-readers-20261222/cases.md) |
-| How much does a Web trailer frame allocate? | [Encoder checks](evidence/status-trailers-20261222/) · [All 15 inputs](evidence/status-trailers-20261222/allocations.csv) |
-| How much does safe response registration cost? | [Fixed Tonic server](evidence/registration-20261220/) · [All cases](evidence/registration-20261220/cases.md) |
-| Where do scheduled offers stall? | [Offered load](benchmarks/README.md#scheduled-calls) · [Dispatcher and idle clock](evidence/scheduling-20261219/dispatcher/) |
-| How much does the client reassemble? | [HTTP/2 DATA](benchmarks/README.md#http2-data-fragmentation) · [Read buffer growth](evidence/scheduling-20261219/rollover/) |
-| What needs more work? | [Open comparisons](gap-audit.md) |
+| Is pbrs faster than Prost? | [Usually, except on some builds](benchmarks/README.md#pbrs-messages-vs-prost) |
+| Which cases does Prost win? | [Every loss](benchmarks/protobuf.md#messages-strings-and-lists) |
+| How fast are packed integers? | [Fixed and shuffled values](benchmarks/protobuf.md#packed-integers) |
+| How do pbrs messages compare with C upb? | [All 130 cases with C upb](evidence/native-nested-20261231/#every-case) |
+| How much memory stays in use after parsing? | [Retained memory](evidence/native-nested-20261231/#retained-memory) |
 
-## Historical results
+## Google's generated Rust API
 
-The [earlier December 19 study](evidence/upload-20261219) includes client
-worker counts and scheduled admission. The [previous comparison](evidence/kernel-rpc-20261219) includes longer uploads
-and large replies with fixed peers. The [handoff replay](evidence/recovered-comparison-20261219) includes
-the rejected whole-write experiment and its longer follow-up.
-Use the [archive](benchmarks-history.md) for studies predating the current tables.
-The full reports include small inputs, losses and rejected experiments.
+| Question | Answer |
+| --- | --- |
+| Is the pbrs kernel faster than C upb? | [Summary](benchmarks/README.md#google-kernel-vs-c-upb) and [full tables](benchmarks/google-kernel.md) |
+| What does editing a parsed message cost? | [Edits of parsed messages](benchmarks/google-kernel.md#edits-of-parsed-messages) |
+| Where does C upb still win, and why? | [Cause of each loss](evidence/kernel-lists-20261231/#what-c-upb-still-wins) |
+| What if I both forward and change messages? | [Mixed use](evidence/kernel-mixed-20261231/) |
+
+## gRPC
+
+| Question | Answer |
+| --- | --- |
+| Is pbrs-grpc faster than Tonic? | [Nine workloads](benchmarks/README.md#pbrs-grpc-vs-tonic) |
+| What if I change only the server or only the client? | [Server and Client columns](benchmarks/grpc.md#grpc-with-the-same-codec) |
+| What if I also use pbrs messages? | [Native codec](benchmarks/grpc.md#native-codec-with-pbrs-grpc) |
+| How long do calls wait at the stream limit? | [First replies](benchmarks/grpc.md#two-replies-from-a-fixed-tonic-server) and [the study](evidence/slot-order-20261231/) |
+| Do more connections or workers help? | [Workers](benchmarks/grpc.md#client-workers) and [connections](benchmarks/grpc.md#connection-count) |
+| How are large or long streams? | [Longer streams](benchmarks/grpc.md#longer-streams) |
+| Why can short streams fail under overload? | [Queued DATA](evidence/server-readers-20261222/) |
+| What is the latency at a fixed request rate? | [No valid ranking yet](benchmarks/grpc.md#scheduled-calls) |
+
+## Everything else
+
+| Question | Answer |
+| --- | --- |
+| How do I check or repeat a result? | [Run the benchmarks](benchmarks/running.md) |
+| What did you try that did not work? | [Disabled experiments](benchmarks/experiments.md) |
+| What needs more work? | [Performance gaps](gap-audit.md) |
+| What are the targets? | [Performance targets](scoreboard.md) |
+| Where is every study? | [Evidence index](evidence/README.md) |
+| Where are the older results? | [Previous benchmarks](benchmarks-history.md) |
+
+## Older direct links
 
 <a id="protobuf-and-code-generation"></a>
 <a id="when-does-a-packed-field-keep-the-input"></a>

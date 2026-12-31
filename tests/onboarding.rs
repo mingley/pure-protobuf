@@ -1746,7 +1746,7 @@ fn greeter_binary_production_recipe_runs_without_changing_default() {
     let client_key = std::fs::read_to_string(fixtures.join("client.key")).unwrap();
     for (flag, mode) in [("--tls-demo", "Tls"), ("--mtls-demo", "Mtls")] {
         let command = format!(
-            "cargo run --offline -p pbrs-grpc-example-greeter -- {flag} pbrs-grpc/tests/tls_data"
+            "cargo run --locked -p pbrs-grpc-example-greeter -- {flag} pbrs-grpc/tests/tls_data"
         );
         assert!(
             guide.contains(&command),
@@ -1755,6 +1755,7 @@ fn greeter_binary_production_recipe_runs_without_changing_default() {
         let mut cmd = Command::new("cargo");
         cmd.args([
             "run",
+            "--locked",
             "--offline",
             "-p",
             "pbrs-grpc-example-greeter",
@@ -1798,4 +1799,251 @@ fn greeter_example_binary_runs_and_prints_hello_world() {
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(stdout.trim(), "hello world", "got stdout:\n{stdout}");
+}
+
+/// Files that a page shows whole, named by `file=<path>` on the fence.
+#[derive(Default)]
+struct PageFiles {
+    /// The files a reader ends up with.
+    after: std::collections::BTreeMap<String, String>,
+    /// The files that the page's `diff` fences start from.
+    before: std::collections::BTreeMap<String, String>,
+    /// Partial code named by `recipe=<id>`, as one module for each.
+    recipes: String,
+}
+
+/// Extract the named fences of a page. A `diff` fence holds a complete file, so
+/// it yields the version before the change and the version after it.
+fn page_files(page: &str) -> PageFiles {
+    let text = std::fs::read_to_string(repo_root().join(page)).unwrap();
+    let mut files = PageFiles::default();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let Some(info) = line.strip_prefix("```") else {
+            continue;
+        };
+        let body: Vec<&str> = lines.by_ref().take_while(|line| *line != "```").collect();
+        let whole = |body: &[&str]| body.iter().map(|line| format!("{line}\n")).collect();
+        let side = |change: char| {
+            body.iter()
+                .filter(|line| !line.starts_with(change))
+                .map(|line| format!("{}\n", line.get(1..).unwrap_or_default()))
+                .collect::<String>()
+        };
+        let mut words = info.split_whitespace();
+        let lang = words.next().unwrap_or_default();
+        match words.next().and_then(|name| name.split_once('=')) {
+            Some(("file", path)) => {
+                let (before, after) = if lang == "diff" {
+                    (side('+'), side('-'))
+                } else {
+                    (whole(&body), whole(&body))
+                };
+                files.before.insert(path.to_owned(), before);
+                let earlier = files.after.insert(path.to_owned(), after);
+                assert!(earlier.is_none(), "{page} shows {path} twice");
+            }
+            Some(("recipe", id)) => {
+                let code: String = whole(&body);
+                files.recipes.push_str(&format!(
+                    "#[allow(dead_code)]\nmod {id} {{\nuse super::*;\n{code}}}\n"
+                ));
+            }
+            Some(other) => panic!("{page} has an unknown fence attribute: {other:?}"),
+            None => {}
+        }
+    }
+    files
+}
+
+/// Turn the page's dependency sections into a manifest that uses this checkout.
+fn page_manifest(name: &str, sections: &str) -> String {
+    let root = repo_root();
+    let mut manifest = format!(
+        "[package]\nname = \"{name}\"\nversion = \"0.0.1\"\nedition = \"2024\"\n[workspace]\n"
+    );
+    for line in sections.lines() {
+        let path = match line.split_once(" = \"").map(|(name, _)| name) {
+            Some("pbrs") => Some(root.clone()),
+            Some(name @ ("pbrs-grpc" | "protobuf-tonic")) => Some(root.join(name)),
+            _ => None,
+        };
+        match (path, line.split_once(" = ")) {
+            (Some(path), Some((name, _))) => {
+                manifest.push_str(&format!("{name} = {{ path = \"{}\" }}\n", path.display()));
+            }
+            _ => manifest.push_str(&format!("{line}\n")),
+        }
+    }
+    manifest
+}
+
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// Write a page's files as a fresh crate, on a port that nothing else uses.
+fn write_page_crate(
+    name: &str,
+    files: &std::collections::BTreeMap<String, String>,
+    port: u16,
+) -> PathBuf {
+    let dir = scratch(name);
+    for (path, content) in files {
+        let content = if path == "Cargo.toml" {
+            page_manifest(name, content)
+        } else {
+            content.replace("50051", &port.to_string())
+        };
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    dir
+}
+
+fn assert_stdout(out: &Output, expected: &str) {
+    assert!(out.status.success(), "page crate failed:\n{}", dump(out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+}
+
+struct Server(std::process::Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Build a page's `server` and `client` binaries and start the server. The
+/// binaries are copied because every page gives them the same names.
+fn start_page_server(name: &str, page: &str) -> (Server, Command) {
+    let port = free_port();
+    let dir = write_page_crate(name, &page_files(page).after, port);
+    let target = repo_root().join("target/integration-consumers");
+    let mut build = Command::new("cargo");
+    build
+        .args(["build", "--offline", "--bins"])
+        .current_dir(&dir)
+        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TERM_COLOR", "never");
+    apply_cargo_home(&mut build);
+    let out = cargo_output(&mut build, "build page crate");
+    assert!(out.status.success(), "{page} must build:\n{}", dump(&out));
+    for bin in ["server", "client"] {
+        std::fs::copy(target.join("debug").join(bin), dir.join(bin)).unwrap();
+    }
+
+    let mut server = Server(
+        Command::new(dir.join("server"))
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    for _ in 0..200 {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return (server, Command::new(dir.join("client")));
+        }
+        assert!(
+            server.0.try_wait().unwrap().is_none(),
+            "{page} server exited"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("{page} server never listened on port {port}");
+}
+
+#[test]
+fn first_message_page_builds_and_runs() {
+    let files = page_files("docs/guides/first-message.md");
+    let dir = write_page_crate("pbrs-page-first-message", &files.after, 0);
+    assert_stdout(&cargo_run(&dir, None, true), "Ada Lovelace\n");
+}
+
+#[test]
+fn tonic_page_builds_and_runs_before_and_after_the_swap() {
+    let files = page_files("docs/guides/tonic.md");
+    let dir = write_page_crate("pbrs-page-tonic-before", &files.before, free_port());
+    assert_stdout(
+        &cargo_run(&dir, None, true),
+        "A-1 ships to Lisbon\n2 x tea\nPending\nPaid\n",
+    );
+
+    // The conversion recipe needs a Prost type, as in a service that is half moved.
+    let mut after = files.after;
+    after
+        .get_mut("Cargo.toml")
+        .unwrap()
+        .insert_str("[dependencies]\n".len(), "prost = \"0.14\"\n");
+    let main = after.get_mut("src/main.rs").unwrap();
+    main.push_str(&files.recipes);
+    main.push_str(
+        r#"
+#[allow(dead_code)]
+mod legacy {
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Address {
+        #[prost(string, tag = "1")]
+        pub city: ::prost::alloc::string::String,
+    }
+}
+"#,
+    );
+    let dir = write_page_crate("pbrs-page-tonic-after", &after, free_port());
+    assert_stdout(
+        &cargo_run(&dir, None, true),
+        "A-1 ships to Lisbon\n2 x tea\nState::Pending\nState::Paid\n",
+    );
+}
+
+#[test]
+fn service_pages_build_run_and_drain() {
+    use std::io::{BufRead, Read};
+
+    for (name, page) in [
+        ("hello-tonic", "protobuf-tonic/README.md"),
+        ("hello-grpc", "pbrs-grpc/README.md"),
+    ] {
+        let (_server, mut client) = start_page_server(name, page);
+        assert_stdout(&client.output().unwrap(), "Hello, Ada!\n");
+    }
+
+    let page = "docs/guides/first-service.md";
+    let (mut server, mut client) = start_page_server("hello-grpc", page);
+    let mut client = client.stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut stdout = std::io::BufReader::new(client.stdout.take().unwrap());
+    let mut printed = String::new();
+    while !printed.contains("out of time\nHello #1, Ada!\n") {
+        assert_ne!(stdout.read_line(&mut printed).unwrap(), 0, "{printed}");
+    }
+    // Press Ctrl-C in the server's terminal during the last stream.
+    let interrupt = Command::new("kill")
+        .args(["-INT", &server.0.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(interrupt.success());
+    stdout.read_to_string(&mut printed).unwrap();
+    assert!(client.wait().unwrap().success(), "{printed}");
+    assert!(
+        printed.starts_with("Hello, Ada!\nHello #1, Ada!\n"),
+        "{printed}"
+    );
+    assert!(
+        printed.ends_with(
+            "out of time\nHello #1, Ada!\nHello #2, Ada!\nHello #3, Ada!\nHello #4, Ada!\nHello #5, Ada!\n"
+        ),
+        "{printed}"
+    );
+    assert!(server.0.wait().unwrap().success());
+    let mut log = String::new();
+    server
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut log)
+        .unwrap();
+    assert!(log.ends_with("drained\n"), "{log}");
 }
