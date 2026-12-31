@@ -1432,6 +1432,166 @@ async fn scenario_a_refused_stream_retries_safely() {
     server_task.abort();
 }
 
+/// Answer the first `answers` calls, then hold every later one. Counts the
+/// calls that reached this connection.
+async fn answer_then_hold(
+    socket: TcpStream,
+    answers: usize,
+    seen: Arc<AtomicUsize>,
+    mut close: tokio::sync::oneshot::Receiver<()>,
+) {
+    let mut conn = h2::server::Builder::new()
+        .max_concurrent_streams(64)
+        .initial_connection_window_size(16 << 20)
+        .handshake::<_, Bytes>(socket)
+        .await
+        .expect("handshake");
+    let mut held = Vec::new();
+    loop {
+        let accepted = tokio::select! {
+            accepted = conn.accept() => accepted,
+            _ = &mut close => return,
+        };
+        let Some(Ok((request, mut respond))) = accepted else {
+            return;
+        };
+        if seen.fetch_add(1, Ordering::SeqCst) >= answers {
+            held.push((request, respond));
+            continue;
+        }
+        drop(tokio::spawn(async move {
+            let mut body = request.into_body();
+            while let Some(Ok(chunk)) = body.data().await {
+                body.flow_control()
+                    .release_capacity(chunk.len())
+                    .expect("release");
+            }
+            let reply = reply("ok").serialize().expect("serialize");
+            let response = http::Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, "application/grpc")
+                .body(())
+                .expect("response");
+            let mut send = respond.send_response(response, false).expect("headers");
+            send.send_data(codec::encode(&reply, false).expect("frame"), false)
+                .expect("data");
+            let mut trailers = http::HeaderMap::new();
+            trailers.insert("grpc-status", HeaderValue::from_static("0"));
+            send.send_trailers(trailers).expect("trailers");
+        }));
+    }
+}
+
+#[derive(Clone, Copy)]
+enum QueuedShape {
+    Unary,
+    ServerStream,
+    ClientStream,
+}
+
+/// With streams finishing quickly, a few calls queue on the connection ahead
+/// of a free slot. The peer never sees them, so losing the connection must
+/// retry them, and must not retry the calls the peer did receive.
+async fn calls_queued_ahead_of_a_slot_retry_after_connection_loss(
+    shape: QueuedShape,
+    payload: usize,
+) {
+    const CALLS: usize = 3_000;
+    const ANSWERS: usize = 2_000;
+    const HELD: usize = 64;
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("local_addr");
+    let seen = [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))];
+    let (close, closed) = tokio::sync::oneshot::channel();
+    let (first, second) = (Arc::clone(&seen[0]), Arc::clone(&seen[1]));
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.expect("accept 1");
+        answer_then_hold(socket, ANSWERS, first, closed).await;
+        let (socket, _) = listener.accept().await.expect("accept 2");
+        let (_open, never) = tokio::sync::oneshot::channel();
+        answer_then_hold(socket, usize::MAX, second, never).await;
+    });
+
+    let client = GreeterClient::connect(addr).await.expect("connect");
+    let mut calls = tokio::task::JoinSet::new();
+    for _ in 0..CALLS {
+        let client = client.clone();
+        calls.spawn(async move {
+            let request = Request::new(req(&"q".repeat(payload)));
+            match shape {
+                QueuedShape::Unary => client.say_hello(request).await.map(drop),
+                QueuedShape::ServerStream => {
+                    let mut replies = client.server_hello(request).await?.into_inner();
+                    replies.message().await?.expect("one reply");
+                    Ok(())
+                }
+                QueuedShape::ClientStream => {
+                    let (tx, call) = client.client_hello(Request::new(()));
+                    // A lost call can close the channel first.
+                    let _ = tx.send(request.into_inner()).await;
+                    drop(tx);
+                    call.await.map(drop)
+                }
+            }
+        });
+    }
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while seen[0].load(Ordering::SeqCst) < ANSWERS + HELD {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        // Let the client queue what it can behind the full connection.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        close.send(()).expect("server still running");
+    })
+    .await
+    .expect("first connection did not fill");
+
+    let mut lost = 0;
+    let results = tokio::time::timeout(Duration::from_secs(20), calls.join_all())
+        .await
+        .expect("a call hung after the connection loss");
+    for result in results {
+        let result: Result<(), Status> = result;
+        if let Err(status) = result {
+            assert_eq!(status.code(), Code::Unavailable, "{status}");
+            lost += 1;
+        }
+    }
+    assert_eq!(seen[0].load(Ordering::SeqCst), ANSWERS + HELD);
+    assert_eq!(lost, HELD, "only calls the peer received may fail");
+    assert_eq!(
+        seen[1].load(Ordering::SeqCst),
+        CALLS - ANSWERS - HELD,
+        "each unsent call runs once on the new connection"
+    );
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scenario_a_queued_unary_calls_retry_after_connection_loss() {
+    calls_queued_ahead_of_a_slot_retry_after_connection_loss(QueuedShape::Unary, 8).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scenario_a_queued_server_streams_retry_after_connection_loss() {
+    calls_queued_ahead_of_a_slot_retry_after_connection_loss(QueuedShape::ServerStream, 8).await;
+}
+
+/// A caller-driven upload cannot be replayed once open, so it waits off the
+/// connection and still moves to the next one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scenario_a_queued_client_streams_retry_after_connection_loss() {
+    calls_queued_ahead_of_a_slot_retry_after_connection_loss(QueuedShape::ClientStream, 8).await;
+}
+
+/// The caller is still waiting for send credit when the connection goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scenario_a_queued_partial_uploads_retry_after_connection_loss() {
+    calls_queued_ahead_of_a_slot_retry_after_connection_loss(QueuedShape::Unary, 100_000).await;
+    calls_queued_ahead_of_a_slot_retry_after_connection_loss(QueuedShape::ServerStream, 100_000)
+        .await;
+}
+
 // ============================================================================
 // Scenario B: Request dispatched to server -> connection drops -> baseline retries
 // ============================================================================

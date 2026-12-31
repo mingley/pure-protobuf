@@ -1014,6 +1014,8 @@ impl Status {
         let mut status = Self::unavailable(err.to_string());
         if err.reason() == Some(Reason::REFUSED_STREAM) {
             status.mark_transport(TransportEvidence::RefusedStream);
+        } else if err.is_unsent() {
+            status.mark_transport(TransportEvidence::PreHeaders);
         } else if err.is_go_away() {
             status.mark_transport(TransportEvidence::GoawayUnprocessed);
         } else if h2_lost_connection(&err) {
@@ -1042,6 +1044,8 @@ impl Status {
             let mut status = Self::unavailable(err.to_string());
             if err.reason() == Some(Reason::REFUSED_STREAM) {
                 status.mark_transport(TransportEvidence::RefusedStream);
+            } else if err.is_unsent() {
+                status.mark_transport(TransportEvidence::PreHeaders);
             } else if err.is_go_away() {
                 status.mark_transport(TransportEvidence::GoawayUnprocessed);
             } else {
@@ -1142,7 +1146,10 @@ impl TransportEvidence {
 }
 
 fn h2_lost_connection(err: &TransportError) -> bool {
-    err.is_io() || err.is_go_away() || err.reason() == Some(Reason::REFUSED_STREAM)
+    err.is_io()
+        || err.is_unsent()
+        || err.is_go_away()
+        || err.reason() == Some(Reason::REFUSED_STREAM)
 }
 
 fn status_in_chain(err: &(dyn std::error::Error + 'static)) -> Option<Status> {

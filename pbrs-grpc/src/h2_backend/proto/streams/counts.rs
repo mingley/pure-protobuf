@@ -109,6 +109,8 @@ enum Turn {
 #[derive(Debug)]
 struct Entry {
     turn: Turn,
+    /// Whether this request may commit to the connection before a slot frees.
+    ahead: bool,
     prev: usize,
     next: usize,
 }
@@ -599,8 +601,9 @@ impl Counts {
         self.max_send_streams > self.num_send_streams
     }
 
+    #[cfg(test)]
     pub fn can_reserve_send_stream(&self) -> bool {
-        self.free_send_streams() != 0
+        self.free_send_streams(true) != 0
     }
 
     pub fn inc_pending_send_streams(&mut self) {
@@ -612,8 +615,10 @@ impl Counts {
         self.num_pending_send_streams -= 1;
     }
 
-    fn free_send_streams(&self) -> usize {
-        self.max_send_streams.saturating_add(self.deck).saturating_sub(
+    /// Openings left, counting places ahead of a free slot if `ahead`.
+    fn free_send_streams(&self, ahead: bool) -> usize {
+        let deck = if ahead { self.deck } else { 0 };
+        self.max_send_streams.saturating_add(deck).saturating_sub(
             self.num_send_streams
                 .saturating_add(self.num_pending_send_streams),
         )
@@ -621,15 +626,15 @@ impl Counts {
 
     /// Whether this request may open a stream now. Requests that arrive while
     /// others wait must queue behind them. Success retires the registration.
-    pub(super) fn try_admit(&mut self, waiter: &mut Option<Admission>) -> bool {
-        if !self.can_reserve_send_stream() {
+    pub(super) fn try_admit(&mut self, waiter: &mut Option<Admission>, ahead: bool) -> bool {
+        if self.free_send_streams(ahead) == 0 {
             return false;
         }
         if !self.has_admissions {
             return true;
         }
         self.offer_send_capacity();
-        let free = self.free_send_streams();
+        let free = self.free_send_streams(ahead);
         let Some(queue) = self.send_capacity_waiters.as_ref() else {
             return true;
         };
@@ -660,10 +665,11 @@ impl Counts {
     // cannot move our slot. A drain invalidates every index in one step.
     // Return the previous task so the caller can drop it after unlocking.
     #[must_use]
-    pub fn wait_send_capacity(
+    pub(super) fn wait_send_capacity(
         &mut self,
         task: Waker,
         waiter: &mut Option<Admission>,
+        ahead: bool,
     ) -> Option<Waker> {
         let queue = self.send_capacity_waiters.get_or_insert_with(Arc::default);
         let mut guard = queue.lock().unwrap();
@@ -691,6 +697,7 @@ impl Counts {
         }
         let index = entries.slots.insert(Entry {
             turn: Turn::Waiting(task),
+            ahead,
             prev: NIL,
             next: NIL,
         });
@@ -711,16 +718,19 @@ impl Counts {
         if !self.has_admissions {
             return;
         }
-        let free = self.free_send_streams();
+        let (free, free_ahead) = (self.free_send_streams(false), self.free_send_streams(true));
         let Some(queue) = self.send_capacity_waiters.as_ref() else {
             return;
         };
         let mut entries = queue.lock().unwrap();
-        while free > entries.grants {
-            let Some(task) = entries.grant_next() else {
+        // A request that needs a real slot holds back the ones behind it.
+        while let Some(next) = entries.slots.get(entries.waiting.head) {
+            let free = if next.ahead { free_ahead } else { free };
+            if free <= entries.grants {
                 break;
-            };
-            self.wakes.push(Some(task));
+            }
+            let task = entries.grant_next();
+            self.wakes.push(task);
         }
         if entries.grants != 0 && !self.grants_live.swap(true, Ordering::AcqRel) {
             self.arm_grace = true;
@@ -1169,10 +1179,11 @@ mod tests {
         counts.num_send_streams = 256;
         counts.closes = 200;
         assert!(counts.expire_grants());
-        assert_eq!(counts.free_send_streams(), 20);
+        assert_eq!(counts.free_send_streams(true), 20);
         counts.closes = 1_000_000;
         assert!(counts.expire_grants());
-        assert_eq!(counts.free_send_streams(), 32);
+        assert_eq!(counts.free_send_streams(true), 32);
+        assert_eq!(counts.free_send_streams(false), 0);
 
         // A lower peer limit applies at once.
         let mut settings = frame::Settings::default();
@@ -1209,12 +1220,12 @@ mod tests {
                 .clone();
             queue.lock().unwrap().round = round;
             let mut stale = None;
-            drop(counts.wait_send_capacity(task.clone(), &mut stale));
+            drop(counts.wait_send_capacity(task.clone(), &mut stale, true));
             counts.mark_send_capacity_change();
             std::mem::take(&mut counts.wakes).run();
 
             let mut next = None;
-            drop(counts.wait_send_capacity(task.clone(), &mut next));
+            drop(counts.wait_send_capacity(task.clone(), &mut next, true));
             let current = next.as_ref().unwrap();
             assert_eq!(current.index, stale.as_ref().unwrap().index);
             assert_eq!(Arc::ptr_eq(&queue, &current.queue), round != u64::MAX);
@@ -1256,7 +1267,7 @@ mod tests {
             released.store(false, Ordering::Release);
             let mut slot = None;
             let task = Arc::new(Probe(queue.clone(), released.clone()));
-            drop(counts.wait_send_capacity(Waker::from(task), &mut slot));
+            drop(counts.wait_send_capacity(Waker::from(task), &mut slot, true));
             assert_eq!(slot.as_ref().unwrap().index, 0);
             drop(slot);
             assert!(released.load(Ordering::Acquire));
@@ -1283,7 +1294,7 @@ mod tests {
         let mut live = Vec::new();
         for (i, task) in tasks.iter().enumerate() {
             let mut slot = None;
-            drop(counts.wait_send_capacity(Waker::from(task.clone()), &mut slot));
+            drop(counts.wait_send_capacity(Waker::from(task.clone()), &mut slot, true));
             if i % 2 == 0 {
                 cancelled.push(slot);
             } else {
@@ -1339,7 +1350,7 @@ mod tests {
         for round in 1..=3 {
             for _ in 0..3 {
                 for slot in &mut slots {
-                    drop(counts.wait_send_capacity(waker.clone(), slot));
+                    drop(counts.wait_send_capacity(waker.clone(), slot, true));
                     std::mem::take(&mut counts.wakes).run();
                 }
                 assert_eq!(queued(&counts), slots.len());
@@ -1348,9 +1359,9 @@ mod tests {
                 *slot = None;
             }
             assert_eq!(Arc::strong_count(&task), 3);
-            drop(counts.wait_send_capacity(waker.clone(), &mut slots[0]));
+            drop(counts.wait_send_capacity(waker.clone(), &mut slots[0], true));
             std::mem::take(&mut counts.wakes).run();
-            drop(counts.wait_send_capacity(waker.clone(), &mut slots[1]));
+            drop(counts.wait_send_capacity(waker.clone(), &mut slots[1], true));
             assert_eq!(queued(&counts), 2);
             counts.mark_send_capacity_change();
             counts.mark_send_capacity_change();

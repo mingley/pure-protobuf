@@ -1202,8 +1202,15 @@ impl Recv {
 
     /// Handle a connection-level error
     pub fn handle_error(&mut self, err: &proto::Error, stream: &mut Stream, counts: &mut Counts) {
-        // Receive an error
-        stream.state.handle_error(err);
+        // Receive an error. A peer GOAWAY already proves that the streams it
+        // excludes were not processed.
+        if stream.is_pending_open && err.is_local() {
+            stream
+                .state
+                .handle_error(&proto::Error::Unsent(err.to_string()));
+        } else {
+            stream.state.handle_error(err);
+        }
 
         // If a receiver is waiting, notify it
         stream.notify_all(counts);
@@ -1215,7 +1222,13 @@ impl Recv {
     }
 
     pub fn recv_eof(&mut self, stream: &mut Stream, counts: &mut Counts) {
-        stream.state.recv_eof();
+        if stream.is_pending_open {
+            stream
+                .state
+                .handle_error(&proto::Error::Unsent("connection closed".to_owned()));
+        } else {
+            stream.state.recv_eof();
+        }
         stream.notify_all(counts);
     }
 

@@ -337,7 +337,9 @@ async fn high_turnover_keeps_the_peer_limit_and_arrival_order() {
         let mut send = send.clone();
         let finished = finished.clone();
         calls.push(tokio::spawn(async move {
-            let opened = send.send_request_when_ready(request(), true).await.unwrap();
+            let mut pending = send.send_request_when_ready(request(), true);
+            pending.queue_ahead();
+            let opened = pending.await.unwrap();
             finished.lock().unwrap().push(n);
             let _reset = opened.0.await;
         }));

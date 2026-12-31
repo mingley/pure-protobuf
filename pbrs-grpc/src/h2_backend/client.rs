@@ -573,6 +573,7 @@ where
             request: PendingRequest::Explicit(Some(request)),
             end_of_stream,
             waiter: None,
+            ahead: false,
         }
     }
 
@@ -586,6 +587,7 @@ where
             request: PendingRequest::Standard(post),
             end_of_stream: false,
             waiter: None,
+            ahead: false,
         }
     }
 
@@ -679,9 +681,16 @@ pub struct SendRequestWhenReady<'a, B: Buf> {
     request: PendingRequest<'a>,
     end_of_stream: bool,
     waiter: Option<proto::Admission>,
+    ahead: bool,
 }
 
 impl<B: Buf> SendRequestWhenReady<'_, B> {
+    /// Let this request commit to the connection shortly before a slot frees.
+    /// Only for callers that can replay it if the connection is then lost.
+    pub(crate) fn queue_ahead(&mut self) {
+        self.ahead = true;
+    }
+
     /// Request headers remain owned here until the stream is admitted.
     /// Callers may refresh a relative timeout before polling admission; this
     /// accessor does not acquire the connection's stream lock.
@@ -698,11 +707,12 @@ impl<B: Buf> Future for SendRequestWhenReady<'_, B> {
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
-        let (stream, response, _is_full) = ready!(this.sender.inner.poll_send_request(
+        let (stream, response, _is_full) = ready!(this.sender.inner.poll_open_request(
             &mut this.request,
             this.end_of_stream,
             cx,
             &mut this.waiter,
+            this.ahead,
         ))?;
         // This request owns quota in pending_open until the writer transfers
         // that quota to the active count. Preserve idle-stream reset handling.
