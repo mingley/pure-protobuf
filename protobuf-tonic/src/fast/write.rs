@@ -13,7 +13,7 @@ use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 
 /// Size of the stack buffer.
-const SCRATCH: usize = 4096;
+const SCRATCH: usize = 8192;
 /// Payloads above this size go straight to the destination.
 const DIRECT: usize = 1024;
 /// Room for a 10-byte varint or 8-byte value plus a 5-byte key, and for
@@ -56,35 +56,59 @@ const fn spread(x: u64) -> u64 {
     (x & 0x007f_007f_007f_007f) | ((x & 0x3f80_3f80_3f80_3f80) << 1)
 }
 
+/// Copy at most 32 bytes. Returns every copied byte in some lane of the
+/// result, combined by `or`, so that a caller can test for ASCII.
+///
+/// # Safety
+/// `src` is readable and `dst` writable for `len` bytes, without overlap,
+/// and `len` is at most 32.
+#[inline(always)]
+pub(super) unsafe fn copy_short(src: *const u8, dst: *mut u8, len: usize) -> u64 {
+    // SAFETY: the first and the last word lie within `len` bytes, and
+    // from 17 bytes on so do the two inner ones.
+    unsafe {
+        if len >= 8 {
+            let word = |at: usize| {
+                let word = src.add(at).cast::<u64>().read_unaligned();
+                dst.add(at).cast::<u64>().write_unaligned(word);
+                word
+            };
+            let ends = word(0) | word(len - 8);
+            if len <= 16 {
+                return ends;
+            }
+            ends | word(8) | word(len - 16)
+        } else if len >= 4 {
+            let a = src.cast::<u32>().read_unaligned();
+            let b = src.add(len - 4).cast::<u32>().read_unaligned();
+            dst.cast::<u32>().write_unaligned(a);
+            dst.add(len - 4).cast::<u32>().write_unaligned(b);
+            u64::from(a | b)
+        } else if len > 0 {
+            // First, middle and last cover one to three bytes.
+            let (a, b, c) = (src.read(), src.add(len / 2).read(), src.add(len - 1).read());
+            dst.write(a);
+            dst.add(len / 2).write(b);
+            dst.add(len - 1).write(c);
+            u64::from(a | b | c)
+        } else {
+            0
+        }
+    }
+}
+
 /// Copy `len` bytes without a call for the short lengths of most fields.
 ///
 /// # Safety
 /// `src` is readable and `dst` writable for `len` bytes, without overlap.
 #[inline(always)]
 pub(super) unsafe fn copy(src: *const u8, dst: *mut u8, len: usize) {
-    /// # Safety
-    /// As [`copy`], with `size_of::<T>() <= len <= 2 * size_of::<T>()`.
-    #[inline(always)]
-    unsafe fn ends<T: Copy>(src: *const u8, dst: *mut u8, len: usize) {
-        let last = len - size_of::<T>();
-        // SAFETY: both the first and the last `T` lie within `len` bytes.
-        unsafe {
-            let a = src.cast::<T>().read_unaligned();
-            let b = src.add(last).cast::<T>().read_unaligned();
-            dst.cast::<T>().write_unaligned(a);
-            dst.add(last).cast::<T>().write_unaligned(b);
-        }
-    }
-    // SAFETY: each arm matches the length range that `ends` requires.
+    // SAFETY: the caller's promise, unchanged.
     unsafe {
-        match len {
-            0 => {}
-            1 => dst.write(src.read()),
-            2..=4 => ends::<u16>(src, dst, len),
-            5..=8 => ends::<u32>(src, dst, len),
-            9..=16 => ends::<u64>(src, dst, len),
-            17..=32 => ends::<[u64; 2]>(src, dst, len),
-            _ => std::ptr::copy_nonoverlapping(src, dst, len),
+        if len <= 32 {
+            copy_short(src, dst, len);
+        } else {
+            std::ptr::copy_nonoverlapping(src, dst, len);
         }
     }
 }
