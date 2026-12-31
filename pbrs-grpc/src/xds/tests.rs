@@ -82,7 +82,15 @@ impl Greeter for Backend {
         {
             return Err(Status::unavailable("try again"));
         }
-        Ok(Response::new(reply(self.tag)))
+        let mut load = crate::orca::OrcaLoadReport::new();
+        load.set_cpu_utilization(0.5);
+        load.named_metrics_mut().insert("queue", 2.0);
+        load.named_metrics_mut().insert("other", 3.0);
+        let mut response = Response::new(reply(self.tag));
+        response
+            .trailers_mut()
+            .insert_bin(crate::orca::TRAILER, crate::orca::encode_trailer(&load)?)?;
+        Ok(response)
     }
 
     async fn server_hello(
@@ -160,6 +168,7 @@ struct Control {
     world: watch::Sender<(u64, World)>,
     verdicts: Arc<Mutex<Vec<Verdict>>>,
     nodes: Arc<Mutex<Vec<String>>>,
+    reports: lrs::Reports,
 }
 
 struct ControlPlane {
@@ -250,11 +259,13 @@ impl ControlPlane {
             world: watch::channel((1, World::new())).0,
             verdicts: Arc::default(),
             nodes: Arc::default(),
+            reports: lrs::Reports::default(),
         };
         let address = listener.local_addr().expect("address");
         let service = control.clone();
         let task = tokio::spawn(async move {
             Router::new()
+                .add_service(lrs::service(&service.reports))
                 .add_service(AggregatedDiscoveryServiceServer::new(service))
                 .serve_listener(listener)
                 .await
@@ -1091,4 +1102,5 @@ async fn runs_interceptors_once_before_routing() {
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 
+mod lrs;
 mod tls;

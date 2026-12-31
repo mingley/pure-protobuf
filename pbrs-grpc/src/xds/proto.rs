@@ -156,6 +156,11 @@ pub mod envoy {
                 include!(concat!(env!("OUT_DIR"), "/envoy_service_discovery_v3.rs"));
             }
         }
+        pub mod load_stats {
+            pub mod v3 {
+                include!(concat!(env!("OUT_DIR"), "/envoy_service_load_stats_v3.rs"));
+            }
+        }
     }
     pub mod r#type {
         pub mod matcher {

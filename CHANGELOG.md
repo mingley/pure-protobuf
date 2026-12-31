@@ -92,6 +92,8 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 ### pbrs-grpc
 
+- `xds:` channels report load to the control plane (LRS) for clusters that ask
+  for it, including the ORCA metrics the cluster selects.
 - `otel::trace::ClientSpans` records a client span for each call.
   `ServerTracing` spans now end with the call instead of the handler, and
   carry the status code of failed calls. `Outgoing::on_end` and `Rpc::on_end`

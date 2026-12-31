@@ -8,6 +8,7 @@
 
 use super::ads::{Ads, Command, Event, Source};
 use super::bootstrap::{Server, Target, XdsBootstrap, authority_of};
+use super::lrs::{ClusterLoad, Loads, LocalityId, Reporter};
 use super::resource::{
     self, Action, Cluster, Discovery, Kind, Listener, Locality, Resource, RouteConfig, RouteSource,
     VirtualHost,
@@ -55,6 +56,8 @@ struct Entry {
     /// Why there is no value, or what went wrong since it arrived.
     error: Option<Status>,
     deadline: Option<Instant>,
+    /// The server that sent the value.
+    source: Option<Source>,
 }
 
 enum Lookup {
@@ -87,6 +90,8 @@ pub(super) struct Driver {
     cache: BTreeMap<Key, Entry>,
     visited: BTreeSet<Key>,
     authorities: HashMap<Option<String>, Authority>,
+    /// Load reports, by the server that receives them.
+    reporters: HashMap<Source, Reporter>,
     dns: HashMap<String, Dns>,
     visited_dns: HashSet<String>,
     clusters: HashMap<String, ClusterState>,
@@ -113,6 +118,7 @@ struct ClusterState {
     generation: u64,
     names: HashMap<String, ChildNames>,
     in_flight: Arc<AtomicU32>,
+    loads: Arc<Loads>,
     /// TLS that the channel was built with. A change needs a new channel.
     security: Option<Arc<Security>>,
     /// Why the channel could not be built.
@@ -124,6 +130,7 @@ struct ClusterState {
 struct Leaf {
     name: String,
     cluster: Arc<Cluster>,
+    source: Option<Source>,
     priorities: Vec<Vec<Locality>>,
     drops: Vec<(String, u32)>,
 }
@@ -139,6 +146,7 @@ impl Driver {
             cache: BTreeMap::new(),
             visited: BTreeSet::new(),
             authorities: HashMap::new(),
+            reporters: HashMap::new(),
             dns: HashMap::new(),
             visited_dns: HashSet::new(),
             clusters: HashMap::new(),
@@ -320,6 +328,7 @@ impl Driver {
                     if let Some(entry) = entry {
                         *entry = Entry {
                             value: Some(value),
+                            source: Some(source.clone()),
                             ..Entry::default()
                         };
                     }
@@ -368,6 +377,7 @@ impl Driver {
                 value: None,
                 deadline: (connected && error.is_none()).then(|| Instant::now() + RESOURCE_TIMEOUT),
                 error,
+                source: None,
             };
             let lookup = entry.error.clone().map_or(Lookup::Pending, Lookup::Failed);
             self.cache.insert(key.clone(), entry);
@@ -400,6 +410,7 @@ impl Driver {
                 .insert(name);
         }
         self.authorities.retain(|name, _| wanted.contains_key(name));
+        self.reporters.retain(|_, reporter| !reporter.is_idle());
         for (name, mut kinds) in wanted {
             let authority = match self.authorities.entry(name.clone()) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -581,6 +592,24 @@ impl Driver {
         let limits = single.map_or((None, Vec::new()), |leaf| {
             (Some(leaf.cluster.max_requests), leaf.drops.clone())
         });
+        let mut load = None;
+        let mut counted = HashMap::new();
+        for leaf in &leaves {
+            let Some(cluster) = self.load_of(leaf) else {
+                continue;
+            };
+            for locality in leaf.priorities.iter().flatten() {
+                let endpoint = cluster.endpoint(&locality.id, &leaf.cluster.load_metrics);
+                for (address, _) in &locality.endpoints {
+                    // An address in two clusters counts for the first, which
+                    // is also the one that gets its traffic.
+                    counted
+                        .entry(*address)
+                        .or_insert_with(|| Arc::clone(&endpoint));
+                }
+            }
+            load = single.map(|_| cluster);
+        }
         let hashes = leaves
             .iter()
             .any(|leaf| resource::hashes_requests(&leaf.cluster.lb_policy));
@@ -619,11 +648,15 @@ impl Driver {
             .await;
             let broken = unusable.or(broken);
             let in_flight = Arc::new(AtomicU32::new(0));
+            let loads = Arc::new(Loads::default());
+            loads.replace(counted);
             let view = Arc::new(ClusterView {
                 channel: channel.clone(),
                 in_flight: Arc::clone(&in_flight),
                 max_requests: limits.0,
                 drops: limits.1,
+                load,
+                loads: (!loads.is_empty()).then(|| Arc::clone(&loads)),
                 hashes,
                 error: broken.clone().or(error),
             });
@@ -635,6 +668,7 @@ impl Driver {
                     generation: 0,
                     names,
                     in_flight,
+                    loads,
                     security,
                     broken,
                     view: Arc::clone(&view),
@@ -657,15 +691,36 @@ impl Driver {
             state.generation += 1;
             state.updates.send_replace(Arc::new(next));
         }
+        state.loads.replace(counted);
         state.view = Arc::new(ClusterView {
             channel: state.channel.clone(),
             in_flight: Arc::clone(&state.in_flight),
             max_requests: limits.0,
             drops: limits.1,
+            load,
+            loads: (!state.loads.is_empty()).then(|| Arc::clone(&state.loads)),
             hashes,
             error: state.broken.clone().or(error),
         });
         Some(Arc::clone(&state.view))
+    }
+
+    /// The counters for a cluster whose server asked for load reports.
+    fn load_of(&mut self, leaf: &Leaf) -> Option<Arc<ClusterLoad>> {
+        let source = leaf.source.as_ref().filter(|_| leaf.cluster.report_load)?;
+        let service = match &leaf.cluster.discovery {
+            Discovery::Endpoints(Some(service)) => service.as_str(),
+            _ => "",
+        };
+        if !self.reporters.contains_key(source) {
+            let servers = &self.authorities.get(&source.authority)?.servers;
+            let server = servers.get(source.server)?.clone();
+            let node = self.settings.bootstrap.node().clone();
+            self.reporters
+                .insert(source.clone(), Reporter::start(server, node));
+        }
+        let reporter = self.reporters.get(source)?;
+        Some(reporter.cluster(&leaf.name, service))
     }
 
     /// Append the leaf clusters under `name`, in priority order. Returns
@@ -699,6 +754,10 @@ impl Driver {
         let mut leaf = Leaf {
             name: name.to_owned(),
             cluster: Arc::clone(&cluster),
+            source: self
+                .cache
+                .get(&(Kind::Cluster, name.to_owned()))
+                .and_then(|entry| entry.source.clone()),
             priorities: Vec::new(),
             drops: Vec::new(),
         };
@@ -728,6 +787,7 @@ impl Driver {
                 Some(Ok(addresses)) => {
                     leaf.priorities = vec![vec![Locality {
                         name: "dns".into(),
+                        id: LocalityId::default(),
                         weight: 1,
                         endpoints: addresses.into_iter().map(|address| (address, 1)).collect(),
                     }]];
@@ -740,6 +800,8 @@ impl Driver {
                         outlier: None,
                         max_requests: cluster.max_requests,
                         security: cluster.security.clone(),
+                        report_load: cluster.report_load,
+                        load_metrics: cluster.load_metrics.clone(),
                     });
                 }
             },

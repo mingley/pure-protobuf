@@ -990,12 +990,12 @@ impl super::Channel {
 
     /// What a hashing policy hashes for this RPC.
     fn request_metadata<'a>(
-        &self,
+        &'a self,
         md: Option<&'a crate::metadata::Metadata>,
     ) -> Option<super::pool::RequestMetadata<'a>> {
         #[cfg(feature = "xds")]
-        if let Some(hash) = self.local.xds.as_ref().and_then(|routed| routed.hash) {
-            return Some(super::pool::RequestMetadata::Hash(hash));
+        if let Some(routed) = &self.local.xds {
+            return Some(super::pool::RequestMetadata::Routed(routed));
         }
         md.map(super::pool::RequestMetadata::Native)
     }
@@ -1004,12 +1004,12 @@ impl super::Channel {
     /// is dead. Raced against the RPC's deadline and cancel signal so a
     /// hanging reconnect cannot outlive the call. `wait_for_ready` retries
     /// a failed handshake until that race fires.
-    pub(crate) fn grab(
-        &self,
+    pub(crate) fn grab<'a>(
+        &'a self,
         cancel_rx: &crate::rpc_cancel::RpcCancel,
         deadline: Option<tokio::time::Instant>,
         wait_for_ready: bool,
-        md: Option<&crate::metadata::Metadata>,
+        md: Option<&'a crate::metadata::Metadata>,
     ) -> impl std::future::Future<Output = Result<LiveConn, Status>> {
         self.grab_in::<TokioRuntime>(cancel_rx, deadline, wait_for_ready, md)
     }
@@ -1019,12 +1019,12 @@ impl super::Channel {
     /// Not inlined: the acquire state machine must not become part of the
     /// caller's future. A warm pool hit returns a ready value.
     #[inline(never)]
-    pub(crate) fn grab_in<R: Runtime + 'static>(
-        &self,
+    pub(crate) fn grab_in<'a, R: Runtime + 'static>(
+        &'a self,
         cancel_rx: &crate::rpc_cancel::RpcCancel,
         deadline: Option<tokio::time::Instant>,
         wait_for_ready: bool,
-        md: Option<&crate::metadata::Metadata>,
+        md: Option<&'a crate::metadata::Metadata>,
     ) -> impl Future<Output = Result<LiveConn, Status>> + Send {
         if let Err(status) = remaining_timeout(deadline) {
             return Either::Left(std::future::ready(Err(status)));
@@ -1059,7 +1059,7 @@ impl super::Channel {
             deadline,
             wait_for_ready,
         ))
-            as Pin<Box<dyn Future<Output = Result<LiveConn, Status>> + Send + '_>>)
+            as Pin<Box<dyn Future<Output = Result<LiveConn, Status>> + Send + 'a>>)
     }
 
     /// Grab a slot and send request HEADERS, retrying once on a raced

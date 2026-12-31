@@ -271,7 +271,7 @@ impl AttemptLoad {
     /// error. Local timeouts, codecs, forwarded input errors and dropped
     /// calls provide no evidence about the selected backend.
     pub(crate) fn finish(&mut self, result: Result<&Metadata, &Status>) {
-        let Self::Selected { reports, .. } = std::mem::take(self) else {
+        let Self::Selected { mut reports, .. } = std::mem::take(self) else {
             return;
         };
         let (code, trailers) = match result {
@@ -1115,6 +1115,7 @@ impl ChannelInner {
             wait_for_ready,
             observer,
             health,
+            ..
         } = call;
         let mut updates = policy.watch();
         let mut attempt = 0usize;
@@ -1296,6 +1297,7 @@ impl ChannelInner {
             wait_for_ready,
             observer,
             health,
+            ..
         } = call;
         let policy = &picker.policy;
         let table = &picker.table;
@@ -1357,7 +1359,7 @@ impl ChannelInner {
                         spawn_oob_watch(self, &mut selection, &ready, &driver, r#gen);
                         return Ok(LiveConn {
                             send: ready,
-                            load: AttemptLoad::selected(selection),
+                            load: call.load(&addr, selection),
                             lease,
                             driver,
                             channelz_socket,
@@ -1423,7 +1425,7 @@ impl ChannelInner {
                     spawn_oob_watch(self, &mut selection, &send, &driver, generation);
                     return Ok(LiveConn {
                         send,
-                        load: AttemptLoad::selected(selection),
+                        load: call.load(&addr, selection),
                         lease,
                         driver,
                         channelz_socket,

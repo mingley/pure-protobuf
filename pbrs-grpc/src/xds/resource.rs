@@ -5,6 +5,7 @@
 //! the safe answer whenever ignoring a field would weaken security or route
 //! a request somewhere the control plane did not ask for.
 
+use super::lrs::{LocalityId, MetricFilter};
 use super::pattern::{Pattern, Rewrite};
 use super::proto::envoy::config::cluster::v3 as cluster_pb;
 use super::proto::envoy::config::core::v3 as core_pb;
@@ -281,6 +282,9 @@ pub(super) struct Cluster {
     /// TLS for connections to the endpoints. `None` leaves it to the
     /// application.
     pub(super) security: Option<Arc<Security>>,
+    /// Report load to the server that sent this cluster.
+    pub(super) report_load: bool,
+    pub(super) load_metrics: MetricFilter,
 }
 
 #[derive(Debug, PartialEq)]
@@ -303,6 +307,7 @@ pub(super) struct Endpoints {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Locality {
     pub(super) name: Arc<str>,
+    pub(super) id: LocalityId,
     pub(super) weight: u32,
     /// Address and weight of each endpoint that can take traffic.
     pub(super) endpoints: Vec<(SocketAddr, u32)>,
@@ -952,6 +957,9 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         .find(|limit| limit.priority() == core_pb::RoutingPriority::Default)
         .and_then(|limit| limit.max_requests_opt().map(|limit| limit.value()))
         .unwrap_or(1024);
+    if cluster.has_lrs_server() && !cluster.lrs_server().has_self() {
+        return Err("lrs_server must be self".to_owned());
+    }
     Ok(Cluster {
         discovery,
         lb_policy,
@@ -959,6 +967,10 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         outlier,
         max_requests,
         security,
+        report_load: cluster.has_lrs_server(),
+        load_metrics: MetricFilter::new(
+            cluster.lrs_report_endpoint_metrics().into_iter().map(text),
+        ),
     })
 }
 
@@ -1282,11 +1294,14 @@ fn parse_endpoints(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<En
             continue;
         }
         let id = group.locality();
+        let id = LocalityId {
+            region: text(id.region()),
+            zone: text(id.zone()),
+            sub_zone: text(id.sub_zone()),
+        };
         let name: Arc<str> = format!(
             "{{region={:?}, zone={:?}, sub_zone={:?}}}",
-            text(id.region()),
-            text(id.zone()),
-            text(id.sub_zone())
+            id.region, id.zone, id.sub_zone
         )
         .into();
         let mut endpoints = Vec::new();
@@ -1323,6 +1338,7 @@ fn parse_endpoints(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<En
         let level = levels.entry(priority).or_default();
         let locality = Locality {
             name: Arc::clone(&name),
+            id,
             weight,
             endpoints,
         };

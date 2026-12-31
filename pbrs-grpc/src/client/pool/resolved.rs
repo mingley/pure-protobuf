@@ -2,13 +2,15 @@
 //! config from each snapshot, so a policy replacement starts fully primed.
 //! RPC attempts retain the generation that chose their connection.
 use super::{
-    ChannelInner, ConnSlot, HealthDirective, LbPolicy, LbPolicyConfig, LifecycleObserver, LiveConn,
-    Metadata, ResolverHandle, ResolverTask, RrTable, ServiceConfig, SharedServiceConfig, Status,
-    empty_slot, ensure_default_policies_registered, first_registered_policy, instantiate,
-    reconcile_rr, retire_slot, spawn_handoff_drain,
+    AttemptLoad, ChannelInner, ConnSlot, HealthDirective, LbPolicy, LbPolicyConfig,
+    LifecycleObserver, LiveConn, Metadata, ResolverHandle, ResolverTask, RrTable, Selection,
+    ServiceConfig, SharedServiceConfig, Status, empty_slot, ensure_default_policies_registered,
+    first_registered_policy, instantiate, reconcile_rr, retire_slot, spawn_handoff_drain,
 };
 use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
-use crate::resolver::{BuiltResolver, ConfigUpdate, Resolution, ServiceConfigFallback};
+use crate::resolver::{
+    BuiltResolver, ConfigUpdate, Resolution, ResolvedAddress, ServiceConfigFallback,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -286,9 +288,9 @@ pub(crate) enum RequestMetadata<'a> {
     Native(&'a Metadata),
     #[cfg(feature = "tonic")]
     Headers(&'a http::HeaderMap),
-    /// The xDS route already hashed the request.
+    /// The xDS route already hashed the request if its policy needs that.
     #[cfg(feature = "xds")]
-    Hash(u64),
+    Routed(&'a crate::xds::Routed),
 }
 
 impl RequestMetadata<'_> {
@@ -296,7 +298,7 @@ impl RequestMetadata<'_> {
         match self {
             Self::Native(md) => policy.request_hash(md),
             #[cfg(feature = "xds")]
-            Self::Hash(hash) => Some(hash),
+            Self::Routed(routed) => routed.hash,
             #[cfg(feature = "tonic")]
             Self::Headers(headers) => {
                 if !policy.uses_request_hash() {
@@ -315,6 +317,23 @@ pub(super) struct Call<'a> {
     pub(super) wait_for_ready: bool,
     pub(super) observer: Option<&'a dyn LifecycleObserver>,
     pub(super) health: Option<&'a HealthDirective>,
+    #[cfg(feature = "xds")]
+    pub(super) routed: Option<&'a crate::xds::Routed>,
+}
+
+impl Call<'_> {
+    /// Occupancy for an attempt on `address`, which starts now.
+    pub(super) fn load(&self, address: &ResolvedAddress, selection: Selection) -> AttemptLoad {
+        #[cfg(feature = "xds")]
+        let selection = {
+            let mut selection = selection;
+            selection.reports.load = self.routed.and_then(|routed| routed.count(address));
+            selection
+        };
+        #[cfg(not(feature = "xds"))]
+        let _ = address;
+        AttemptLoad::selected(selection)
+    }
 }
 
 /// Keep resolver state out of the direct channel's future. Restart only
@@ -335,6 +354,11 @@ pub(super) fn acquire<'a>(
             wait_for_ready,
             observer,
             health: health.as_ref(),
+            #[cfg(feature = "xds")]
+            routed: match metadata {
+                Some(RequestMetadata::Routed(routed)) => Some(routed),
+                _ => None,
+            },
         };
         let mut changes = picker.clone();
         loop {

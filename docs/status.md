@@ -25,8 +25,8 @@ and the [production checklist](guides/production-service.md).
   are safe to repeat. Upload replay is bounded. An in-process `from_io`
   channel has no transparent retry or pool.
 - Use [DNS or explicit endpoints](resolver-contract.md) for discovery.
-  The optional `xds` feature adds [xDS routing](guides/xds.md) and cluster TLS without load
-  reporting or server support. The [operations guide](guides/operations.md)
+  The optional `xds` feature adds [xDS routing](guides/xds.md), cluster TLS and
+  load reports for clients. Servers cannot use it. The [operations guide](guides/operations.md)
   covers health, reflection and errors. See [gRFC coverage](grfc.md) for
   channelz, logging and OpenTelemetry limits.
 

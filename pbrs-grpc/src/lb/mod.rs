@@ -75,15 +75,26 @@ impl Selection {
 pub(crate) struct CallReports {
     pub(crate) outlier: outlier::Outcome,
     weighted: Option<wrr::ReportTarget>,
+    /// Counts the call in reports to the xDS control plane.
+    #[cfg(feature = "xds")]
+    pub(crate) load: Option<crate::xds::CallLoad>,
 }
 
 impl CallReports {
-    pub(crate) async fn finish(&self, code: crate::Code, trailers: &crate::Metadata) {
+    pub(crate) async fn finish(&mut self, code: crate::Code, trailers: &crate::Metadata) {
         self.outlier.record(code);
-        if let Some(target) = &self.weighted {
-            if let Some(report) = crate::orca::report_from_trailers(trailers) {
-                target.record(&report).await;
-            }
+        let wanted = self.weighted.is_some();
+        #[cfg(feature = "xds")]
+        let wanted = wanted || self.load.as_ref().is_some_and(|load| load.wants_metrics());
+        let report = wanted
+            .then(|| crate::orca::report_from_trailers(trailers))
+            .flatten();
+        #[cfg(feature = "xds")]
+        if let Some(load) = self.load.take() {
+            load.finish(code == crate::Code::Ok, report.as_ref());
+        }
+        if let (Some(target), Some(report)) = (&self.weighted, &report) {
+            target.record(report).await;
         }
     }
 

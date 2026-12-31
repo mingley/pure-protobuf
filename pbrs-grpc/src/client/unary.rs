@@ -876,7 +876,7 @@ impl super::Channel {
                     .await;
                     // This HTTP/2 attempt has ended. Backoff retains the
                     // encoded frame and RPC admission, not connection load.
-                    let reports = load.release();
+                    let mut reports = load.release();
                     drop(live.lease);
                     drop(live.driver);
                     match result {

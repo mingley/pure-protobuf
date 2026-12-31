@@ -123,7 +123,7 @@ connects these feature rows to SDK parity and production tests.
 | A55/A60 | xDS stateful session affinity | planned | With the xDS client. |
 | A57 | xDS client failure-mode behavior | shipped | Cached resources outlive a lost stream. A stream that ends after a response is not an error. |
 | A63 | xDS string matcher in header matching | shipped | Exact, prefix, suffix and contains with `ignore_case`, and `safe_regex` with a 1 MiB limit on each compiled pattern. |
-| A64/A85 | LRS custom metrics | planned | With xDS load reporting. |
+| A64/A85 | LRS custom metrics | shipped | `lrs_report_endpoint_metrics` selects the ORCA metrics that go into load reports: CPU, memory and application utilization, and named metrics. Up to 1,000 names per locality and report. [Code](../pbrs-grpc/src/xds/lrs.rs) |
 | A71 | xDS fallback | shipped | Later `xds_servers` entries take over while earlier ones are unreachable and a resource is missing. |
 | A74 | xDS config tears | shipped | One task resolves the whole graph and publishes a route table once every cluster in it has an answer. [Driver](../pbrs-grpc/src/xds/driver.rs) |
 | A75 | xDS aggregate-cluster behavior fixes | shipped | Each leaf of an aggregate cluster keeps its own load balancing policy. |
@@ -137,7 +137,7 @@ connects these feature rows to SDK parity and production tests.
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A27 | xDS global load balancing | partial | With the `xds` feature: bootstrap (environment or `XdsBootstrap`), one ADS stream per authority, LDS/RDS/CDS/EDS with priorities, locality weights, health and drops. Load reporting (LRS) and `google_default` credentials are missing. [Guide](guides/xds.md) · [Client](../pbrs-grpc/src/xds/) |
+| A27 | xDS global load balancing | partial | With the `xds` feature: bootstrap (environment or `XdsBootstrap`), one ADS stream per authority, LDS/RDS/CDS/EDS with priorities, locality weights, health and drops, and load reports (LRS) with calls by locality and drops by category. `google_default` credentials are missing. [Guide](guides/xds.md) · [Client](../pbrs-grpc/src/xds/) |
 | A28 | xDS traffic splitting and routing | partial | Path, header, fraction and weighted-cluster routing for all four native call types, including `safe_regex` matchers. `xds:` channels do not carry tonic HTTP bodies. [Router](../pbrs-grpc/src/xds/router.rs) |
 | A30 | xDS v3 | shipped | State-of-the-world v3 ADS, including `Resource` wrappers. [Stream](../pbrs-grpc/src/xds/ads.rs) |
 | A36 | xDS for servers | planned | Server-side xDS listener/filter-chain matching. |

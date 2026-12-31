@@ -119,28 +119,42 @@ struct Worker {
 /// The driver is gone, so the task should end.
 struct Closed;
 
-const FIRST_BACKOFF: Duration = Duration::from_secs(1);
-const MAX_BACKOFF: Duration = Duration::from_secs(120);
+/// The delay before the next connection attempt (A27).
+pub(super) struct Backoff(Duration);
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Self(Duration::from_secs(1))
+    }
+}
+
+impl Backoff {
+    /// 80% to 120% of the nominal delay, which then grows.
+    pub(super) fn next(&mut self, rng: &SharedRng) -> Duration {
+        let percent = u32::try_from(80 + rng.below(41)).unwrap_or(100);
+        let delay = self.0 * percent / 100;
+        self.0 = self.0.mul_f64(1.6).min(Duration::from_secs(120));
+        delay
+    }
+}
 
 impl Worker {
     async fn run(mut self) {
         let rng = SharedRng::seed();
-        let mut backoff = FIRST_BACKOFF;
+        let mut backoff = Backoff::default();
         loop {
             let mut heard = false;
             let Err(status) = self.session(&mut heard).await else {
                 return;
             };
             if heard {
-                backoff = FIRST_BACKOFF;
+                backoff = Backoff::default();
             }
             let lost = Event::Lost { status, heard };
             if self.emit(lost).await.is_err() {
                 return;
             }
-            // 80% to 120% of the nominal delay.
-            let percent = u32::try_from(80 + rng.below(41)).unwrap_or(100);
-            let wait = tokio::time::sleep(backoff * percent / 100);
+            let wait = tokio::time::sleep(backoff.next(&rng));
             tokio::pin!(wait);
             loop {
                 tokio::select! {
@@ -151,7 +165,6 @@ impl Worker {
                     },
                 }
             }
-            backoff = backoff.mul_f64(1.6).min(MAX_BACKOFF);
         }
     }
 
