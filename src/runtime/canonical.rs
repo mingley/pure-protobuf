@@ -19,6 +19,7 @@ pub(super) enum Frame {
         start: u8,
         buf: Arc<[u8]>,
     },
+    #[allow(dead_code, reason = "written in place as a `RunFrame`")]
     Repeated {
         field: u16,
         run: super::ByteRun,
