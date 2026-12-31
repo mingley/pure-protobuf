@@ -50,6 +50,21 @@ impl SharedBuf {
     }
 
     pub(crate) fn copy_from(data: &[u8]) -> Self {
+        Self::copy_counted(data, 1)
+    }
+
+    /// Two references to one copy, without an atomic update for the second.
+    pub(crate) fn copy_twice(data: &[u8]) -> (Self, Self) {
+        let first = Self::copy_counted(data, 2);
+        let second = Self {
+            header: first.header,
+            owns: PhantomData,
+        };
+        (first, second)
+    }
+
+    /// The caller must create `refs` owners in total.
+    fn copy_counted(data: &[u8], refs: usize) -> Self {
         let layout = Self::layout(data.len());
         // SAFETY: the layout includes the header, so its size is not zero.
         let raw = unsafe { alloc(layout) }.cast::<Header>();
@@ -60,7 +75,7 @@ impl SharedBuf {
         // data.len() more bytes after it.
         unsafe {
             header.write(Header {
-                refs: AtomicUsize::new(1),
+                refs: AtomicUsize::new(refs),
                 len: data.len(),
             });
             let bytes = header.add(1).cast::<u8>();
