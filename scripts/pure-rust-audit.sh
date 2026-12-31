@@ -19,7 +19,9 @@ import sys
 PROFILES = [
     ("core", ["-p", "pbrs"]),
     ("grpc", ["-p", "pbrs-grpc"]),
+    # The derive macro is a dependency of protobuf-tonic.
     ("tonic", ["-p", "protobuf-tonic"]),
+    ("tonic-build", ["-p", "protobuf-tonic-build"]),
     # protoc-gen-pbrs ships from the core package; the profile asserts
     # the same closure plus no protoc-wrapper crates (Rust-only codegen).
     ("codegen", ["-p", "pbrs"]),

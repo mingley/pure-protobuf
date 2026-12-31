@@ -106,13 +106,15 @@ jobs:
           for manifest in \
             bench/devloop/Cargo.toml \
             rpc-bench/Cargo.toml \
+            rpc-bench/tonic-codec/Cargo.toml \
             tonic-bench/Cargo.toml \
+            tests/prost-swap/Cargo.toml \
             tests/interop/tonic/Cargo.toml; do
             cargo fetch --locked --manifest-path "$manifest"
           done
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      - name: Lint native gRPC, tonic adapter, and example targets
-        run: cargo clippy --all-targets --all-features -p pbrs-grpc -p protobuf-tonic -p pbrs-grpc-example-greeter -- -D warnings
+      - name: Lint native gRPC, tonic adapter crates, and example targets
+        run: cargo clippy --all-targets --all-features -p pbrs-grpc -p protobuf-tonic -p protobuf-tonic-derive -p protobuf-tonic-build -p pbrs-grpc-example-greeter -- -D warnings
       - name: Interop proof and benchmark accounting contracts
         run: |
           python3 -m unittest -q \
@@ -434,7 +436,8 @@ jobs:
       - run: cargo test --locked -p pbrs-grpc --test policy_retry pushback
       - run: cargo test --locked -p pbrs-grpc --lib queued_resets_do_not_spawn_dispatch_or_exhaust_rpc_slots
 
-  # Declared rust-version on protobuf-tonic (tonic 0.14.6).
+  # Declared rust-version on protobuf-tonic, its derive macro and its build
+  # crate (tonic 0.14.6).
   msrv-tonic:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -445,7 +448,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.88.0
       - name: Install protoc
         run: bash scripts/ci-install-apt.sh protobuf-compiler
-      - run: cargo test -p protobuf-tonic
+      - run: cargo test --locked -p protobuf-tonic -p protobuf-tonic-derive -p protobuf-tonic-build
+      # Both are outside the workspace. They run here because this job has
+      # already built Tonic and Prost, and both declare this Rust version.
+      - name: Accelerated Prost messages behave like Prost
+        run: cargo test --locked --manifest-path tests/prost-swap/Cargo.toml --target-dir target
+      - name: Tonic codec benchmark compiles (no performance gate)
+        run: cargo check --locked --manifest-path rpc-bench/tonic-codec/Cargo.toml --target-dir target
       - name: Native tonic adapters without upstream gzip
         run: cargo test --locked -p pbrs-grpc --features tonic --test tonic_opaque_transport
       - name: Independent tonic gzip decoder compatibility

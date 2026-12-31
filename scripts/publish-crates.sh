@@ -37,11 +37,14 @@ pkg_field() {
   ' "$manifest"
 }
 
-# Ordered: core first, then adapters (both depend only on pbrs).
+# Ordered: the core first, and the derive macro before protobuf-tonic, which
+# re-exports it. The build crate comes last because its output needs the others.
 MANIFESTS=(
   "${ROOT}/Cargo.toml"
+  "${ROOT}/protobuf-tonic-derive/Cargo.toml"
   "${ROOT}/protobuf-tonic/Cargo.toml"
   "${ROOT}/pbrs-grpc/Cargo.toml"
+  "${ROOT}/protobuf-tonic-build/Cargo.toml"
 )
 
 declare -a NAMES=()
@@ -58,29 +61,44 @@ for manifest in "${MANIFESTS[@]}"; do
   VERS+=("$ver")
 done
 
-# Reject stale adapter constraints before any package, registry request, or upload.
-# This leaves the name/version skip below intact for safe partial-release retries.
-python3 - "$ROOT" "${VERS[0]}" "${MANIFESTS[@]:1}" <<'PY'
+# Reject stale constraints between our crates before any package, registry
+# request, or upload. This leaves the name/version skip below intact for safe
+# partial-release retries.
+python3 - "${MANIFESTS[@]}" <<'PY'
 import sys
 import tomllib
 from pathlib import Path
 
-root = Path(sys.argv[1]).resolve()
-core_version = sys.argv[2]
-for manifest_arg in sys.argv[3:]:
-    manifest = Path(manifest_arg)
-    package = tomllib.loads(manifest.read_text())
-    name = package["package"]["name"]
+manifests = [Path(argument).resolve() for argument in sys.argv[1:]]
+packages = [tomllib.loads(manifest.read_text()) for manifest in manifests]
+order = [package["package"]["name"] for package in packages]
+core = order[0]
+versions = {package["package"]["name"]: package["package"]["version"] for package in packages}
+roots = {name: manifest.parent for name, manifest in zip(order, manifests)}
+required = {
+    ("protobuf-tonic", "dependencies"): {core, "protobuf-tonic-derive"},
+    ("protobuf-tonic", "build-dependencies"): {core},
+    ("pbrs-grpc", "dependencies"): {core},
+    ("pbrs-grpc", "build-dependencies"): {core},
+}
+for name, manifest, package in zip(order, manifests, packages):
     for section in ("dependencies", "build-dependencies"):
-        dependency = package.get(section, {}).get("pbrs")
-        if not isinstance(dependency, dict) or dependency.get("version") != core_version:
-            raise SystemExit(
-                f"::error::{name} {section}.pbrs must require the core version {core_version}"
-            )
-        path = dependency.get("path")
-        if not isinstance(path, str) or (manifest.parent / path).resolve() != root:
-            raise SystemExit(f"::error::{name} {section}.pbrs must point to the core crate")
-print(f"Both adapters require pbrs {core_version} for runtime and code generation")
+        dependencies = package.get(section, {})
+        ours = versions.keys() & dependencies.keys() | required.get((name, section), set())
+        for dependency in sorted(ours):
+            where = f"{name} {section}.{dependency}"
+            if dependency not in versions:
+                raise SystemExit(f"::error::{dependency} is not published by this script")
+            if order.index(dependency) >= order.index(name):
+                raise SystemExit(f"::error::{where} must be published before {name}")
+            value = dependencies.get(dependency)
+            version = versions[dependency]
+            if not isinstance(value, dict) or value.get("version") not in (version, f"={version}"):
+                raise SystemExit(f"::error::{where} must require version {version}")
+            path = value.get("path")
+            if not isinstance(path, str) or (manifest.parent / path).resolve() != roots[dependency]:
+                raise SystemExit(f"::error::{where} must point to the {dependency} crate")
+print(f"Both adapters require {core} {versions[core]} for runtime and code generation")
 PY
 
 if [[ -n "${RELEASE_TAG:-}" ]]; then
@@ -108,7 +126,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
   release_sha="$(git rev-parse --verify HEAD)"
   shipping_sources=(
     Cargo.toml Cargo.lock build.rs src README.md LICENSE-APACHE LICENSE-MIT clippy.toml rustfmt.toml
-    vendor/google protobuf-tonic pbrs-grpc examples/greeter
+    vendor/google protobuf-tonic protobuf-tonic-derive protobuf-tonic-build pbrs-grpc examples/greeter
   )
   if ! git diff --quiet "$release_sha" -- "${shipping_sources[@]}" ||
      [[ -n "$(git ls-files --others --exclude-standard -- "${shipping_sources[@]}")" ]]; then
@@ -192,9 +210,13 @@ sys.exit(not any(entries) or any(e and not e.startswith(b"H ") for e in entries)
     name="${NAMES[$i]}"
     ver="${VERS[$i]}"
     package_args=(package -p "$name" --no-verify --offline --allow-dirty)
-    if [[ "$i" -gt 0 ]]; then
-      package_args+=(--config "patch.crates-io.${NAMES[0]}.path=\"$staging\"")
-    fi
+    # Our other crates may not be on crates.io yet. Use their staged copies.
+    for ((j = 0; j < i; j++)); do
+      if grep -q "^${NAMES[$j]} = " "${MANIFESTS[$i]}"; then
+        crate_dir="$(dirname "${MANIFESTS[$j]}")"
+        package_args+=(--config "patch.crates-io.${NAMES[$j]}.path=\"${staging}${crate_dir#"$ROOT"}\"")
+      fi
+    done
     (cd "$staging" && CARGO_TARGET_DIR="$package_target" cargo "${package_args[@]}")
     echo "dry-run packed ${package_target}/package/${name}-${ver}.crate"
   done
