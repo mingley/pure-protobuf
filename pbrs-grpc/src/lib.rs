@@ -345,6 +345,8 @@ mod server;
 #[forbid(unsafe_code)]
 pub mod service_config;
 #[forbid(unsafe_code)]
+mod short_lock;
+#[forbid(unsafe_code)]
 mod status;
 #[forbid(unsafe_code)]
 mod stream;

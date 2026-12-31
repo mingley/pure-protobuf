@@ -13,9 +13,10 @@
 use super::{HealthSignal, LbPolicy, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::RandomSubsettingConfig;
+use crate::short_lock::Mutex;
 use crate::status::Status;
 use std::sync::{Arc, OnceLock};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 
 /// random_subsetting policy state shared by a channel's picks.
 #[derive(Debug)]

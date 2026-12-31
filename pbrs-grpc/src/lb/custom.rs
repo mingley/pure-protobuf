@@ -7,11 +7,12 @@ use super::{HealthSignal, KeyedPick, KeyedRoundRobin, Pick, Readiness, Selection
 use crate::metadata::Metadata;
 use crate::orca::OrcaLoadReport;
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
+use crate::short_lock::Mutex;
 use crate::status::{Code, Status};
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 /// A load balancing policy for one channel, or for one part of it when it is

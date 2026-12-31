@@ -14,11 +14,12 @@
 use super::{HealthSignal, LbPolicyFactory, Readiness, register_lb_policy_factory};
 use crate::resolver::ResolvedAddress;
 use crate::service_config::ServiceConfig;
+use crate::short_lock::Mutex;
 use crate::status::Status;
 use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 
 /// Base delay after the whole list fails once.
 const BACKOFF_BASE: Duration = Duration::from_secs(1);

@@ -18,7 +18,6 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tokio::sync::Mutex;
 
 /// A parsed gRPC service config document.
 ///
@@ -329,9 +328,11 @@ pub struct RetryThrottling {
 #[derive(Debug)]
 pub struct RetryThrottler {
     initial: TokenUnits,
-    // Hedge admission and public operations share this gate. A selected
-    // response must be able to finish without awaiting it.
-    gate: Mutex<()>,
+    // Lets a test suspend these operations. Outside tests they never wait: a
+    // call that its caller stopped polling could be handed a fair lock and
+    // block every other call on the channel.
+    #[cfg(test)]
+    gate: tokio::sync::Mutex<()>,
     tokens: AtomicU64,
     // Serializes resolver changes and stores balances with finer precision.
     #[allow(
@@ -547,7 +548,8 @@ impl RetryThrottler {
         };
         Self {
             initial: rules,
-            gate: Mutex::new(()),
+            #[cfg(test)]
+            gate: tokio::sync::Mutex::new(()),
             tokens: AtomicU64::new(bits),
             guarded: full.into(),
         }
@@ -634,6 +636,7 @@ impl RetryThrottler {
 
     /// Record a qualifying failure. Returns the remaining tokens.
     pub async fn on_failure(&self) -> f64 {
+        #[cfg(test)]
         let _guard = self.gate.lock().await;
         self.debit_units().tokens()
     }
@@ -647,12 +650,14 @@ impl RetryThrottler {
 
     /// Record a successful call. Returns the remaining tokens.
     pub async fn on_success(&self) -> f64 {
+        #[cfg(test)]
         let _guard = self.gate.lock().await;
         self.credit_units().tokens()
     }
 
     /// Whether another retry or hedged send is allowed right now.
     pub async fn retry_allowed(&self) -> bool {
+        #[cfg(test)]
         let _guard = self.gate.lock().await;
         self.update_tokens(TokenChange::Read).allows_retry()
     }
@@ -665,6 +670,7 @@ impl RetryThrottler {
 
     /// Current token balance, for tests and telemetry.
     pub async fn tokens(&self) -> f64 {
+        #[cfg(test)]
         let _guard = self.gate.lock().await;
         self.update_tokens(TokenChange::Read).tokens()
     }

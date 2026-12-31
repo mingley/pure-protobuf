@@ -11,6 +11,7 @@ use super::proto::envoy::extensions::transport_sockets::tls::v3 as tls_pb;
 use super::resource::{
     Invalid, TextMatcher, TextPattern, decode, parse_text_matcher, text, url_is,
 };
+use crate::short_lock::Mutex;
 use crate::status::Status;
 use crate::tls::{self, ClientTls, Identity, ServerTls};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -25,7 +26,6 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 /// TLS settings of one cluster.
@@ -529,22 +529,30 @@ impl<T: Clone> Refreshing<T> {
         }
     }
 
+    /// Connections that find the value expired at the same moment each load
+    /// it. None holds the lock meanwhile, because a connection whose caller
+    /// stopped polling would then block the others.
     async fn get(&self, load: impl AsyncFnOnce() -> Result<T, Status>) -> Result<T, Status> {
-        let mut current = self.current.lock().await;
-        if let Some((loaded, value)) = &*current {
+        let previous = self.current.lock().await.clone();
+        if let Some((loaded, value)) = &previous {
             if loaded.elapsed() < self.interval {
                 return Ok(value.clone());
             }
         }
-        match (load().await, &*current) {
+        let started = Instant::now();
+        match (load().await, previous) {
             (Ok(value), _) => {
-                *current = Some((Instant::now(), value.clone()));
+                let mut current = self.current.lock().await;
+                // Keep the result of a load that began later.
+                if current.as_ref().is_none_or(|(other, _)| *other <= started) {
+                    *current = Some((started, value.clone()));
+                }
                 Ok(value)
             }
             // A rotation can be caught half way. The next connection retries.
             (Err(error), Some((_, value))) => {
                 tracing::warn!(%error, "keeping the previous xDS certificates");
-                Ok(value.clone())
+                Ok(value)
             }
             (Err(error), None) => Err(error),
         }
@@ -714,5 +722,28 @@ mod tests {
         assert!(Names::Host("x.shop".to_owned()).accept(&names));
         assert!(!Names::Host("shop".to_owned()).accept(&names));
         assert!(Names::Any.accept(&[]));
+    }
+}
+
+#[cfg(test)]
+mod refreshing_tests {
+    use super::Refreshing;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn a_parked_load_blocks_no_one_and_cannot_replace_a_newer_value() {
+        let cache = Refreshing::new(Duration::from_secs(60));
+        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        let mut parked = std::pin::pin!(cache.get(async || {
+            finished.await.ok();
+            Ok("old")
+        }));
+        assert!(crate::client::call::poll_now(parked.as_mut()).is_none());
+        let next = tokio::time::timeout(Duration::from_secs(5), cache.get(async || Ok("new")));
+        assert_eq!(next.await.expect("not blocked").expect("loaded"), "new");
+        finish.send(()).expect("still waiting");
+        assert_eq!(parked.await.expect("loaded"), "old");
+        let cached = cache.get(async || Ok("loaded again")).await;
+        assert_eq!(cached.expect("cached"), "new");
     }
 }

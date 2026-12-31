@@ -11,11 +11,12 @@ use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
 use crate::resolver::{
     BuiltResolver, ConfigUpdate, Resolution, ResolvedAddress, ServiceConfigFallback,
 };
+use crate::short_lock::Mutex;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 
 /// No picker is published while waiting for a usable first DNS config.
 pub(crate) type PickerWatch = watch::Receiver<Option<Arc<ResolverPicker>>>;

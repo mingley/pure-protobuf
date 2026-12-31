@@ -7,6 +7,7 @@
 //! credentials.
 
 use crate::metadata::Metadata;
+use crate::short_lock::Mutex;
 use crate::status::{Code, Status};
 use base64::Engine as _;
 use std::fmt;
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 /// The future a [`CallCredentials`] returns.

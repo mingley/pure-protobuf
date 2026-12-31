@@ -22,11 +22,12 @@ use super::{
 };
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::{PriorityChildConfig, PriorityConfig, ServiceConfig};
+use crate::short_lock::Mutex;
 use crate::status::Status;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 /// A56 child connectivity tracking: a child that is still trying to

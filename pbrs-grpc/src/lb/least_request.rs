@@ -12,6 +12,7 @@ use super::backoff::DialBackoffs;
 use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
 use crate::resolver::ResolvedAddress;
 use crate::service_config::LeastRequestConfig;
+use crate::short_lock::Mutex;
 use crate::status::Status;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -19,7 +20,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
-use tokio::sync::{Mutex, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 /// least_request policy state shared by a channel's picks.

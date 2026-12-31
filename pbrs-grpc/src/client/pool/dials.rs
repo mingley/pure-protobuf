@@ -18,7 +18,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex as SyncMutex, MutexGuard};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// Dials that may run at once for one generation.
@@ -121,21 +121,6 @@ impl ConnSlot {
             dials.replaced.notify_waiters();
         }
     }
-}
-
-/// Lock a slot without joining its queue. The queue hands the lock to its
-/// oldest waiter even when that caller is parked, which would block every
-/// other call on the slot. Only for slots whose lock is never held across
-/// an await.
-pub(super) async fn lock_direct(slot: &Mutex<ConnSlot>) -> tokio::sync::MutexGuard<'_, ConnSlot> {
-    std::future::poll_fn(|cx| {
-        if let Ok(slot) = slot.try_lock() {
-            return Poll::Ready(slot);
-        }
-        cx.waker().wake_by_ref();
-        Poll::Pending
-    })
-    .await
 }
 
 impl Dials {
