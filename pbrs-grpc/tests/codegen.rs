@@ -1823,7 +1823,7 @@ fn generated_server_config_is_readable_after_overlays() {
     );
     assert_eq!(
         server.server_config().data_budget(),
-        pbrs_grpc::DEFAULT_DATA_FRAME_BUDGET
+        pbrs_grpc::ServerConfig::new().data_budget()
     );
     assert_eq!(
         server

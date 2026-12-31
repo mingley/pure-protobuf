@@ -160,33 +160,36 @@ target is smaller.
 
 If you see `ENHANCE_YOUR_CALM` with `too_many_data_frames`, check DATA
 sizes and consumption. On tracked streams, nonempty non-final DATA below
-256 payload bytes costs `256 - size` units from a 25,600-unit connection
-budget. Larger non-final DATA restores `size - 256` units up to the cap.
+256 payload bytes costs `256 - size` units from a connection budget. By
+default the budget is half the connection window, and at least 25,600 units
+or 256 units for each of up to 1,024 concurrent streams. The default limits
+give 8,388,608 units. Larger non-final DATA restores `size - 256` units up to the cap.
 Queued and discarded frames share this budget. Reading or clearing a queue
 returns queued charges. A small read can also repay discarded charges.
 
 Server requests can consume this budget even when the application
 payload is empty. A [two-reply request](evidence/server-readers-20261222/method.md#separating-the-data-budget-from-flow-control)
 uses 13 bytes on the wire before HTTP/2 framing. A non-final DATA frame
-of this size costs 243 units. Without reads, 105 fit and the next
-exceeds the default. Sending the same request with `END_STREAM` on
+of this size costs 243 units. A 25,600-unit budget holds 105 of them
+without reads. That was the fixed default before it followed the window,
+and 150 concurrent small calls could exceed it. Sending the same request with `END_STREAM` on
 its DATA frame avoids this charge. Check the sender's frame boundaries
 and the number of queued requests before raising `ServerConfig::data_frame_budget`.
 
 Default clients reserve up to 1,024 small response events per connection,
 one per stream. Reading an event or clearing the queue returns the slot.
-With two [73-byte replies per stream](evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md#two-unread-replies),
-140 unread second frames can still close the connection. Trailers alone
-do not release queued charges.
+At an explicit 25,600 units, two [73-byte replies per stream](evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md#two-unread-replies),
+can still close the connection after 140 unread second frames. Trailers
+alone do not release queued charges.
 
-When queued DATA takes the default client below 6,400 units, the driver
+When queued DATA takes the default client below a quarter of its budget, the driver
 [gives readers a turn](evidence/scheduling-20261219/readers/). It tries
 again as the balance falls below successive powers of two. Without
-replenishment this adds at most 14 yields. Reads and large frames can
+replenishment the yields are logarithmic in the budget. Reads and large frames can
 let the balance cross a threshold again. The runtime may poll the driver
 first, so active readers can still hit the same limit.
 Calling `ChannelConfig::data_frame_budget` disables the reserve and these
-yields even at 25,600. Servers use neither. Empty non-final DATA has a separate lifetime
+yields at any value. Servers use neither. Empty non-final DATA has a separate lifetime
 cap of 100 per connection. Untracked DATA above the local GOAWAY cutoff
 bypasses these framing checks. Connection flow control still applies.
 
@@ -289,7 +292,7 @@ address space and 128 file descriptors. Both requested 30 seconds with seed
 
 | Workload | Recorded outcome |
 |---|---|
-| Reader paused for 60 ms, 128 replies of 2 KiB, 1 KiB stream window, 300 ms deadline | `DeadlineExceeded` in cycle 6 at `770d5d517` and cycles 12, 6, 11 and 36 at `93b65c91e`. A separate 5 ms sampler coincided with one 67-cycle pass. The cause remains open. |
+| Reader paused for 60 ms, 128 replies of 2 KiB, 1 KiB stream window, 300 ms deadline | `DeadlineExceeded` in cycle 6 at `770d5d517` and cycles 12, 6, 11 and 36 at `93b65c91e`. A separate 5 ms sampler coincided with one 67-cycle pass. See the cause below. |
 | Mixed payloads, TLS, gzip and faults, 3 s deadline | Nine cycles passed at `93b65c91e`. Both endpoints released tracked bytes and permits at each drain. |
 
 The [December 19 repeats](evidence/scheduling-20261219/README.md#slow-readers)
@@ -300,8 +303,22 @@ lines, compiler versions, executable hashes and every recorded drain.
 The [December 22 checks](evidence/status-trailers-20261222/#verification)
 reproduced the timeout on d5af1cd1d in cycle three. The identical binary
 then finished 136 cycles at the same 300 ms deadline. The independent
-mixed resource test finished 18 cycles. A passing repeat leaves the
-intermittent delay unresolved.
+mixed resource test finished 18 cycles.
+
+The December 31 investigation points to CPU contention on the host. After
+the pause, the reader needs about 257 credit exchanges of 1 KiB in 240 ms.
+Each one crosses the reader, both connection drivers and the producer.
+Uncontended debug cycles took 28 ms at the median and 54 ms at most.
+Release runs finished about 9,700 cycles, with 3.6 ms the longest gap
+between replies. With 24 test processes on four CPUs, 23 missed the deadline
+in their first cycle. They had received 100 to 117 of 128 replies and no gap
+exceeded 12 ms, so the exchange was slow throughout and never stalled. The
+[failing December 22 report](evidence/status-trailers-20261222/#verification)
+agrees: its independent 50 ms sampler slipped past 53 ms in 21.7% of
+intervals, against at most 7% in passing reports. The older failures did not
+record reply progress, so for them this remains an inference. A failure now
+prints `run_queue_wait_us`, the time threads spent waiting for a CPU. Compare
+it with `longest_gap_us` before suspecting the engine.
 
 Run from a clean Linux checkout using Rust 1.100. For the published inputs
 use [7d65afde](https://github.com/mingley/pure-protobuf/commit/7d65afde2f2a774a9d754d0404891ae4949841eb).

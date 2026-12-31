@@ -105,7 +105,6 @@ pub struct Config {
 
     /// connection-level budget (in bytes) for DATA framing overhead.
     ///
-    /// Default 25600 bytes
     pub data_frame_budget: usize,
     pub default_small_data_reserve: bool,
 }

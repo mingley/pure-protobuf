@@ -1140,3 +1140,23 @@ async fn miri_reservation_rolls_back_on_content_length_error() {
     drop((bad_send, send, body));
     driver.abort();
 }
+
+/// Each unread payload would otherwise keep a whole read buffer alive.
+#[tokio::test]
+async fn unread_backlog_releases_the_read_buffers() {
+    let (mut peer, mut opened, driver) = setup(1024 * 1024, 1).await;
+    write_frame(&mut peer, 1, 4, 1, &[0x88]).await;
+    for _ in 0..400 {
+        write_frame(&mut peer, 0, 0, 1, &[7; 100]).await;
+    }
+    ping_ack(&mut peer).await;
+    let (mut body, _send) = response_body(&mut opened).await;
+    let mut chunks = Vec::new();
+    for _ in 0..400 {
+        chunks.push(body.data().await.unwrap().unwrap());
+    }
+    assert!(chunks.iter().all(|chunk| chunk[..] == [7; 100]));
+    assert!(!chunks[0].is_unique(), "a short queue avoids the copy");
+    assert!(chunks[200..].iter().all(Bytes::is_unique));
+    drop((body, driver));
+}

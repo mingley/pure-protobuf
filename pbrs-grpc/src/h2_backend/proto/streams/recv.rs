@@ -101,6 +101,22 @@ impl DataEvent {
     }
 }
 
+/// Below this many unread events a payload keeps sharing the read buffer.
+const SHARED_BACKLOG: usize = 128;
+
+/// A shared payload keeps its whole read buffer alive, so a peer could pad
+/// each unread frame with ignored bytes and hold far more memory than the
+/// flow-control windows or the framing budget account for. Once a backlog
+/// builds up, payloads smaller than a standard frame get their own storage.
+#[inline]
+fn detach_from_backlog(payload: Bytes, queued: usize) -> Bytes {
+    if queued < SHARED_BACKLOG || payload.len() >= frame::DEFAULT_MAX_FRAME_SIZE as usize {
+        payload
+    } else {
+        Bytes::copy_from_slice(&payload)
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum RecvHeaderBlockError<T> {
     Oversize(T),
@@ -966,7 +982,7 @@ impl Recv {
 
         let is_budgeted = !frame.is_end_stream();
         let event = Event::Data(DataEvent {
-            payload: frame.into_payload(),
+            payload: detach_from_backlog(frame.into_payload(), self.buffer.len()),
             is_budgeted,
             is_reserved,
         });

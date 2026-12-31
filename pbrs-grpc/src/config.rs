@@ -50,14 +50,17 @@ pub const DEFAULT_MAX_HEADER_LIST_SIZE: u32 = 16 * 1024;
 /// (`SETTINGS_MAX_HEADER_LIST_SIZE`, uncompressed header-block cap).
 pub const DEFAULT_HEADER_TABLE_SIZE: u32 = 4096;
 
-/// Default per-connection HTTP/2 DATA framing budget: 25,600 overhead units.
+/// Smallest default per-connection HTTP/2 DATA framing budget: 25,600
+/// overhead units. The default grows with the limits a configuration
+/// already grants its peer: half the connection window, or 256 units for
+/// each of up to 1,024 concurrent streams, whichever is larger.
 ///
 /// On tracked streams, nonempty, non-final DATA smaller than 256 payload
 /// bytes consumes this budget unless admitted to the default client response
 /// reserve. Queued charges return when read or cleared; larger non-final DATA
 /// can replenish it. Empty non-final DATA has a separate lifetime cap. See
 /// [`ChannelConfig::data_frame_budget`] for the reserve. This is not a
-/// total-memory or frame-rate bound and does not grow with receive windows.
+/// total-memory or frame-rate bound.
 pub const DEFAULT_DATA_FRAME_BUDGET: usize = 25_600;
 
 /// Default queue depth between a client-streaming caller and the wire.
@@ -153,7 +156,8 @@ pub(crate) struct Http2Settings {
     pub(crate) max_send_buffer_size: usize,
     pub(crate) max_header_list_size: u32,
     pub(crate) header_table_size: u32,
-    pub(crate) data_frame_budget: usize,
+    /// `None` derives the budget from the other limits.
+    pub(crate) data_frame_budget: Option<usize>,
     pub(crate) max_pending_accept_reset_streams: usize,
     pub(crate) max_local_error_reset_streams: usize,
     pub(crate) max_concurrent_reset_streams: usize,
@@ -175,7 +179,7 @@ impl Default for Http2Settings {
             max_send_buffer_size: DEFAULT_MAX_SEND_BUFFER_SIZE,
             max_header_list_size: DEFAULT_MAX_HEADER_LIST_SIZE,
             header_table_size: DEFAULT_HEADER_TABLE_SIZE,
-            data_frame_budget: DEFAULT_DATA_FRAME_BUDGET,
+            data_frame_budget: None,
             max_pending_accept_reset_streams: DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS,
             max_local_error_reset_streams: DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
             max_concurrent_reset_streams: DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
@@ -186,7 +190,31 @@ impl Default for Http2Settings {
     }
 }
 
+/// Streams counted towards the default framing budget. A configuration that
+/// allows more still shares this allowance.
+const DATA_BUDGET_STREAMS: u32 = 1024;
+
+/// Covers the bookkeeping for one queued DATA event.
+const DATA_EVENT_UNITS: usize = 256;
+
 impl Http2Settings {
+    /// A peer inside its stream and window limits must not exhaust the
+    /// default. Queued event bookkeeping then stays within half of the
+    /// payload memory which the connection window already permits.
+    pub(crate) fn data_budget(&self) -> usize {
+        self.data_frame_budget.unwrap_or_else(|| {
+            let window = if self.adaptive_window {
+                self.adaptive_max_window_size
+            } else {
+                self.initial_connection_window_size
+            };
+            let streams = self.max_concurrent_streams.min(DATA_BUDGET_STREAMS);
+            DEFAULT_DATA_FRAME_BUDGET
+                .max(window as usize / 2)
+                .max(streams as usize * DATA_EVENT_UNITS)
+        })
+    }
+
     pub(crate) fn adaptive_flow_control(&self) -> Option<crate::bdp::Config> {
         self.adaptive_window.then(|| {
             crate::bdp::Config::new(
@@ -341,7 +369,11 @@ impl ServerConfig {
     /// not charged. Empty non-final frames have a separate per-connection
     /// lifetime limit.
     ///
-    /// The default budget is 25,600 units. Exceeding it closes the connection
+    /// The default is half the connection window (the maximum window with
+    /// adaptive flow control), and at least 25,600 units or 256 units for each
+    /// of up to 1,024 concurrent streams. With the default limits that is
+    /// 8 MiB. Setting a budget here replaces the derived value whatever the
+    /// window. Exceeding the budget closes the connection
     /// with `ENHANCE_YOUR_CALM` (`too_many_data_frames`). Queued and discarded
     /// frames share the budget. A successful read of nonempty DATA smaller
     /// than 256 bytes, including a final frame, can credit up to `256 - size`
@@ -352,12 +384,11 @@ impl ServerConfig {
     /// A small frame can still be rejected if the shared budget is insufficient
     /// before a read. Continued reads or large non-final frames can renew
     /// allowance, so this is not a nonempty-frame rate or lifetime limit. The
-    /// budget does not grow with receive windows, and does not bound shared
-    /// backing allocations or total memory. Untracked DATA above the local
+    /// budget does not bound total memory. Untracked DATA above the local
     /// GOAWAY cutoff bypasses this budget.
     #[must_use]
     pub fn data_frame_budget(mut self, bytes: usize) -> Self {
-        self.http2.data_frame_budget = bytes;
+        self.http2.data_frame_budget = Some(bytes);
         self
     }
 
@@ -751,7 +782,9 @@ impl ChannelConfig {
     /// not charged. Empty non-final frames have a separate per-connection
     /// lifetime limit.
     ///
-    /// The default base budget is 25,600 units. Default clients also reserve
+    /// The default is half the connection window (the maximum window with
+    /// adaptive flow control), and at least 25,600 units or 256 units for each
+    /// of up to 1,024 concurrent streams. Default clients also reserve
     /// up to 1,024 queued non-final small DATA frames per connection, at most
     /// one per stream. They hold at most 261,120 visible payload bytes, plus
     /// event and stream metadata and potentially larger shared backing
@@ -776,7 +809,7 @@ impl ChannelConfig {
     /// local GOAWAY cutoff bypasses this budget.
     #[must_use]
     pub fn data_frame_budget(mut self, bytes: usize) -> Self {
-        self.http2.data_frame_budget = bytes;
+        self.http2.data_frame_budget = Some(bytes);
         self.data_frame_budget_explicit = true;
         self
     }

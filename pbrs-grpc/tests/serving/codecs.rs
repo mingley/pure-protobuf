@@ -387,7 +387,7 @@ fn server_and_router_config_is_readable_and_cloneable() {
     );
     assert_eq!(
         svc.server_config().data_budget(),
-        pbrs_grpc::DEFAULT_DATA_FRAME_BUDGET
+        pbrs_grpc::ServerConfig::new().data_budget()
     );
     assert_eq!(
         svc.clone()

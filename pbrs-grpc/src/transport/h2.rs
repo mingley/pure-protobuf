@@ -878,7 +878,7 @@ macro_rules! configure_http2 {
             .max_send_buffer_size(settings.max_send_buffer_size)
             .max_header_list_size(settings.max_header_list_size)
             .header_table_size(settings.header_table_size)
-            .data_frame_budget(settings.data_frame_budget)
+            .data_frame_budget(settings.data_budget())
             .max_pending_accept_reset_streams(settings.max_pending_accept_reset_streams)
             .max_local_error_reset_streams(Some(settings.max_local_error_reset_streams))
             .max_concurrent_reset_streams(settings.max_concurrent_reset_streams)

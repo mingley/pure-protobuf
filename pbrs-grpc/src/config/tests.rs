@@ -147,10 +147,30 @@ fn server_defaults_are_safe() {
         ChannelConfig::new().header_table_size(8192).header_table(),
         8192
     );
-    assert_eq!(config.data_budget(), super::DEFAULT_DATA_FRAME_BUDGET);
+    // The derived budget covers what the other limits already allow.
+    assert_eq!(config.data_budget(), 8 * 1024 * 1024);
+    assert_eq!(ChannelConfig::new().data_budget(), 8 * 1024 * 1024);
+    let small = ServerConfig::new().initial_connection_window_size(65_535);
+    assert_eq!(small.data_budget(), 256 * 256);
+    assert_eq!(small.max_concurrent_streams(1000).data_budget(), 256_000);
     assert_eq!(
-        ChannelConfig::new().data_budget(),
+        small.max_concurrent_streams(u32::MAX).data_budget(),
+        256 * 1024
+    );
+    assert_eq!(small.max_concurrent_streams(1).data_budget(), 65_535 / 2);
+    assert_eq!(
+        small
+            .initial_connection_window_size(1)
+            .max_concurrent_streams(1)
+            .data_budget(),
         super::DEFAULT_DATA_FRAME_BUDGET
+    );
+    assert_eq!(
+        small
+            .adaptive_window(true)
+            .adaptive_window_max_size(4 * 1024 * 1024)
+            .data_budget(),
+        2 * 1024 * 1024
     );
     assert_eq!(
         ServerConfig::new().data_frame_budget(512).data_budget(),

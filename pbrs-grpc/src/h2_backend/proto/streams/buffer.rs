@@ -134,6 +134,11 @@ impl<T> Buffer<T> {
     pub fn is_empty(&self) -> bool {
         self.slab.is_empty()
     }
+
+    /// Frames held for every stream sharing this buffer.
+    pub fn len(&self) -> usize {
+        self.slab.len
+    }
 }
 
 impl Deque {

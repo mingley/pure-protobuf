@@ -185,7 +185,7 @@ fn http2_tuning_knobs_are_fluent_on_server_and_router() {
     assert!(dbg.contains("max_concurrent_reset_streams: 5"), "{dbg}");
     assert!(dbg.contains("reset_stream_duration: 10s"), "{dbg}");
     assert!(dbg.contains("header_table_size: 2048"), "{dbg}");
-    assert!(dbg.contains("data_frame_budget: 512"), "{dbg}");
+    assert!(dbg.contains("data_frame_budget: Some(512)"), "{dbg}");
 }
 
 fn greeter_plus_test_with_decode_cap() -> Router {

@@ -361,7 +361,7 @@ both! {
     /// Shared allowance for small DATA frames. See [`Self::data_frame_budget`].
     #[must_use]
     pub fn data_budget(self) -> usize {
-        self.http2.data_frame_budget
+        self.http2.data_budget()
     }
 
     /// Remotely-reset HTTP/2 streams waiting in the accept queue.

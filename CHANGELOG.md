@@ -70,6 +70,14 @@
   Later calls no longer take a freed slot first, which cuts tail latency
   and raises the median. A call that is not polled gives up its turn
   within 20 ms.
+- The default small-DATA budget now follows the connection window and
+  stream limit instead of a fixed 25,600 units. Default servers no longer
+  close connections from clients with about 105 or more small unread
+  requests in flight. An explicit `data_frame_budget` keeps its meaning.
+  [Budget details](docs/resource-budgets.md)
+- A long backlog of small unread DATA no longer keeps whole read buffers
+  alive. Shrinking a send reservation wakes the connection when that
+  credit lets another stream send.
 - Client request admission releases both HTTP/2 locks before waking
   the connection. Server observers and binary logs now record a peer
   reset while waiting for a reply or for DATA credit.

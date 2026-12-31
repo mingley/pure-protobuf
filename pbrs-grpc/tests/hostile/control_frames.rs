@@ -3,8 +3,6 @@
 use super::*;
 use h2::Reason;
 
-const FRAME_PING: u8 = 6;
-
 #[derive(Debug, Eq, PartialEq)]
 enum Reply {
     SettingsAck,

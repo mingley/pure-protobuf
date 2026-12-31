@@ -893,6 +893,7 @@ const FRAME_DATA: u8 = 0x0;
 const FRAME_HEADERS: u8 = 0x1;
 const FRAME_PRIORITY: u8 = 0x2;
 const FRAME_SETTINGS: u8 = 0x4;
+const FRAME_PING: u8 = 0x6;
 const FRAME_GOAWAY: u8 = 0x7;
 const FRAME_CONTINUATION: u8 = 0x9;
 const FLAG_ACK: u8 = 0x1;
@@ -967,9 +968,13 @@ fn hpack_literal_new(name: &str, value: &[u8]) -> Vec<u8> {
 }
 
 fn grpc_header_block(authority: &str) -> Vec<u8> {
+    grpc_block_for(authority, SAY_HELLO)
+}
+
+fn grpc_block_for(authority: &str, path: &str) -> Vec<u8> {
     let mut block = Vec::new();
     block.push(0x83); // :method POST
-    block.extend(hpack_literal_indexed(4, SAY_HELLO)); // :path
+    block.extend(hpack_literal_indexed(4, path)); // :path
     block.push(0x86); // :scheme http
     block.extend(hpack_literal_indexed(1, authority)); // :authority
     block.extend(hpack_literal_indexed(31, "application/grpc")); // content-type
@@ -1115,6 +1120,125 @@ async fn protocol_error_rst_flood_drops_that_connection() {
         dropped,
         "protocol-error RST flood must trip max_local_error_reset_streams and drop that connection"
     );
+    assert_accept_loop_still_serves(addr).await;
+}
+
+/// Holds every upload open without reading it.
+struct UnreadUploads;
+
+impl Greeter for UnreadUploads {
+    async fn say_hello(
+        &self,
+        request: Request<HelloRequest>,
+    ) -> Result<Response<HelloReply>, Status> {
+        common::Echo.say_hello(request).await
+    }
+
+    async fn client_hello(
+        &self,
+        request: Request<Streaming<HelloRequest>>,
+    ) -> Result<Response<HelloReply>, Status> {
+        let _unread = request;
+        std::future::pending().await
+    }
+
+    async fn server_hello(
+        &self,
+        request: Request<HelloRequest>,
+    ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        common::Echo.server_hello(request).await
+    }
+
+    async fn stream_hello(
+        &self,
+        request: Request<Streaming<HelloRequest>>,
+    ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        common::Echo.stream_hello(request).await
+    }
+}
+
+/// Tonic sends a small request as non-final DATA, then ends the stream with
+/// an empty frame. A peer that opens every stream the server advertised and
+/// leaves two such messages unread on each is within its limits.
+#[tokio::test]
+async fn default_server_keeps_a_peer_that_fills_every_advertised_stream() {
+    for config in [
+        ServerConfig::new(),
+        // Small windows must not bring back a smaller framing allowance.
+        ServerConfig::new()
+            .initial_connection_window_size(65_535)
+            .initial_stream_window_size(65_535),
+    ] {
+        let messages = if config.connection_window() > 65_535 {
+            2
+        } else {
+            1
+        };
+        let (addr, _guard) = serve(UnreadUploads, config).await.expect("serve");
+        let mut peer = RawH2::connect(addr).await;
+        let block = grpc_block_for(&addr.to_string(), "/helloworld.Greeter/ClientHello");
+        let mut wire = Vec::new();
+        for index in 0..pbrs_grpc::DEFAULT_MAX_CONCURRENT_STREAMS {
+            let id = 2 * index + 1;
+            wire.extend(h2_frame(FRAME_HEADERS, FLAG_END_HEADERS, id, &block));
+            for _ in 0..messages {
+                wire.extend(h2_frame(FRAME_DATA, 0, id, &[0; 5]));
+            }
+        }
+        wire.extend(h2_frame(FRAME_PING, 0, 0, b"barrier!"));
+        peer.write_all(&wire).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let (kind, flags, _, payload) = peer.read_frame().await.expect("connection open");
+                assert_ne!(
+                    kind,
+                    FRAME_GOAWAY,
+                    "disconnected an ordinary client: {}",
+                    String::from_utf8_lossy(payload.get(8..).unwrap_or_default())
+                );
+                if kind == FRAME_PING && flags == FLAG_ACK {
+                    assert_eq!(payload, b"barrier!");
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the server must keep processing frames");
+    }
+}
+
+/// The default allowance follows the connection window, so it still ends a
+/// flood of tiny frames long before flow control would.
+#[tokio::test]
+async fn default_server_ends_an_unread_small_data_flood() {
+    let (addr, _guard) = serve(UnreadUploads, ServerConfig::new())
+        .await
+        .expect("serve");
+    let mut peer = RawH2::connect(addr).await;
+    let block = grpc_block_for(&addr.to_string(), "/helloworld.Greeter/ClientHello");
+    peer.write_all(&h2_frame(FRAME_HEADERS, FLAG_END_HEADERS, 1, &block))
+        .await;
+    // One visible byte costs 255 units. This is one frame past the default.
+    let budget = ServerConfig::new().data_budget();
+    let frames = budget / 255 + 1;
+    let stream_window = ServerConfig::new().stream_window() as usize;
+    assert!(
+        frames < stream_window / 100,
+        "flow control must not be the limit"
+    );
+    let wire = h2_frame(FRAME_DATA, 0, 1, &[0]).repeat(frames);
+    peer.write_all(&wire).await;
+    let reason = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (kind, _, _, payload) = peer.read_frame().await.expect("GOAWAY before close");
+            if kind == FRAME_GOAWAY {
+                break payload;
+            }
+        }
+    })
+    .await
+    .expect("the flood must be stopped");
+    assert_eq!(reason.get(8..), Some(&b"too_many_data_frames"[..]));
     assert_accept_loop_still_serves(addr).await;
 }
 
