@@ -5,11 +5,16 @@
 //! A raw list is a field of a live message, with values of `T`. The mutator
 //! that calls has the only access to that message, and passes its arena.
 
-use super::collection::{KernelCodec, read, store, text, width};
+use super::bytes_to_view;
+use super::collection::{KernelCodec, is_text, read, store, text, width};
 use super::message::Arena;
 use crate::kernel::block::Header;
-use crate::kernel::copy;
-use crate::kernel::node::{self, List, Node, Str};
+use crate::kernel::list as lists;
+use crate::kernel::node::{self, List, Node};
+use crate::kernel::{
+    copy,
+    table::{Field, Kind},
+};
 use crate::proxied::{Mut, MutProxied, Proxied, View};
 use crate::string::{ProtoBytes, ProtoString};
 use std::marker::PhantomData;
@@ -60,11 +65,15 @@ pub(crate) unsafe fn kernel_repeated_get<'msg, T: Proxied + 'static>(
 ) -> Option<View<'msg, T>> {
     // SAFETY: see the module.
     unsafe {
-        let List { ptr, len, .. } = *list(raw);
-        if index >= len as usize {
+        let list = *list(raw);
+        if index >= list.len as usize {
             return None;
         }
-        read(ptr.add(index * width::<T>()), codec)
+        if is_text::<T>() {
+            // The strings may still be in the form of the wire.
+            return bytes_to_view::<T>(lists::string(list, index));
+        }
+        read(list.ptr.add(index * width::<T>()), codec)
     }
 }
 
@@ -76,8 +85,11 @@ pub(crate) unsafe fn kernel_repeated_get_mut<'msg, T: MutProxied + 'static>(
 ) -> Option<Mut<'msg, T>> {
     // SAFETY: see the module. Only messages have a mutable form here.
     unsafe {
-        let nodes = (*list(raw)).as_slice::<*mut Node>();
-        codec?.edit(*nodes.get(index)?, arena.header())
+        let codec = codec.filter(|c| c.table().is_some())?;
+        if index >= (*list(raw)).len as usize {
+            return None;
+        }
+        codec.edit(lists::message_mut(list(raw), index), arena.header())
     }
 }
 
@@ -101,7 +113,8 @@ pub(crate) unsafe fn kernel_array_push<T: 'static>(
 unsafe fn grow(h: *mut Header, list: *mut List, width: usize) -> *mut u8 {
     // SAFETY: see the module.
     unsafe {
-        if (*list).len == (*list).cap {
+        // The capacity is negative for strings that are still in wire form.
+        if (*list).len as i32 >= (*list).cap as i32 {
             node::reserve(h, list, 1, width);
         }
         (*list).ptr.add((*list).len as usize * width)
@@ -111,11 +124,7 @@ unsafe fn grow(h: *mut Header, list: *mut List, width: usize) -> *mut u8 {
 #[inline]
 pub(crate) unsafe fn kernel_array_push_bytes(raw: RawRepeatedField, bytes: &[u8], arena: &Arena) {
     // SAFETY: see the module.
-    unsafe {
-        let place = node::push::<Str>(arena.header(), list(raw));
-        place.write(Str::EMPTY);
-        node::put(arena.header(), place, bytes);
-    }
+    unsafe { lists::push_string(arena.header(), list(raw), bytes) }
 }
 /// Pushes an empty message, which takes no allocation of its own. Returns
 /// false when `T` is not a message.
@@ -131,8 +140,7 @@ pub(crate) unsafe fn kernel_array_push_default<T: 'static>(
     let h = arena.header();
     // SAFETY: see the module.
     unsafe {
-        let new = node::new_node(h, table);
-        node::push::<*mut Node>(h, list(raw)).write(new);
+        lists::push_new(h, list(raw), table);
     }
     true
 }
@@ -147,13 +155,13 @@ pub(crate) unsafe fn kernel_repeated_set<T: 'static>(
     let h = arena.header();
     // SAFETY: see the module.
     unsafe {
-        let List { ptr, len, .. } = *list(raw);
-        assert!(index < len as usize, "index {index} is out of bounds");
-        let place = ptr.add(index * width::<T>());
         if let Some(bytes) = text(&value) {
-            node::put(h, place.cast(), bytes);
+            lists::set_string(h, list(raw), index, bytes);
             return;
         }
+        let List { ptr, len, .. } = *list(raw);
+        assert!(index < len as usize, "index {index} of {len}");
+        let place = ptr.add(index * width::<T>());
         if let Some(table) = codec.and_then(KernelCodec::table) {
             Header::waste(h, copy::usage(*place.cast::<*mut Node>(), table).owned);
         }
@@ -175,8 +183,8 @@ pub(crate) unsafe fn kernel_array_clear<T>(
         const NUMBER: usize = size_of::<u64>();
         const { assert!(size_of::<ProtoString>() > NUMBER && size_of::<ProtoBytes>() > NUMBER) };
         if codec.is_none() && size_of::<T>() > NUMBER {
-            let strings = (*list).as_slice::<Str>().iter();
-            Header::waste(h, strings.map(|s| s.cap as usize).sum());
+            const TEXT: Field = Field::new(1, Kind::Bytes, 0).with(Field::REPEATED);
+            lists::clear(h, list, &TEXT);
         } else if let Some(table) = codec.and_then(KernelCodec::table) {
             for &m in (*list).as_slice::<*mut Node>() {
                 Header::waste(h, copy::usage(m, table).owned);

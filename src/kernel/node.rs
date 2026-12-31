@@ -8,6 +8,7 @@
 //! No Rust reference to a node may be live across them.
 use super::block::{Header, SLACK, copy_exact, up8};
 use super::copy;
+use super::extension;
 use super::table::{Field, Table};
 use std::ptr;
 
@@ -15,7 +16,7 @@ use std::ptr;
 /// always initialized.
 #[repr(C)]
 pub struct Node {
-    /// Bit i: field i is present. Bit 63: there are unknown fields.
+    /// Bit i: field i is present. Bit 63: there are unknown fields or extensions.
     pub has: u64,
     /// Newest run of unknown fields. The runs form a ring.
     pub unknown: *mut Unknown,
@@ -35,13 +36,10 @@ pub struct Str {
     pub len: u32,
     pub cap: u32,
 }
-/// A plain array: scalars, [`Str`]s or pointers to nodes. A map is an array of
-/// pointers to its entries, in the order of the wire. A later entry with the
-/// same key wins.
+/// A plain array: scalars, [`Str`]s or pointers to nodes.
 ///
-/// The top bit of `cap` is free for another representation, such as the undivided
-/// run of equal strings. Such a list needs a case in `parse::field`,
-/// `copy` and `encode`: these are the places that read `ptr`.
+/// A list of strings has a second form, see [`list`](super::list). A map uses
+/// this struct for an array of its entries, see [`map`](super::map).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct List {
@@ -49,7 +47,8 @@ pub struct List {
     pub len: u32,
     pub cap: u32,
 }
-/// Adjacent unknown fields, tags included.
+/// Adjacent unknown fields, tags included. The oldest one in the ring can be the
+/// head of the [extensions](super::extension) instead.
 #[repr(C)]
 pub struct Unknown {
     pub next: *mut Unknown,
@@ -83,6 +82,7 @@ impl List {
     /// `T` is the element type, and the list is live for `'a`.
     #[inline(always)]
     pub unsafe fn as_slice<'a, T>(self) -> &'a [T] {
+        debug_assert!(!self.is_run(), "use `list::strings`");
         if self.len == 0 {
             return &[];
         }
@@ -341,12 +341,20 @@ pub unsafe fn clear(h: *mut Header, m: *mut Node, index: usize, t: &'static Tabl
         }
     }
 }
-/// Removes all unknown fields.
+/// Removes all unknown fields. Extensions stay.
 pub unsafe fn clear_unknown(m: *mut Node) {
     // SAFETY: see the module.
     unsafe {
         touch(m);
-        (*m).has &= !UNKNOWN;
+        if (*m).has & UNKNOWN != 0 {
+            let first = (*(*m).unknown).next;
+            if extension::is_head(first) {
+                (*first).next = first;
+                (*m).unknown = first;
+            } else {
+                (*m).has &= !UNKNOWN;
+            }
+        }
     }
 }
 
@@ -447,7 +455,8 @@ pub unsafe fn list_mut(m: *mut Node, s: Slot) -> *mut List {
 pub unsafe fn push<T>(h: *mut Header, list: *mut List) -> *mut T {
     // SAFETY: after `reserve` there is space for another element.
     unsafe {
-        if (*list).len == (*list).cap {
+        // The capacity of a run of strings is negative here.
+        if (*list).len as i32 >= (*list).cap as i32 {
             reserve(h, list, 1, size_of::<T>());
         }
         let p = (*list).ptr.cast::<T>().add((*list).len as usize);
@@ -455,7 +464,8 @@ pub unsafe fn push<T>(h: *mut Header, list: *mut List) -> *mut T {
         p
     }
 }
-/// Space for `extra` more elements of `width` bytes.
+/// Space for `extra` more elements of `width` bytes. The old array stays
+/// readable.
 ///
 /// # Panics
 /// When the list would have more than `i32::MAX` elements.
@@ -463,6 +473,9 @@ pub unsafe fn push<T>(h: *mut Header, list: *mut List) -> *mut T {
 pub unsafe fn reserve(h: *mut Header, list: *mut List, extra: usize, width: usize) {
     // SAFETY: the old elements are copied to space that is large enough.
     unsafe {
+        if (*list).is_run() {
+            return super::list::array(h, list, extra);
+        }
         let List { ptr: old, len, cap } = *list;
         let (len, cap) = (len as usize, cap as usize);
         if cap - len >= extra {
@@ -493,7 +506,7 @@ pub unsafe fn reserve(h: *mut Header, list: *mut List, extra: usize, width: usiz
 }
 #[cold]
 #[expect(clippy::panic, reason = "as in Vec")]
-fn capacity_overflow() -> ! {
+pub(super) fn capacity_overflow() -> ! {
     panic!("list is too long")
 }
 
@@ -501,12 +514,18 @@ fn capacity_overflow() -> ! {
 pub unsafe fn unknown_runs<'a>(m: *const Node) -> impl Iterator<Item = &'a [u8]> {
     // SAFETY: bit 63 gates the ring. Its runs are live as long as the message.
     unsafe {
-        let last = if (*m).has & UNKNOWN != 0 {
+        let mut last = if (*m).has & UNKNOWN != 0 {
             (*m).unknown
         } else {
             ptr::null_mut()
         };
         let mut next = if last.is_null() { last } else { (*last).next };
+        if !next.is_null() && extension::is_head(next) {
+            if next == last {
+                last = ptr::null_mut();
+            }
+            next = if last.is_null() { last } else { (*next).next };
+        }
         std::iter::from_fn(move || {
             if next.is_null() {
                 return None;

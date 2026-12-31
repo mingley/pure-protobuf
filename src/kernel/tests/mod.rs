@@ -8,6 +8,7 @@ use bytes::Bytes;
 mod differential;
 mod edits;
 mod limits;
+mod maps;
 mod schema;
 mod statics;
 

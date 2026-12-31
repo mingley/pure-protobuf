@@ -9,6 +9,9 @@
 //! | [`table`] | the description of a message type, as a static |
 //! | [`spec`] | the same description built while the program runs |
 //! | [`node`] | the layout of a message, and access to single fields |
+//! | [`list`] | changes of repeated fields, and lists of strings |
+//! | [`map`] | map fields |
+//! | [`extension`] | typed extensions and MessageSet |
 //! | [`copy`] | walks over whole trees: copy, compact, measure, check |
 //! | [`merge`] | two messages of one type to one |
 //! | [`parse`] | wire bytes to a tree |
@@ -19,7 +22,7 @@
 //! # Rules that hold everywhere
 //!
 //! - A block is written by one owner only. Shared blocks (`refs > 1`) are
-//!   read. The first change of a shared message copies it.
+//!   read. The index of a map is the one thing that a reader adds. The first change of a shared message copies it.
 //! - Presence gates every other read of a node. A field without its presence
 //!   bit is uninitialized memory.
 //! - `Node::src` is the message's body on the wire, or null. Every change sets
@@ -39,6 +42,10 @@
 pub mod block;
 pub mod copy;
 pub mod encode;
+pub mod extension;
+mod index;
+pub mod list;
+pub mod map;
 pub mod merge;
 pub mod node;
 pub mod output;

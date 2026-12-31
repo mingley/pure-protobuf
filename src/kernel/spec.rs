@@ -278,6 +278,15 @@ impl TableSet {
         // SAFETY: the place is in the array.
         unsafe { self.tables.add(i).as_ref() }
     }
+    /// Gives a type without fields the wire format of a MessageSet. Call this
+    /// before the first use of the set.
+    pub fn set_message_set(&mut self, i: usize) {
+        assert!(i < self.len, "no such message type");
+        // SAFETY: the place is in the array, and nobody else has the set.
+        let table = unsafe { self.tables.add(i).as_mut() };
+        assert!(table.fields.is_empty(), "a MessageSet has no fields");
+        table.message_set = true;
+    }
     pub fn len(&self) -> usize {
         self.len
     }
@@ -365,6 +374,7 @@ impl TableSet {
             group,
             required_wide: keep(&mut self.required, required_wide),
             encode: by_table,
+            message_set: false,
         }))
     }
     fn enum_values(&mut self, values: &[i32]) -> &'static EnumValues {

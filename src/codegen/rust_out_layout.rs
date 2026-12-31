@@ -528,7 +528,7 @@ mod tests {
     #[test]
     fn enum_descriptors_give_all_values() {
         assert_eq!(decode_enum(b"!)y~~~~~b!").unwrap(), [-1, 0, 1, 2]);
-        assert_eq!(decode_enum(b"!").unwrap(), []);
+        assert_eq!(decode_enum(b"!").unwrap(), Vec::<i32>::new());
     }
 
     #[test]

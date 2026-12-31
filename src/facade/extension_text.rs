@@ -6,6 +6,7 @@
 
 use super::extension::verifies_utf8;
 use super::{AssociatedMiniTable, MiniTablePtr, table};
+use crate::kernel::map;
 use crate::kernel::node::{List, Node, Present, at, unknown_runs};
 use crate::kernel::table::{Field, Kind};
 use crate::wire;
@@ -34,7 +35,21 @@ pub(super) unsafe fn valid<T: AssociatedMiniTable>(m: *const Node) -> bool {
                 let child = mini.children().get(before.filter(is_message).count());
                 let child = child.copied().unwrap_or(MiniTablePtr::dangling());
                 if f.is(Field::REPEATED) {
-                    let list = (*at::<List>(m, f.offset)).as_slice::<*const Node>();
+                    let list = *at::<List>(m, f.offset);
+                    if f.is(Field::MAP) {
+                        // Extensions can only be in values.
+                        let value = &f.table().fields[1];
+                        if matches!(value.kind, Kind::Msg | Kind::Group) {
+                            let entries = map::entries(list, f);
+                            let at = entries.value();
+                            let nodes = entries.map(|e| *e.add(at).cast::<*const Node>());
+                            let child = child.0.as_ref().map_or(&[][..], |c| c.children());
+                            let child = child.first().copied().unwrap_or(MiniTablePtr::dangling());
+                            todo.extend(nodes.map(|m| (m, value.table(), child)));
+                        }
+                        continue;
+                    }
+                    let list = list.as_slice::<*const Node>();
                     todo.extend(list.iter().map(|&m| (m, f.table(), child)));
                 } else {
                     todo.push((*at(m, f.offset), f.table(), child));

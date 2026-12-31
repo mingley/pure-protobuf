@@ -17,10 +17,11 @@
 //! # Safety
 //!
 //! Besides that contract: the message is live and nobody changes it.
+use super::map::{Shape, hidden, is_hidden};
 use super::node::{List, Node, Present, Str, UNKNOWN, at, unknown_runs};
 use super::output::{Finished, Out, ROOM, put_tag, put_varint, varint_len};
 use super::table::{Field, Kind, Table, Tag};
-use super::{DEPTH, Failure, MAX_LEN};
+use super::{DEPTH, Failure, MAX_LEN, copy, extension};
 use std::mem::MaybeUninit;
 use std::{ptr, slice};
 
@@ -355,6 +356,12 @@ pub unsafe fn repeated(
         let len = list.len as usize;
         match f.kind {
             _ if len == 0 => {}
+            _ if f.is(Field::MAP) => return map(p, f, list, w, depth),
+            _ if list.is_run() => {
+                // The run starts with its first tag.
+                let run = list.run_bytes();
+                return w.put(p, run.as_ptr(), run.len(), ROOM, depth);
+            }
             Kind::Msg => {
                 let t = f.table();
                 for &c in list.as_slice::<*const Node>() {
@@ -403,6 +410,55 @@ pub unsafe fn repeated(
     }
 }
 
+/// Writes all entries of a map, each with its key and its value. A map that was
+/// parsed and never looked at can have several entries with one key, as the
+/// input had. The last one counts then, too.
+#[inline(never)]
+unsafe fn map(mut p: *mut u8, f: &Field, list: List, w: &mut Out, depth: usize) -> *mut u8 {
+    // SAFETY: the entries are initialized. Every step leaves `ROOM` bytes.
+    unsafe {
+        let shape = Shape::of(f);
+        let hidden = hidden(list);
+        for i in 0..list.len as usize {
+            if is_hidden(hidden, i) {
+                continue;
+            }
+            let entry = list.ptr.add(i * shape.width);
+            let Some((body, start)) = w.open(put_tag(p, f.tag), depth) else {
+                return p;
+            };
+            p = w.need(body, ROOM);
+            p = one(p, shape.key, entry, w, depth + 1);
+            p = one(p, shape.value, entry.add(shape.offset), w, depth + 1);
+            p = w.close(p, start, depth);
+            p = w.need(p, ROOM);
+            if w.failed() {
+                break;
+            }
+        }
+        p
+    }
+}
+/// Writes the key or the value of an entry.
+#[inline(always)]
+unsafe fn one(p: *mut u8, f: &Field, v: *const u8, w: &mut Out, depth: usize) -> *mut u8 {
+    // SAFETY: as in `map`.
+    unsafe {
+        match f.kind {
+            Kind::Msg => {
+                let (c, t) = (*v.cast::<*const Node>(), f.table());
+                message(c, t, t.encode, f.tag, p, w, ROOM, depth)
+            }
+            Kind::Group => {
+                let (c, t) = (*v.cast::<*const Node>(), f.table());
+                group(c, t, t.encode, f.tag, p, w, ROOM, depth)
+            }
+            Kind::Str | Kind::Bytes => w.string(p, f.tag, *v.cast(), ROOM, depth),
+            _ => w.need(put_scalar(put_tag(p, f.tag), f, v), ROOM),
+        }
+    }
+}
+
 /// The length that `to_vec` would return, without writing anything.
 pub unsafe fn encoded_len(m: *const Node, t: &'static Table) -> Result<usize, Failure> {
     // SAFETY: by the contract.
@@ -443,6 +499,14 @@ unsafe fn body_len(
         let with_len = |n: usize| varint_len(n as u64) + n;
         for f in Present::new(m, t) {
             let v = at::<u8>(m, f.offset);
+            if f.is(Field::MAP) {
+                n += map_len(f, *v.cast(), depth, partial)?;
+                continue;
+            }
+            if f.is(Field::REPEATED) && (*v.cast::<List>()).is_run() {
+                n += (*v.cast::<List>()).run_bytes().len();
+                continue;
+            }
             let (first, len, tag) = if f.is(Field::REPEATED) {
                 let list = *v.cast::<List>();
                 (list.ptr, list.len as usize, f.tag.len())
@@ -482,25 +546,48 @@ unsafe fn body_len(
                 }
             }
         }
+        n += extension::items_len(m, |m, t, more| body_len(m, t, depth + more, partial))?;
         Ok(n + unknown_runs(m).map(<[u8]>::len).sum::<usize>())
+    }
+}
+
+unsafe fn map_len(f: &Field, list: List, depth: usize, partial: bool) -> Result<usize, Failure> {
+    // SAFETY: as in `body_len`.
+    unsafe {
+        let (shape, hidden) = (Shape::of(f), hidden(list));
+        let mut n = 0;
+        for i in (0..list.len as usize).filter(|&i| !is_hidden(hidden, i)) {
+            let entry = list.ptr.add(i * shape.width);
+            let mut body = 0;
+            for (f, v) in [(shape.key, entry), (shape.value, entry.add(shape.offset))] {
+                let len = match f.kind {
+                    Kind::Msg | Kind::Group => body_len(*v.cast(), f.table(), depth + 2, partial)?,
+                    Kind::Str | Kind::Bytes => (*v.cast::<Str>()).len as usize,
+                    Kind::F32 | Kind::F64 => f.kind.width(),
+                    _ => varint_len(varint_of(f, v)),
+                };
+                body += f.tag.len() + len;
+                if matches!(f.kind, Kind::Msg | Kind::Str | Kind::Bytes) {
+                    body += varint_len(len as u64);
+                } else if f.kind == Kind::Group {
+                    body += f.tag.len();
+                }
+            }
+            n += f.tag.len() + varint_len(body as u64) + body;
+        }
+        Ok(n)
     }
 }
 
 /// Used by tests and tools: makes every message forget its input.
 pub unsafe fn forget_input(m: *mut Node, t: &'static Table) {
-    let mut todo = vec![(m, t)];
+    let mut todo = vec![(m.cast_const(), t)];
     while let Some((m, t)) = todo.pop() {
+        let m = m.cast_mut();
         // SAFETY: by the contract, with exclusive access.
         unsafe {
             (*m).src = ptr::null();
-            for f in Present::new(m, t).filter(|f| matches!(f.kind, Kind::Msg | Kind::Group)) {
-                if f.is(Field::REPEATED) {
-                    let list = (*at::<List>(m, f.offset)).as_slice::<*mut Node>();
-                    todo.extend(list.iter().map(|&c| (c, f.table())));
-                } else {
-                    todo.push((*at(m, f.offset), f.table()));
-                }
-            }
+            copy::all_children(m, t, &mut todo);
         }
     }
 }

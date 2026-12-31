@@ -13,11 +13,12 @@ use super::copy;
 use super::encode::is_zero;
 use super::node::{self, List, Node, Present, Slot, UNKNOWN, at, has};
 use super::table::{Field, Kind, Table};
+use super::{extension, list, map};
 use std::ptr;
 
 /// Adds the fields of `from` to `m`, by the rules for merging: a later value
-/// replaces an earlier one, lists are joined, and messages are merged. An entry
-/// of a map that comes later wins, so joining the lists is right for maps.
+/// replaces an earlier one, also in maps, lists are joined, and messages are
+/// merged.
 ///
 /// Fields without presence that hold a zero replace a value in `m` when
 /// `zeroes` is set. That is right for input. A message would not write them.
@@ -57,12 +58,18 @@ pub unsafe fn merge(
                 node::mark(m, index);
                 ptr::copy_nonoverlapping(value, to, f.kind.width());
             }
+            for &extension::Item { node, table } in extension::items(from) {
+                let holder = extension::find_mut(h, m, t, table);
+                todo.push((holder, node, table));
+                Header::waste(h, table.size as usize);
+            }
+            extension::forget(from);
             unknown(m, from);
         }
     }
 }
 
-unsafe fn lists(h: *mut Header, m: *mut Node, index: usize, f: &Field, new: List) {
+unsafe fn lists(h: *mut Header, m: *mut Node, index: usize, f: &Field, mut new: List) {
     // SAFETY: the elements move as they are. `reserve` made space for them.
     unsafe {
         let slot = Slot {
@@ -70,19 +77,26 @@ unsafe fn lists(h: *mut Header, m: *mut Node, index: usize, f: &Field, new: List
             index: index as u32,
         };
         let list = node::list_mut(m, slot);
-        if (*list).len == 0 && (*list).cap <= new.cap {
-            Header::waste(h, (*list).cap as usize * f.kind.width());
-            *list = new;
+        if f.is(Field::MAP) {
+            map::append(h, list, new, f);
             return;
         }
         let (len, width) = (new.len as usize, f.kind.width());
+        if (*list).len == 0 && (*list).capacity() <= new.capacity().max(len) {
+            Header::waste(h, up8((*list).capacity() * width));
+            *list = new;
+            return;
+        }
+        if new.is_run() {
+            list::string_array(h, &mut new);
+        }
         if len != 0 {
             node::reserve(h, list, len, width);
             let end = (*list).ptr.add((*list).len as usize * width);
             ptr::copy_nonoverlapping(new.ptr, end, len * width);
             (*list).len += new.len;
         }
-        Header::waste(h, up8(new.cap as usize * width));
+        Header::waste(h, up8(new.capacity() * width));
     }
 }
 
@@ -94,7 +108,8 @@ unsafe fn unknown(m: *mut Node, from: *mut Node) {
             return;
         }
         if (*m).has & UNKNOWN != 0 {
-            // Each points to its newest run, which points to the oldest one.
+            // Each points to its newest run, which points to the oldest one, or
+            // to the extensions. Those of `m` stay in front.
             std::mem::swap(&mut (*(*m).unknown).next, &mut (*(*from).unknown).next);
         }
         (*m).unknown = (*from).unknown;

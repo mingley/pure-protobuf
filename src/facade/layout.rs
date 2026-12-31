@@ -159,6 +159,8 @@ pub const fn table(
         // Only makes groups a bit faster. protoc does not say it here.
         group: 0,
         required_wide,
+        // Items of a MessageSet stay unknown fields, which reads and writes them.
+        message_set: false,
         encode: by_table,
     })
 }

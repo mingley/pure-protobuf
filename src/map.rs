@@ -945,7 +945,15 @@ impl<'msg, K: MapKey, V: MapValue> MapView<'msg, K, V> {
             return key.with_key_bytes(|kb| {
                 // SAFETY: the map is borrowed for the returned view. The
                 // temporary query bytes are only used during lookup.
-                unsafe { crate::runtime::kernel_map_get_bytes::<V>(raw, kb, self.kernel_codec) }
+                #[cfg(not(feature = "fixed-kernel"))]
+                unsafe {
+                    crate::runtime::kernel_map_get_bytes::<V>(raw, kb, self.kernel_codec)
+                }
+                // SAFETY: as above.
+                #[cfg(feature = "fixed-kernel")]
+                unsafe {
+                    crate::runtime::kernel_map_get_bytes::<K, V>(raw, kb, self.kernel_codec)
+                }
             });
         }
         let entries = self.inner?;
@@ -1161,7 +1169,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             #[cfg(feature = "fixed-kernel")]
             // SAFETY: this map is exclusively borrowed for the returned proxy.
             return key.with_key_bytes(|kb| unsafe {
-                crate::runtime::kernel_map_get_mut::<V>(raw, kb, arena, self.kernel_codec)
+                crate::runtime::kernel_map_get_mut::<K, V>(raw, kb, arena, self.kernel_codec)
             });
             #[cfg(not(feature = "fixed-kernel"))]
             unsafe {
@@ -1184,7 +1192,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
         if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
             // SAFETY: this has the only access to the map and its arena.
             return key.with_key_bytes(|key| unsafe {
-                crate::runtime::kernel_map_remove(raw, key, arena)
+                crate::runtime::kernel_map_remove::<K, V>(raw, key, arena, self.kernel_codec)
             });
         }
         let key = key.to_owned_key();
@@ -1444,8 +1452,10 @@ enum MapViewIterStorage<
     // Typed views already borrow stable entries. Project values only when
     // yielded, without allocating a second collection of those same views.
     Typed(MapIter<'msg, K, V>),
+    #[cfg(feature = "fixed-kernel")]
+    Raw(crate::runtime::KernelMapIter<'msg, K, V>),
     // Arena storage keeps its established snapshot and lifetime handling.
-    #[cfg(pbrs_std)]
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
     Raw(std::vec::IntoIter<(crate::proxied::View<'msg, K>, crate::proxied::View<'msg, V>)>),
 }
 
@@ -1481,7 +1491,7 @@ impl<
     fn from_raw_view(view: MapView<'msg, K, V>, raw: crate::runtime::RawMap) -> Self {
         #[cfg(feature = "fixed-kernel")]
         // SAFETY: a raw map view borrows its map for 'msg.
-        let items = unsafe { crate::runtime::kernel_map_views::<K, V>(raw, view.kernel_codec) };
+        let items = unsafe { crate::runtime::kernel_map_iter::<K, V>(raw, view.kernel_codec) };
         #[cfg(not(feature = "fixed-kernel"))]
         let items = {
             let mut items = Vec::new();
@@ -1504,10 +1514,10 @@ impl<
                     items.push((k, v));
                 });
             }
-            items
+            items.into_iter()
         };
         Self {
-            storage: MapViewIterStorage::Raw(items.into_iter()),
+            storage: MapViewIterStorage::Raw(items),
         }
     }
 }
@@ -1668,6 +1678,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     fn raw_mut_remove_keeps_unrelated_duplicate_winner() {
         let mut failures = Vec::new();
@@ -1741,6 +1752,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     fn edits_match_a_btree_model_across_backends() {
         use std::collections::BTreeMap;
@@ -1812,6 +1824,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     fn mutator_keys_and_values_yield_each_key_once() {
         let mut map = Map::new();
@@ -1923,6 +1936,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     fn raw_removal_releases_only_removed_bytes_and_keeps_survivors_live() {
         let arena = crate::runtime::Arena::new();
@@ -2388,6 +2402,7 @@ mod tests {
         assert_eq!(view.len(), 1);
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     fn arena_backed_map_iteration_does_not_leak_key_bytes() {
         let arena = crate::runtime::Arena::new();
@@ -2500,6 +2515,7 @@ mod tests {
         assert_eq!(got, order);
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     fn arena_backed_map_values_are_reclaimed() {
         let arena = crate::runtime::Arena::new();

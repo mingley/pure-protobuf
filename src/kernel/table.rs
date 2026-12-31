@@ -41,21 +41,8 @@
 //!
 //! # Extensions
 //!
-//! Not typed yet. An extension stays an unknown field, which keeps its bytes.
-//! The place for them is a new member of `Table`,
-//! `extensions: Option<fn(u32) -> Option<&'static Field>>`:
-//!
-//! 1. `parse::field::slow_tag` calls it when a number is not in `fields`. That is
-//!    a cold path already, so other messages do not pay.
-//! 2. A type with extension ranges ends with one hidden `List` whose elements
-//!    are `{ field: &'static Field, value: [u64; 2] }`, sorted by number. The
-//!    value has the same form as a field of that kind, so `parse::field::value`
-//!    can fill it when it is given the address and not the offset.
-//! 3. `copy` and `encode` treat each element as one present field. Both take a
-//!    field and the address of its value already.
-//!
-//! A MessageSet uses the same list. Its items need one more case in `slow_tag`
-//! and in `encode`.
+//! A type does not know its extensions. Each has a table of its own, for a
+//! message with that one field. See [`extension`](super::extension).
 use super::block::Hints;
 use super::node::{List, Node, Str};
 use super::output::Out;
@@ -215,8 +202,9 @@ impl Field {
     pub const PACKED: u16 = 2;
     /// No presence in the schema: a zero is not written.
     pub const IMPLICIT: u16 = 4;
-    /// A repeated message whose elements are map entries (key 1, value 2). In the
-    /// table of the entry, a value whose message type has required fields is
+    /// A map. The child table is that of its entries, with a key (1) and a value
+    /// (2). Entries are stored as in [`map`](super::map), and as messages of this
+    /// type only while the parser reads an unusual one. In the table, a value whose message type has required fields is
     /// itself [`Field::REQUIRED`]: without it the entry holds an empty message.
     pub const MAP: u16 = 8;
     /// The message type has more than 63 fields.
@@ -303,7 +291,7 @@ impl Field {
         if index >= 63 || self.offset > u16::MAX as u32 || !self.others_wide.is_empty() {
             return wide;
         }
-        let kind = if self.is(Self::WIDE_CHILD) {
+        let kind = if self.is(Self::WIDE_CHILD) || self.is(Self::MAP) {
             return wide;
         } else if self.is(Self::REPEATED) {
             match self.kind {
@@ -385,6 +373,8 @@ pub struct Table {
     pub words: u32,
     /// The number that closes this type as a group, if it is one somewhere.
     pub group: u32,
+    /// The type has the wire format of a MessageSet, and no fields.
+    pub message_set: bool,
     pub fields: &'static [Field],
     required_wide: &'static [u64],
     pub encode: EncodeFn,
@@ -406,6 +396,7 @@ pub struct Layout {
     pub required_wide: &'static [u64],
     /// A generated function, or [`encode::by_table`](super::encode::by_table).
     pub encode: EncodeFn,
+    pub message_set: bool,
 }
 impl Layout {
     pub const EMPTY: Layout = Layout {
@@ -418,6 +409,7 @@ impl Layout {
         group: 0,
         required_wide: &[],
         encode: super::encode::by_table,
+        message_set: false,
     };
 }
 
@@ -438,8 +430,10 @@ impl Table {
             group,
             required_wide,
             encode,
+            message_set,
         } = layout;
         assert!(words == presence_words(fields.len()));
+        assert!(!message_set || fields.is_empty());
         assert!(size >= size_of::<Node>() + words * 8 && size <= 1 << 30);
         assert!(
             second.len() == 1 << (32 - shift),
@@ -466,7 +460,9 @@ impl Table {
             }
             i += 1;
         }
-        if group != 0 && Tag::new(group, 4).len() == 1 && group_entry_free(fields, group) {
+        // In a MessageSet the same tag could end an item.
+        let hot = group != 0 && !message_set;
+        if hot && Tag::new(group, 4).len() == 1 && group_entry_free(fields, group) {
             first[group as usize] = end_group(group);
         }
         Table {
@@ -482,6 +478,7 @@ impl Table {
             fields,
             required_wide,
             encode,
+            message_set,
             hints: Hints::new(),
         }
     }

@@ -304,8 +304,7 @@ impl<T: AssociatedMiniTable> MessagePtr<T> {
     }
     #[inline(always)]
     fn map(list: *mut List, index: u32) -> RawMap {
-        // SAFETY: the field is a map, so its messages are entries.
-        RawMap::new(list, unsafe { Self::field(index).table() })
+        RawMap::new(list, Self::field(index))
     }
     #[inline(always)]
     pub unsafe fn get_map_at_index(self, index: u32) -> Option<RawMap> {

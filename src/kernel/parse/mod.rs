@@ -30,6 +30,7 @@
 //! Hostile input can only fail. Messages nest up to [`DEPTH`](super::DEPTH),
 //! and [`Options::budget`] bounds the memory of the message.
 use super::block::{Block, Header, SLACK};
+use super::extension::Registry;
 use super::node::{Node, clear_node};
 use super::table::Table;
 use super::{Failure, MAX_LEN, copy};
@@ -38,8 +39,11 @@ use std::ptr::NonNull;
 
 pub(super) mod context;
 mod engine;
+mod extension;
 pub mod field;
+mod map;
 pub mod scan;
+mod strings;
 
 /// From this size on it is faster to keep an owned input than to copy it.
 pub const PIN_FROM: usize = 16 << 10;
@@ -51,6 +55,8 @@ pub struct Options {
     pub budget: Option<usize>,
     /// Accept messages without some of their required fields.
     pub partial: bool,
+    /// Extensions to look for. Without it they stay unknown fields.
+    pub registry: Option<&'static Registry>,
 }
 
 /// The memory limit without a choice: 64 MiB and 64 times the input. A message
@@ -228,7 +234,8 @@ unsafe fn run(cx: &mut Context, t: &'static Table, options: Options) -> Result<B
     unsafe {
         let h = cx.block();
         let root: *mut Node = Header::root(h);
-        let ok = engine::run(cx, root, t);
+        cx.registry = options.registry;
+        let ok = engine::run(cx, root, t) && map::finish(cx);
         cx.leave();
         let failure = if !ok {
             cx.failure()

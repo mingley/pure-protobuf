@@ -69,11 +69,11 @@ input. The test fails if one goes above its limit or far below it.
 | --- | ---: | ---: | ---: | ---: |
 | Empty messages in a list | 39 | 94 | 29 | 47 |
 | Empty messages of a type with 70 fields | 303 | 94 | 301 | Error |
-| Map entries with an empty message | 111 | 46 | 177 | 11 |
+| Map entries with an empty message | 111 | 46 | 177 | Error |
 | Empty strings in a list | 19 | 17 | 33 | 10 |
 | Packed one-byte numbers | 35 | 34 | 19 | 27 |
 | One-byte numbers with their own tags | 11 | 10 | 6 | 6 |
-| The same map entry | 12 | 28 | 0 | 47 |
+| The same map entry | 12 | 28 | 0 | 1 |
 | Unknown fields | 4 | 32 | 32 | 2 |
 | Changing members of a oneof | 2 | 28 | 0 | 7 |
 

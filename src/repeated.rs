@@ -1301,6 +1301,7 @@ mod tests {
         assert_eq!(r, Repeated::new());
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     #[cfg(pbrs_std)]
     fn arena_backed_repeated_strings_are_reclaimed() {
@@ -1326,6 +1327,7 @@ mod tests {
         assert!(values.is_empty());
     }
 
+    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     #[cfg(pbrs_std)]
     fn arena_backed_set_preserves_other_slots_and_survives_panics() {

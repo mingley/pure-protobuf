@@ -300,14 +300,14 @@ fn hostile_input_has_a_price_limit() {
     );
     price(
         "the same map entry",
-        [13, 30, 1, 55],
+        [13, 30, 1, 4],
         cost::<TestMap>(&fill(&[0x72, 0]), |m| {
             m.map_string_string_mut().insert("a", "b");
         }),
     );
     price(
         "map entries with messages",
-        [115, 48, 180, 14],
+        [115, 48, 180, 150],
         cost::<TestMapWithMessages>(&entries, |m| m.map_int32_all_types_mut().clear()),
     );
     price(

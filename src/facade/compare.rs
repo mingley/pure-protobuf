@@ -4,12 +4,13 @@
 //! itself and the two zeroes differ. A field without presence that holds a zero
 //! equals one that is not set, and so does an empty list.
 
-use super::map::Entries;
 use super::message::input;
 use super::{UpbGetMessagePtr, table};
 use crate::internal::{MatcherEq, Private, SealedInternal};
 use crate::kernel::DEPTH;
 use crate::kernel::encode::is_zero;
+use crate::kernel::list::strings;
+use crate::kernel::map;
 use crate::kernel::node::{List, Node, Str, at, has, unknown_runs};
 use crate::kernel::table::{Field, Kind, Table};
 use std::ptr;
@@ -95,17 +96,28 @@ unsafe fn values<const UNKNOWN: bool>(
         let ((a, m), (b, n)) = if f.is(Field::REPEATED) {
             let (a, b) = (*a.cast::<List>(), *b.cast::<List>());
             if f.is(Field::MAP) {
-                let t = f.table();
-                return maps::<UNKNOWN>(Entries::new(a, t), Entries::new(b, t), t, depth);
+                return maps::<UNKNOWN>(a, b, f, depth);
+            }
+            if matches!(f.kind, Kind::Str | Kind::Bytes) {
+                return a.len == b.len && strings(a).eq(strings(b));
             }
             ((a.ptr.cast_const(), a.len), (b.ptr.cast_const(), b.len))
         } else {
             ((a, 1), (b, 1))
         };
-        let len = m as usize;
-        if m != n {
-            return false;
-        }
+        m == n && elements::<UNKNOWN>(a, b, f, m as usize, depth)
+    }
+}
+/// Compares `len` values that are next to each other.
+unsafe fn elements<const UNKNOWN: bool>(
+    a: *const u8,
+    b: *const u8,
+    f: &'static Field,
+    len: usize,
+    depth: usize,
+) -> bool {
+    // SAFETY: both hold this many values of the field.
+    unsafe {
         match f.kind {
             Kind::Str | Kind::Bytes => {
                 let (a, b) = (slice::<Str>(a, len), slice::<Str>(b, len));
@@ -126,48 +138,17 @@ unsafe fn slice<'a, T>(ptr: *const u8, len: usize) -> &'a [T] {
     unsafe { std::slice::from_raw_parts(ptr.cast(), len) }
 }
 
-unsafe fn maps<const UNKNOWN: bool>(
-    a: Entries<'_>,
-    b: Entries<'_>,
-    entry: &'static Table,
-    depth: usize,
-) -> bool {
-    let (left, right) = (a.valid(), b.valid());
-    if left.len() != right.len() {
-        return false;
+/// Every entry of one map has an equal one in the other.
+unsafe fn maps<const UNKNOWN: bool>(a: List, b: List, f: &'static Field, depth: usize) -> bool {
+    // SAFETY: both are maps of this field.
+    unsafe {
+        let (left, right) = (map::entries(a, f), map::entries(b, f));
+        let value = left.value();
+        left.len() == right.len()
+            && left.into_iter().all(|x| {
+                map::lookup(b, f, x).is_some_and(|y| {
+                    elements::<UNKNOWN>(x.add(value), y.add(value), &f.table().fields[1], 1, depth)
+                })
+            })
     }
-    let f = &entry.fields[1];
-    // Maps from one source mostly have one order.
-    let same_order = left.iter().zip(&right).all(|(&m, &n)| a.key(m) == b.key(n));
-    let index: std::collections::HashMap<_, _> = if same_order {
-        Default::default()
-    } else {
-        right.iter().map(|&n| (b.key(n), n)).collect()
-    };
-    left.iter().enumerate().all(|(i, &m)| {
-        let n = if same_order {
-            right[i]
-        } else if let Some(&n) = index.get(&a.key(m)) {
-            n
-        } else {
-            return false;
-        };
-        let (x, y) = (a.value(m), b.value(n));
-        // SAFETY: both are entries of this type.
-        unsafe {
-            if !x.is_null() && !y.is_null() {
-                return values::<UNKNOWN>(x, y, f, depth);
-            }
-            // A value that is not set equals an empty one.
-            let set = if x.is_null() { y } else { x };
-            set.is_null()
-                || match f.kind {
-                    Kind::Msg | Kind::Group => {
-                        let unset = crate::kernel::node::unset();
-                        messages::<UNKNOWN>(*set.cast(), unset, f.table(), depth)
-                    }
-                    kind => is_zero(kind, set),
-                }
-        }
-    })
 }

@@ -6,19 +6,49 @@
 //! `h` is a live header whose root has the type `t`. Nobody changes the message
 //! during the call.
 use super::block::{HEADER, Header, copy_exact, out_of_memory, up8};
+use super::index::Index;
+use super::list::strings;
+use super::map::{self, Shape};
 use super::node::{List, Node, Present, Str, UNKNOWN, Unknown, at, link_unknown, unknown_runs};
 use super::table::{Field, Kind, Table};
+use super::{extension, list};
 use std::ptr;
 
 /// Nodes that still have to be visited.
 type Todo<P> = Vec<(P, &'static Table)>;
 
+/// Adds the messages in the values of a map to `todo`.
+#[inline(always)]
+pub(super) unsafe fn entry_messages(list: List, shape: Shape, todo: &mut Todo<*const Node>) {
+    // SAFETY: the map is live.
+    unsafe {
+        if shape.value_is_message() {
+            let values = list.ptr.wrapping_add(shape.offset);
+            let at = |i| *values.add(i * shape.width).cast::<*const Node>();
+            let t = shape.value.table();
+            todo.extend((0..list.len as usize).map(|i| (at(i), t)));
+        }
+    }
+}
+/// Adds the messages below `m` to `todo`.
+#[inline(always)]
+pub(super) unsafe fn all_children(m: *const Node, t: &'static Table, todo: &mut Todo<*const Node>) {
+    // SAFETY: the message is live. A holder counts as a message.
+    unsafe {
+        Present::new(m, t).for_each(|f| children(m, f, todo));
+        for item in extension::items(m) {
+            todo.push((item.node, item.table));
+        }
+    }
+}
 /// Adds the messages in a present field to `todo`.
 #[inline(always)]
 unsafe fn children(m: *const Node, f: &Field, todo: &mut Todo<*const Node>) {
     // SAFETY: the field is present.
     unsafe {
         if !matches!(f.kind, Kind::Msg | Kind::Group) {
+        } else if f.is(Field::MAP) {
+            entry_messages(*at(m, f.offset), Shape::of(f), todo);
         } else if f.is(Field::REPEATED) {
             let list = (*at::<List>(m, f.offset)).as_slice::<*const Node>();
             todo.extend(list.iter().map(|&c| (c, f.table())));
@@ -37,7 +67,7 @@ pub unsafe fn complete(m: *const Node, t: &'static Table) -> bool {
             if !t.complete(m) {
                 return false;
             }
-            Present::new(m, t).for_each(|f| children(m, f, &mut todo));
+            all_children(m, t, &mut todo);
         }
     }
     true
@@ -59,14 +89,37 @@ impl Usage {
             self.owned += s.cap as usize
         }
     }
+    /// Strings in the keys and values of a map.
+    pub(super) unsafe fn entries(&mut self, list: List, shape: Shape) {
+        for (f, offset) in [(shape.key, 0), (shape.value, shape.offset)] {
+            if matches!(f.kind, Kind::Str | Kind::Bytes) {
+                for i in 0..list.len as usize {
+                    // SAFETY: the map is live.
+                    unsafe { self.string(*list.ptr.add(i * shape.width + offset).cast()) };
+                }
+            }
+        }
+    }
     /// What a present field points to, but not what its messages point to.
     unsafe fn field(&mut self, m: *const Node, f: &Field) {
         // SAFETY: the field is present.
         unsafe {
-            if f.is(Field::REPEATED) {
+            if f.is(Field::MAP) {
+                let (list, shape) = (*at::<List>(m, f.offset), Shape::of(f));
+                if !list.ptr.is_null() {
+                    self.owned += shape.space(list.cap as usize);
+                    let index = map::index(list);
+                    if !index.is_null() {
+                        self.owned += Index::bytes(index);
+                    }
+                    self.entries(list, shape);
+                }
+            } else if f.is(Field::REPEATED) {
                 let list = *at::<List>(m, f.offset);
-                self.owned += up8(list.cap as usize * f.kind.width());
-                if matches!(f.kind, Kind::Str | Kind::Bytes) {
+                self.owned += up8(list.capacity() * f.kind.width());
+                if list.is_run() {
+                    self.borrowed += list.run_bytes().len();
+                } else if matches!(f.kind, Kind::Str | Kind::Bytes) {
                     list.as_slice::<Str>().iter().for_each(|&s| self.string(s));
                 }
             } else if matches!(f.kind, Kind::Str | Kind::Bytes) {
@@ -74,7 +127,7 @@ impl Usage {
             }
         }
     }
-    unsafe fn tree(&mut self, todo: &mut Todo<*const Node>) {
+    pub(super) unsafe fn tree(&mut self, todo: &mut Todo<*const Node>) {
         while let Some((m, t)) = todo.pop() {
             // SAFETY: the tree is live.
             unsafe {
@@ -83,10 +136,9 @@ impl Usage {
                     self.owned += size_of::<Unknown>();
                     self.borrowed += run.len();
                 }
-                for f in Present::new(m, t) {
-                    self.field(m, f);
-                    children(m, f, todo);
-                }
+                Present::new(m, t).for_each(|f| self.field(m, f));
+                self.owned += extension::space(m);
+                all_children(m, t, todo);
             }
         }
     }
@@ -109,6 +161,26 @@ pub(crate) unsafe fn owned_bytes(m: *const Node, f: &Field) -> usize {
             let mut todo = Vec::new();
             children(m, f, &mut todo);
             usage.tree(&mut todo);
+        }
+    }
+    usage.owned
+}
+
+/// The same for `n` elements of a list whose type is `f`. They start at `first`.
+pub(super) unsafe fn owned_by(first: *const u8, n: usize, f: &Field) -> usize {
+    let mut usage = Usage::default();
+    // SAFETY: the elements are live.
+    unsafe {
+        match f.kind {
+            Kind::Str | Kind::Bytes => {
+                (0..n).for_each(|i| usage.string(*first.cast::<Str>().add(i)));
+            }
+            Kind::Msg | Kind::Group => {
+                let nodes = first.cast::<*const Node>();
+                let mut todo = (0..n).map(|i| (*nodes.add(i), f.table())).collect();
+                usage.tree(&mut todo);
+            }
+            _ => {}
         }
     }
     usage.owned
@@ -154,6 +226,50 @@ impl Copy {
             };
         }
     }
+    /// A run stays one if its input is copied. Otherwise it becomes an array.
+    unsafe fn run(&self, list: *mut List) {
+        // SAFETY: `list` is a copy of a live list.
+        unsafe {
+            if let Some(ptr) = self.moved((*list).ptr) {
+                (*list).ptr = ptr.cast_mut();
+                return;
+            }
+            let run = *list;
+            *list = List::EMPTY;
+            list::reserve(self.to, list, run.len as usize, size_of::<Str>());
+            for s in strings(run) {
+                list::push_string(self.to, list, s);
+            }
+        }
+    }
+    unsafe fn map(&self, map: *mut List, shape: Shape, todo: &mut Todo<*mut Node>) {
+        // SAFETY: `map` is a copy of a live map, whose entries it gets.
+        unsafe {
+            map::copy_entries(self.to, map, shape);
+            let List { ptr, len, .. } = *map;
+            for (f, offset) in [(shape.key, 0), (shape.value, shape.offset)] {
+                let places = (0..len as usize).map(|i| ptr.add(i * shape.width + offset));
+                match f.kind {
+                    Kind::Str | Kind::Bytes => places.for_each(|p| self.string(p.cast())),
+                    Kind::Msg | Kind::Group => {
+                        places.for_each(|p| self.child(p.cast(), f.table(), todo));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    /// Replaces the message at `place` by a byte copy of it.
+    #[inline(always)]
+    unsafe fn child(&self, place: *mut *mut Node, t: &'static Table, todo: &mut Todo<*mut Node>) {
+        // SAFETY: the message is live.
+        unsafe {
+            let child = Header::alloc(self.to, t.size as usize);
+            copy_node(*place, child, t);
+            *place = child.cast();
+            todo.push((child.cast(), t));
+        }
+    }
     /// Gives a byte copy of a node its own strings, lists and children. The
     /// children become byte copies, which are added to `todo`.
     unsafe fn node(&self, m: *mut Node, t: &'static Table, todo: &mut Todo<*mut Node>) {
@@ -164,6 +280,10 @@ impl Copy {
             if (*m).has & UNKNOWN != 0 {
                 let old = ptr::read(m);
                 (*m).has &= !UNKNOWN;
+                extension::copy_items(self.to, m, &raw const old, |from, to, t| {
+                    copy_node(from, to, t);
+                    todo.push((to.cast(), t));
+                });
                 for run in unknown_runs(&raw const old) {
                     let p = self.moved(run.as_ptr()).unwrap_or_else(|| {
                         let p = Header::alloc(self.to, run.len());
@@ -177,8 +297,16 @@ impl Copy {
             for f in Present::new(m, t) {
                 let place = at::<u8>(m, f.offset);
                 let mut values = (place, 1);
+                if f.is(Field::MAP) {
+                    self.map(place.cast(), Shape::of(f), todo);
+                    continue;
+                }
                 if f.is(Field::REPEATED) {
                     let list = place.cast::<List>();
+                    if (*list).is_run() {
+                        self.run(list);
+                        continue;
+                    }
                     let len = (*list).len as usize;
                     if len == 0 {
                         *list = List::EMPTY;
@@ -201,13 +329,9 @@ impl Copy {
                     }
                     Kind::Msg | Kind::Group => {
                         let t = f.table();
-                        for i in 0..len {
-                            let place = first.cast::<*mut Node>().add(i);
-                            let child = Header::alloc(self.to, t.size as usize);
-                            copy_node(*place, child, t);
-                            *place = child.cast();
-                            todo.push((child.cast(), t));
-                        }
+                        (0..len).for_each(|i| {
+                            self.child(first.cast::<*mut Node>().add(i), t, todo);
+                        });
                     }
                     _ => {}
                 }
@@ -292,6 +416,26 @@ pub unsafe fn into(h: *mut Header, m: *mut Node, from: *const Node, t: &'static 
         while let Some((m, t)) = todo.pop() {
             copy.node(m, t, &mut todo);
         }
+    }
+}
+/// A copy of the message `m` with memory from `h`, a message that may be the same
+/// one. All strings are copied. Needs the only access to that of `h`.
+pub unsafe fn node_into(h: *mut Header, m: *const Node, t: &'static Table) -> *mut Node {
+    // SAFETY: by the contract. Nothing below `m` changes.
+    unsafe {
+        let copy = Copy {
+            to: h,
+            input: 0,
+            input_len: 0,
+            copied: ptr::null_mut(),
+        };
+        let mut place = m.cast_mut();
+        let mut todo = Vec::new();
+        copy.child(&raw mut place, t, &mut todo);
+        while let Some((m, t)) = todo.pop() {
+            copy.node(m, t, &mut todo);
+        }
+        place
     }
 }
 

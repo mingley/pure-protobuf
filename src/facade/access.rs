@@ -142,10 +142,10 @@ pub unsafe fn message_set_map_field<P, K, V>(
 {
     let pairs = value.into_proxied(Private).into_unique_entries();
     let codec = <V::Tag as KernelCollectionValue<V>>::codec();
-    // SAFETY: see the module. The messages of a map field are its entries.
+    // SAFETY: see the module.
     unsafe {
-        let entry = MessagePtr::<P>::field(index).table();
-        let list = new_map(parent.arena.header(), entry, pairs, codec);
+        let field = MessagePtr::<P>::field(index);
+        let list = new_map(parent.arena.header(), field, pairs, codec);
         set_list(parent.ptr, index, list);
     }
 }
