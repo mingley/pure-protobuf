@@ -2,8 +2,8 @@
 //! paths leave out. These functions work on memory only, so that both engines
 //! and both instruction sets use one copy.
 //!
-//! [`strings`] and [`scalars`] take a whole run of elements with one tag, and
-//! return the position after the run. So does [`map`](super::map).
+//! `scalars` takes a whole run of elements with one tag, and returns the
+//! position after the run. So do `strings` and `map` in their own modules.
 //!
 //! # Safety
 //!

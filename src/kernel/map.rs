@@ -1,8 +1,8 @@
 //! Map fields.
 //!
 //! A map is a dense array of [`Entry`]s in a [`List`] header, in no promised
-//! order. Up to [`SMALL`] entries are searched one by one. Larger maps get an
-//! [`Index`](super::index), when something first needs it.
+//! order. Up to `SMALL` entries are searched one by one. Larger maps get an
+//! `index::Index`, when something first needs it.
 //!
 //! ```text
 //! [ Head | entry 0 | entry 1 | ... ]
@@ -24,13 +24,13 @@
 //!
 //! Every function here handles all four. Encoding writes all entries of a map
 //! without an index, which means the same on the wire. A change first removes
-//! the hidden ones, see [`prepare`].
+//! the hidden ones, see `edit::prepare`.
 //!
 //! # Readers on several threads
 //!
 //! The first reader of a large map builds the index and publishes it with one
 //! compare-and-swap. A thread that comes second frees what it built. The memory
-//! goes to the message through [`Header::attach`]. Nothing else changes.
+//! goes to the message through `Header::attach`. Nothing else changes.
 //!
 //! # Safety
 //!

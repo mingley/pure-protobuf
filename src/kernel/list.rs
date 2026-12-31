@@ -1,7 +1,7 @@
 //! Repeated fields: what programs do with them.
 //!
 //! A [`List`] is an array of numbers, [`Str`]s or pointers to messages. Strings
-//! have a second form. A run of [`RUN_MIN`] or more strings of one length below
+//! have a second form. A run of `RUN_MIN` or more strings of one length below
 //! 128, all in one piece of input, stays there: `ptr` is the first string, and
 //! the next one starts after a tag byte and a length byte. Such a run costs
 //! nothing to parse and is written with one copy. The first change makes it an
