@@ -117,7 +117,8 @@ pub unsafe fn length(q: *const u8) -> (usize, *const u8) {
 unsafe fn length_long(q: *const u8) -> (usize, *const u8) {
     // SAFETY: by the contract.
     let (v, r) = unsafe { varint::<Base>(q) };
-    if v > super::MAX_LEN as u64 {
+    // Like tags, lengths take at most five bytes.
+    if v > super::MAX_LEN as u64 || r.addr().wrapping_sub(q.addr()) > 5 {
         (0, null())
     } else {
         (v as usize, r)

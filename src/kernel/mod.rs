@@ -10,6 +10,7 @@
 //! | [`spec`] | the same description built while the program runs |
 //! | [`node`] | the layout of a message, and access to single fields |
 //! | [`copy`] | walks over whole trees: copy, compact, measure, check |
+//! | [`merge`] | two messages of one type to one |
 //! | [`parse`] | wire bytes to a tree |
 //! | [`encode`] | a tree to wire bytes, driven by the table |
 //! | [`output`] | the writer that generated encoders use too |
@@ -38,6 +39,7 @@
 pub mod block;
 pub mod copy;
 pub mod encode;
+pub mod merge;
 pub mod node;
 pub mod output;
 pub mod owned;

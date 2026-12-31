@@ -249,8 +249,9 @@ impl Field {
     pub const fn message(self, table: &'static Table) -> Field {
         self.message_at(table)
     }
-    /// The same for a table that is written before the first use of the field.
-    pub(super) const fn message_at(mut self, table: *const Table) -> Field {
+    /// The same for a table that may not exist yet. It has to be there, and stay
+    /// there, from the first use of the field on.
+    pub const fn message_at(mut self, table: *const Table) -> Field {
         assert!(matches!(self.kind, Kind::Msg | Kind::Group));
         self.link = Link { table };
         self

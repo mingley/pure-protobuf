@@ -72,6 +72,11 @@ impl<D: Describe> Owned<D> {
     pub fn table(&self) -> &'static Table {
         self.desc.table()
     }
+    /// The block of the message, which is shared or not.
+    #[inline(always)]
+    pub fn block(&self) -> &Block {
+        &self.block
+    }
     #[inline(always)]
     pub fn root(&self) -> *const Node {
         // SAFETY: the block is live.
@@ -87,6 +92,18 @@ impl<D: Describe> Owned<D> {
         unsafe {
             let h = self.block.as_ptr();
             if !Header::unique(h) || Header::wasteful(h) {
+                self.replace();
+            }
+            (self.block.as_ptr(), Header::root(self.block.as_ptr()))
+        }
+    }
+    /// The same for a caller that has pointers into this message from `edit`.
+    /// It still copies a shared message, but does not compact one.
+    #[inline(always)]
+    pub fn edit_in_place(&mut self) -> (*mut Header, *mut Node) {
+        // SAFETY: the block is live.
+        unsafe {
+            if !Header::unique(self.block.as_ptr()) {
                 self.replace();
             }
             (self.block.as_ptr(), Header::root(self.block.as_ptr()))

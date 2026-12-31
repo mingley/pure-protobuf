@@ -5,7 +5,7 @@
 //!
 //! `h` is a live header whose root has the type `t`. Nobody changes the message
 //! during the call.
-use super::block::{HEADER, Header, SLACK, copy_exact, out_of_memory, up8};
+use super::block::{HEADER, Header, copy_exact, out_of_memory, up8};
 use super::node::{List, Node, Present, Str, UNKNOWN, Unknown, at, link_unknown, unknown_runs};
 use super::table::{Field, Kind, Table};
 use std::ptr;
@@ -100,7 +100,7 @@ pub unsafe fn usage(m: *const Node, t: &'static Table) -> Usage {
 }
 /// The space that a present field of `m` would leave unused if it went away.
 /// This walks what is removed, so it costs no more than building it did.
-pub(super) unsafe fn owned_bytes(m: *const Node, f: &Field) -> usize {
+pub(crate) unsafe fn owned_bytes(m: *const Node, f: &Field) -> usize {
     let mut usage = Usage::default();
     // SAFETY: the field is present.
     unsafe {
@@ -258,12 +258,49 @@ pub unsafe fn deep(
     }
 }
 
+/// Copies the message `from`, of another block, over the node `m` of `h`.
+///
+/// When `from` did not change since it was parsed, its input is copied too, in
+/// one piece, and its strings point there.
+///
+/// `h` has a single owner. What `m` held before is not looked at.
+pub unsafe fn into(h: *mut Header, m: *mut Node, from: *const Node, t: &'static Table) {
+    // SAFETY: by the contract. The copied input is as long as `from` says.
+    unsafe {
+        let src = (*from).src;
+        let input_len = if src.is_null() {
+            0
+        } else {
+            (*from).src_len as usize
+        };
+        let copied = if input_len == 0 {
+            ptr::null_mut()
+        } else {
+            Header::alloc(h, input_len)
+        };
+        if input_len != 0 {
+            ptr::copy_nonoverlapping(src, copied, input_len);
+        }
+        copy_node(from, m.cast(), t);
+        let copy = Copy {
+            to: h,
+            input: src.addr(),
+            input_len,
+            copied,
+        };
+        let mut todo = vec![(m, t)];
+        while let Some((m, t)) = todo.pop() {
+            copy.node(m, t, &mut todo);
+        }
+    }
+}
+
 /// The copy for the first change of a shared message.
 pub unsafe fn unshare(h: *mut Header, t: &'static Table) -> *mut Header {
     // SAFETY: by the contract.
     unsafe {
-        let fixed = HEADER + t.size as usize + Header::input_len(h) + SLACK;
-        let room = Header::held(h).saturating_sub(fixed).min(1 << 20);
+        // Some of it was unused before. A series of copies must not add to it.
+        let room = Header::used(h, t.size as usize).min(1 << 20);
         deep(h, t, true, room)
     }
 }

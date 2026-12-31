@@ -62,6 +62,8 @@ pub struct Out {
     slots: [MaybeUninit<Slot>; DEPTH + 1],
     /// Open groups, which have no slot but count as depth.
     pub groups: usize,
+    /// Missing required fields are not a failure.
+    pub partial: bool,
     failure: Option<Failure>,
     /// Values of this length and more are not copied.
     split: usize,
@@ -79,6 +81,7 @@ impl Out {
             vec,
             slots: [const { MaybeUninit::uninit() }; DEPTH + 1],
             groups: 0,
+            partial: false,
             failure: None,
             split: usize::MAX,
             outside: 0,

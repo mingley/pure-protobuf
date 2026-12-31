@@ -31,17 +31,37 @@ const SCRATCH: usize = 4096;
 #[inline]
 pub unsafe fn to_vec(m: *const Node, t: &'static Table) -> Result<Vec<u8>, Failure> {
     // SAFETY: by the contract.
+    unsafe { to_vec_with(m, t, false) }
+}
+/// The same for a message that may lack required fields.
+#[inline]
+pub unsafe fn to_vec_partial(m: *const Node, t: &'static Table) -> Result<Vec<u8>, Failure> {
+    // SAFETY: by the contract.
+    unsafe { to_vec_with(m, t, true) }
+}
+#[inline(always)]
+unsafe fn to_vec_with(
+    m: *const Node,
+    t: &'static Table,
+    partial: bool,
+) -> Result<Vec<u8>, Failure> {
+    // SAFETY: by the contract.
     unsafe {
         if !(*m).src.is_null() {
             return Ok(slice::from_raw_parts((*m).src, (*m).src_len as usize).to_vec());
         }
-        changed_to_vec(m, t)
+        changed_to_vec(m, t, partial)
     }
 }
 #[inline(never)]
-unsafe fn changed_to_vec(m: *const Node, t: &'static Table) -> Result<Vec<u8>, Failure> {
+unsafe fn changed_to_vec(
+    m: *const Node,
+    t: &'static Table,
+    partial: bool,
+) -> Result<Vec<u8>, Failure> {
     let mut scratch = [const { MaybeUninit::<u8>::uninit() }; SCRATCH];
     let (mut w, p) = Out::scratch(&mut scratch);
+    w.partial = partial;
     // SAFETY: the first `used` bytes are written.
     unsafe {
         let p = body(m, t, p, &mut w, 0, 0);
@@ -153,7 +173,7 @@ pub unsafe fn body(
         if !(*m).src.is_null() {
             return w.put(p, (*m).src, (*m).src_len as usize, room, depth);
         }
-        if !t.complete(m) {
+        if !t.complete(m) && !w.partial {
             w.fail(Failure::Incomplete);
         }
         (t.encode)(m, t, p, w, depth)
@@ -183,7 +203,7 @@ pub unsafe fn message(
         let Some((p, start)) = w.open(p, depth) else {
             return p;
         };
-        if !t.complete(c) {
+        if !t.complete(c) && !w.partial {
             w.fail(Failure::Incomplete);
         }
         let p = encode(c, t, p, w, depth + 1);
@@ -213,7 +233,7 @@ pub unsafe fn group(
                 w.fail(Failure::Depth);
                 return p;
             }
-            if !t.complete(c) {
+            if !t.complete(c) && !w.partial {
                 w.fail(Failure::Incomplete);
             }
             w.groups += 1;
@@ -268,7 +288,7 @@ unsafe fn put_scalar(p: *mut u8, f: &Field, v: *const u8) -> *mut u8 {
 }
 /// Whether a field without presence holds its default.
 #[inline(always)]
-unsafe fn is_zero(kind: Kind, v: *const u8) -> bool {
+pub(crate) unsafe fn is_zero(kind: Kind, v: *const u8) -> bool {
     // SAFETY: `v` holds an initialized value of this kind.
     unsafe {
         match kind {
@@ -386,14 +406,28 @@ pub unsafe fn repeated(
 /// The length that `to_vec` would return, without writing anything.
 pub unsafe fn encoded_len(m: *const Node, t: &'static Table) -> Result<usize, Failure> {
     // SAFETY: by the contract.
-    let len = unsafe { body_len(m, t, 0)? };
+    unsafe { len_with(m, t, false) }
+}
+/// The length that `to_vec_partial` would return.
+pub unsafe fn encoded_len_partial(m: *const Node, t: &'static Table) -> Result<usize, Failure> {
+    // SAFETY: by the contract.
+    unsafe { len_with(m, t, true) }
+}
+unsafe fn len_with(m: *const Node, t: &'static Table, partial: bool) -> Result<usize, Failure> {
+    // SAFETY: by the contract.
+    let len = unsafe { body_len(m, t, 0, partial)? };
     if len > MAX_LEN {
         Err(Failure::TooLong)
     } else {
         Ok(len)
     }
 }
-unsafe fn body_len(m: *const Node, t: &'static Table, depth: usize) -> Result<usize, Failure> {
+unsafe fn body_len(
+    m: *const Node,
+    t: &'static Table,
+    depth: usize,
+    partial: bool,
+) -> Result<usize, Failure> {
     // SAFETY: as in `by_table`. The depth is bounded, so recursion is too.
     unsafe {
         if !(*m).src.is_null() {
@@ -402,7 +436,7 @@ unsafe fn body_len(m: *const Node, t: &'static Table, depth: usize) -> Result<us
         if depth > DEPTH {
             return Err(Failure::Depth);
         }
-        if !t.complete(m) {
+        if !partial && !t.complete(m) {
             return Err(Failure::Incomplete);
         }
         let mut n = 0;
@@ -429,7 +463,7 @@ unsafe fn body_len(m: *const Node, t: &'static Table, depth: usize) -> Result<us
                 }
                 Kind::Msg | Kind::Group => {
                     for &c in slice::from_raw_parts(first.cast::<*const Node>(), len) {
-                        let body = body_len(c, f.table(), depth + 1)?;
+                        let body = body_len(c, f.table(), depth + 1, partial)?;
                         n += if f.kind == Kind::Msg {
                             with_len(body)
                         } else {

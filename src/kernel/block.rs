@@ -369,6 +369,15 @@ impl Header {
         // SAFETY: the caller is the only owner.
         unsafe { (*h).dead = (*h).dead.saturating_add(units(up8(n))) }
     }
+    /// Bytes after the root, the header and the input that hold something.
+    pub(super) unsafe fn used(h: *const Header, root: usize) -> usize {
+        // SAFETY: the header is live.
+        unsafe {
+            let fixed = HEADER + root + Self::input_len(h) + SLACK;
+            let unused = (*h).end.addr() - (*h).cur.addr() + (*h).dead as usize * 8;
+            Self::held(h).saturating_sub(fixed + unused)
+        }
+    }
     /// Whether copying the message would free more than half of its memory.
     #[inline(always)]
     pub unsafe fn wasteful(h: *const Header) -> bool {
