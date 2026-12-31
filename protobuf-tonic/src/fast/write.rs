@@ -335,18 +335,35 @@ impl Writer<'_> {
         for block in values.rchunks(BLOCK) {
             self.ensure(BLOCK * 10 + SCALAR);
             let mut p = self.p;
-            if let Ok(block) = <[T; BLOCK]>::try_from(block) {
-                let block = block.map(&to_wire);
-                if block.iter().fold(0, |bits, value| bits | value) < 0x80 {
-                    // SAFETY: `ensure` made room for eight bytes.
+            let bits = block.iter().fold(0, |bits, &value| bits | to_wire(value));
+            if bits < 0x80 {
+                for &value in block.iter().rev() {
+                    // SAFETY: `ensure` made room for the whole block.
                     unsafe {
-                        p = p.sub(BLOCK);
-                        let bytes = block.map(|value| value as u8);
-                        p.cast::<[u8; BLOCK]>().write(bytes);
+                        p = p.sub(1);
+                        p.write(to_wire(value) as u8);
                     }
-                    self.p = p;
-                    continue;
                 }
+                self.p = p;
+                continue;
+            }
+            if bits < 0x4000 {
+                for &value in block.iter().rev() {
+                    let value = to_wire(value) as u16;
+                    let long = u16::from(value >= 0x80);
+                    let bytes = value & 0x7f | long << 7 | (value >> 7) << 8;
+                    let bytes = bytes << (8 * (1 - long));
+                    // SAFETY: `ensure` made room for the whole block, and
+                    // the byte below a short value is free.
+                    unsafe {
+                        p.sub(2)
+                            .cast::<[u8; 2]>()
+                            .write_unaligned(bytes.to_le_bytes());
+                        p = p.sub(1 + usize::from(long));
+                    }
+                }
+                self.p = p;
+                continue;
             }
             for &value in block.iter().rev() {
                 // SAFETY: `ensure` made room for the whole block.
