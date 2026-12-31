@@ -245,8 +245,8 @@ fn main() {
                 m.field127_mut().push("edited");
                 m.field128_mut().push("edited");
                 m.field130_mut().push(7);
-                let mut groups = m.group1_mut();
-                for i in 0..groups.len() {
+                for i in 0..m.group1().len() {
+                    let mut groups = m.group1_mut();
                     let mut group = groups.get_mut(i).unwrap();
                     group.set_field11(7.0);
                     group.field31_mut().set_field11(7);
