@@ -30,6 +30,7 @@ pub struct ServiceConfig {
     throttling: Option<RetryThrottling>,
     health_service_name: Option<String>,
     health_check_config: bool,
+    max_connections: Option<std::num::NonZeroU32>,
 }
 
 /// One `methodConfig` entry plus the names it covers.
@@ -58,6 +59,7 @@ impl ServiceConfig {
             throttling: None,
             health_service_name: None,
             health_check_config: false,
+            max_connections: None,
         }
     }
 
@@ -123,6 +125,7 @@ impl ServiceConfig {
             .get("retryThrottling")
             .map(parse_throttling)
             .transpose()?;
+        let max_connections = parse_connection_scaling(obj.get("connectionScaling"))?;
         let health = match obj.get("healthCheckConfig") {
             None | Some(serde_json::Value::Null) => None,
             Some(serde_json::Value::Object(config)) => Some(config),
@@ -146,6 +149,7 @@ impl ServiceConfig {
             throttling,
             health_service_name,
             health_check_config: health.is_some(),
+            max_connections,
         })
     }
 
@@ -187,6 +191,14 @@ impl ServiceConfig {
     #[must_use]
     pub fn retry_throttling(&self) -> Option<&RetryThrottling> {
         self.throttling.as_ref()
+    }
+
+    /// `connectionScaling.maxConnectionsPerSubchannel` (gRFC A105), if set.
+    ///
+    /// [`crate::ChannelConfig::max_connections_per_subchannel_limit`] bounds
+    /// the value that a channel uses.
+    pub fn max_connections_per_subchannel(&self) -> Option<u32> {
+        self.max_connections.map(std::num::NonZeroU32::get)
     }
 
     /// The nonempty `healthCheckConfig.serviceName`, if set.
@@ -1361,6 +1373,26 @@ fn parse_required_duration(
     parse_json_duration(raw).map_err(|e| at(path, e))
 }
 
+/// Zero is the proto default, so it means that the field is not set.
+fn parse_connection_scaling(
+    value: Option<&serde_json::Value>,
+) -> Result<Option<std::num::NonZeroU32>, Status> {
+    let invalid = |what| Status::invalid_argument(format!("connectionScaling{what}"));
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let value = value
+        .as_object()
+        .ok_or_else(|| invalid(" must be an object"))?
+        .get("maxConnectionsPerSubchannel");
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let n = value.as_u64().and_then(|n| u32::try_from(n).ok());
+    let n = n.ok_or_else(|| invalid(".maxConnectionsPerSubchannel must be a uint32"))?;
+    Ok(std::num::NonZeroU32::new(n))
+}
+
 fn parse_throttling(value: &serde_json::Value) -> Result<RetryThrottling, Status> {
     let obj = value
         .as_object()
@@ -1922,6 +1954,9 @@ struct SharedCell {
         reason = "short RwLock held only across an Arc clone or swap; never across await"
     )]
     state: std::sync::RwLock<Option<Arc<ServiceConfigState>>>,
+    /// The connections that each backend may have, or 0. The pool reads this
+    /// for every call.
+    connections: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Debug)]
@@ -1964,11 +1999,20 @@ impl SharedServiceConfig {
                 Arc::new(RetryThrottler::new(params))
             }
         });
+        let connections = config.max_connections_per_subchannel().unwrap_or(0);
+        self.inner.connections.store(
+            usize::try_from(connections).unwrap_or(usize::MAX),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         *state = Some(Arc::new(ServiceConfigState {
             config,
             throttler,
             health_frame: std::sync::OnceLock::new(),
         }));
+    }
+
+    pub(crate) fn connections(&self) -> Arc<std::sync::atomic::AtomicUsize> {
+        Arc::clone(&self.inner.connections)
     }
 
     /// The attached state, if any.
@@ -1983,6 +2027,24 @@ impl SharedServiceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_scaling_is_a_number_of_connections() {
+        let max = |doc: &str| {
+            ServiceConfig::parse(doc).map(|config| config.max_connections_per_subchannel())
+        };
+        assert_eq!(max("{}").unwrap(), None);
+        assert_eq!(max(r#"{"connectionScaling":{}}"#).unwrap(), None);
+        let four = r#"{"connectionScaling":{"maxConnectionsPerSubchannel":4}}"#;
+        assert_eq!(max(four).unwrap(), Some(4));
+        let zero = r#"{"connectionScaling":{"maxConnectionsPerSubchannel":0}}"#;
+        assert_eq!(max(zero).unwrap(), None);
+        for bad in ["-1", "1.5", "4294967296", "\"x\"", "[]"] {
+            let doc = format!(r#"{{"connectionScaling":{{"maxConnectionsPerSubchannel":{bad}}}}}"#);
+            assert!(max(&doc).is_err(), "{bad}");
+        }
+        assert!(max(r#"{"connectionScaling":4}"#).is_err());
+    }
 
     #[test]
     fn health_check_config_requires_an_object_for_opt_in() {

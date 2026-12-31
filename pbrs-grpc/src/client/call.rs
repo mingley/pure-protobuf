@@ -785,6 +785,16 @@ pub(crate) fn attempt_metadata<'a>(
     guard.and_then(|guard| guard.metadata()).unwrap_or(call)
 }
 
+/// Label an optional attempt guard with the endpoint it goes to.
+pub(crate) fn place_attempt(
+    guard: &mut Option<crate::telemetry::AttemptGuard>,
+    load: &super::pool::AttemptLoad,
+) {
+    if let Some(guard) = guard {
+        guard.placed(load.place());
+    }
+}
+
 /// Cancel an optional attempt guard; see [`finish_attempt`].
 pub(crate) fn cancel_attempt(
     guard: &mut Option<crate::telemetry::AttemptGuard>,

@@ -331,6 +331,7 @@ pub mod lb;
 mod limits;
 #[forbid(unsafe_code)]
 mod metadata;
+mod metrics;
 mod proxy;
 #[forbid(unsafe_code)]
 mod request;
@@ -397,12 +398,12 @@ pub use compression::{Codec, CompressionAlgorithm};
 pub use config::{
     ChannelConfig, DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE, DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE,
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_DATA_FRAME_BUDGET, DEFAULT_GZIP_COMPRESSION_LEVEL,
-    DEFAULT_HEADER_TABLE_SIZE, DEFAULT_KEEP_ALIVE_TIMEOUT, DEFAULT_PERMIT_KEEP_ALIVE_TIME, DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
+    DEFAULT_HEADER_TABLE_SIZE, DEFAULT_KEEP_ALIVE_TIMEOUT, DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
     DEFAULT_MAX_CONCURRENT_STREAMS, DEFAULT_MAX_CONNECTION_AGE_GRACE, DEFAULT_MAX_FRAME_SIZE,
     DEFAULT_MAX_HEADER_LIST_SIZE, DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
     DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS, DEFAULT_MAX_SEND_BUFFER_SIZE,
-    DEFAULT_RESET_STREAM_DURATION, DEFAULT_STREAM_BUFFER, DEFAULT_STREAM_WINDOW_SIZE,
-    DEFAULT_WINDOW_SIZE, ServerConfig,
+    DEFAULT_PERMIT_KEEP_ALIVE_TIME, DEFAULT_RESET_STREAM_DURATION, DEFAULT_STREAM_BUFFER,
+    DEFAULT_STREAM_WINDOW_SIZE, DEFAULT_WINDOW_SIZE, ServerConfig,
 };
 pub use copy_counts::{CopyCounts, copy_counts, reset_copy_counts};
 #[cfg(feature = "copy-counts")]
@@ -441,11 +442,11 @@ pub use service_config::{
 pub use status::{Code, ParseCodeError, Pushback, Status};
 pub use stream::{Framed, StreamSender, Streaming};
 pub use telemetry::{
-    AttemptLabels, BoundedMetricObserver, CallLabels, CallRole, CancellationEvent,
-    CancellationReason, LifecycleObserver, MAX_METRIC_LABEL_BYTES, MAX_METRIC_RPCS,
-    MAX_METRIC_TARGETS, MetricAttemptClass, MetricCallLabels, MetricEvent, MetricLabelPolicy,
-    MetricSink, OTHER_METRIC_LABEL, ObserverChain, OwnedCallLabels, ReconnectEvent, RejectionEvent,
-    RejectionReason,
+    AttemptDetails, AttemptLabels, BoundedMetricObserver, CallDetails, CallLabels, CallRole,
+    CancellationEvent, CancellationReason, LifecycleObserver, MAX_METRIC_LABEL_BYTES,
+    MAX_METRIC_RPCS, MAX_METRIC_TARGETS, MetricAttemptClass, MetricCallLabels, MetricEvent,
+    MetricLabelPolicy, MetricSink, OTHER_METRIC_LABEL, ObserverChain, OwnedCallLabels,
+    ReconnectEvent, RejectionEvent, RejectionReason, ServerCallDetails, TelemetryLabel,
 };
 pub use tls::{
     ClientTls, Identity, PeerIdentity, ServerTls, TcpStats, TlsHandshakeInfo,

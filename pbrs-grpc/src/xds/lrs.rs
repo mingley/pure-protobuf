@@ -50,6 +50,18 @@ pub(super) struct LocalityId {
     pub(super) sub_zone: String,
 }
 
+impl LocalityId {
+    /// `grpc.lb.locality` (A78).
+    pub(super) fn label(&self) -> String {
+        let Self {
+            region,
+            zone,
+            sub_zone,
+        } = self;
+        format!("{{region=\"{region}\", zone=\"{zone}\", sub_zone=\"{sub_zone}\"}}")
+    }
+}
+
 /// Which backend metrics a cluster wants in its reports (A85).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct MetricFilter {

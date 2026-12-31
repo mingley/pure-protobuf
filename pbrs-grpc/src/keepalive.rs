@@ -159,6 +159,33 @@ pub(crate) struct Busy {
     n: AtomicUsize,
     notify: Notify,
     keepalive_waker: Option<Box<AtomicWaker>>,
+    /// Streams for health checks and load reports. They use the peer's
+    /// stream limit but do not count as calls.
+    reserved: AtomicUsize,
+    /// Told when a stream ends, if calls wait for room (A105).
+    room: std::sync::OnceLock<Arc<crate::client::pool::Line>>,
+}
+
+/// One stream in [`Busy::reserve`].
+pub(crate) struct Reserved(Arc<Busy>);
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        self.0.reserved.fetch_sub(1, Ordering::SeqCst);
+        self.0.nudge();
+    }
+}
+
+impl Default for Busy {
+    fn default() -> Self {
+        Self {
+            n: AtomicUsize::new(0),
+            notify: Notify::new(),
+            keepalive_waker: None,
+            reserved: AtomicUsize::new(0),
+            room: std::sync::OnceLock::new(),
+        }
+    }
 }
 
 /// Decrements [`Busy`] when dropped. Hold it for the whole RPC, including a
@@ -179,9 +206,8 @@ impl Busy {
 
     fn with_keepalive_waker(keepalive_waker: Option<Box<AtomicWaker>>) -> Arc<Self> {
         Arc::new(Self {
-            n: AtomicUsize::new(0),
-            notify: Notify::new(),
             keepalive_waker,
+            ..Self::default()
         })
     }
 
@@ -191,6 +217,10 @@ impl Busy {
 
     pub(crate) fn start(self: &Arc<Self>) -> Lease {
         let prev = self.n.fetch_add(1, Ordering::SeqCst);
+        self.started(prev)
+    }
+
+    fn started(self: &Arc<Self>, prev: usize) -> Lease {
         if prev == 0 {
             self.notify.notify_waiters();
             if let Some(waker) = &self.keepalive_waker {
@@ -199,6 +229,39 @@ impl Busy {
         }
         Lease {
             busy: Arc::clone(self),
+        }
+    }
+
+    /// [`Self::start`] if fewer than `limit` streams are open.
+    pub(crate) fn try_start(self: &Arc<Self>, limit: usize) -> Option<Lease> {
+        let limit = limit.saturating_sub(self.reserved.load(Ordering::SeqCst));
+        let mut n = self.n.load(Ordering::SeqCst);
+        while n < limit {
+            let next = n.saturating_add(1);
+            match self
+                .n
+                .compare_exchange_weak(n, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return Some(self.started(n)),
+                Err(now) => n = now,
+            }
+        }
+        None
+    }
+
+    pub(crate) fn reserve(self: &Arc<Self>) -> Reserved {
+        self.reserved.fetch_add(1, Ordering::SeqCst);
+        Reserved(Arc::clone(self))
+    }
+
+    /// Tell `room` about every stream that ends from now on.
+    pub(crate) fn tell(&self, room: &Arc<crate::client::pool::Line>) {
+        self.room.get_or_init(|| Arc::clone(room));
+    }
+
+    pub(crate) fn nudge(&self) {
+        if let Some(room) = self.room.get() {
+            room.wake();
         }
     }
 
@@ -264,6 +327,7 @@ impl Drop for Lease {
                         waker.wake();
                     }
                 }
+                self.busy.nudge();
                 return;
             }
         }

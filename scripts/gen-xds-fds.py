@@ -163,8 +163,8 @@ envoy.config.cluster.v3:
   Cluster.EdsClusterConfig eds_config service_name
   Cluster.RingHashLbConfig minimum_ring_size hash_function maximum_ring_size
   Cluster.LeastRequestLbConfig choice_count
-  CircuitBreakers thresholds
-  CircuitBreakers.Thresholds priority max_requests
+  CircuitBreakers thresholds per_host_thresholds
+  CircuitBreakers.Thresholds priority max_connections max_requests
   OutlierDetection interval base_ejection_time max_ejection_time max_ejection_percent success_rate_stdev_factor enforcing_success_rate success_rate_minimum_hosts success_rate_request_volume failure_percentage_threshold enforcing_failure_percentage failure_percentage_minimum_hosts failure_percentage_request_volume
   LoadBalancingPolicy policies
   LoadBalancingPolicy.Policy typed_extension_config

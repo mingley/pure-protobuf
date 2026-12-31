@@ -10,6 +10,8 @@ use tokio::io::AsyncWrite;
 #[derive(Debug)]
 pub(super) struct GoAway {
     pub(super) observer: Option<Box<dyn crate::h2_backend::client::GoAwayObserver>>,
+    /// The code of the first GOAWAY from the peer.
+    pub(super) received: Option<Reason>,
     /// Whether the connection should close now, or wait until idle.
     close_now: bool,
     /// Records if we've sent any GOAWAY before.
@@ -42,6 +44,7 @@ impl GoAway {
     pub fn new() -> Self {
         GoAway {
             observer: None,
+            received: None,
             close_now: false,
             going_away: None,
             is_user_initiated: false,

@@ -839,6 +839,11 @@ impl<T> Request<T> {
         });
     }
 
+    /// The label for an observed call. Costs one check without extensions.
+    pub(crate) fn take_telemetry_label(&mut self) -> Option<crate::telemetry::TelemetryLabel> {
+        self.extensions.initialized_mut()?.remove()
+    }
+
     /// Hooks from [`Outgoing::on_end`]. Costs one check without extensions.
     pub(crate) fn take_end_hooks(&mut self) -> Option<crate::interceptor::CallHooks> {
         self.extensions.initialized_mut()?.remove()

@@ -507,6 +507,66 @@ pub trait LifecycleObserver: Send + Sync + 'static {
     /// Invoked when a server-side RPC finishes.
     fn on_server_call_end(&self, _call: &CallLabels<'_>, _status: &Status, _latency: Duration) {}
 
+    /// Invoked for [`Self::on_attempt_start`], which the default calls.
+    ///
+    /// The methods that take details replace the ones without. An observer
+    /// that implements one of these gets that event only here.
+    fn on_attempt_started(&self, attempt: &AttemptLabels<'_>, _call: &CallDetails<'_>) {
+        self.on_attempt_start(attempt);
+    }
+
+    /// Invoked when a client attempt ends. The default calls
+    /// [`Self::on_attempt_message_bytes`] and [`Self::on_attempt_end`].
+    fn on_attempt_finished(
+        &self,
+        attempt: &AttemptLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &AttemptDetails<'_>,
+    ) {
+        if let Some(bytes) = &details.bytes {
+            self.on_attempt_message_bytes(attempt, status, bytes);
+        }
+        self.on_attempt_end(attempt, status, latency);
+    }
+
+    /// Invoked when a client call ends. The default calls
+    /// [`Self::on_call_retries`] and [`Self::on_call_end`].
+    fn on_call_finished(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &CallDetails<'_>,
+    ) {
+        if let Some(retries) = &details.retries {
+            self.on_call_retries(call, retries);
+        }
+        self.on_call_end(call, status, latency);
+    }
+
+    /// Invoked once for each server call, between its start and its end, when
+    /// it is known whether the server has the method.
+    ///
+    /// `registered` is `false` for a call that ends before a method takes it,
+    /// for example because an interceptor refused it.
+    fn on_server_call_routed(&self, _call: &CallLabels<'_>, _registered: bool) {}
+
+    /// Invoked when a server call ends. The default calls
+    /// [`Self::on_server_message_bytes`] and [`Self::on_server_call_end`].
+    fn on_server_call_finished(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &ServerCallDetails,
+    ) {
+        if let Some(bytes) = &details.bytes {
+            self.on_server_message_bytes(call, status, bytes);
+        }
+        self.on_server_call_end(call, status, latency);
+    }
+
     /// Invoked when a client-side call experiences queue wait (e.g. pool acquisition or wait-for-ready).
     fn on_queue_wait(&self, _call: &CallLabels<'_>, _wait: Duration) {}
 
@@ -533,6 +593,73 @@ pub trait LifecycleObserver: Send + Sync + 'static {
 
     /// Invoked when diagnostic telemetry context is captured for an RPC.
     fn on_telemetry_context(&self, _ctx: &TelemetryContext<'_>) {}
+}
+
+/// What is known about a client call besides its labels.
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct CallDetails<'a> {
+    /// The caller's [`TelemetryLabel`], or empty.
+    pub custom_label: &'a str,
+    /// Set once the call sent more than one attempt.
+    pub retries: Option<CallRetries>,
+}
+
+/// What is known about a client attempt when it ends.
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct AttemptDetails<'a> {
+    /// The caller's [`TelemetryLabel`], or empty.
+    pub custom_label: &'a str,
+    /// Set if [`LifecycleObserver::counts_message_bytes`].
+    pub bytes: Option<MessageBytes>,
+    /// The xDS cluster that got the attempt. Empty without xDS.
+    pub backend_service: &'a str,
+    /// The xDS locality that got the attempt, as
+    /// `{region="..", zone="..", sub_zone=".."}`, or empty.
+    pub locality: &'a str,
+}
+
+/// What is known about a server call when it ends.
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct ServerCallDetails {
+    /// Whether the call reached a method that the server has.
+    pub registered: bool,
+    /// Set if [`LifecycleObserver::counts_message_bytes`].
+    pub bytes: Option<MessageBytes>,
+}
+
+/// Names what a client call is for, in metrics (gRFC A108).
+///
+/// Insert one into the extensions of a [`Request`](crate::Request), or of an
+/// [`Outgoing`](crate::Outgoing) in an interceptor. Observers get it as
+/// `custom_label`. Every value makes new time series, so take them from a
+/// small fixed set.
+///
+/// ```
+/// use pbrs_grpc::{HelloRequest, Request, TelemetryLabel};
+///
+/// let mut request = Request::new(HelloRequest::new());
+/// request
+///     .extensions_mut()
+///     .insert(TelemetryLabel::new("nightly-export"));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TelemetryLabel(Arc<str>);
+
+impl TelemetryLabel {
+    /// Use `value` for one call.
+    #[must_use]
+    pub fn new(value: impl Into<Arc<str>>) -> Self {
+        Self(value.into())
+    }
+
+    /// The value.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// Message bytes of one client attempt or server call.
@@ -890,6 +1017,53 @@ impl fmt::Debug for ObserverChain {
 }
 
 impl LifecycleObserver for ObserverChain {
+    fn on_attempt_started(&self, attempt: &AttemptLabels<'_>, call: &CallDetails<'_>) {
+        self.first.on_attempt_started(attempt, call);
+        self.second.on_attempt_started(attempt, call);
+    }
+
+    fn on_attempt_finished(
+        &self,
+        attempt: &AttemptLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &AttemptDetails<'_>,
+    ) {
+        self.first
+            .on_attempt_finished(attempt, status, latency, details);
+        self.second
+            .on_attempt_finished(attempt, status, latency, details);
+    }
+
+    fn on_call_finished(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &CallDetails<'_>,
+    ) {
+        self.first.on_call_finished(call, status, latency, details);
+        self.second.on_call_finished(call, status, latency, details);
+    }
+
+    fn on_server_call_routed(&self, call: &CallLabels<'_>, registered: bool) {
+        self.first.on_server_call_routed(call, registered);
+        self.second.on_server_call_routed(call, registered);
+    }
+
+    fn on_server_call_finished(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &ServerCallDetails,
+    ) {
+        self.first
+            .on_server_call_finished(call, status, latency, details);
+        self.second
+            .on_server_call_finished(call, status, latency, details);
+    }
+
     fn counts_message_bytes(&self) -> bool {
         self.first.counts_message_bytes() || self.second.counts_message_bytes()
     }
@@ -991,6 +1165,44 @@ impl LifecycleObserver for ObserverChain {
 }
 
 impl<O: LifecycleObserver + ?Sized> LifecycleObserver for Arc<O> {
+    fn on_attempt_started(&self, attempt: &AttemptLabels<'_>, call: &CallDetails<'_>) {
+        (**self).on_attempt_started(attempt, call);
+    }
+
+    fn on_attempt_finished(
+        &self,
+        attempt: &AttemptLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &AttemptDetails<'_>,
+    ) {
+        (**self).on_attempt_finished(attempt, status, latency, details);
+    }
+
+    fn on_call_finished(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &CallDetails<'_>,
+    ) {
+        (**self).on_call_finished(call, status, latency, details);
+    }
+
+    fn on_server_call_routed(&self, call: &CallLabels<'_>, registered: bool) {
+        (**self).on_server_call_routed(call, registered);
+    }
+
+    fn on_server_call_finished(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        latency: Duration,
+        details: &ServerCallDetails,
+    ) {
+        (**self).on_server_call_finished(call, status, latency, details);
+    }
+
     fn counts_message_bytes(&self) -> bool {
         (**self).counts_message_bytes()
     }
@@ -1074,9 +1286,47 @@ impl<O: LifecycleObserver + ?Sized> LifecycleObserver for Arc<O> {
     }
 }
 
+/// What an observed call tells its observers. Unobserved calls have none.
+#[derive(Clone)]
+pub(crate) struct ObservedCall {
+    labels: OwnedCallLabels,
+    custom: Option<TelemetryLabel>,
+    /// Where attempts of an xDS call go if they reach no endpoint.
+    place: Option<Arc<crate::metrics::Place>>,
+}
+
+impl ObservedCall {
+    pub(crate) fn new(
+        labels: &CallLabels<'_>,
+        custom: Option<TelemetryLabel>,
+        place: Option<Arc<crate::metrics::Place>>,
+    ) -> Box<Self> {
+        Box::new(Self {
+            labels: labels.to_owned(),
+            custom,
+            place,
+        })
+    }
+
+    pub(crate) fn details(&self) -> CallDetails<'_> {
+        CallDetails {
+            custom_label: self.custom.as_ref().map_or("", TelemetryLabel::as_str),
+            retries: None,
+        }
+    }
+}
+
+impl Deref for ObservedCall {
+    type Target = OwnedCallLabels;
+
+    fn deref(&self) -> &OwnedCallLabels {
+        &self.labels
+    }
+}
+
 pub(crate) struct CallGuard {
     observer: Option<Arc<dyn LifecycleObserver>>,
-    labels: Option<Box<OwnedCallLabels>>,
+    labels: Option<Box<ObservedCall>>,
     start: std::time::Instant,
     completed: bool,
     cancelled: bool,
@@ -1089,7 +1339,7 @@ pub(crate) struct CallGuard {
 impl CallGuard {
     pub(crate) fn new(
         observer: Option<Arc<dyn LifecycleObserver>>,
-        labels: Option<Box<OwnedCallLabels>>,
+        labels: Option<Box<ObservedCall>>,
         start: std::time::Instant,
         channelz: Arc<crate::channelz::ChannelEntry>,
     ) -> Self {
@@ -1124,7 +1374,8 @@ impl CallGuard {
         metadata: &Metadata,
     ) -> Option<AttemptGuard> {
         if let (Some(observer), Some(labels)) = (&self.observer, &self.labels) {
-            observer.on_attempt_start(&AttemptLabels::new(labels.as_borrowed(), index));
+            let attempt = AttemptLabels::new(labels.as_borrowed(), index);
+            observer.on_attempt_started(&attempt, &labels.details());
         }
         let trace = self
             .hooks()
@@ -1177,10 +1428,10 @@ impl CallGuard {
             self.completed = true;
             self.channelz.record_call_end(status.is_ok());
             if let (Some(obs), Some(labels)) = (&self.observer, &self.labels) {
-                if let Some(retries) = &self.retries {
-                    obs.on_call_retries(&labels.as_borrowed(), retries);
-                }
-                obs.on_call_end(&labels.as_borrowed(), status, self.start.elapsed());
+                let mut details = labels.details();
+                details.retries = self.retries.as_deref().copied();
+                let latency = self.start.elapsed();
+                obs.on_call_finished(&labels.as_borrowed(), status, latency, &details);
             }
             if let Some(hooks) = self.end_hooks.take() {
                 hooks.run(status);
@@ -1200,7 +1451,7 @@ impl Drop for CallGuard {
 
 pub(crate) struct AttemptGuard {
     observer: Option<Arc<dyn LifecycleObserver>>,
-    call: Option<Box<OwnedCallLabels>>,
+    call: Option<Box<ObservedCall>>,
     attempt: u32,
     start: std::time::Instant,
     completed: bool,
@@ -1212,7 +1463,7 @@ pub(crate) struct AttemptGuard {
 impl AttemptGuard {
     pub(crate) fn new(
         observer: Option<Arc<dyn LifecycleObserver>>,
-        call: Option<Box<OwnedCallLabels>>,
+        call: Option<Box<ObservedCall>>,
         attempt: u32,
         start: std::time::Instant,
     ) -> Self {
@@ -1229,6 +1480,13 @@ impl AttemptGuard {
             cancelled: false,
             meter,
             trace: None,
+        }
+    }
+
+    /// The attempt goes to the endpoint at `place`.
+    pub(crate) fn placed(&mut self, place: Option<Arc<crate::metrics::Place>>) {
+        if let (Some(call), Some(place)) = (&mut self.call, place) {
+            call.place = Some(place);
         }
     }
 
@@ -1288,10 +1546,15 @@ impl AttemptGuard {
             self.completed = true;
             if let (Some(obs), Some(call)) = (&self.observer, &self.call) {
                 let attempt_labels = AttemptLabels::new(call.as_borrowed(), self.attempt);
-                if let Some(meter) = &self.meter {
-                    obs.on_attempt_message_bytes(&attempt_labels, status, &meter.totals());
-                }
-                obs.on_attempt_end(&attempt_labels, status, self.start.elapsed());
+                let place = call.place.as_deref();
+                let details = AttemptDetails {
+                    custom_label: call.details().custom_label,
+                    bytes: self.meter.as_ref().map(|meter| meter.totals()),
+                    backend_service: place.map_or("", |place| &place.backend_service),
+                    locality: place.map_or("", |place| &place.locality),
+                };
+                let latency = self.start.elapsed();
+                obs.on_attempt_finished(&attempt_labels, status, latency, &details);
             }
             if let Some(trace) = self.trace.take() {
                 trace.finish(status);

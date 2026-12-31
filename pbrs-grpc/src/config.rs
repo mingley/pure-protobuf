@@ -728,6 +728,8 @@ pub(crate) fn jitter_age(age: Duration, seed: u64) -> Duration {
 pub struct ChannelConfig {
     limits: MessageLimits,
     connections: usize,
+    connections_per_subchannel: u32,
+    connections_per_subchannel_limit: u32,
     http2: Http2Settings,
     data_frame_budget_explicit: bool,
     stream_buffer: usize,
@@ -760,6 +762,8 @@ impl Default for ChannelConfig {
         Self {
             limits: MessageLimits::default(),
             connections: 1,
+            connections_per_subchannel: 1,
+            connections_per_subchannel_limit: 10,
             http2: Http2Settings::default(),
             data_frame_budget_explicit: false,
             stream_buffer: DEFAULT_STREAM_BUFFER,
@@ -806,6 +810,48 @@ impl ChannelConfig {
     pub fn connections(mut self, n: usize) -> Self {
         self.connections = n.max(1);
         self
+    }
+
+    /// Open up to `n` connections to one backend while calls wait for the
+    /// server's `SETTINGS_MAX_CONCURRENT_STREAMS` (gRFC A105). The default is
+    /// one, which never adds a connection. Zero becomes one.
+    ///
+    /// A call uses the oldest connection that has room. If none has, one
+    /// more connection is dialed and the call takes the first place that
+    /// comes free, in order of arrival. A connection added this way closes
+    /// after 30 seconds without a call, or after
+    /// [`Self::max_connection_idle`] if that is set.
+    ///
+    /// This works with every load balancing policy, for each backend. A
+    /// direct target counts all of its [`Self::connections`] towards `n`. A
+    /// service config from a resolver can set
+    /// `connectionScaling.maxConnectionsPerSubchannel`, and an xDS cluster
+    /// `per_host_thresholds.max_connections`. Those replace `n`.
+    /// [`Self::max_connections_per_subchannel_limit`] bounds all of them.
+    #[must_use]
+    pub fn max_connections_per_subchannel(mut self, n: u32) -> Self {
+        self.connections_per_subchannel = n.max(1);
+        self
+    }
+
+    /// The most connections per backend that any
+    /// [`Self::max_connections_per_subchannel`] setting can ask for. The
+    /// default is 10. Zero becomes one.
+    #[must_use]
+    pub fn max_connections_per_subchannel_limit(mut self, n: u32) -> Self {
+        self.connections_per_subchannel_limit = n.max(1);
+        self
+    }
+
+    pub(crate) fn connections_per_subchannel(&self) -> usize {
+        let n = self
+            .connections_per_subchannel
+            .min(self.connections_per_subchannel_limit);
+        usize::try_from(n).unwrap_or(usize::MAX)
+    }
+
+    pub(crate) fn connections_per_subchannel_limit(&self) -> usize {
+        usize::try_from(self.connections_per_subchannel_limit).unwrap_or(usize::MAX)
     }
 
     /// Advertise HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`. Default 256.

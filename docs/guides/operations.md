@@ -269,6 +269,38 @@ Pre-admission rejections have their own event. The optional `otel` feature
 provides OpenTelemetry observers; the application supplies its SDK/exporter
 configuration and installs those observers explicitly.
 
+### Record metrics with OpenTelemetry
+
+With the `otel` feature, `otel::Metrics` records calls and
+`otel::channel::observe` records connections and load balancing:
+
+```rust
+use opentelemetry::global;
+use pbrs_grpc::otel::{Metrics, channel, label};
+use pbrs_grpc::{Channel, Status};
+
+async fn connect() -> Result<Channel, Status> {
+    let meter = global::meter("my-service");
+    // For the whole process, before opening channels.
+    channel::observe(&meter, &[label::LOCALITY]);
+    // For the channels and servers that you give it to.
+    let metrics = Metrics::with_meter(meter).with_optional_labels(&[label::CUSTOM]);
+    Ok(Channel::connect_uri("dns:///backend.example:80", Default::default())
+        .await?
+        .observer(metrics))
+}
+```
+
+- To tell calls apart by purpose, put a `TelemetryLabel` in the extensions of
+  a request. It becomes `grpc.client.call.custom` once that label is on.
+- `grpc.subchannel.disconnections` can say why connections end, with the
+  optional label `grpc.disconnect_error`.
+- A server reports `other` as the method of a call that reached none, so
+  callers cannot create new time series with made-up names.
+
+The [module documentation](../../pbrs-grpc/src/otel/mod.rs) lists every
+instrument with its labels.
+
 ### Propagate W3C trace context
 
 Enable the `pbrs-grpc` feature `otel`, install `otel::trace::ClientTracing`

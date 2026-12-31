@@ -422,6 +422,15 @@ where
         self.inner.streams.has_streams_or_other_references()
     }
 
+    pub(crate) fn peer_go_away(&self) -> Option<Reason> {
+        self.inner.go_away.received
+    }
+
+    pub(crate) fn closed_unused(&self) -> bool {
+        let going_away = self.inner.go_away.going_away();
+        going_away.is_some_and(|sent| sent.reason() == Reason::NO_ERROR)
+    }
+
     pub(crate) fn observe_go_away(&mut self, observer: impl client::GoAwayObserver + 'static) {
         self.inner.go_away.observer = Some(Box::new(observer));
     }
@@ -743,6 +752,7 @@ where
                 // but should allow continuing to process current streams
                 // until they are all EOS. Once they are, State should
                 // transition to GoAway.
+                self.go_away.received.get_or_insert(frame.reason());
                 // A waiter can redial as soon as recv_go_away wakes it,
                 // long before the old streams have finished draining.
                 if let Some(observer) = &self.go_away.observer {

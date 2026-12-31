@@ -179,6 +179,11 @@ whether each control plane is connected, how often one failed, and how many
 resources were accepted, refused or are in use. Call it once per meter
 provider. It covers every `xds:` channel and xDS server in the process.
 
+`otel::Metrics` and `otel::channel::observe` can name the cluster and the
+locality that got each attempt and connection. Turn on the labels
+`grpc.lb.backend_service` and `grpc.lb.locality` as shown in
+[Record metrics](operations.md#record-metrics-with-opentelemetry).
+
 ## Limits
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
@@ -190,7 +195,8 @@ provider. It covers every `xds:` channel and xDS server in the process.
 - `spiffe_trust_bundle_map_file` is not supported.
 - Stateful session affinity and ring hash keys for endpoints are not
   supported. See [known xDS gaps](../grfc.md#known-xds-gaps).
-- Circuit breaking and drops do not apply to aggregate clusters.
+- Circuit breaking and drops do not apply to aggregate clusters. The smallest
+  `per_host_thresholds.max_connections` of its members applies to all of them.
 - `lrs_server` can only be `self`. A cluster with another value is rejected.
 - LOGICAL_DNS clusters need DNS bounds from `ResolverConfig::with_dns`.
 
