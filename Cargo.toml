@@ -92,6 +92,9 @@ rust-out-extensions = ["std"]
 json = ["std", "reflect", "dep:serde", "dep:serde_json"]
 # Text-format support for DynamicMessage and generated field-wise helpers.
 text = ["std", "reflect"]
+# The next message kernel (`pbrs::kernel`). Not finished, and nothing uses it
+# yet: its API may change in any release.
+fixed-kernel = ["std"]
 # Bench-only user-space copy counters (SB-13). Off by default; every
 # note call compiles to nothing without it. Bench binaries only.
 copy-counts = ["std"]

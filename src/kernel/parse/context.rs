@@ -1,0 +1,532 @@
+//! State of one parse that does not fit registers, and the input.
+//!
+//! # Positions
+//!
+//! A position is an address: `p - origin` is the offset in the whole input.
+//! Where a part of split input ends, the parser goes on in another buffer and
+//! shifts `origin` and all ends by the same distance. An end can therefore lie
+//! far outside the current buffer, and is only ever compared.
+//!
+//! # Safety
+//!
+//! Fields start below `limit`, which is `SLOP` bytes before the end of a part
+//! that has no zeroes behind it. A tag, a length and a fixed-width value then
+//! always fit the buffer, and so do 32 bytes from the start of any value.
+use super::super::block::{Header, SLACK, up8};
+use super::super::node::Node;
+use super::super::table::{Field, Table};
+use super::super::{DEPTH, Failure};
+use std::mem::MaybeUninit;
+use std::ptr;
+
+/// After this many bytes a chain of handlers returns once.
+pub(super) const WINDOW: usize = 1024;
+/// Bytes that a handler may touch after the start of a field.
+const SLOP: usize = 48;
+/// Parts shorter than this are joined with their neighbors.
+const SMALL: usize = 512;
+/// Most bytes that are joined at once, not counting the last part.
+const JOIN: usize = 4096;
+
+/// `Node::state` while parsing: the number of the group that has to end, or 0.
+pub(super) const GROUP: u32 = (1 << 29) - 1;
+/// This message or one below it lacked a required field when it ended.
+pub(super) const INCOMPLETE: u32 = 1 << 31;
+
+/// A message that waits for its child to end.
+#[derive(Clone, Copy)]
+pub(super) struct Frame {
+    pub(super) msg: *mut Node,
+    pub(super) table: &'static Table,
+    pub(super) end: usize,
+}
+
+/// The parts of the input, behind one function pointer.
+#[derive(Clone, Copy)]
+pub(super) struct Parts {
+    source: *const u8,
+    get: unsafe fn(*const u8, usize) -> (*const u8, usize),
+}
+impl Parts {
+    pub(super) fn new(
+        source: *const u8,
+        get: unsafe fn(*const u8, usize) -> (*const u8, usize),
+    ) -> Parts {
+        Parts { source, get }
+    }
+}
+/// A part and the offset of its first byte. Only moves forward, which keeps the
+/// work linear in the number of parts.
+#[derive(Clone, Copy)]
+struct Cursor {
+    part: usize,
+    start: usize,
+}
+
+pub(crate) struct Context {
+    // Bump space, taken out of the header while parsing.
+    pub(super) cur: *mut u8,
+    pub(super) lim: *mut u8,
+    /// Fields start below this: the nearest of the ends of the message, the
+    /// window and the buffer.
+    pub(super) limit: *const u8,
+    /// End of the current message.
+    pub(super) end: usize,
+    /// Depth of the current message.
+    pub(super) depth: usize,
+    window: *const u8,
+    /// End of the buffer for fields to start, and for their bytes.
+    safe: *const u8,
+    hard: *const u8,
+    /// Address where the buffer starts.
+    start: usize,
+    origin: usize,
+    total: usize,
+    h: *mut Header,
+    budget: usize,
+    /// Some message lacked a required field. A later part may have brought it.
+    pub(super) incomplete: bool,
+    out_of_memory: bool,
+    // Where the chain of handlers stopped.
+    pub(super) at: *const u8,
+    pub(super) msg: *mut Node,
+    pub(super) table: &'static Table,
+    pub(super) has: u64,
+    parts: Parts,
+    cursor: Cursor,
+    pub(super) stack: [MaybeUninit<Frame>; DEPTH],
+}
+
+impl Context {
+    /// For input that was copied to `input`, with zeroes behind it.
+    #[inline(always)]
+    pub(super) unsafe fn copied(
+        h: *mut Header,
+        input: *const u8,
+        len: usize,
+        budget: usize,
+    ) -> Context {
+        unsafe fn whole(h: *const u8, _: usize) -> (*const u8, usize) {
+            let h = h.cast_mut().cast::<Header>();
+            // SAFETY: this is the header of the block that is being parsed.
+            unsafe { (Header::input(h), Header::input_len(h)) }
+        }
+        // SAFETY: the header is live.
+        unsafe {
+            let mut cx = Context::new(
+                h,
+                Parts {
+                    source: h.cast(),
+                    get: whole,
+                },
+                len,
+                budget,
+            );
+            cx.at = input;
+            cx.origin = input.addr();
+            cx.end = input.addr() + len;
+            cx.hard = input.add(len);
+            cx.safe = cx.hard;
+            cx.start = cx.origin;
+            cx
+        }
+    }
+    /// For parts that stay where they are. The first buffer is empty.
+    #[inline(always)]
+    pub(super) unsafe fn new(h: *mut Header, parts: Parts, total: usize, budget: usize) -> Context {
+        /// Differs from null and from the codes that handlers return.
+        const START: *const u8 = ptr::without_provenance(64);
+        static NONE: Table = Table::new(super::super::table::Layout::EMPTY);
+        // SAFETY: the header is live.
+        let (cur, lim, held) = unsafe { ((*h).cur, (*h).end, Header::held(h)) };
+        Context {
+            cur,
+            lim,
+            limit: START,
+            end: START.addr() + total,
+            depth: 0,
+            window: START,
+            safe: START,
+            hard: START,
+            start: START.addr(),
+            origin: START.addr(),
+            total,
+            h,
+            budget: budget.saturating_sub(held),
+            incomplete: false,
+            out_of_memory: false,
+            at: START,
+            msg: ptr::null_mut(),
+            table: &NONE,
+            has: 0,
+            parts,
+            cursor: Cursor { part: 0, start: 0 },
+            stack: [const { MaybeUninit::uninit() }; DEPTH],
+        }
+    }
+    pub(super) fn block(&self) -> *mut Header {
+        self.h
+    }
+    pub(super) fn total(&self) -> usize {
+        self.total
+    }
+    /// Gives the bump space back to the header.
+    #[inline(always)]
+    pub(super) unsafe fn leave(&mut self) {
+        // SAFETY: the header is live.
+        unsafe {
+            (*self.h).cur = self.cur;
+            (*self.h).end = self.lim;
+        }
+    }
+    pub(super) fn failure(&self) -> Failure {
+        if self.out_of_memory {
+            Failure::Memory
+        } else {
+            Failure::Malformed
+        }
+    }
+
+    /// `n` bytes, a multiple of eight, or null.
+    #[inline(always)]
+    pub(super) unsafe fn alloc(&mut self, n: usize) -> *mut u8 {
+        debug_assert!(n % 8 == 0);
+        let p = self.cur;
+        if self.lim.addr() - p.addr() < n {
+            // SAFETY: the header is live.
+            return unsafe { self.grow(n) };
+        }
+        // SAFETY: that much space is left.
+        self.cur = unsafe { p.add(n) };
+        p
+    }
+    #[cold]
+    #[inline(never)]
+    unsafe fn grow(&mut self, n: usize) -> *mut u8 {
+        // SAFETY: the header is live, and the parser is its only user.
+        unsafe {
+            self.leave();
+            let p = Header::grow(self.h, n, &mut self.budget);
+            self.cur = (*self.h).cur;
+            self.lim = (*self.h).end;
+            self.out_of_memory |= p.is_null();
+            p
+        }
+    }
+
+    /// Bytes from `p` to the end of the message, or a negative number.
+    #[inline(always)]
+    pub(super) fn left(&self, p: *const u8) -> isize {
+        self.end.wrapping_sub(p.addr()) as isize
+    }
+    /// The share of the input before `p`, as how many times it fits the whole.
+    pub(super) fn times_left(&self, p: *const u8) -> usize {
+        self.total / (p.addr().wrapping_sub(self.origin).max(1)) + 1
+    }
+    /// Sets `limit` after `end` or `window` changed.
+    #[inline(always)]
+    pub(super) fn set_limit(&mut self) {
+        let window = self.window;
+        // The end may be anywhere. It is only used if it is before the window.
+        let over = (self.end.wrapping_sub(window.addr()) as isize).min(0);
+        self.limit = window.wrapping_offset(over);
+    }
+    /// Lets the next chain of handlers start at `p`.
+    #[inline(always)]
+    pub(super) fn open_window(&mut self, p: *const u8) {
+        let left = self.safe.addr().wrapping_sub(p.addr());
+        self.window = p.wrapping_add(left.min(WINDOW));
+        self.set_limit();
+    }
+    pub(super) fn in_buffer(&self, p: *const u8) -> bool {
+        p.addr() < self.safe.addr()
+    }
+
+    /// Whether `p` points into the present buffer. Bytes of two buffers may only
+    /// look adjacent.
+    pub(super) fn same_buffer(&self, p: *const u8) -> bool {
+        (self.start..=self.hard.addr()).contains(&p.addr())
+    }
+
+    /// The open messages do not have their bytes in one place.
+    #[cold]
+    pub(super) unsafe fn detach(&mut self, msg: *mut Node) {
+        // SAFETY: all open messages are live, the first `depth` frames too.
+        unsafe {
+            (*msg).src = ptr::null();
+            for frame in &self.stack[..self.depth] {
+                (*frame.assume_init_ref().msg).src = ptr::null();
+            }
+        }
+    }
+    /// Notes that `msg` ended without a required field. Its bytes must not be
+    /// taken for a complete message later, nor those around it.
+    #[cold]
+    #[inline(never)]
+    pub(super) unsafe fn note_incomplete(&mut self, msg: *mut Node, t: &'static Table) {
+        // SAFETY: as in `detach`. The presence word was stored.
+        unsafe {
+            if t.complete(msg) {
+                return;
+            }
+            self.incomplete = true;
+            (*msg).src = ptr::null();
+            (*msg).state |= INCOMPLETE;
+            for frame in self.stack[..self.depth].iter().rev() {
+                let m = frame.assume_init_ref().msg;
+                if (*m).state & INCOMPLETE != 0 {
+                    break;
+                }
+                (*m).src = ptr::null();
+                (*m).state |= INCOMPLETE;
+            }
+        }
+    }
+
+    /// Part `i`. The caller knows that it exists.
+    #[inline(always)]
+    unsafe fn part(&self, i: usize) -> (*const u8, usize) {
+        // SAFETY: by the contract of `Parts`.
+        unsafe { (self.parts.get)(self.parts.source, i) }
+    }
+    /// The part with the byte at `offset`, which is inside the input.
+    unsafe fn seek(&self, offset: usize) -> (Cursor, *const u8, usize) {
+        let mut cursor = self.cursor;
+        debug_assert!(cursor.start <= offset && offset < self.total);
+        loop {
+            // SAFETY: the parts up to the offset exist.
+            let (bytes, len) = unsafe { self.part(cursor.part) };
+            if offset - cursor.start < len {
+                return (cursor, bytes, len);
+            }
+            cursor.start += len;
+            cursor.part += 1;
+        }
+    }
+    /// Copies `n` bytes of input from `offset` on, over any number of parts.
+    unsafe fn gather(&self, mut offset: usize, mut n: usize, mut to: *mut u8) {
+        if n == 0 {
+            return;
+        }
+        // SAFETY: the caller checked that the input has these bytes.
+        unsafe {
+            let (mut cursor, mut bytes, mut len) = self.seek(offset);
+            loop {
+                let skip = offset - cursor.start;
+                let k = n.min(len - skip);
+                ptr::copy_nonoverlapping(bytes.wrapping_add(skip), to, k);
+                n -= k;
+                if n == 0 {
+                    return;
+                }
+                to = to.add(k);
+                offset += k;
+                cursor.start += len;
+                cursor.part += 1;
+                (bytes, len) = self.part(cursor.part);
+            }
+        }
+    }
+    /// `p` is at the end of the buffer, but not of the input. Goes on in the
+    /// next one: the part itself where it is long, else a copy of the bytes
+    /// around the end of a part. Returns the new `p`, or null.
+    #[cold]
+    #[inline(never)]
+    pub(super) unsafe fn refill(&mut self, p: *const u8, msg: *mut Node) -> *const u8 {
+        // SAFETY: `p` is before `end`, which is inside the input.
+        unsafe {
+            let offset = p.addr().wrapping_sub(self.origin);
+            let (cursor, bytes, len) = self.seek(offset);
+            self.cursor = cursor;
+            let skip = offset - cursor.start;
+            let rest = len - skip;
+            let new: *const u8;
+            if rest > SLOP {
+                new = bytes.add(skip);
+                self.hard = new.add(rest);
+                self.safe = self.hard.sub(SLOP);
+            } else {
+                // Up to a long part, and then so far into it that parsing can go
+                // on there.
+                let (mut n, mut i) = (rest, cursor.part);
+                while n < JOIN && offset + n < self.total {
+                    i += 1;
+                    let next = self.part(i).1;
+                    n += if next < SMALL { next } else { 2 * SLOP };
+                    if next >= SMALL {
+                        break;
+                    }
+                }
+                let buffer = self.alloc(up8(n + SLACK));
+                if buffer.is_null() {
+                    return buffer;
+                }
+                self.gather(offset, n, buffer);
+                buffer.add(n).write_bytes(0, SLACK);
+                new = buffer;
+                self.hard = new.add(n);
+                let last = offset + n == self.total;
+                self.safe = if last { self.hard } else { self.hard.sub(SLOP) };
+            }
+            let distance = new.addr().wrapping_sub(p.addr());
+            self.start = new.addr();
+            self.origin = self.origin.wrapping_add(distance);
+            self.end = self.end.wrapping_add(distance);
+            for frame in &mut self.stack[..self.depth] {
+                let end = &mut frame.assume_init_mut().end;
+                *end = end.wrapping_add(distance);
+            }
+            self.detach(msg);
+            new
+        }
+    }
+    /// The `n` bytes at `q` in one piece, or null. The caller checked that they
+    /// are inside the message.
+    #[inline(always)]
+    pub(super) unsafe fn take(&mut self, q: *const u8, n: usize, msg: *mut Node) -> *const u8 {
+        if n as isize <= self.hard.addr().wrapping_sub(q.addr()) as isize {
+            return q;
+        }
+        // SAFETY: by the contract.
+        unsafe { self.take_split(q, n, msg) }
+    }
+    #[cold]
+    #[inline(never)]
+    unsafe fn take_split(&mut self, q: *const u8, n: usize, msg: *mut Node) -> *const u8 {
+        // SAFETY: by the contract of `take`.
+        unsafe {
+            let copy = self.alloc(up8(n.saturating_add(SLACK)));
+            if !copy.is_null() {
+                self.gather(q.addr().wrapping_sub(self.origin), n, copy);
+                copy.add(n).write_bytes(0, SLACK);
+                self.detach(msg);
+            }
+            copy
+        }
+    }
+
+    /// The position after the unknown group `number`, whose fields start at `q`,
+    /// or null. Reads byte by byte with its own cursor.
+    #[cold]
+    #[inline(never)]
+    pub(super) unsafe fn skip_group(&self, q: *const u8, number: u32) -> *const u8 {
+        let offset = q.addr().wrapping_sub(self.origin);
+        let stop = self.end.wrapping_sub(self.origin);
+        let mut open = [0u32; DEPTH];
+        let mut depth = 1;
+        if self.depth >= DEPTH || offset >= stop {
+            return ptr::null();
+        }
+        open[0] = number;
+        // SAFETY: the reader checks every byte against `stop`.
+        unsafe {
+            let (cursor, bytes, len) = self.seek(offset);
+            let mut r = Reader {
+                cx: self,
+                cursor,
+                bytes,
+                len,
+                offset,
+                stop,
+            };
+            while depth > 0 {
+                let Some(tag) = r.varint() else {
+                    return ptr::null();
+                };
+                let number = (tag >> 3) as u32;
+                if tag > u32::MAX as u64 || number == 0 {
+                    return ptr::null();
+                }
+                let skipped = match tag & 7 {
+                    0 => r.varint().map(|_| ()),
+                    1 => r.skip(8),
+                    2 => r
+                        .varint()
+                        .filter(|&n| n <= super::MAX_LEN as u64)
+                        .and_then(|n| r.skip(n as usize)),
+                    3 if self.depth + depth < DEPTH => {
+                        open[depth] = number;
+                        depth += 1;
+                        Some(())
+                    }
+                    4 if open[depth - 1] == number => {
+                        depth -= 1;
+                        Some(())
+                    }
+                    5 => r.skip(4),
+                    _ => None,
+                };
+                if skipped.is_none() {
+                    return ptr::null();
+                }
+            }
+            q.wrapping_add(r.offset - offset)
+        }
+    }
+}
+
+/// Reads input that may be split anywhere.
+struct Reader<'a> {
+    cx: &'a Context,
+    cursor: Cursor,
+    bytes: *const u8,
+    len: usize,
+    offset: usize,
+    stop: usize,
+}
+impl Reader<'_> {
+    #[inline(always)]
+    unsafe fn byte(&mut self) -> Option<u8> {
+        if self.offset >= self.stop {
+            return None;
+        }
+        // SAFETY: `stop` is inside the input, so the part exists.
+        unsafe {
+            while self.offset - self.cursor.start >= self.len {
+                self.cursor.start += self.len;
+                self.cursor.part += 1;
+                (self.bytes, self.len) = self.cx.part(self.cursor.part);
+            }
+            let b = *self.bytes.add(self.offset - self.cursor.start);
+            self.offset += 1;
+            Some(b)
+        }
+    }
+    #[inline(always)]
+    unsafe fn varint(&mut self) -> Option<u64> {
+        let mut v = 0;
+        for shift in 0..10 {
+            // SAFETY: as in `byte`.
+            let b = unsafe { self.byte()? };
+            // Bits past the 64th are dropped.
+            v |= ((b & 127) as u64) << (7 * shift);
+            if b < 128 {
+                return Some(v);
+            }
+        }
+        None
+    }
+    fn skip(&mut self, n: usize) -> Option<()> {
+        self.offset = self.offset.checked_add(n).filter(|&to| to <= self.stop)?;
+        Some(())
+    }
+}
+
+/// The tag of a run, for lists: the bytes at `p` up to `q`, if there are at most
+/// two. Otherwise 0, which no field has.
+#[inline(always)]
+pub(super) unsafe fn run_tag(p: *const u8, q: *const u8) -> u16 {
+    // SAFETY: a tag starts at `p`.
+    unsafe {
+        match q.addr() - p.addr() {
+            1 => *p as u16,
+            2 => super::scan::load16(p),
+            _ => 0,
+        }
+    }
+}
+/// The bit of a field below 63.
+#[inline(always)]
+pub(super) fn index_of(t: &'static Table, f: &'static Field) -> usize {
+    (ptr::from_ref(f).addr() - t.fields.as_ptr().addr()) / size_of::<Field>()
+}

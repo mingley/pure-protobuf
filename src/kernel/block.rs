@@ -1,0 +1,472 @@
+//! Memory of one message.
+//!
+//! A message is one pointer to its first block:
+//!
+//! ```text
+//! [ Header | root node | bump space ... | copied input | SLACK ]
+//! ```
+//!
+//! Children, lists and changed strings go into the bump space. Later chunks
+//! are linked behind the header. The input sits at the end, so the bytes after
+//! it also serve as the unused end of the bump space.
+//!
+//! Joining the memory of a child to its parent links two chains. No bytes
+//! move, so the child keeps its address and its input.
+//!
+//! # Safety
+//!
+//! All functions take a live header. Those that change anything need its only
+//! owner: a count of one, and no other access during the call.
+use super::node::Node;
+use std::alloc::Layout;
+use std::cell::Cell;
+use std::ptr::{self, NonNull};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+
+/// Readable bytes after every string and at the end of every chunk, so that
+/// short copies need no branch on the length.
+pub const SLACK: usize = 32;
+/// Largest chunk for more than one value.
+const MAX_CHUNK: usize = 64 << 10;
+const MIN_CHUNK: usize = 256;
+/// Most space that a first block reserves on the word of earlier messages.
+const MAX_ROOM: usize = 64 << 10;
+const ALIGN: usize = 8;
+/// Marks a chunk that owns foreign input. Sizes are multiples of eight.
+const OWNER: usize = 1;
+
+/// Origin of a message whose input stays with its owner.
+const PINNED: u32 = u32::MAX;
+/// Origin of a message built by setters that needed more than its first block.
+const GREW: u32 = u32::MAX - 1;
+
+#[repr(C)]
+pub struct Header {
+    next: *mut Header,
+    /// Bytes of this chunk.
+    size: usize,
+    // Later chunks have only the two fields above.
+    pub(super) cur: *mut u8,
+    pub(super) end: *mut u8,
+    /// Newest chunk. The first block is always the tail of the chain.
+    newest: *mut Header,
+    refs: AtomicU32,
+    /// 0: built by setters. `PINNED`, `GREW`, or the length of the copied input.
+    input: u32,
+    /// Bytes in all chunks and bytes known to be garbage, in units of eight.
+    held: u32,
+    dead: u32,
+}
+pub const HEADER: usize = size_of::<Header>().next_multiple_of(ALIGN);
+/// What a later chunk needs of a header.
+const LINK: usize = (2 * size_of::<usize>()).next_multiple_of(ALIGN);
+
+/// Input that a message keeps alive. Lives in the first block.
+#[repr(C)]
+struct Owner {
+    next: *mut Header,
+    size: usize,
+    data: *mut u8,
+    release: unsafe fn(*mut u8),
+}
+
+#[inline(always)]
+pub const fn up8(n: usize) -> usize {
+    (n + 7) & !7
+}
+#[inline(always)]
+fn units(bytes: usize) -> u32 {
+    u32::try_from(bytes / 8).unwrap_or(u32::MAX)
+}
+
+/// Null when the system has no such memory.
+#[inline]
+fn allocate(size: usize) -> *mut u8 {
+    match Layout::from_size_align(size, ALIGN) {
+        // SAFETY: every chunk has a header, so the size is not zero.
+        Ok(layout) => unsafe { std::alloc::alloc(layout) },
+        Err(_) => ptr::null_mut(),
+    }
+}
+/// For setters, which cannot report a failure.
+#[cold]
+#[inline(never)]
+pub(super) fn out_of_memory(size: usize) -> ! {
+    std::alloc::handle_alloc_error(
+        Layout::from_size_align(size, ALIGN).unwrap_or(Layout::new::<Header>()),
+    )
+}
+
+/// Copies `n` bytes with few branches and never touches others.
+///
+/// # Safety
+/// The ranges are valid and do not overlap.
+#[inline(always)]
+pub unsafe fn copy_exact(from: *const u8, to: *mut u8, n: usize) {
+    type Two<T> = [std::mem::MaybeUninit<T>; 1];
+    // SAFETY: both loads and both stores lie inside the first `n` bytes.
+    unsafe {
+        macro_rules! ends {
+            ($t:ty) => {{
+                let k = size_of::<$t>();
+                let a = from.cast::<Two<$t>>().read_unaligned();
+                let b = from.add(n - k).cast::<Two<$t>>().read_unaligned();
+                to.cast::<Two<$t>>().write_unaligned(a);
+                to.add(n - k).cast::<Two<$t>>().write_unaligned(b);
+            }};
+        }
+        match n {
+            33.. => ptr::copy_nonoverlapping(from, to, n),
+            16..=32 => ends!([u64; 2]),
+            8..=15 => ends!(u64),
+            4..=7 => ends!(u32),
+            2..=3 => ends!(u16),
+            1 => *to = *from,
+            0 => {}
+        }
+    }
+}
+
+impl Header {
+    /// A block with space for a root of `size` bytes, `input` bytes of input
+    /// and `room` more. The root and the input are not initialized. Zeroes
+    /// follow the input. Null when out of memory.
+    #[inline(always)]
+    pub unsafe fn block(size: usize, input: usize, room: usize) -> *mut Header {
+        debug_assert!(size % ALIGN == 0 && input <= super::MAX_LEN);
+        let fixed = HEADER + size;
+        // Sizes of 8 modulo 16 are what glibc serves without waste.
+        let Some(total) = (fixed + room + SLACK).checked_add(input) else {
+            return ptr::null_mut();
+        };
+        let bytes = ((total + 7) & !15) + 8;
+        let p = allocate(bytes);
+        if p.is_null() {
+            return p.cast();
+        }
+        // SAFETY: the block has `bytes` bytes, and `fixed + input + SLACK` fit.
+        unsafe {
+            let h = p.cast::<Header>();
+            let end = p.add(bytes - SLACK - input);
+            h.write(Header {
+                next: ptr::null_mut(),
+                size: bytes,
+                cur: p.add(fixed),
+                end,
+                newest: h,
+                refs: AtomicU32::new(1),
+                input: input as u32,
+                held: units(bytes),
+                dead: 0,
+            });
+            if input != 0 {
+                p.add(bytes - SLACK).write_bytes(0, SLACK);
+            }
+            h
+        }
+    }
+
+    #[inline(always)]
+    pub unsafe fn root(h: *mut Header) -> *mut Node {
+        // SAFETY: a root follows every header.
+        unsafe { h.cast::<u8>().add(HEADER).cast() }
+    }
+
+    /// Where the copied input starts. Its length is `input_len`.
+    #[inline(always)]
+    pub unsafe fn input(h: *mut Header) -> *mut u8 {
+        // SAFETY: `block` laid it out like this.
+        unsafe { h.cast::<u8>().add((*h).size - SLACK - Self::input_len(h)) }
+    }
+    #[inline(always)]
+    pub unsafe fn input_len(h: *const Header) -> usize {
+        // SAFETY: the header is live.
+        match unsafe { (*h).input } {
+            PINNED | GREW => 0,
+            n => n as usize,
+        }
+    }
+
+    /// `n` bytes, aligned to eight.
+    #[inline(always)]
+    pub unsafe fn alloc(h: *mut Header, n: usize) -> *mut u8 {
+        // SAFETY: the caller is the only owner. `cur` never passes `end`.
+        unsafe {
+            let n = up8(n);
+            let p = (*h).cur;
+            if (*h).end.addr() - p.addr() >= n {
+                (*h).cur = p.add(n);
+                return p;
+            }
+            let mut no_limit = usize::MAX;
+            let p = Self::grow(h, n, &mut no_limit);
+            if p.is_null() {
+                out_of_memory(n);
+            }
+            p
+        }
+    }
+
+    /// Space for `n` bytes from a new chunk. The new bytes come off `budget`.
+    /// Null when that is too small, or when the system is out of memory.
+    #[cold]
+    #[inline(never)]
+    pub unsafe fn grow(h: *mut Header, n: usize, budget: &mut usize) -> *mut u8 {
+        // SAFETY: the chunk is fresh and has the size that is recorded.
+        unsafe {
+            // Half of what the message holds, so that at most a third is idle.
+            let want = ((*h).held as usize * 4).clamp(MIN_CHUNK, MAX_CHUNK) & !7;
+            // A large value gets its own chunk. Bumping goes on in the present one.
+            let own = n > want / 2;
+            let size = if own {
+                n.saturating_add(LINK + SLACK)
+            } else {
+                want
+            };
+            if size > *budget {
+                return ptr::null_mut();
+            }
+            let c = allocate(size);
+            if c.is_null() {
+                return c;
+            }
+            *budget -= size;
+            let chunk = c.cast::<Header>();
+            (&raw mut (*chunk).size).write(size);
+            (&raw mut (*chunk).next).write((*h).newest);
+            (*h).newest = chunk;
+            (*h).held = (*h).held.saturating_add(units(size));
+            if (*h).input == 0 {
+                (*h).input = GREW;
+            }
+            let p = c.add(LINK);
+            if !own {
+                (*h).cur = p.add(n);
+                (*h).end = c.add(size - SLACK);
+            }
+            p
+        }
+    }
+
+    /// Moves all chunks of `donor` to `h` in constant time. Nodes, strings and
+    /// input of the donor keep their addresses. Both have a single owner.
+    #[inline]
+    pub unsafe fn adopt(h: *mut Header, donor: *mut Header) {
+        // SAFETY: both chains are owned. The donor's first block is its tail.
+        unsafe {
+            debug_assert!(!ptr::eq(h, donor) && Self::unique(h) && Self::unique(donor));
+            (*donor).next = (*h).newest;
+            (*h).newest = (*donor).newest;
+            (*h).held = (*h).held.saturating_add((*donor).held);
+            (*h).dead = (*h).dead.saturating_add((*donor).dead);
+            let left = |x: *mut Header| (*x).end.addr() - (*x).cur.addr();
+            if left(donor) > left(h) {
+                (*h).cur = (*donor).cur;
+                (*h).end = (*donor).end;
+            }
+        }
+    }
+
+    /// Keeps `value` until the message is freed. It is stored in the first
+    /// block, so call this right after `block` with room for it.
+    pub unsafe fn keep<T: Send + Sync + 'static>(h: *mut Header, value: T) -> *mut T {
+        unsafe fn release<T>(p: *mut u8) {
+            // SAFETY: `keep` stored a `T` here. It is dropped once.
+            unsafe { p.cast::<T>().drop_in_place() }
+        }
+        const { assert!(align_of::<T>() <= ALIGN) };
+        // SAFETY: the caller left the space. The first block is freed last, so
+        // the record is there when the chain gets to it.
+        unsafe {
+            debug_assert!((*h).end.addr() - (*h).cur.addr() >= Self::keep_size::<T>());
+            let at = Self::alloc(h, size_of::<Owner>()).cast::<Owner>();
+            let data = Self::alloc(h, size_of::<T>()).cast::<T>();
+            data.write(value);
+            at.write(Owner {
+                next: (*h).newest,
+                size: OWNER,
+                data: data.cast(),
+                release: release::<T>,
+            });
+            (*h).newest = at.cast();
+            (*h).input = PINNED;
+            data
+        }
+    }
+    pub const fn keep_size<T>() -> usize {
+        up8(size_of::<Owner>()) + up8(size_of::<T>())
+    }
+
+    /// Frees every chunk.
+    #[inline]
+    pub unsafe fn free(h: *mut Header) {
+        // SAFETY: the caller gives up the only owner. Each chunk is read before
+        // it goes. Owner records live in first blocks, which come later.
+        unsafe {
+            let mut c = (*h).newest;
+            while !c.is_null() {
+                let (next, size) = ((*c).next, (*c).size);
+                if size == OWNER {
+                    let owner = c.cast::<Owner>();
+                    ((*owner).release)((*owner).data);
+                } else {
+                    let layout = Layout::from_size_align_unchecked(size, ALIGN);
+                    std::alloc::dealloc(c.cast(), layout);
+                }
+                c = next;
+            }
+        }
+    }
+
+    #[inline(always)]
+    pub unsafe fn unique(h: *const Header) -> bool {
+        // SAFETY: the header is live. Acquire pairs with the release in `leave`.
+        unsafe { (*h).refs.load(Ordering::Acquire) == 1 }
+    }
+    #[inline(always)]
+    pub unsafe fn share(h: *const Header) {
+        // SAFETY: the header is live.
+        if unsafe { (*h).refs.fetch_add(1, Ordering::Relaxed) } > u32::MAX / 2 {
+            std::process::abort();
+        }
+    }
+    /// True when the caller was the last owner.
+    #[inline(always)]
+    pub unsafe fn leave(h: *const Header) -> bool {
+        // SAFETY: the header is live until the count reaches zero.
+        unsafe { Self::unique(h) || (*h).refs.fetch_sub(1, Ordering::AcqRel) == 1 }
+    }
+
+    /// Bytes of all chunks. Pinned input is not included.
+    pub unsafe fn held(h: *const Header) -> usize {
+        // SAFETY: the header is live.
+        unsafe { (*h).held as usize * 8 }
+    }
+    /// Notes `n` bytes that nothing points to any more.
+    #[inline(always)]
+    pub unsafe fn waste(h: *mut Header, n: usize) {
+        // SAFETY: the caller is the only owner.
+        unsafe { (*h).dead = (*h).dead.saturating_add(units(up8(n))) }
+    }
+    /// Whether copying the message would free more than half of its memory.
+    #[inline(always)]
+    pub unsafe fn wasteful(h: *const Header) -> bool {
+        // SAFETY: the header is live.
+        unsafe { (*h).dead > 512 && (*h).dead > (*h).held / 2 }
+    }
+}
+
+/// How much space messages of one type used after the root and the input.
+///
+/// Parsed messages are grouped by the size of the input, since a small one
+/// needs less. A value grows when a message needed a second chunk. It shrinks
+/// by a quarter on every 16th wasteful message of a thread. Messages that fit
+/// only read it.
+pub struct Hints {
+    parsed: [AtomicU16; BUCKETS],
+    built: AtomicU16,
+}
+const BUCKETS: usize = 15;
+/// Hints count in units of 16 bytes.
+const UNIT: usize = 16;
+/// Unused space that is not worth learning from.
+const FINE: usize = 128;
+
+thread_local! {
+    // Has no destructor, so it works at any time and leaves nothing behind.
+    static TICKS: Cell<u8> = const { Cell::new(0) };
+}
+
+impl Hints {
+    #[expect(
+        clippy::new_without_default,
+        reason = "a const constructor for statics"
+    )]
+    pub const fn new() -> Self {
+        Hints {
+            parsed: [const { AtomicU16::new(0) }; BUCKETS],
+            built: AtomicU16::new(0),
+        }
+    }
+    #[inline(always)]
+    fn parsed(&self, input: usize) -> &AtomicU16 {
+        let log = (input | 8).ilog2() as usize - 3;
+        // SAFETY: the index is below `BUCKETS`.
+        unsafe { self.parsed.get_unchecked(log.min(BUCKETS - 1)) }
+    }
+    /// Space to reserve for a message parsed from `input` bytes.
+    #[inline(always)]
+    pub fn parse_room(&self, input: usize) -> usize {
+        match self.parsed(input).load(Ordering::Relaxed) {
+            0 => (input * 2).clamp(64, 4096),
+            n => n as usize * UNIT,
+        }
+    }
+    /// Space to reserve for a new message.
+    #[inline(always)]
+    pub fn build_room(&self) -> usize {
+        match self.built.load(Ordering::Relaxed) {
+            0 => 64,
+            n => n as usize * UNIT,
+        }
+    }
+    /// Call when a parse of `input` bytes ends. `size` is that of the root.
+    #[inline(always)]
+    pub unsafe fn learn_parse(&self, h: *mut Header, size: usize, input: usize) {
+        // SAFETY: the header is live and has a single owner. No chunks have
+        // been joined yet, so more held bytes than the block mean growth.
+        unsafe {
+            let left = (*h).end.addr() - (*h).cur.addr();
+            let grown = Header::held(h) != (*h).size;
+            if grown || left > FINE {
+                let room = (*h).size - HEADER - size - Header::input_len(h) - SLACK;
+                let used = (Header::held(h) - (*h).size + room).saturating_sub(left);
+                learn(self.parsed(input), room, used, grown);
+            }
+        }
+    }
+    /// Call before a message is freed or joined to another one.
+    #[inline(always)]
+    pub unsafe fn learn_build(&self, h: *mut Header, size: usize) {
+        // SAFETY: as above, but joined children may have brought chunks.
+        unsafe {
+            let left = (*h).end.addr().wrapping_sub((*h).cur.addr());
+            if (*h).input == GREW || (*h).input == 0 && left > FINE {
+                let room = (*h).size - HEADER - size - SLACK;
+                if (*h).input == GREW {
+                    learn(&self.built, room, room * 2, true);
+                } else if left <= room {
+                    learn(&self.built, room, room - left, false);
+                }
+            }
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn learn(hint: &AtomicU16, room: usize, used: usize, grown: bool) {
+    let now = hint.load(Ordering::Relaxed) as usize;
+    let want = used.min(MAX_ROOM - UNIT).div_ceil(UNIT).max(1);
+    let next = if now == 0 {
+        want
+    } else if grown {
+        want.max(now)
+    } else {
+        if used * 2 > room {
+            return;
+        }
+        let ticks = TICKS.get().wrapping_add(1);
+        TICKS.set(ticks);
+        if ticks % 16 != 0 {
+            return;
+        }
+        want.max(now - now / 4)
+    };
+    if next != now {
+        hint.store(next as u16, Ordering::Relaxed);
+    }
+}
+
+/// A header that is known to exist.
+pub type Block = NonNull<Header>;

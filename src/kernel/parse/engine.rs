@@ -1,0 +1,633 @@
+//! One function per kind of field. See [`parse`](super) for the two engines.
+//!
+//! # Registers
+//!
+//! A handler has six arguments, which all stay in registers: the context, the
+//! start of the tag, the open message, its first presence word, its table and
+//! the entry of the field. The word goes back to memory when another message is
+//! opened and before any shared function is called.
+//!
+//! Handlers return one plain pointer: a position, or one of the codes below.
+//! With a pair, LLVM keeps ordinary calls instead of jumps.
+//!
+//! # Safety
+//!
+//! `p` is below `Context::limit`, so everything that a handler reads without a
+//! test lies in the buffer (see [`context`](super::context)). `msg` is an open
+//! node of type `t`, and `e` is an entry of `t` for the tag at `p`.
+use super::super::DEPTH;
+use super::super::node::{List, Node, Str, at};
+use super::super::table::{Entry, Field, Kind, Table};
+use super::context::{Context, Frame, GROUP};
+use super::field::{
+    Slow, close_group, open_list, scalars, slow_tag, store_varint, string, strings, value,
+};
+use super::scan::{Base, Cpu, is_short_ascii, load16, load32, load64, varint_long, varint8};
+use std::ptr::{null, without_provenance};
+
+type Handler =
+    unsafe fn(&mut Context, *const u8, *mut Node, u64, &'static Table, Entry) -> *const u8;
+
+/// Malformed input, or no memory.
+const BAD: *const u8 = null();
+/// The root message ended.
+const DONE: *const u8 = without_provenance(1);
+/// Start again from `Context::at`.
+const MORE: *const u8 = without_provenance(2);
+
+/// Elements in the first array of a list.
+const FIRST: usize = 4;
+
+/// The end of a buffer or a window, or a message that is longer than its parent.
+#[cold]
+#[inline(never)]
+unsafe fn edge(
+    cx: &mut Context,
+    p: *const u8,
+    msg: *mut Node,
+    has: u64,
+    t: &'static Table,
+    _: Entry,
+) -> *const u8 {
+    if cx.left(p) < 0 {
+        return BAD;
+    }
+    // SAFETY: see the module.
+    unsafe {
+        (*msg).has = has;
+        cx.at = if cx.in_buffer(p) {
+            p
+        } else {
+            cx.refill(p, msg)
+        };
+        cx.msg = msg;
+        cx.table = t;
+    }
+    if cx.at.is_null() { BAD } else { MORE }
+}
+
+/// Makes `m` the open message, whose bytes start at `q`. The first presence word
+/// is in a register, and is stored later. No type here has more words.
+#[inline(always)]
+unsafe fn open(m: *mut Node, q: *const u8, len: u32, group: u32) {
+    // SAFETY: `m` is fresh memory for a node.
+    unsafe {
+        (*m).src = q;
+        (*m).src_len = len;
+        (*m).state = group;
+    }
+}
+
+macro_rules! engine { ($name:ident, $cpu:ty, $tail:literal, $(#[$feature:meta])?) => {
+pub(super) mod $name {
+    use super::*;
+
+    /// By [`Entry::handler`], and 64 more for two-byte tags.
+    static HANDLERS: [Handler; 128] = {
+        let mut h: [Handler; 128] = [slow; 128];
+        macro_rules! singular { ($two:literal, $one:literal) => {{
+            const O: usize = $two as usize * 64 + $one as usize * Entry::ONEOF as usize;
+            h[O + Kind::Str as usize] = text::<true, $two, $one>;
+            h[O + Kind::Bytes as usize] = text::<false, $two, $one>;
+            h[O + Kind::V32 as usize] = number::<{ Kind::V32 as u8 }, $two, $one>;
+            h[O + Kind::V64 as usize] = number::<{ Kind::V64 as u8 }, $two, $one>;
+            h[O + Kind::Bool as usize] = number::<{ Kind::Bool as u8 }, $two, $one>;
+            h[O + Kind::Z32 as usize] = number::<{ Kind::Z32 as u8 }, $two, $one>;
+            h[O + Kind::Z64 as usize] = number::<{ Kind::Z64 as u8 }, $two, $one>;
+            h[O + Kind::Enum as usize] = number::<{ Kind::Enum as u8 }, $two, $one>;
+            h[O + Kind::F32 as usize] = fixed::<false, $two, $one>;
+            h[O + Kind::F64 as usize] = fixed::<true, $two, $one>;
+            h[O + Kind::Msg as usize] = message::<false, false, $two, $one>;
+            h[O + Kind::Group as usize] = message::<false, true, $two, $one>;
+        }}}
+        singular!(false, false);
+        singular!(true, false);
+        singular!(false, true);
+        singular!(true, true);
+        macro_rules! others { ($two:literal) => {{
+            const O: usize = $two as usize * 64;
+            h[O + Kind::Msgs as usize] = message::<true, false, $two, false>;
+            h[O + Kind::Groups as usize] = message::<true, true, $two, false>;
+            h[O + Kind::EndGroup as usize] = end_group::<$two>;
+            h[O + Kind::Strs as usize] = text_list::<true, $two>;
+            h[O + Kind::BytesList as usize] = text_list::<false, $two>;
+            h[O + Kind::Scalars as usize] = scalar_list::<$two>;
+            h[O + Kind::Wide as usize] = wide::<$two>;
+        }}}
+        others!(false);
+        others!(true);
+        h
+    };
+
+    /// Goes on at `p` in the same message.
+    #[inline(always)]
+    unsafe fn next(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            if $tail {
+                return dispatch(cx, p, msg, has, t);
+            }
+            cx.has = has;
+            p
+        }
+    }
+    /// Goes on at `p` in another message.
+    #[inline(always)]
+    unsafe fn switch(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            if !$tail {
+                cx.msg = msg;
+                cx.table = t;
+            }
+            next(cx, p, msg, has, t)
+        }
+    }
+    #[inline(always)]
+    unsafe fn dispatch(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table,
+    ) -> *const u8 {
+        // SAFETY: see the module. A handler index is below 64.
+        unsafe {
+            if p >= cx.limit {
+                return finish(cx, p, msg, has, t, Entry::EMPTY);
+            }
+            let b = *p;
+            if b < 128 {
+                let e = t.one_byte(b);
+                if e.tag() as u8 != b {
+                    return slow(cx, p, msg, has, t, e);
+                }
+                HANDLERS.get_unchecked(e.handler())(cx, p, msg, has, t, e)
+            } else {
+                let w = load16(p);
+                let e = t.two_byte(w);
+                if e.tag() != w {
+                    return slow(cx, p, msg, has, t, e);
+                }
+                HANDLERS.get_unchecked(64 + e.handler())(cx, p, msg, has, t, e)
+            }
+        }
+    }
+
+    /// The end of a message, or of something else.
+    $(#[$feature])?
+    #[inline(never)]
+    unsafe fn finish(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            if p.addr() != cx.end {
+                return edge(cx, p, msg, has, t, e);
+            }
+            (*msg).has = has;
+            if !t.surely_complete(has) {
+                cx.note_incomplete(msg, t);
+            }
+            if cx.depth == 0 {
+                return DONE;
+            }
+            if (*msg).state & GROUP != 0 {
+                return BAD;
+            }
+            pop(cx, p)
+        }
+    }
+    /// Goes back to the parent. The end is set even where it did not change: a
+    /// group has that of its parent.
+    #[inline(always)]
+    unsafe fn pop(cx: &mut Context, p: *const u8) -> *const u8 {
+        // SAFETY: the frame was written when the child was opened.
+        unsafe {
+            cx.depth -= 1;
+            let parent = cx.stack.get_unchecked(cx.depth).assume_init();
+            cx.end = parent.end;
+            cx.set_limit();
+            switch(cx, p, parent.msg, (*parent.msg).has, parent.table)
+        }
+    }
+
+    /// The presence word with this field and without others of its oneof.
+    #[inline(always)]
+    unsafe fn with<const ONE: bool>(has: u64, t: &'static Table, e: Entry) -> u64 {
+        let has = has | 1 << e.bit();
+        if !ONE {
+            return has;
+        }
+        // SAFETY: the bit of an entry is the index of its field.
+        has & !unsafe { t.fields.get_unchecked(e.bit() as usize) }.others
+    }
+
+    $(#[$feature])?
+    unsafe fn fixed<const WIDE: bool, const TWO: bool, const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let q = p.add(1 + TWO as usize);
+            let has = with::<ONE>(has, t, e);
+            if WIDE {
+                at::<u64>(msg, e.offset() as u32).write(load64(q));
+                next(cx, q.add(8), msg, has, t)
+            } else {
+                at::<u32>(msg, e.offset() as u32).write(load32(q));
+                next(cx, q.add(4), msg, has, t)
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn kind<const K: u8>() -> Kind {
+        const { [Kind::V32, Kind::V64, Kind::Bool, Kind::F32, Kind::F64, Kind::Z32, Kind::Z64,
+            Kind::Enum][K as usize - Kind::V32 as usize] }
+    }
+    /// Varints of up to eight bytes. There is one computation for all lengths
+    /// instead of a branch. One byte stays a branch where that is nearly always
+    /// right (bool), or where packing the bits is not one instruction.
+    $(#[$feature])?
+    unsafe fn number<const K: u8, const TWO: bool, const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let q = p.add(1 + TWO as usize);
+            let (v, n);
+            if (K == Kind::Bool as u8 || !<$cpu>::FAST) && *q < 128 {
+                (v, n) = (*q as u64, 1);
+            } else {
+                (v, n) = varint8::<$cpu>(q);
+                if n == 0 {
+                    return number_long::<K, TWO, ONE>(cx, p, msg, has, t, e);
+                }
+            }
+            if K == Kind::Enum as u8 {
+                let f = t.fields.get_unchecked(e.bit() as usize);
+                if !f.enum_values().contains(v as i32) {
+                    return wide_field(cx, p, q, msg, has, t, f, 0);
+                }
+            }
+            store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
+            next(cx, q.add(n), msg, with::<ONE>(has, t, e), t)
+        }
+    }
+    /// Nine and ten bytes: negative numbers.
+    $(#[$feature])?
+    #[inline(never)]
+    unsafe fn number_long<const K: u8, const TWO: bool, const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let q = p.add(1 + TWO as usize);
+            let (v, r) = varint_long::<$cpu>(q);
+            if r.is_null() {
+                return BAD;
+            }
+            if K == Kind::Enum as u8 {
+                let f = t.fields.get_unchecked(e.bit() as usize);
+                return wide_field(cx, p, q, msg, has, t, f, 0);
+            }
+            store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
+            next(cx, r, msg, with::<ONE>(has, t, e), t)
+        }
+    }
+
+    /// Whether the string of `len` bytes at `q` needs no more than a pointer.
+    #[inline(always)]
+    unsafe fn is_simple<const TEXT: bool>(cx: &Context, q: *const u8, len: usize) -> bool {
+        // SAFETY: see the module.
+        unsafe {
+            len < 128
+                && q <= cx.limit
+                && len <= cx.limit.addr().wrapping_sub(q.addr())
+                && (!TEXT || is_short_ascii(q, len))
+        }
+    }
+    $(#[$feature])?
+    unsafe fn text<const TEXT: bool, const TWO: bool, const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let q = p.add(2 + TWO as usize);
+            let len = *q.sub(1) as usize;
+            let has = with::<ONE>(has, t, e);
+            if !is_simple::<TEXT>(cx, q, len) {
+                return text_long::<TEXT>(cx, q.sub(1), msg, has, t, e);
+            }
+            at::<Str>(msg, e.offset() as u32).write(Str { ptr: q, len: len as u32, cap: 0 });
+            next(cx, q.add(len), msg, has, t)
+        }
+    }
+    /// Any string. Here `q` is after the tag.
+    #[inline(never)]
+    unsafe fn text_long<const TEXT: bool>(
+        cx: &mut Context, q: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let r = string::<TEXT>(cx, q, msg, at(msg, e.offset() as u32));
+            if r.is_null() {
+                return BAD;
+            }
+            next(cx, r, msg, has, t)
+        }
+    }
+    /// Appends to a list with space. The shared function does the rest.
+    $(#[$feature])?
+    unsafe fn text_list<const TEXT: bool, const TWO: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, mut has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            const SPACE: usize = (FIRST * size_of::<Str>()).next_multiple_of(8);
+            let q = p.add(2 + TWO as usize);
+            let len = *q.sub(1) as usize;
+            let list = at::<List>(msg, e.offset() as u32);
+            let bit = 1u64 << e.bit();
+            if has & bit == 0 && cx.lim.addr() - cx.cur.addr() >= SPACE {
+                has |= bit;
+                list.write(List { ptr: cx.cur, len: 0, cap: FIRST as u32 });
+                cx.cur = cx.cur.add(SPACE);
+            }
+            if has & bit == 0
+                || (*list).len == (*list).cap
+                || !is_simple::<TEXT>(cx, q, len)
+            {
+                return run::<TEXT, false>(cx, p, msg, has, t, e);
+            }
+            let place = (*list).ptr.cast::<Str>().add((*list).len as usize);
+            place.write(Str { ptr: q, len: len as u32, cap: 0 });
+            (*list).len += 1;
+            next(cx, q.add(len), msg, has, t)
+        }
+    }
+    unsafe fn scalar_list<const TWO: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe { run::<false, true>(cx, p, msg, has, t, e) }
+    }
+    /// A run of elements that starts with the tag at `p`.
+    #[inline(never)]
+    unsafe fn run<const TEXT: bool, const SCALARS: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            (*msg).has = has;
+            let q = p.add(if *p < 128 { 1 } else { 2 });
+            let list = open_list(msg, e.offset(), e.bit() as usize);
+            let r = if SCALARS {
+                let kind = t.fields.get_unchecked(e.bit() as usize).kind;
+                scalars(cx, q, msg, list, kind, e.tag(), *p & 7 == 2)
+            } else {
+                strings::<TEXT>(cx, q, msg, list, e.tag())
+            };
+            if r.is_null() {
+                return BAD;
+            }
+            next(cx, r, msg, (*msg).has, t)
+        }
+    }
+
+    /// Opens a new child: a short length, space for the node, and a free place
+    /// in the list. No calls. All else goes to the shared function.
+    $(#[$feature])?
+    unsafe fn message<const LIST: bool, const GR: bool, const TWO: bool, const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module. The entry belongs to a message field.
+        unsafe {
+            const ARRAY: usize = (FIRST * size_of::<*mut Node>()).next_multiple_of(8);
+            let tag_end = p.add(1 + TWO as usize);
+            let f = t.fields.get_unchecked(e.bit() as usize);
+            let sub = f.table();
+            debug_assert!(sub.words == 0);
+            let (mut q, mut len) = (tag_end, 0);
+            if !GR {
+                len = *q as usize;
+                if len >= 128 {
+                    let high = *q.add(1) as usize;
+                    if high >= 128 {
+                        return wide_field(cx, p, tag_end, msg, has, t, f, 2);
+                    }
+                    len = len - 128 + (high << 7);
+                    q = q.add(1);
+                }
+                q = q.add(1);
+            }
+            let (depth, size, bit) = (cx.depth, sub.size as usize, 1u64 << e.bit());
+            let space = cx.lim.addr() - cx.cur.addr();
+            let known = has & bit != 0;
+            let place = at::<u8>(msg, e.offset() as u32);
+            let list = place.cast::<List>();
+            if depth == DEPTH
+                || space < size + if LIST { ARRAY } else { 0 }
+                || known && (!LIST || (*list).len == (*list).cap)
+            {
+                let wire_type = if GR { 3 } else { 2 };
+                return wide_field(cx, p, tag_end, msg, has, t, f, wire_type);
+            }
+            let mut m = cx.cur;
+            if !LIST {
+                place.cast::<*mut u8>().write(m);
+                (*msg).has = with::<ONE>(has, t, e);
+            } else if !known {
+                let array = m.cast::<*mut u8>();
+                m = m.add(ARRAY);
+                array.write(m);
+                list.write(List { ptr: array.cast(), len: 1, cap: FIRST as u32 });
+                (*msg).has = has | bit;
+            } else {
+                let n = (*list).len;
+                (*list).ptr.cast::<*mut u8>().add(n as usize).write(m);
+                (*list).len = n + 1;
+                (*msg).has = has;
+            }
+            cx.cur = m.add(size);
+            let m = m.cast::<Node>();
+            open(m, q, len as u32, if GR { f.number } else { 0 });
+            let end = cx.end;
+            cx.stack.get_unchecked_mut(depth).write(Frame { msg, table: t, end });
+            cx.depth = depth + 1;
+            if !GR {
+                let new = q.addr().wrapping_add(len);
+                if (end.wrapping_sub(new) as isize) < 0 {
+                    return BAD;
+                }
+                cx.end = new;
+                cx.set_limit();
+            }
+            switch(cx, q, m, 0, sub)
+        }
+    }
+    $(#[$feature])?
+    unsafe fn end_group<const TWO: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, _: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe { group_ended(cx, p, p.add(1 + TWO as usize), msg, has, t, t.group) }
+    }
+    #[inline(always)]
+    unsafe fn group_ended(
+        cx: &mut Context, p: *const u8, q: *const u8, msg: *mut Node, has: u64, t: &'static Table,
+        number: u32,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            if (*msg).state & GROUP != number {
+                return BAD;
+            }
+            (*msg).has = has;
+            if !t.surely_complete(has) {
+                cx.note_incomplete(msg, t);
+            }
+            close_group(p, msg);
+            pop(cx, q)
+        }
+    }
+
+    /// A field whose entry has only its index.
+    #[inline(never)]
+    unsafe fn wide<const TWO: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let f = t.fields.get_unchecked(e.index());
+            wide_field(cx, p, p.add(1 + TWO as usize), msg, has, t, f, (*p & 7) as u32)
+        }
+    }
+    /// Any field, through memory.
+    #[inline(never)]
+    unsafe fn wide_field(
+        cx: &mut Context, p: *const u8, q: *const u8, msg: *mut Node, has: u64, t: &'static Table,
+        f: &'static Field, wire_type: u32,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            (*msg).has = has;
+            let r = value(cx, p, q, msg, t, f, wire_type);
+            if r.is_null() {
+                return BAD;
+            }
+            let (msg, t) = (cx.msg, cx.table);
+            switch(cx, r, msg, (*msg).has, t)
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    unsafe fn slow(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, _: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            (*msg).has = has;
+            match slow_tag(cx, p, msg, t) {
+                Slow::Bad => BAD,
+                Slow::Next(q) => next(cx, q, msg, (*msg).has, t),
+                Slow::Known(f, q, wire_type) => wide_field(cx, p, q, msg, has, t, f, wire_type),
+                Slow::End(q) => {
+                    let number = (*msg).state & GROUP;
+                    group_ended(cx, p, q, msg, has, t, number)
+                }
+            }
+        }
+    }
+
+    pub(in super::super) unsafe fn parse(
+        cx: &mut Context, root: *mut Node, t: &'static Table,
+    ) -> bool {
+        // SAFETY: the context is at the start of the input.
+        unsafe {
+            (cx.msg, cx.table) = (root, t);
+            loop {
+                let p = cx.at;
+                cx.open_window(p);
+                let (mut msg, mut t) = (cx.msg, cx.table);
+                let mut r = dispatch(cx, p, msg, (*msg).has, t);
+                if !$tail {
+                    while r.addr() > MORE.addr() {
+                        (msg, t) = (cx.msg, cx.table);
+                        r = dispatch(cx, r, msg, cx.has, t);
+                    }
+                }
+                if r != MORE {
+                    return r == DONE;
+                }
+            }
+        }
+    }
+}}}
+
+#[cfg(pbrs_tail_calls)]
+engine!(tail, Base, true,);
+// The same handlers for CPUs from 2013 on. Compiled twice, because the bit
+// instructions matter for messages with many numbers.
+#[cfg(all(pbrs_tail_calls, target_arch = "x86_64"))]
+engine!(tail_v3, super::super::scan::V3, true,
+    #[target_feature(enable = "bmi1,bmi2,lzcnt,popcnt,avx,avx2")]);
+#[cfg(any(test, not(pbrs_tail_calls)))]
+engine!(looped, Base, false,);
+
+/// Parses the input of `cx` into the empty message `root`. False: see
+/// [`Context::failure`].
+#[inline(always)]
+pub(super) unsafe fn run(cx: &mut Context, root: *mut Node, t: &'static Table) -> bool {
+    // SAFETY: by the contract. The CPU has what the engine needs.
+    unsafe {
+        #[cfg(test)]
+        if let Some(engine) = force::get() {
+            return engine(cx, root, t);
+        }
+        #[cfg(all(pbrs_tail_calls, target_arch = "x86_64"))]
+        if std::arch::is_x86_feature_detected!("bmi2")
+            && std::arch::is_x86_feature_detected!("avx2")
+        {
+            return tail_v3::parse(cx, root, t);
+        }
+        #[cfg(pbrs_tail_calls)]
+        return tail::parse(cx, root, t);
+        #[cfg(not(pbrs_tail_calls))]
+        looped::parse(cx, root, t)
+    }
+}
+
+/// Lets tests choose the engine for their thread.
+#[cfg(test)]
+pub(in super::super) mod force {
+    use super::{Context, Node, Table};
+    use std::cell::Cell;
+
+    pub(super) type Engine = unsafe fn(&mut Context, *mut Node, &'static Table) -> bool;
+    thread_local! {
+        static ENGINE: Cell<Option<Engine>> = const { Cell::new(None) };
+    }
+    pub(super) fn get() -> Option<Engine> {
+        ENGINE.get()
+    }
+    /// Runs `f` once with every engine of this build.
+    pub(in super::super::super) fn each(mut f: impl FnMut()) {
+        let mut engines: Vec<Engine> = Vec::new();
+        engines.push(super::looped::parse);
+        #[cfg(pbrs_tail_calls)]
+        engines.push(super::tail::parse);
+        #[cfg(all(pbrs_tail_calls, target_arch = "x86_64"))]
+        if std::arch::is_x86_feature_detected!("bmi2")
+            && std::arch::is_x86_feature_detected!("avx2")
+        {
+            engines.push(super::tail_v3::parse);
+        }
+        for engine in engines {
+            ENGINE.set(Some(engine));
+            f();
+            ENGINE.set(None);
+        }
+    }
+}

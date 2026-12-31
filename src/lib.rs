@@ -140,6 +140,9 @@ pub mod wkt {
 mod internal;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "fixed-kernel")]
+#[doc(hidden)]
+pub mod kernel;
 mod lazy;
 mod map;
 mod map_convert;
