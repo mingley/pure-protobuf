@@ -42,6 +42,8 @@ opentelemetry = { version = "0.31", default-features = false, features = ["metri
 pbrs = { version = "0.2.4", path = ".." }
 pin-project-lite = "0.2.19"
 prost = { version = "0.14", optional = true }
+# RE2-style matchers in xDS routes. Only the `xds` feature uses it.
+regex = { version = "1", optional = true }
 # TLS uses rustls with Graviola as its crypto provider.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-pemfile = "2"
@@ -106,8 +108,8 @@ tonic-gzip = ["tonic", "tonic/gzip"]
 # default dependency graph stay unchanged.
 grpc-web = []
 # xDS client: `xds:///` targets configured by an Envoy-compatible control
-# plane. Off by default; adds no dependencies.
-xds = []
+# plane. Off by default. `regex` evaluates the matchers a control plane sends.
+xds = ["dep:regex"]
 
 [dev-dependencies]
 # Direct trait path for the optional Tonic executor compatibility oracle.

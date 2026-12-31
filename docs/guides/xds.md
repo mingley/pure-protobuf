@@ -10,7 +10,7 @@ Enable the feature:
 pbrs-grpc = { version = "0.1", features = ["xds"] }
 ```
 
-The feature adds no dependencies. Without it, `xds:` targets are rejected.
+The feature adds one dependency, the pure Rust `regex` crate. Without it, `xds:` targets are rejected.
 
 ## Connect
 
@@ -58,8 +58,8 @@ than going out in plaintext.
 
 ## Limits
 
-- Regular expression matchers are not supported. A resource that uses one is
-  rejected, and the last good version stays in use.
+- A regular expression may compile to at most 1 MiB. A resource with a larger
+  or invalid one is rejected, and the last good version stays in use.
 - Load is not reported to the control plane (LRS).
 - tonic clients cannot run over an `xds:` channel. Native clients can.
 - Circuit breaking and drops do not apply to aggregate clusters.

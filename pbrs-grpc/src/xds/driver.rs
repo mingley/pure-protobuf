@@ -695,6 +695,7 @@ impl Driver {
                     leaf.cluster = Arc::new(Cluster {
                         discovery: Discovery::Dns(host.clone()),
                         lb_policy: json!([{"pick_first": {}}]),
+                        by_locality: false,
                         outlier: None,
                         max_requests: cluster.max_requests,
                     });
@@ -849,15 +850,13 @@ fn lay_out(
     let mut children = serde_json::Map::new();
     let mut order = Vec::new();
     for leaf in leaves {
-        let by_locality = leaf
-            .cluster
-            .lb_policy
-            .get(0)
-            .is_some_and(|policy| policy.get("wrr_locality_experimental").is_some());
-        let policy = match &leaf.cluster.outlier {
+        let by_locality = leaf.cluster.by_locality;
+        // Outlier detection is also what splits by locality. Without
+        // settings it ejects nothing.
+        let settings = leaf.cluster.outlier.clone();
+        let policy = match settings.or_else(|| by_locality.then(|| json!({}))) {
             None => leaf.cluster.lb_policy.clone(),
-            Some(settings) => {
-                let mut settings = settings.clone();
+            Some(mut settings) => {
                 if let Value::Object(settings) = &mut settings {
                     settings.insert("childPolicy".to_owned(), leaf.cluster.lb_policy.clone());
                 }
@@ -878,12 +877,14 @@ fn lay_out(
                     } else {
                         weight.saturating_mul(locality.weight)
                     };
-                    endpoints.push(
-                        ResolvedEndpoint::new(ResolvedAddress::Tcp(*address))
-                            .with_weight(weight)
-                            .in_group(child.as_str(), 1)
-                            .in_group(Arc::clone(&locality.name), locality.weight),
-                    );
+                    let endpoint = ResolvedEndpoint::new(ResolvedAddress::Tcp(*address))
+                        .with_weight(weight)
+                        .in_group(child.as_str(), 1);
+                    endpoints.push(if by_locality {
+                        endpoint.in_group(Arc::clone(&locality.name), locality.weight)
+                    } else {
+                        endpoint
+                    });
                 }
             }
             children.insert(child.clone(), json!({"config": policy}));

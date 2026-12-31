@@ -28,9 +28,9 @@ pub struct EndpointGroup {
 /// An address plus what load balancers need to know about it.
 ///
 /// Set [`Self::path`] to route endpoints through nested policies: the
-/// outermost policy that groups endpoints (`priority` or
-/// `wrr_locality_experimental`) reads the first group, its child reads the
-/// next, and so on.
+/// outermost policy that groups endpoints reads the first group, its child
+/// reads the next, and so on. `priority` picks its member by group name.
+/// `outlier_detection` splits traffic between groups by weight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedEndpoint {
     /// The address to dial.

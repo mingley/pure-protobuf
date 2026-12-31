@@ -5,6 +5,7 @@
 //! the safe answer whenever ignoring a field would weaken security or route
 //! a request somewhere the control plane did not ask for.
 
+use super::pattern::{Pattern, Rewrite};
 use super::proto::envoy::config::cluster::v3 as cluster_pb;
 use super::proto::envoy::config::core::v3 as core_pb;
 use super::proto::envoy::config::endpoint::v3 as endpoint_pb;
@@ -182,7 +183,10 @@ pub(super) struct HashPolicy {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum HashSource {
-    Header(String),
+    Header {
+        name: String,
+        rewrite: Option<Rewrite>,
+    },
     ChannelId,
 }
 
@@ -190,6 +194,7 @@ pub(super) enum HashSource {
 pub(super) enum PathMatcher {
     Prefix { value: String, ignore_case: bool },
     Exact { value: String, ignore_case: bool },
+    Regex(Pattern),
 }
 
 #[derive(Debug, PartialEq)]
@@ -219,6 +224,7 @@ pub(super) enum TextPattern {
     Prefix(String),
     Suffix(String),
     Contains(String),
+    Regex(Pattern),
 }
 
 /// A33 fault injection.
@@ -248,6 +254,8 @@ pub(super) struct Cluster {
     pub(super) discovery: Discovery,
     /// Service config `loadBalancingConfig` list for the endpoints.
     pub(super) lb_policy: Value,
+    /// Split traffic by locality weight before `lb_policy` picks.
+    pub(super) by_locality: bool,
     /// Service config `outlier_detection` settings, without a child policy.
     pub(super) outlier: Option<Value>,
     pub(super) max_requests: u32,
@@ -617,7 +625,8 @@ fn parse_route(
             ignore_case,
         }
     } else if rule.has_safe_regex() {
-        return Err(NO_REGEX.to_owned());
+        // `case_sensitive` does not apply to a regex.
+        PathMatcher::Regex(Pattern::new(text(rule.safe_regex().regex()))?)
     } else {
         return Err("route has no supported path matcher".to_owned());
     };
@@ -646,8 +655,6 @@ fn parse_route(
         overrides: parse_overrides(route.typed_per_filter_config())?,
     }))
 }
-
-const NO_REGEX: &str = "regular expression matchers are not supported by this client";
 
 fn parse_forward(
     action: &route_pb::RouteAction,
@@ -694,10 +701,15 @@ fn parse_forward(
     let mut hash = Vec::new();
     for policy in action.hash_policy() {
         let source = if policy.has_header() {
-            if policy.header().has_regex_rewrite() {
-                return Err(NO_REGEX.to_owned());
+            let header = policy.header();
+            let rewrite = header
+                .regex_rewrite_opt()
+                .map(|rule| Rewrite::new(&text(rule.pattern().regex()), &text(rule.substitution())))
+                .transpose()?;
+            HashSource::Header {
+                name: text(header.header_name()).to_ascii_lowercase(),
+                rewrite,
             }
-            HashSource::Header(text(policy.header().header_name()).to_ascii_lowercase())
         } else if policy.has_filter_state()
             && policy.filter_state().key().as_bytes() == b"io.grpc.channel_id"
         {
@@ -793,7 +805,9 @@ fn parse_header_matcher(rule: &route_pb::HeaderMatcher) -> Result<HeaderMatcher,
             end: rule.range_match().end(),
         }
     } else if rule.has_safe_regex_match() {
-        return Err(NO_REGEX.to_owned());
+        plain(TextPattern::Regex(Pattern::new(text(
+            rule.safe_regex_match().regex(),
+        ))?))
     } else {
         // Envoy treats a matcher with no value rule as a presence check.
         HeaderValueMatcher::Present(!rule.has_present_match() || rule.present_match())
@@ -806,7 +820,8 @@ fn parse_header_matcher(rule: &route_pb::HeaderMatcher) -> Result<HeaderMatcher,
 }
 
 fn parse_text_matcher(rule: &matcher_pb::StringMatcher) -> Result<TextMatcher, Invalid> {
-    let ignore_case = rule.ignore_case();
+    // `ignore_case` does not apply to a regex, which has its own flag for it.
+    let ignore_case = rule.ignore_case() && !rule.has_safe_regex();
     let fold = |value: &ProtoStr| {
         let value = text(value);
         if ignore_case {
@@ -824,7 +839,7 @@ fn parse_text_matcher(rule: &matcher_pb::StringMatcher) -> Result<TextMatcher, I
     } else if rule.has_contains() {
         TextPattern::Contains(fold(rule.contains()))
     } else if rule.has_safe_regex() {
-        return Err(NO_REGEX.to_owned());
+        TextPattern::Regex(Pattern::new(text(rule.safe_regex().regex()))?)
     } else {
         return Err("string matcher has no supported pattern".to_owned());
     };
@@ -885,7 +900,7 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
             other => return Err(format!("unsupported cluster discovery type {}", other.0)),
         }
     };
-    let lb_policy = if cluster.has_load_balancing_policy() {
+    let (lb_policy, by_locality) = if cluster.has_load_balancing_policy() {
         convert_policy(cluster.load_balancing_policy(), 0)?
     } else {
         legacy_policy(cluster)?
@@ -905,6 +920,7 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
     Ok(Cluster {
         discovery,
         lb_policy,
+        by_locality,
         outlier,
         max_requests,
     })
@@ -953,12 +969,10 @@ fn ring_hash(xx_hash: bool, min: Option<u64>, max: Option<u64>) -> Result<Value,
     }}]))
 }
 
-/// The `lb_policy` enum that predates A52.
-fn legacy_policy(cluster: &cluster_pb::Cluster) -> Result<Value, Invalid> {
+/// The `lb_policy` enum that predates A52, and whether localities split first.
+fn legacy_policy(cluster: &cluster_pb::Cluster) -> Result<(Value, bool), Invalid> {
     match cluster.lb_policy() {
-        cluster_pb::cluster::LbPolicy::RoundRobin => Ok(json!([{
-            "wrr_locality_experimental": {"childPolicy": [{"round_robin": {}}]},
-        }])),
+        cluster_pb::cluster::LbPolicy::RoundRobin => Ok((json!([{"round_robin": {}}]), true)),
         cluster_pb::cluster::LbPolicy::RingHash => {
             let config = cluster.ring_hash_lb_config();
             ring_hash(
@@ -967,27 +981,28 @@ fn legacy_policy(cluster: &cluster_pb::Cluster) -> Result<Value, Invalid> {
                 config.minimum_ring_size_opt().map(|size| size.value()),
                 config.maximum_ring_size_opt().map(|size| size.value()),
             )
+            .map(|policy| (policy, false))
         }
         cluster_pb::cluster::LbPolicy::LeastRequest => {
             let choices = cluster
                 .least_request_lb_config()
                 .choice_count_opt()
                 .map_or(2, |count| count.value());
-            Ok(json!([{
-                "wrr_locality_experimental": {
-                    "childPolicy": [{"least_request_experimental": {"choiceCount": choices}}],
-                },
-            }]))
+            Ok((
+                json!([{"least_request_experimental": {"choiceCount": choices}}]),
+                true,
+            ))
         }
         other => Err(format!("unsupported lb_policy {}", other.0)),
     }
 }
 
-/// A52: the first policy in the list that this client implements.
+/// A52: the first policy in the list that this client implements, and whether
+/// localities split first.
 fn convert_policy(
     policy: &cluster_pb::LoadBalancingPolicy,
     depth: usize,
-) -> Result<Value, Invalid> {
+) -> Result<(Value, bool), Invalid> {
     if depth >= 16 {
         return Err("load_balancing_policy nests deeper than 16 levels".to_owned());
     }
@@ -1001,8 +1016,8 @@ fn convert_policy(
             }
             "envoy.extensions.load_balancing_policies.wrr_locality.v3.WrrLocality" => {
                 let config: lb_pb::wrr_locality::v3::WrrLocality = decode(any, name)?;
-                let child = convert_policy(config.endpoint_picking_policy(), depth + 1)?;
-                json!([{"wrr_locality_experimental": {"childPolicy": child}}])
+                let (child, _) = convert_policy(config.endpoint_picking_policy(), depth + 1)?;
+                return Ok((child, true));
             }
             "envoy.extensions.load_balancing_policies.least_request.v3.LeastRequest" => {
                 let config: lb_pb::least_request::v3::LeastRequest = decode(any, name)?;
@@ -1044,7 +1059,7 @@ fn convert_policy(
             }
             _ => continue,
         };
-        return Ok(converted);
+        return Ok((converted, false));
     }
     Err("load_balancing_policy lists no supported policy".to_owned())
 }

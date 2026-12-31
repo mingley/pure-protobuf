@@ -12,6 +12,7 @@ use super::proto::envoy::extensions::filters::http::fault::v3 as fault_pb;
 use super::proto::envoy::extensions::filters::http::router::v3 as router_pb;
 use super::proto::envoy::extensions::filters::network::http_connection_manager::v3 as hcm_pb;
 use super::proto::envoy::service::discovery::v3 as discovery_pb;
+use super::proto::envoy::r#type::matcher::v3 as matcher_pb;
 use super::proto::envoy::r#type::v3 as type_pb;
 use super::resource::Kind;
 use crate::resolver::ResolverConfig;
@@ -924,6 +925,62 @@ async fn hashes_a_header_onto_one_backend() {
     assert!(used.len() > 1, "every user hashed to {used:?}");
     // Without the header the request still goes somewhere.
     say(&channel).await.expect("no header");
+}
+
+fn regex(pattern: &str) -> matcher_pb::RegexMatcher {
+    let mut rule = matcher_pb::RegexMatcher::new();
+    rule.set_regex(pattern);
+    rule
+}
+
+#[tokio::test]
+async fn routes_by_regular_expression() {
+    let by_path = backend("path").await;
+    let by_header = backend("header").await;
+    let rest = backend("rest").await;
+    let plane = ControlPlane::start().await;
+    let mut path = route("/", to_cluster("path"));
+    path.r#match_mut()
+        .set_safe_regex(regex("/[a-z.]+\\.Nobody/.*"));
+    let mut whole = matcher_pb::StringMatcher::new();
+    whole.set_safe_regex(regex("v[0-9]+"));
+    // Ignored for a regex: `V2` below must not match.
+    whole.set_ignore_case(true);
+    let mut version = route_pb::HeaderMatcher::new();
+    version.set_name("version");
+    version.set_string_match(whole);
+    let mut header = route("/", to_cluster("header"));
+    header.r#match_mut().headers_mut().push(version);
+    let table = |path: &route_pb::Route| {
+        routes([path.clone(), header.clone(), route("/", to_cluster("rest"))])
+    };
+    plane.set([
+        listener("svc", manager()),
+        table(&path),
+        cluster("path"),
+        cluster("header"),
+        cluster("rest"),
+        endpoints("path", &[by_path.address]),
+        endpoints("header", &[by_header.address]),
+        endpoints("rest", &[rest.address]),
+    ]);
+    let channel = connect(&plane).await;
+    for (version, want) in [("v2", "header"), ("v2-beta", "rest"), ("V2", "rest")] {
+        let mut request = Request::new(HelloRequest::new());
+        request
+            .metadata_mut()
+            .insert("version", version)
+            .expect("header");
+        assert_eq!(
+            hello(&channel, request).await.expect("call"),
+            want,
+            "{version}"
+        );
+    }
+    path.r#match_mut()
+        .set_safe_regex(regex("/[a-z.]+\\.Greeter/.*"));
+    plane.set([table(&path)]);
+    eventually(async || (say(&channel).await.ok()? == "path").then_some(())).await;
 }
 
 #[tokio::test]

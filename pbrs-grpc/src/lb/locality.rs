@@ -1,4 +1,4 @@
-//! wrr_locality: weighted choice between localities (A28, A52).
+//! Weighted choice between localities (A28, A52).
 //!
 //! Endpoints arrive grouped by locality ([`ResolvedEndpoint::path`]).
 //! Each locality runs its own child policy, and a pick chooses a locality
@@ -6,22 +6,22 @@
 //! endpoint gives up its share to the others. Weights travel with the
 //! endpoints, so a control plane can shift traffic without replacing the
 //! policy or its connections.
+//!
+//! This is not a policy that a service config can name. It sits between
+//! outlier detection and its child, where ungrouped endpoints form a single
+//! locality and picks go straight to the child.
 
 #![allow(
     clippy::disallowed_types,
     reason = "short synchronous sections around an Arc clone or swap; never held across await"
 )]
 
-use super::{
-    HealthSignal, LbPolicy, LbPolicyFactory, LrTrack, Pick, Readiness, Selection, SharedRng,
-    is_policy_registered, register_lb_policy_factory,
-};
+use super::{HealthSignal, LbPolicy, LrTrack, Pick, Readiness, Selection, SharedRng};
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
-use crate::service_config::{LbPolicyConfig, WrrLocalityConfig};
+use crate::service_config::LbPolicyConfig;
 use crate::status::Status;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, OnceLock, RwLock};
-use tokio::sync::{Mutex, watch};
+use std::sync::{Arc, RwLock};
 
 /// One locality and its share of the traffic.
 #[derive(Clone, Debug)]
@@ -39,55 +39,37 @@ struct Localities {
     owner: HashMap<ResolvedAddress, usize>,
 }
 
-/// Locality-weighted policy state shared by a channel's picks.
+/// The child policies of one parent, one per locality.
 #[derive(Debug)]
-pub struct WrrLocality {
+pub(super) struct LocalitySplit {
     child: LbPolicyConfig,
     current: RwLock<Arc<Localities>>,
     rng: SharedRng,
-    /// Serializes updates. Picks do not take it.
-    updating: Mutex<()>,
-    changed: watch::Receiver<u64>,
-    bump: watch::Sender<u64>,
 }
 
-impl WrrLocality {
-    /// Build from parsed config. Fails when the child list selects no
-    /// registered policy.
-    pub fn with_config(config: &WrrLocalityConfig) -> Result<Arc<Self>, Status> {
-        let child = config
-            .child_policy
-            .iter()
-            .find(|entry| is_policy_registered(entry.name()))
-            .cloned()
-            .ok_or_else(|| {
-                Status::invalid_argument(
-                    "wrr_locality_experimental.childPolicy lists no registered policy",
-                )
-            })?;
-        // Surface a bad child now. Localities create theirs later.
-        super::instantiate(&child)?;
-        let (bump, changed) = watch::channel(0);
-        Ok(Arc::new(Self {
+impl LocalitySplit {
+    /// Fails when the child has no runtime.
+    pub(super) fn new(child: LbPolicyConfig) -> Result<Self, Status> {
+        let only = Locality {
+            name: Arc::from(""),
+            weight: 1,
+            policy: super::instantiate(&child)?,
+        };
+        Ok(Self {
             child,
-            current: RwLock::new(Arc::default()),
+            current: RwLock::new(Arc::new(Localities {
+                list: vec![only],
+                total: 1,
+                owner: HashMap::new(),
+            })),
             rng: SharedRng::seed(),
-            updating: Mutex::new(()),
-            changed,
-            bump,
-        }))
-    }
-
-    /// Reconcile a flat address list as one unnamed locality.
-    pub async fn update(&self, addresses: Vec<ResolvedAddress>) {
-        self.update_endpoints(addresses.into_iter().map(ResolvedEndpoint::new).collect())
-            .await;
+        })
     }
 
     /// Reconcile grouped endpoints. A locality keeps its child policy while
     /// any of its endpoints remain. Zero-weight localities get no traffic.
-    pub async fn update_endpoints(&self, endpoints: Vec<ResolvedEndpoint>) {
-        let _guard = self.updating.lock().await;
+    /// The parent serializes calls.
+    pub(super) async fn update_endpoints(&self, endpoints: Vec<ResolvedEndpoint>) {
         let previous = self.snapshot();
         let mut groups: BTreeMap<Arc<str>, (u32, Vec<ResolvedEndpoint>)> = BTreeMap::new();
         for mut endpoint in endpoints {
@@ -101,6 +83,11 @@ impl WrrLocality {
             entry.0 = weight;
             entry.1.push(endpoint);
         }
+        if groups.is_empty() {
+            // The child reports the missing endpoints.
+            groups.insert(Arc::from(""), (1, Vec::new()));
+        }
+        let split = groups.len() > 1;
         let mut next = Localities::default();
         for (name, (weight, endpoints)) in groups {
             let kept = previous.list.iter().find(|old| old.name == name);
@@ -113,8 +100,10 @@ impl WrrLocality {
                 },
             };
             let index = next.list.len();
-            for endpoint in &endpoints {
-                next.owner.insert(endpoint.address.clone(), index);
+            if split {
+                for endpoint in &endpoints {
+                    next.owner.insert(endpoint.address.clone(), index);
+                }
             }
             Box::pin(policy.update_endpoints(endpoints)).await;
             next.total += u64::from(weight);
@@ -125,20 +114,17 @@ impl WrrLocality {
             });
         }
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(next);
-        self.wake();
     }
 
     fn snapshot(&self) -> Arc<Localities> {
         Arc::clone(&self.current.read().unwrap_or_else(|e| e.into_inner()))
     }
 
-    fn wake(&self) {
-        self.bump
-            .send_modify(|generation| *generation = generation.wrapping_add(1));
-    }
-
     fn owner(&self, addr: &ResolvedAddress) -> Option<LbPolicy> {
         let current = self.snapshot();
+        if let [only] = current.list.as_slice() {
+            return Some(only.policy.clone());
+        }
         let index = *current.owner.get(addr)?;
         current
             .list
@@ -147,12 +133,15 @@ impl WrrLocality {
     }
 
     /// Pick a locality by weight, then an endpoint inside it.
-    pub(super) async fn pick_tracked(
+    pub(super) async fn pick(
         &self,
         hash: Option<u64>,
         mut selection: Option<&mut Selection>,
     ) -> Pick {
         let current = self.snapshot();
+        if let [only] = current.list.as_slice() {
+            return only.policy.pick_child(hash, selection).await;
+        }
         let mut remaining = current.total;
         let mut tried = Vec::new();
         let mut waiting = false;
@@ -193,7 +182,7 @@ impl WrrLocality {
     }
 
     /// READY if any locality is, then CONNECTING, then TRANSIENT_FAILURE.
-    pub(crate) async fn readiness(&self) -> Readiness {
+    pub(super) async fn readiness(&self) -> Readiness {
         let mut best = Readiness::TransientFailure;
         for locality in &self.snapshot().list {
             match locality.policy.readiness_direct().await {
@@ -206,51 +195,48 @@ impl WrrLocality {
     }
 
     /// Record a successful dial through the owning locality.
-    pub async fn note_success(&self, addr: &ResolvedAddress) {
+    pub(super) async fn note_success(&self, addr: &ResolvedAddress) {
         if let Some(child) = self.owner(addr) {
             Box::pin(child.note_success(addr)).await;
         }
     }
 
-    /// Record a failed dial through the owning locality. Wakes waiters.
-    pub async fn note_failure(&self, addr: &ResolvedAddress, status: Status) {
+    /// Record a failed dial through the owning locality.
+    pub(super) async fn note_failure(&self, addr: &ResolvedAddress, status: Status) {
         if let Some(child) = self.owner(addr) {
             Box::pin(child.note_failure(addr, status)).await;
-            self.wake();
         }
     }
 
     /// Health Watch started.
-    pub async fn note_health_pending(&self, addr: &ResolvedAddress) -> bool {
+    pub(super) async fn note_health_pending(&self, addr: &ResolvedAddress) -> bool {
         match self.owner(addr) {
             Some(child) => Box::pin(child.note_health_pending(addr)).await,
             None => false,
         }
     }
 
-    /// Health Watch ended. Wakes waiters.
-    pub async fn note_health_gone(&self, addr: &ResolvedAddress) {
+    /// Health Watch ended.
+    pub(super) async fn note_health_gone(&self, addr: &ResolvedAddress) {
         if let Some(child) = self.owner(addr) {
             Box::pin(child.note_health_gone(addr)).await;
-            self.wake();
         }
     }
 
-    /// Health report. Wakes waiters.
-    pub async fn note_health(&self, addr: &ResolvedAddress, signal: HealthSignal) {
+    /// Health report.
+    pub(super) async fn note_health(&self, addr: &ResolvedAddress, signal: HealthSignal) {
         if let Some(child) = self.owner(addr) {
             Box::pin(child.note_health(addr, signal)).await;
-            self.wake();
         }
     }
 
     /// Last reported health through the owning locality.
-    pub async fn health_of(&self, addr: &ResolvedAddress) -> Option<HealthSignal> {
+    pub(super) async fn health_of(&self, addr: &ResolvedAddress) -> Option<HealthSignal> {
         Box::pin(self.owner(addr)?.health_of(addr)).await
     }
 
     /// ORCA report through the owning locality.
-    pub async fn note_orca_report(
+    pub(super) async fn note_orca_report(
         &self,
         addr: &ResolvedAddress,
         report: &crate::orca::OrcaLoadReport,
@@ -262,13 +248,13 @@ impl WrrLocality {
     }
 
     /// OOB interval. Every locality runs the same child config.
-    pub async fn wants_oob(&self) -> Option<std::time::Duration> {
+    pub(super) async fn wants_oob(&self) -> Option<std::time::Duration> {
         let current = self.snapshot();
         Box::pin(current.list.first()?.policy.wants_oob()).await
     }
 
     /// Claim the OOB pump slot through the owning locality.
-    pub async fn note_oob_started(&self, addr: &ResolvedAddress) -> bool {
+    pub(super) async fn note_oob_started(&self, addr: &ResolvedAddress) -> bool {
         match self.owner(addr) {
             Some(child) => Box::pin(child.note_oob_started(addr)).await,
             None => false,
@@ -276,55 +262,24 @@ impl WrrLocality {
     }
 
     /// Release the OOB pump slot through the owning locality.
-    pub async fn note_oob_gone(&self, addr: &ResolvedAddress) {
+    pub(super) async fn note_oob_gone(&self, addr: &ResolvedAddress) {
         if let Some(child) = self.owner(addr) {
             Box::pin(child.note_oob_gone(addr)).await;
         }
     }
 
     /// Request hash from the child config, if it hashes.
-    pub fn request_hash(&self, md: &crate::Metadata) -> Option<u64> {
+    pub(super) fn request_hash(&self, md: &crate::Metadata) -> Option<u64> {
         super::ring_hash::hash_metadata_header(self.child.first_hash_header()?, md)
     }
 
     /// Least-request tracking through the owning locality.
-    pub async fn track_start(&self, addr: &ResolvedAddress) -> LrTrack {
+    pub(super) async fn track_start(&self, addr: &ResolvedAddress) -> LrTrack {
         match self.owner(addr) {
             Some(child) => Box::pin(child.track_start(addr)).await,
             None => LrTrack::empty(),
         }
     }
-
-    /// Completed-call outcome through the owning locality.
-    pub fn note_call_status(&self, addr: &ResolvedAddress, status: &Status) {
-        if let Some(child) = self.owner(addr) {
-            child.note_call_status(addr, status);
-        }
-    }
-
-    /// Movement notifications: updates, failures and health reports.
-    #[must_use]
-    pub fn watch(&self) -> watch::Receiver<u64> {
-        self.changed.clone()
-    }
-}
-
-/// Factory for the `wrr_locality_experimental` policy name.
-#[derive(Debug, Default)]
-pub struct WrrLocalityFactory;
-
-impl LbPolicyFactory for WrrLocalityFactory {
-    fn name(&self) -> &str {
-        "wrr_locality_experimental"
-    }
-}
-
-/// Register the policy name once.
-pub(crate) fn ensure_registered() {
-    static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| {
-        register_lb_policy_factory(Arc::new(WrrLocalityFactory));
-    });
 }
 
 #[cfg(test)]
@@ -339,18 +294,15 @@ mod tests {
         ResolvedEndpoint::new(tcp(n)).in_group(locality, weight)
     }
 
-    fn policy() -> Arc<WrrLocality> {
+    fn policy() -> LocalitySplit {
         super::super::ensure_round_robin_registered();
-        WrrLocality::with_config(&WrrLocalityConfig {
-            child_policy: vec![LbPolicyConfig::RoundRobin],
-        })
-        .expect("builds")
+        LocalitySplit::new(LbPolicyConfig::RoundRobin).expect("builds")
     }
 
-    async fn count(policy: &WrrLocality, addr: &ResolvedAddress, picks: usize) -> usize {
+    async fn count(policy: &LocalitySplit, addr: &ResolvedAddress, picks: usize) -> usize {
         let mut hits = 0;
         for _ in 0..picks {
-            match policy.pick_tracked(None, None).await {
+            match policy.pick(None, None).await {
                 Pick::Use(picked) => hits += usize::from(picked == *addr),
                 other => panic!("no pick: {other:?}"),
             }
@@ -383,10 +335,7 @@ mod tests {
         policy
             .note_failure(&tcp(2), Status::unavailable("also down"))
             .await;
-        assert!(matches!(
-            policy.pick_tracked(None, None).await,
-            Pick::Fail(_)
-        ));
+        assert!(matches!(policy.pick(None, None).await, Pick::Fail(_)));
     }
 
     #[tokio::test]
@@ -408,5 +357,21 @@ mod tests {
             .update_endpoints(vec![at(1, "a", 9), at(2, "b", 1)])
             .await;
         assert!(count(&policy, &tcp(1), 200).await > 0);
+    }
+
+    #[tokio::test]
+    async fn ungrouped_endpoints_keep_one_child() {
+        let policy = policy();
+        let flat = |n| ResolvedEndpoint::new(tcp(n));
+        policy.update_endpoints(vec![flat(1), flat(2)]).await;
+        policy
+            .note_failure(&tcp(1), Status::unavailable("down"))
+            .await;
+        policy
+            .update_endpoints(vec![flat(1), flat(2), flat(3)])
+            .await;
+        assert_eq!(count(&policy, &tcp(1), 50).await, 0);
+        policy.update_endpoints(Vec::new()).await;
+        assert!(!matches!(policy.pick(None, None).await, Pick::Use(_)));
     }
 }

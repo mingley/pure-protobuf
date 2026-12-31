@@ -27,6 +27,7 @@
 mod ads;
 mod bootstrap;
 mod driver;
+mod pattern;
 pub(crate) mod proto;
 mod resource;
 mod router;

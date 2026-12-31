@@ -9,7 +9,8 @@ as behavior and coverage references.
 
 **Status:** Implemented as proposed on 2026-12-31, in the optional `xds`
 feature of `pbrs-grpc` rather than a separate crate. See the
-[guide](../guides/xds.md). **Baseline:** `2598aa12` on 2026-09-28. **Supersedes:** the
+[guide](../guides/xds.md). It adds one dependency that this record did not
+plan for: `regex`, for the RE2 matchers a control plane sends. **Baseline:** `2598aa12` on 2026-09-28. **Supersedes:** the
 scope portion of EX-07 (the versioned contract now lives in
 [the xDS contract](../xds-contract.md)). **Companion:**
 [the xDS contract](../xds-contract.md) (XD-01's second deliverable).

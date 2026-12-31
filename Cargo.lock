@@ -644,6 +644,7 @@ dependencies = [
  "pbrs",
  "pin-project-lite",
  "prost",
+ "regex",
  "rustls",
  "rustls-graviola",
  "rustls-native-certs",

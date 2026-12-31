@@ -734,8 +734,6 @@ pub enum LbPolicyConfig {
     Priority(PriorityConfig),
     /// Heuristic ejection over a child policy (A50).
     OutlierDetection(OutlierDetectionConfig),
-    /// Weighted choice between localities, each running a child policy.
-    WrrLocality(WrrLocalityConfig),
     /// A policy name this kernel does not implement. Selection skips it.
     Unknown(String),
 }
@@ -754,7 +752,6 @@ impl LbPolicyConfig {
             Self::RandomSubsetting(_) => "random_subsetting_experimental",
             Self::Priority(_) => "priority",
             Self::OutlierDetection(_) => "outlier_detection",
-            Self::WrrLocality(_) => "wrr_locality_experimental",
             Self::Unknown(name) => name,
         }
     }
@@ -778,7 +775,6 @@ impl LbPolicyConfig {
             Self::OutlierDetection(config) => {
                 config.child_policy.iter().any(Self::uses_request_hash)
             }
-            Self::WrrLocality(config) => config.child_policy.iter().any(Self::uses_request_hash),
             Self::PickFirst { .. }
             | Self::RoundRobin
             | Self::WeightedRoundRobin(_)
@@ -806,9 +802,6 @@ impl LbPolicyConfig {
                 .flat_map(|child| child.config.iter())
                 .find_map(Self::first_hash_header),
             Self::OutlierDetection(config) => {
-                config.child_policy.iter().find_map(Self::first_hash_header)
-            }
-            Self::WrrLocality(config) => {
                 config.child_policy.iter().find_map(Self::first_hash_header)
             }
             Self::RingHash(_)
@@ -901,14 +894,6 @@ pub struct PriorityChildConfig {
     /// Ignore reresolution requests from this child (A37). Parsed;
     /// inert until children can request reresolution.
     pub ignore_reresolution_requests: bool,
-}
-
-/// Locality-weighted policy config. Weights arrive with the endpoints
-/// ([`crate::resolver::ResolvedEndpoint::path`]).
-#[derive(Clone, Debug, PartialEq, Default)]
-pub struct WrrLocalityConfig {
-    /// Policy list each locality runs; the first registered entry wins.
-    pub child_policy: Vec<LbPolicyConfig>,
 }
 
 /// A50 outlier-detection tunables.
@@ -1489,14 +1474,6 @@ fn parse_named_lb(name: &str, config: &serde_json::Value) -> Result<LbPolicyConf
         "outlier_detection" => Ok(LbPolicyConfig::OutlierDetection(parse_outlier_detection(
             config,
         )?)),
-        "wrr_locality_experimental" => Ok(LbPolicyConfig::WrrLocality(WrrLocalityConfig {
-            child_policy: config
-                .get("childPolicy")
-                .ok_or_else(|| {
-                    Status::invalid_argument("wrr_locality_experimental requires childPolicy")
-                })
-                .and_then(|v| parse_lb_list(v, PolicyValidation::All))?,
-        })),
         other => Ok(LbPolicyConfig::Unknown(other.to_owned())),
     }
 }

@@ -10,13 +10,15 @@
 //! addresses from the child policy. Each ejection lasts `base × count` up
 //! to `maxEjectionTime`. Removing the address also clears its backoff.
 //!
+//! Endpoints that arrive in groups are localities. Detection covers all of
+//! them together, and picks split between them by weight.
+//!
 //! Lock order is always outlier-state then child; children never
 //! call back into the parent, so awaiting the child while holding
 //! the state lock cannot deadlock.
 
-use super::{
-    HealthSignal, LbPolicy, LbPolicyFactory, LrTrack, Pick, Readiness, register_lb_policy_factory,
-};
+use super::locality::LocalitySplit;
+use super::{HealthSignal, LbPolicyFactory, LrTrack, Pick, Readiness, register_lb_policy_factory};
 use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::OutlierDetectionConfig;
 use crate::status::{Code, Status};
@@ -82,7 +84,7 @@ pub struct OutlierDetection {
     max_ejection_percent: u32,
     success_rate: Option<crate::service_config::SuccessRateEjectionConfig>,
     failure_percentage: Option<crate::service_config::FailurePercentageEjectionConfig>,
-    child: LbPolicy,
+    child: LocalitySplit,
     state: Mutex<State>,
     changed: watch::Receiver<u64>,
     bump: watch::Sender<u64>,
@@ -234,7 +236,7 @@ impl OutlierDetection {
             .ok_or_else(|| {
                 Status::invalid_argument("outlier_detection.childPolicy lists no registered policy")
             })?;
-        let child = super::instantiate(child_entry)?;
+        let child = LocalitySplit::new(child_entry.clone())?;
         let max_ejection = config
             .max_ejection_time
             .unwrap_or_else(|| DEFAULT_MAX_EJECTION.max(config.base_ejection_time));
@@ -279,7 +281,9 @@ impl OutlierDetection {
             .await;
     }
 
-    /// Like [`Self::update`], passing weights and groups to the child.
+    /// Like [`Self::update`], passing weights to the child. Endpoints that
+    /// are still in a group are split by group weight, and each group runs
+    /// its own copy of the child.
     pub async fn update_endpoints(&self, addresses: Vec<ResolvedEndpoint>) {
         let mut state = self.state.lock().await;
         if addresses != state.addresses {
@@ -323,7 +327,7 @@ impl OutlierDetection {
         let mut state = self.state.lock().await;
         self.maybe_sweep(&mut state, Instant::now());
         self.republish(&mut state).await;
-        let pick = self.child.pick_child(hash, selection.as_deref_mut()).await;
+        let pick = self.child.pick(hash, selection.as_deref_mut()).await;
         if let (Some(selection), Pick::Use(addr)) = (selection, &pick) {
             selection.reports.outlier = state.outcome(addr);
         }
@@ -526,6 +530,8 @@ impl OutlierDetection {
     /// the detectors.
     pub async fn note_failure(&self, addr: &ResolvedAddress, status: Status) {
         Box::pin(self.child.note_failure(addr, status)).await;
+        self.bump
+            .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
     /// Health Watch started: forward to the child.
@@ -601,7 +607,7 @@ impl OutlierDetection {
         let mut state = self.state.lock().await;
         self.uneject_expired(&mut state, Instant::now());
         self.republish(&mut state).await;
-        self.child.readiness_direct().await
+        self.child.readiness().await
     }
 
     /// A50 ejection snapshot, expirations evaluated first.

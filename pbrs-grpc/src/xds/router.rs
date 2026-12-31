@@ -441,6 +441,7 @@ fn path_matches(rule: &PathMatcher, path: &str) -> bool {
     };
     match rule {
         PathMatcher::Prefix { value, ignore_case } => starts(path, value, *ignore_case),
+        PathMatcher::Regex(pattern) => pattern.matches(path),
         PathMatcher::Exact { value, ignore_case } => {
             path.len() == value.len() && starts(path, value, *ignore_case)
         }
@@ -494,6 +495,7 @@ fn text_matches(rule: &TextMatcher, value: &str) -> bool {
         TextPattern::Prefix(want) => value.starts_with(want.as_str()),
         TextPattern::Suffix(want) => value.ends_with(want.as_str()),
         TextPattern::Contains(want) => value.contains(want.as_str()),
+        TextPattern::Regex(pattern) => pattern.matches(&value),
     }
 }
 
@@ -507,8 +509,11 @@ fn hash_request(
     for policy in policies {
         let next = match &policy.source {
             HashSource::ChannelId => Some(channel),
-            HashSource::Header(name) => {
-                header_value(metadata, name).map(|value| xxh64(value.as_bytes(), 0))
+            HashSource::Header { name, rewrite } => {
+                header_value(metadata, name).map(|value| match rewrite {
+                    Some(rewrite) => xxh64(rewrite.apply(&value).as_bytes(), 0),
+                    None => xxh64(value.as_bytes(), 0),
+                })
             }
         };
         let Some(next) = next else {

@@ -63,8 +63,8 @@
   [guide](docs/guides/xds.md) for limits.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
-  the weights, `priority` reads its members from the groups, and the new
-  `wrr_locality_experimental` policy splits traffic between localities.
+  the weights, `priority` reads its members from the groups, and
+  `outlier_detection` splits traffic between groups by weight.
   Changing groups or weights keeps existing connections.
 - At the peer's stream limit, client calls open streams in arrival order.
   Later calls no longer take a freed slot first, which cuts tail latency
