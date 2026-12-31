@@ -306,7 +306,7 @@ async fn reports_streams_when_they_end() {
 async fn reports_dropped_requests() {
     let slow = backend_with("slow", 0, Duration::from_millis(300)).await;
     let plane = ControlPlane::start().await;
-    let mut limited = reporting("c");
+    let mut limited = reporting("dropping");
     let mut limit = cluster_pb::circuit_breakers::Thresholds::new();
     limit.set_max_requests(u32_value(1));
     let mut breakers = cluster_pb::CircuitBreakers::new();
@@ -314,9 +314,9 @@ async fn reports_dropped_requests() {
     limited.set_circuit_breakers(breakers);
     plane.set([
         listener("svc", manager()),
-        routes([route("/", to_cluster("c"))]),
-        item(Kind::Cluster, "c", &limited),
-        endpoints("c", &[slow.address]),
+        routes([route("/", to_cluster("dropping"))]),
+        item(Kind::Cluster, "dropping", &limited),
+        endpoints("dropping", &[slow.address]),
     ]);
     let channel = connect(&plane).await;
     let (first, second) = tokio::join!(say(&channel), say(&channel));
@@ -327,9 +327,9 @@ async fn reports_dropped_requests() {
     overload.set_drop_percentage(percent(100));
     let mut policy = endpoint_pb::cluster_load_assignment::Policy::new();
     policy.drop_overloads_mut().push(overload);
-    let mut dropping = assignment("c", &[(0, "a", 1, &[slow.address])]);
+    let mut dropping = assignment("dropping", &[(0, "a", 1, &[slow.address])]);
     dropping.set_policy(policy);
-    plane.set([item(Kind::Endpoints, "c", &dropping)]);
+    plane.set([item(Kind::Endpoints, "dropping", &dropping)]);
     let mut dropped = 0;
     eventually(async || {
         let status = say(&channel).await.err()?;

@@ -8,7 +8,7 @@
 
 use super::ads::{Ads, Command, Event, Source};
 use super::bootstrap::{Server, Target, XdsBootstrap, authority_of};
-use super::lrs::{ClusterLoad, Loads, LocalityId, Reporter};
+use super::lrs::{ClusterLoad, Loads, LocalityId, Lock, Reporter};
 use super::resource::{
     self, Action, Cluster, Discovery, Kind, Listener, Locality, Resource, RouteConfig, RouteSource,
     VirtualHost,
@@ -27,8 +27,8 @@ use crate::{Channel, resolver};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
@@ -117,7 +117,6 @@ struct ClusterState {
     updates: watch::Sender<Arc<Resolution>>,
     generation: u64,
     names: HashMap<String, ChildNames>,
-    in_flight: Arc<AtomicU32>,
     loads: Arc<Loads>,
     /// TLS that the channel was built with. A change needs a new channel.
     security: Option<Arc<Security>>,
@@ -133,6 +132,33 @@ struct Leaf {
     source: Option<Source>,
     priorities: Vec<Vec<Locality>>,
     drops: Vec<(String, u32)>,
+}
+
+impl Leaf {
+    /// The EDS service name, or empty when the cluster does not set one.
+    fn service(&self) -> &str {
+        match &self.cluster.discovery {
+            Discovery::Endpoints(Some(service)) => service,
+            _ => "",
+        }
+    }
+}
+
+/// The number of requests a cluster has in progress. Circuit breakers count
+/// every channel in the process (A32).
+fn requests_in_flight(cluster: &str, service: &str) -> Arc<AtomicU32> {
+    type Counts = HashMap<(String, String), Weak<AtomicU32>>;
+    static COUNTS: OnceLock<Lock<Counts>> = OnceLock::new();
+    COUNTS.get_or_init(Lock::default).with(|counts| {
+        let key = (cluster.to_owned(), service.to_owned());
+        if let Some(count) = counts.get(&key).and_then(Weak::upgrade) {
+            return count;
+        }
+        counts.retain(|_, count| count.strong_count() > 0);
+        let count = Arc::default();
+        counts.insert(key, Arc::downgrade(&count));
+        count
+    })
 }
 
 impl Driver {
@@ -592,6 +618,7 @@ impl Driver {
         let limits = single.map_or((None, Vec::new()), |leaf| {
             (Some(leaf.cluster.max_requests), leaf.drops.clone())
         });
+        let in_flight = requests_in_flight(name, single.map_or("", Leaf::service));
         let mut load = None;
         let mut counted = HashMap::new();
         for leaf in &leaves {
@@ -647,12 +674,11 @@ impl Driver {
             )
             .await;
             let broken = unusable.or(broken);
-            let in_flight = Arc::new(AtomicU32::new(0));
             let loads = Arc::new(Loads::default());
             loads.replace(counted);
             let view = Arc::new(ClusterView {
                 channel: channel.clone(),
-                in_flight: Arc::clone(&in_flight),
+                in_flight,
                 max_requests: limits.0,
                 drops: limits.1,
                 load,
@@ -667,7 +693,6 @@ impl Driver {
                     updates,
                     generation: 0,
                     names,
-                    in_flight,
                     loads,
                     security,
                     broken,
@@ -694,7 +719,7 @@ impl Driver {
         state.loads.replace(counted);
         state.view = Arc::new(ClusterView {
             channel: state.channel.clone(),
-            in_flight: Arc::clone(&state.in_flight),
+            in_flight,
             max_requests: limits.0,
             drops: limits.1,
             load,
@@ -708,10 +733,6 @@ impl Driver {
     /// The counters for a cluster whose server asked for load reports.
     fn load_of(&mut self, leaf: &Leaf) -> Option<Arc<ClusterLoad>> {
         let source = leaf.source.as_ref().filter(|_| leaf.cluster.report_load)?;
-        let service = match &leaf.cluster.discovery {
-            Discovery::Endpoints(Some(service)) => service.as_str(),
-            _ => "",
-        };
         if !self.reporters.contains_key(source) {
             let servers = &self.authorities.get(&source.authority)?.servers;
             let server = servers.get(source.server)?.clone();
@@ -720,7 +741,7 @@ impl Driver {
                 .insert(source.clone(), Reporter::start(server, node));
         }
         let reporter = self.reporters.get(source)?;
-        Some(reporter.cluster(&leaf.name, service))
+        Some(reporter.cluster(&leaf.name, leaf.service()))
     }
 
     /// Append the leaf clusters under `name`, in priority order. Returns

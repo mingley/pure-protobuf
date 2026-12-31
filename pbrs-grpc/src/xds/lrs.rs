@@ -35,10 +35,10 @@ const MAX_METRICS: usize = 1_000;
     reason = "short synchronous updates that never cross an await"
 )]
 #[derive(Debug, Default)]
-struct Lock<T>(std::sync::Mutex<T>);
+pub(super) struct Lock<T>(std::sync::Mutex<T>);
 
 impl<T> Lock<T> {
-    fn with<R>(&self, work: impl FnOnce(&mut T) -> R) -> R {
+    pub(super) fn with<R>(&self, work: impl FnOnce(&mut T) -> R) -> R {
         work(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }

@@ -754,7 +754,7 @@ async fn reports_missing_and_deleted_resources() {
 async fn limits_concurrent_requests_to_a_cluster() {
     let slow = backend_with("slow", 0, Duration::from_millis(400)).await;
     let plane = ControlPlane::start().await;
-    let mut limited = eds_cluster("c");
+    let mut limited = eds_cluster("limited");
     let mut limit = cluster_pb::circuit_breakers::Thresholds::new();
     limit.set_max_requests(u32_value(2));
     let mut breakers = cluster_pb::CircuitBreakers::new();
@@ -762,13 +762,18 @@ async fn limits_concurrent_requests_to_a_cluster() {
     limited.set_circuit_breakers(breakers);
     plane.set([
         listener("svc", manager()),
-        routes([route("/", to_cluster("c"))]),
-        item(Kind::Cluster, "c", &limited),
-        endpoints("c", &[slow.address]),
+        routes([route("/", to_cluster("limited"))]),
+        item(Kind::Cluster, "limited", &limited),
+        endpoints("limited", &[slow.address]),
     ]);
+    // The limit covers every channel in the process.
     let channel = connect(&plane).await;
-    let calls: Vec<_> = (0..5)
-        .map(|_| {
+    let channels = [channel.clone(), connect(&plane).await];
+    let calls: Vec<_> = channels
+        .iter()
+        .cycle()
+        .take(5)
+        .map(|channel| {
             let channel = channel.clone();
             tokio::spawn(async move { say(&channel).await })
         })
