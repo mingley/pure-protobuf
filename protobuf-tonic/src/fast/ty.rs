@@ -1,7 +1,7 @@
 //! One codec per protobuf field type, and the field shapes built on them.
 
 use super::read::{CONTINUATION, Cur, Cx};
-use super::write::Writer;
+use super::write::{Flat, Writer};
 use bytes::Bytes;
 use pbrs::rt::{self, PackedCodec};
 use prost::encoding::{DecodeContext, WireType};
@@ -23,6 +23,12 @@ pub trait Wire: Sized {
     ) -> Option<Cur<'a>>;
     /// Write all fields, last one first.
     fn write(&self, w: &mut Writer<'_>);
+    /// Whether [`Self::write_flat`] is implemented: the message has a few
+    /// plain fields and nothing that needs a computed length.
+    const FLAT: bool = false;
+    /// Write all fields, first one first.
+    #[inline]
+    fn write_flat(&self, _: &mut Flat<'_>) {}
 }
 
 impl<M: Wire> Wire for Box<M> {
@@ -74,6 +80,12 @@ pub trait Ty: Copy {
     fn put(self, value: &Self::T, tag: u32, w: &mut Writer<'_>);
 }
 
+/// A type that [`Wire::write_flat`] can write.
+pub trait Plain: Ty {
+    /// Write the key and the value.
+    fn put_flat(self, value: &Self::T, tag: u32, w: &mut Flat<'_>);
+}
+
 /// A numeric type, which can be packed.
 pub trait Packed: Ty {
     /// Append all values of one run.
@@ -97,15 +109,11 @@ fn overflows(bytes: &[u8]) -> bool {
         nine &= nine >> 2;
         nine &= nine >> 4;
         nine &= continued >> 8;
-        let mut last = nine & 0xff;
         continued >>= 8;
-        while last != 0 {
-            if (word >> (8 * last.trailing_zeros())) as u8 > 1 {
-                return true;
-            }
-            last &= last - 1;
-        }
-        false
+        // Set the top bit of every byte above 1. No sum carries.
+        let large = (((word >> 1) & !CONTINUATION) + !CONTINUATION) & CONTINUATION;
+        let large = (large >> 7).wrapping_mul(0x0102_0408_1020_4080) >> 56;
+        nine & large != 0
     };
     let (words, tail) = bytes.as_chunks::<8>();
     if words.iter().any(|&word| check(u64::from_le_bytes(word))) {
@@ -162,6 +170,13 @@ macro_rules! varint {
             }
         }
 
+        impl Plain for $name {
+            #[inline(always)]
+            fn put_flat(self, &$to: &$t, tag: u32, w: &mut Flat<'_>) {
+                w.varint_field($to_wire, tag);
+            }
+        }
+
         impl Packed for $name {
             fn merge_packed(self, values: &mut Vec<$t>, run: Cur<'_>) -> Option<()> {
                 merge_varints::<rt::$packed>(values, run, |$from| $from_wire)
@@ -207,6 +222,13 @@ macro_rules! fixed {
             }
             #[inline(always)]
             fn put(self, value: &$t, tag: u32, w: &mut Writer<'_>) {
+                w.fixed_field(value.to_le_bytes(), tag);
+            }
+        }
+
+        impl Plain for $name {
+            #[inline(always)]
+            fn put_flat(self, value: &$t, tag: u32, w: &mut Flat<'_>) {
                 w.fixed_field(value.to_le_bytes(), tag);
             }
         }
@@ -360,6 +382,22 @@ impl Ty for BytesShared {
     fn put(self, value: &Bytes, tag: u32, w: &mut Writer<'_>) {
         w.bytes_field(value, tag);
     }
+}
+
+macro_rules! plain_bytes {
+    ($($name:ident: $t:ty,)*) => {$(
+        impl Plain for $name {
+            #[inline(always)]
+            fn put_flat(self, value: &$t, tag: u32, w: &mut Flat<'_>) {
+                w.bytes_field(value.as_ref(), tag);
+            }
+        }
+    )*};
+}
+plain_bytes! {
+    Str: String,
+    BytesVec: Vec<u8>,
+    BytesShared: Bytes,
 }
 
 /// A message field whose type has direct support.

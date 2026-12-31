@@ -29,6 +29,10 @@ pub fn fast_message(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
 /// in order: too many absent fields cost more than the prediction saves.
 const IN_ORDER_FIELDS: usize = 32;
 
+/// Messages with more fields than this always use the back-to-front
+/// encoder: measuring them costs more than its extra copy.
+const FLAT_FIELDS: usize = 8;
+
 fn expand(input: &DeriveInput) -> Result<TokenStream> {
     match &input.data {
         Data::Struct(data) => message(input, &data.fields),
@@ -93,6 +97,8 @@ struct Parts {
     arms: Vec<(TokenStream, TokenStream)>,
     /// Statement that writes the field.
     write: TokenStream,
+    /// The same for front-to-back output, if the field allows it.
+    flat: Option<TokenStream>,
 }
 
 fn field_parts(place: &TokenStream, field: &Field) -> Parts {
@@ -134,6 +140,7 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                     return Parts {
                         arms: vec![one],
                         write,
+                        flat: None,
                     };
                 }
                 let tag = key(number, 2);
@@ -142,33 +149,49 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                     Parts {
                         arms: vec![run, one],
                         write: quote!(__p::put_packed(#codec, &#place, #tag, w);),
+                        flat: None,
                     }
                 } else {
                     Parts {
                         arms: vec![one, run],
                         write,
+                        flat: None,
                     }
                 };
             }
+            let tag = key(number, ty.wire);
+            let flat = match label {
+                Some(Label::Optional) => quote! {
+                    if let ::core::option::Option::Some(value) = &#place {
+                        __p::Plain::put_flat(#codec, value, #tag, w);
+                    }
+                },
+                _ => quote!(__p::Plain::put_flat(#codec, &#place, #tag, w);),
+            };
             // A field without presence is left out at its default.
-            let write = match (label, default) {
-                (Some(_), _) => write,
+            let present = match (label, default) {
+                (Some(_), _) => None,
                 (None, Some(default)) => {
                     let default = &default.0;
-                    quote!(if #place != #default { #write })
+                    Some(quote!(#place != #default))
                 }
-                (None, None) if !ty.is_numeric() => quote!(if !#place.is_empty() { #write }),
-                (None, None) => match ty.enumeration {
+                (None, None) if !ty.is_numeric() => Some(quote!(!#place.is_empty())),
+                (None, None) => Some(match ty.enumeration {
                     Some(_) => {
                         let zero = ty.zero();
-                        quote!(if #place != #zero { #write })
+                        quote!(#place != #zero)
                     }
-                    None => quote!(if !__p::is_zero(&#place) { #write }),
-                },
+                    None => quote!(!__p::is_zero(&#place)),
+                }),
+            };
+            let guard = |body: TokenStream| match &present {
+                Some(present) => quote!(if #present { #body }),
+                None => body,
             };
             Parts {
                 arms: vec![one],
-                write,
+                write: guard(write),
+                flat: Some(guard(flat)),
             }
         }
         Kind::Message(label) | Kind::Group(label) => {
@@ -188,6 +211,7 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
             Parts {
                 arms: vec![(one.0, bind(one.1))],
                 write: bind(write),
+                flat: None,
             }
         }
         Kind::Map { map, key: k, value } => {
@@ -218,6 +242,7 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                     let types = (#k, #v);
                     __p::#write(types, || #default, &#place, #tag, w);
                 }),
+                flat: None,
             }
         }
         Kind::Oneof { ty } => {
@@ -238,6 +263,7 @@ fn field_parts(place: &TokenStream, field: &Field) -> Parts {
                         __p::WireOneof::write(oneof, w);
                     }
                 },
+                flat: None,
             }
         }
     }
@@ -282,6 +308,15 @@ fn message(input: &DeriveInput, fields: &Fields) -> Result<TokenStream> {
     let arms = parts.iter().flat_map(|part| &part.arms);
     let arms = arms.map(|(keys, merge)| quote!(#keys => #merge,));
     let writes = parts.iter().rev().map(|part| &part.write);
+    let flat: Option<Vec<_>> = parts.iter().map(|part| part.flat.as_ref()).collect();
+    let flat = flat.filter(|flat| flat.len() <= FLAT_FIELDS).map(|flat| {
+        quote! {
+            const FLAT: bool = true;
+            fn write_flat(&self, w: &mut __p::Flat<'_>) {
+                #(#flat)*
+            }
+        }
+    });
     let numbers = parsed.iter().flat_map(|(_, field)| &field.tags);
     let known = if parsed.is_empty() {
         quote!(false)
@@ -320,6 +355,8 @@ fn message(input: &DeriveInput, fields: &Fields) -> Result<TokenStream> {
                 fn write(&self, w: &mut __p::Writer<'_>) {
                     #(#writes)*
                 }
+
+                #flat
             }
 
             #allow

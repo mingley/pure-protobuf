@@ -684,3 +684,44 @@ fn empty_input_is_the_default() {
     assert!(agree::<Everything>(&[], true));
     assert!(!Bytes::new().has_remaining());
 }
+
+/// Written by hand, with a length that is off by `ERROR`.
+#[derive(Clone, Debug, Default, PartialEq, FastMessage)]
+struct WrongLength<const ERROR: isize> {
+    #[prost(string, tag = "1")]
+    text: String,
+}
+
+impl<const ERROR: isize> Message for WrongLength<ERROR> {
+    fn encode_raw(&self, buf: &mut impl BufMut) {
+        prost::encoding::string::encode(1, &self.text, buf);
+    }
+    fn merge_field(
+        &mut self,
+        _: u32,
+        wire_type: prost::encoding::WireType,
+        buf: &mut impl Buf,
+        ctx: prost::encoding::DecodeContext,
+    ) -> Result<(), prost::DecodeError> {
+        prost::encoding::string::merge(wire_type, &mut self.text, buf, ctx)
+    }
+    fn encoded_len(&self) -> usize {
+        prost::encoding::string::encoded_len(1, &self.text).saturating_add_signed(ERROR)
+    }
+    fn clear(&mut self) {}
+}
+
+#[test]
+fn a_wrong_encoded_len_stays_in_bounds() {
+    fn check<const ERROR: isize>(size: usize) {
+        let message = WrongLength::<ERROR> {
+            text: "w".repeat(size),
+        };
+        assert_eq!(message.fast_encode_to_vec(), message.encode_to_vec());
+    }
+    check::<-3>(40);
+    check::<3>(40);
+    check::<3>(10_000);
+    let short = std::panic::catch_unwind(|| check::<-3>(10_000));
+    assert!(short.is_err(), "the region was too small");
+}

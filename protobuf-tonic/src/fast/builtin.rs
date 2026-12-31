@@ -1,6 +1,6 @@
 //! The message types that prost itself defines.
 
-use super::__private::{Cur, Cx, Ty, Wire, Writer, skip};
+use super::__private::{Cur, Cx, Flat, Plain as _, Ty, Wire, Writer, skip};
 use super::{__private, FastMessage, ty};
 use bytes::{BufMut, Bytes};
 use prost::{DecodeError, Message as _};
@@ -75,6 +75,12 @@ macro_rules! wrapper {
             fn write(&self, w: &mut Writer<'_>) {
                 if *self != Self::default() {
                     ty::$ty.put(self, 8 | <ty::$ty as Ty>::WIRE, w);
+                }
+            }
+            const FLAT: bool = true;
+            fn write_flat(&self, w: &mut Flat<'_>) {
+                if *self != Self::default() {
+                    ty::$ty.put_flat(self, 8 | <ty::$ty as Ty>::WIRE, w);
                 }
             }
         }
