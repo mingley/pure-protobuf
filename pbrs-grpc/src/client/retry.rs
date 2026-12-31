@@ -678,6 +678,7 @@ fn spawn_hedge_attempt<Resp>(
             let borrowed = call.as_borrowed();
             obs.on_attempt_start(&AttemptLabels::new(borrowed, attempt));
         }
+        let tap = attempt_guard.metered(tap.as_ref());
         let mut redialed = false;
         let outcome: Option<HedgeCompleted<Resp>> = loop {
             if commit.has_lost(attempt) {
@@ -724,6 +725,7 @@ fn spawn_hedge_attempt<Resp>(
             if let (Some(obs), Some(call)) = (&observer, &owned_labels) {
                 obs.on_bytes_sent(&call.as_borrowed(), frame.total_len());
             }
+            attempt_guard.sent_frame(frame.total_len());
             // Channelz: the hedged attempt's stream starts here
             // (past setup rejects, so every start pairs with an end).
             let mut stream_accounting = HedgeStreamAccounting::start(live_socket);
@@ -1178,6 +1180,7 @@ impl super::Channel {
                     } else if allowed {
                         sent += 1;
                         self.local.retry_stats.record_hedged_send();
+                        req.call_guard.note_retry(|r| r.hedges += 1);
                         spawn_hedge_attempt(
                             &mut handles,
                             self.clone(),

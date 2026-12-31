@@ -114,6 +114,7 @@ impl BinaryLogger {
                 streaming_sender_failed: AtomicBool::new(false),
                 mask_sensitive: self.mask_sensitive,
             }),
+            meter: None,
         })
     }
 }
@@ -122,6 +123,42 @@ impl BinaryLogger {
 #[derive(Clone, Debug)]
 pub struct CallLogger {
     inner: Arc<CallState>,
+    /// Counts message bytes for one attempt. See [`Self::metered`].
+    meter: Option<Arc<crate::telemetry::ByteMeter>>,
+}
+
+#[derive(Debug)]
+struct NoSink;
+
+impl Sink for NoSink {
+    fn emit(&self, _: &LogRecord) {}
+}
+
+/// State for a logger that only counts bytes. The empty rule skips headers
+/// and messages, and every one-shot event counts as already logged.
+fn silent() -> Arc<CallState> {
+    static STATE: std::sync::OnceLock<Arc<CallState>> = std::sync::OnceLock::new();
+    Arc::clone(STATE.get_or_init(|| {
+        let request_half_closed = Once::new();
+        request_half_closed.call_once(|| {});
+        Arc::new(CallState {
+            sink: Arc::new(NoSink),
+            rule: Rule {
+                headers: None,
+                messages: None,
+            },
+            logger: Logger::Unknown,
+            call_id: 0,
+            sequence: AtomicU64::new(1),
+            peer: std::sync::Mutex::new(PendingPeer::Explicit(None)),
+            peer_logged: AtomicBool::new(true),
+            request_header_logged: AtomicBool::new(true),
+            request_half_closed,
+            streaming_cancel_logged: AtomicBool::new(true),
+            streaming_sender_failed: AtomicBool::new(false),
+            mask_sensitive: true,
+        })
+    }))
 }
 
 #[derive(Debug)]
@@ -165,6 +202,20 @@ fn log_address(peer: SocketAddr) -> Address {
 }
 
 impl CallLogger {
+    /// Count the messages of one attempt while logging to `log`, if any.
+    /// Every body reader and upload writer already carries the logger.
+    pub(crate) fn metered(log: Option<&Self>, meter: Arc<crate::telemetry::ByteMeter>) -> Self {
+        Self {
+            inner: log.map_or_else(silent, |log| Arc::clone(&log.inner)),
+            meter: Some(meter),
+        }
+    }
+
+    /// Whether this writes a log at all, rather than only counting bytes.
+    pub(crate) fn logs(&self) -> bool {
+        self.inner.call_id != 0
+    }
+
     /// Record the peer address for the first incoming event.
     ///
     /// A server logger attaches it to the client header; a client logger
@@ -344,6 +395,9 @@ impl CallLogger {
     /// frame payload as transmitted (still compressed when the
     /// Compressed-Flag was set).
     pub fn log_read(&self, payload: &[u8]) {
+        if let Some(meter) = &self.meter {
+            meter.received(payload.len());
+        }
         let event = match self.inner.logger {
             Logger::Server => EventType::ClientMessage,
             _ => EventType::ServerMessage,
@@ -363,6 +417,26 @@ impl CallLogger {
 
     pub(crate) fn log_written_frame(&self, frame: &crate::wire::SegFrame) {
         self.log_written_segments(frame.total_len(), frame.segments().map(AsRef::as_ref));
+    }
+
+    /// Emit one outbound message, stripping its gRPC prefix once across all segments.
+    ///
+    /// Only this encoder path counts sent bytes. Single-request calls
+    /// count theirs where they start the attempt.
+    pub(crate) fn log_upload<'a>(
+        &self,
+        frame_len: usize,
+        segments: impl Iterator<Item = &'a [u8]>,
+    ) {
+        self.note_sent(frame_len);
+        self.log_written_segments(frame_len, segments);
+    }
+
+    /// Count one outbound frame without logging it, as for a replayed message.
+    pub(crate) fn note_sent(&self, frame_len: usize) {
+        if let Some(meter) = &self.meter {
+            meter.sent_frame(frame_len);
+        }
     }
 
     /// Emit one outbound message, stripping its gRPC prefix once across all segments.
@@ -651,6 +725,9 @@ impl CallLogger {
         payload_truncated: bool,
         peer: Option<Address>,
     ) {
+        if !self.logs() {
+            return;
+        }
         let entry = GrpcLogEntry {
             timestamp: SystemTime::now(),
             call_id: self.inner.call_id,

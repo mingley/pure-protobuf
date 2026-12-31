@@ -759,6 +759,17 @@ pub(crate) fn finish_attempt(guard: &mut Option<crate::telemetry::AttemptGuard>,
     }
 }
 
+/// The binary logger for one attempt, counting its bytes if an observer asked.
+pub(crate) fn meter_attempt(
+    guard: Option<&crate::telemetry::AttemptGuard>,
+    tap: Option<&crate::binlog::CallLogger>,
+) -> Option<crate::binlog::CallLogger> {
+    match guard {
+        Some(guard) => guard.metered(tap),
+        None => tap.cloned(),
+    }
+}
+
 /// Cancel an optional attempt guard; see [`finish_attempt`].
 pub(crate) fn cancel_attempt(
     guard: &mut Option<crate::telemetry::AttemptGuard>,
@@ -1118,7 +1129,8 @@ impl super::Channel {
             .await
             {
                 Ok((resp_fut, mut send)) => {
-                    if let Some(tap) = tap {
+                    // A tap that only counts bytes has no cancel log to order.
+                    if let Some(tap) = tap.filter(|tap| tap.logs()) {
                         let Some(_header) = cancel_rx.begin_unary_header() else {
                             send.send_reset(Reason::CANCEL);
                             return Err(Status::cancelled());

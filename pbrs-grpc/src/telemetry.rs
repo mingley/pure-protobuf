@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 pub use crate::metadata::{MetadataMap, SafeMetadataDebug, is_sensitive_key};
@@ -454,10 +455,44 @@ pub struct ReconnectEvent<'a> {
 /// peer-controlled identity or status text; use [`BoundedMetricObserver`]
 /// instead when exporting metrics.
 pub trait LifecycleObserver: Send + Sync + 'static {
+    /// Whether to total message bytes for each attempt and server call.
+    ///
+    /// Totals reach [`Self::on_attempt_message_bytes`] and
+    /// [`Self::on_server_message_bytes`]. Counting allocates once per
+    /// attempt, so it is off by default. Return the same answer every time.
+    fn counts_message_bytes(&self) -> bool {
+        false
+    }
+
+    /// Invoked just before [`Self::on_attempt_end`] with the attempt's totals.
+    fn on_attempt_message_bytes(
+        &self,
+        _attempt: &AttemptLabels<'_>,
+        _status: &Status,
+        _bytes: &MessageBytes,
+    ) {
+    }
+
+    /// Invoked just before [`Self::on_server_call_end`] with the call's totals.
+    fn on_server_message_bytes(
+        &self,
+        _call: &CallLabels<'_>,
+        _status: &Status,
+        _bytes: &MessageBytes,
+    ) {
+    }
+
+    /// Invoked just before [`Self::on_call_end`] when the call sent more
+    /// than one attempt.
+    fn on_call_retries(&self, _call: &CallLabels<'_>, _retries: &CallRetries) {}
+
     /// Invoked when a client-side RPC call is initiated.
     fn on_call_start(&self, _call: &CallLabels<'_>) {}
 
     /// Invoked when a client-side RPC call finishes.
+    ///
+    /// A call with a response stream finishes when that stream ends, fails
+    /// or is dropped, not when its headers arrive.
     fn on_call_end(&self, _call: &CallLabels<'_>, _status: &Status, _latency: Duration) {}
 
     /// Invoked when a client-side attempt is started.
@@ -498,6 +533,58 @@ pub trait LifecycleObserver: Send + Sync + 'static {
 
     /// Invoked when diagnostic telemetry context is captured for an RPC.
     fn on_telemetry_context(&self, _ctx: &TelemetryContext<'_>) {}
+}
+
+/// Message bytes of one client attempt or server call.
+///
+/// Compressed payload sizes, without gRPC framing, metadata or TLS.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MessageBytes {
+    /// Bytes this side sent.
+    pub sent: u64,
+    /// Bytes this side received.
+    pub received: u64,
+}
+
+/// Extra attempts of one client call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CallRetries {
+    /// Attempts sent by a retry policy, not counting the first.
+    pub retries: u32,
+    /// Resends of a request that the server never processed.
+    pub transparent_retries: u32,
+    /// Attempts sent by a hedging policy, not counting the first.
+    pub hedges: u32,
+    /// Total backoff, when no attempt was active.
+    pub delay: Duration,
+}
+
+/// Shared byte totals behind [`MessageBytes`].
+#[derive(Debug, Default)]
+pub(crate) struct ByteMeter {
+    sent: AtomicU64,
+    received: AtomicU64,
+}
+
+impl ByteMeter {
+    /// Count a frame's payload, leaving out its five-byte prefix.
+    pub(crate) fn sent_frame(&self, frame_len: usize) {
+        let payload = frame_len.saturating_sub(crate::codec::HEADER_LEN);
+        self.sent.fetch_add(payload as u64, Ordering::Relaxed);
+    }
+
+    pub(crate) fn received(&self, payload: usize) {
+        self.received.fetch_add(payload as u64, Ordering::Relaxed);
+    }
+
+    pub(crate) fn totals(&self) -> MessageBytes {
+        MessageBytes {
+            sent: self.sent.load(Ordering::Relaxed),
+            received: self.received.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// Bounded classification of a raw attempt index for metric dimensions.
@@ -803,6 +890,35 @@ impl fmt::Debug for ObserverChain {
 }
 
 impl LifecycleObserver for ObserverChain {
+    fn counts_message_bytes(&self) -> bool {
+        self.first.counts_message_bytes() || self.second.counts_message_bytes()
+    }
+
+    fn on_attempt_message_bytes(
+        &self,
+        attempt: &AttemptLabels<'_>,
+        status: &Status,
+        bytes: &MessageBytes,
+    ) {
+        self.first.on_attempt_message_bytes(attempt, status, bytes);
+        self.second.on_attempt_message_bytes(attempt, status, bytes);
+    }
+
+    fn on_server_message_bytes(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        bytes: &MessageBytes,
+    ) {
+        self.first.on_server_message_bytes(call, status, bytes);
+        self.second.on_server_message_bytes(call, status, bytes);
+    }
+
+    fn on_call_retries(&self, call: &CallLabels<'_>, retries: &CallRetries) {
+        self.first.on_call_retries(call, retries);
+        self.second.on_call_retries(call, retries);
+    }
+
     fn on_call_start(&self, call: &CallLabels<'_>) {
         self.first.on_call_start(call);
         self.second.on_call_start(call);
@@ -875,6 +991,32 @@ impl LifecycleObserver for ObserverChain {
 }
 
 impl<O: LifecycleObserver + ?Sized> LifecycleObserver for Arc<O> {
+    fn counts_message_bytes(&self) -> bool {
+        (**self).counts_message_bytes()
+    }
+
+    fn on_attempt_message_bytes(
+        &self,
+        attempt: &AttemptLabels<'_>,
+        status: &Status,
+        bytes: &MessageBytes,
+    ) {
+        (**self).on_attempt_message_bytes(attempt, status, bytes);
+    }
+
+    fn on_server_message_bytes(
+        &self,
+        call: &CallLabels<'_>,
+        status: &Status,
+        bytes: &MessageBytes,
+    ) {
+        (**self).on_server_message_bytes(call, status, bytes);
+    }
+
+    fn on_call_retries(&self, call: &CallLabels<'_>, retries: &CallRetries) {
+        (**self).on_call_retries(call, retries);
+    }
+
     fn on_call_start(&self, call: &CallLabels<'_>) {
         (**self).on_call_start(call);
     }
@@ -939,6 +1081,8 @@ pub(crate) struct CallGuard {
     completed: bool,
     cancelled: bool,
     channelz: Arc<crate::channelz::ChannelEntry>,
+    /// Allocated only once an observed call sends another attempt.
+    retries: Option<Box<CallRetries>>,
 }
 
 impl CallGuard {
@@ -956,6 +1100,14 @@ impl CallGuard {
             completed: false,
             cancelled: false,
             channelz,
+            retries: None,
+        }
+    }
+
+    /// Record another attempt for [`LifecycleObserver::on_call_retries`].
+    pub(crate) fn note_retry(&mut self, note: impl FnOnce(&mut CallRetries)) {
+        if self.observer.is_some() {
+            note(self.retries.get_or_insert_default());
         }
     }
 
@@ -987,6 +1139,9 @@ impl CallGuard {
             self.completed = true;
             self.channelz.record_call_end(status.is_ok());
             if let (Some(obs), Some(labels)) = (&self.observer, &self.labels) {
+                if let Some(retries) = &self.retries {
+                    obs.on_call_retries(&labels.as_borrowed(), retries);
+                }
                 obs.on_call_end(&labels.as_borrowed(), status, self.start.elapsed());
             }
         }
@@ -1009,6 +1164,7 @@ pub(crate) struct AttemptGuard {
     start: std::time::Instant,
     completed: bool,
     cancelled: bool,
+    meter: Option<Arc<ByteMeter>>,
 }
 
 impl AttemptGuard {
@@ -1018,6 +1174,10 @@ impl AttemptGuard {
         attempt: u32,
         start: std::time::Instant,
     ) -> Self {
+        let meter = observer
+            .as_ref()
+            .filter(|observer| observer.counts_message_bytes())
+            .map(|_| Arc::default());
         Self {
             observer,
             call,
@@ -1025,6 +1185,25 @@ impl AttemptGuard {
             start,
             completed: false,
             cancelled: false,
+            meter,
+        }
+    }
+
+    /// Count the single request of a unary or server-streaming attempt.
+    pub(crate) fn sent_frame(&self, frame_len: usize) {
+        if let Some(meter) = &self.meter {
+            meter.sent_frame(frame_len);
+        }
+    }
+
+    /// `tap`, also counting this attempt's message bytes if anyone asked.
+    pub(crate) fn metered(
+        &self,
+        tap: Option<&crate::binlog::CallLogger>,
+    ) -> Option<crate::binlog::CallLogger> {
+        match &self.meter {
+            Some(meter) => Some(crate::binlog::CallLogger::metered(tap, Arc::clone(meter))),
+            None => tap.cloned(),
         }
     }
 
@@ -1056,6 +1235,9 @@ impl AttemptGuard {
             self.completed = true;
             if let (Some(obs), Some(call)) = (&self.observer, &self.call) {
                 let attempt_labels = AttemptLabels::new(call.as_borrowed(), self.attempt);
+                if let Some(meter) = &self.meter {
+                    obs.on_attempt_message_bytes(&attempt_labels, status, &meter.totals());
+                }
                 obs.on_attempt_end(&attempt_labels, status, self.start.elapsed());
             }
         }
@@ -1888,11 +2070,13 @@ impl OtelMetricSink {
                 attempt_duration: meter
                     .f64_histogram(crate::otel::instrument::CLIENT_ATTEMPT_DURATION)
                     .with_unit("s")
+                    .with_boundaries(crate::otel::LATENCY_BOUNDS.to_vec())
                     .with_description("End-to-end time to complete an RPC attempt (A66).")
                     .build(),
                 call_duration: meter
                     .f64_histogram(crate::otel::instrument::CLIENT_CALL_DURATION)
                     .with_unit("s")
+                    .with_boundaries(crate::otel::LATENCY_BOUNDS.to_vec())
                     .with_description("End-to-end time to complete an RPC from the app view (A66).")
                     .build(),
                 server_call_started: meter
@@ -1903,6 +2087,7 @@ impl OtelMetricSink {
                 server_call_duration: meter
                     .f64_histogram(crate::otel::instrument::SERVER_CALL_DURATION)
                     .with_unit("s")
+                    .with_boundaries(crate::otel::LATENCY_BOUNDS.to_vec())
                     .with_description("End-to-end time of a server RPC (A66).")
                     .build(),
                 conn_succeeded: meter

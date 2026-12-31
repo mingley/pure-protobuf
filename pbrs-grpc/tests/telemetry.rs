@@ -1192,14 +1192,14 @@ async fn check_upload_deadline(bidi: bool, source: UploadDeadline) {
     server.abort();
     assert_eq!(status.code(), Code::DeadlineExceeded);
     assert_eq!(status.message(), "deadline exceeded");
-    // Once bidi headers arrive, the call returns a stream. Its reader
-    // surfaces the terminal error after the call and attempt have ended.
-    let code = if committed_stream {
-        Code::Ok
-    } else {
-        Code::DeadlineExceeded
-    };
-    assert_deadline_lifecycle(&observer.events(), code, source == UploadDeadline::Timer, 1);
+    // Once bidi headers arrive, the call returns a stream. The call and its
+    // attempt end with that stream, so they report its terminal error.
+    assert_deadline_lifecycle(
+        &observer.events(),
+        Code::DeadlineExceeded,
+        source == UploadDeadline::Timer,
+        1,
+    );
     if matches!(source, UploadDeadline::Peer | UploadDeadline::AfterHeaders) {
         let records = sink.records();
         assert!(!records.iter().any(|r| r.entry.event == EventType::Cancel));
@@ -1326,6 +1326,7 @@ async fn test_bidi_streaming_telemetry() {
         .expect("msg")
         .expect("at least one bidi reply");
     assert_eq!(name_of(&first), "ping");
+    assert!(inbound.message().await.expect("end").is_none());
 
     let events = client_observer.events();
     let call_starts = events

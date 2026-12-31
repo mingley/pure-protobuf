@@ -2,7 +2,7 @@
 
 use super::call::{
     AttemptCommitment, CallSignals, UploadHead, cancel_attempt, finish_attempt, first_of,
-    is_direct_cancellation, open, peer_rejection_with_metadata_from_head, poll_now,
+    is_direct_cancellation, meter_attempt, open, peer_rejection_with_metadata_from_head, poll_now,
     prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt, reset_send_on_cancel,
     response_commits, send_request_frame,
 };
@@ -837,6 +837,10 @@ impl super::Channel {
                     if let Some(obs) = &observer {
                         obs.on_bytes_sent(&labels(), replay.total_len());
                     }
+                    if let Some(guard) = &attempt_guard {
+                        guard.sent_frame(replay.total_len());
+                    }
+                    let attempt_tap = meter_attempt(attempt_guard.as_ref(), tap.as_ref());
                     let attempt_deadline = retry_policy
                         .and_then(|policy| policy.per_attempt_recv_timeout)
                         .and_then(|budget| deadline_from(Some(budget)))
@@ -862,7 +866,7 @@ impl super::Channel {
                         wire,
                         ua.clone(),
                         byte_permit,
-                        tap.as_ref(),
+                        attempt_tap.as_ref(),
                         policy_attempts - 1,
                         policy_dispatch.as_mut(),
                         None,
@@ -887,6 +891,7 @@ impl super::Channel {
                             // The peer proved non-processing; replay the retained frame.
                             retried = true;
                             channel.local.retry_stats.record_transparent_retry();
+                            call_guard.note_retry(|r| r.transparent_retries += 1);
                             if let Some(socket) = live_socket {
                                 crate::channelz::Registry::global().note_stream_end(socket, false);
                             }
@@ -976,6 +981,10 @@ impl super::Channel {
                                         if let Some(dispatch) = policy_dispatch.as_mut() {
                                             dispatch.arm(via_pushback, per_attempt_timeout);
                                         }
+                                        call_guard.note_retry(|r| {
+                                            r.retries += 1;
+                                            r.delay += delay;
+                                        });
                                         policy_attempts += 1;
                                         attempt_idx += 1;
                                         continue;

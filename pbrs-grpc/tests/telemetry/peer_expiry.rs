@@ -316,8 +316,8 @@ async fn check_stream_end(bidi: bool, trailers: bool, peer: Option<Code>, delaye
     } else {
         assert!(logged.is_empty());
     }
-    // The call and attempt completed when headers produced the stream.
-    assert_deadline_lifecycle(&observer.events(), Code::Ok, false, 1);
+    // The call and attempt end with the stream and share its status.
+    assert_deadline_lifecycle(&observer.events(), status.code(), peer.is_none(), 1);
     if let Some(tx) = sender {
         tokio::time::timeout(timeout, tx.closed()).await.unwrap();
     }

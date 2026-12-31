@@ -7,7 +7,8 @@ use crate::metadata::Metadata;
 use crate::rt::Runtime;
 use crate::status::Status;
 use crate::telemetry::{
-    CallLabels, CallRole, CancellationEvent, CancellationReason, LifecycleObserver, OwnedCallLabels,
+    ByteMeter, CallLabels, CallRole, CancellationEvent, CancellationReason, LifecycleObserver,
+    MessageBytes, OwnedCallLabels,
 };
 use crate::transport::h2::{DeadlineEnding, DeadlineResponse};
 use atomic_waker::AtomicWaker;
@@ -18,7 +19,7 @@ use std::sync::Arc;
     reason = "brief call-state transfers, no callbacks or await under lock"
 )]
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use tokio::time::Instant;
 
@@ -27,6 +28,8 @@ use tokio::time::Instant;
 pub(crate) struct CallDeadline {
     flags: AtomicU8,
     wake: AtomicWaker,
+    /// Response message bytes, counted only for an observer that asks.
+    sent: AtomicU64,
     #[allow(
         clippy::disallowed_types,
         reason = "brief ownership transfers; no await or callbacks under this lock"
@@ -38,6 +41,9 @@ struct DeadlineState {
     at: Option<Instant>,
     binlog: Option<crate::binlog::CallLogger>,
     web_carry: ([u8; 2], usize),
+    /// Counts request bytes. A detached reader can outlive this call, so
+    /// the count cannot live in the reused allocation.
+    received: Option<Arc<ByteMeter>>,
 }
 
 impl CallDeadline {
@@ -57,12 +63,43 @@ impl CallDeadline {
             at: None,
             binlog: None,
             web_carry: ([0; 2], 0),
+            received: None,
         });
         Self {
             flags: AtomicU8::new(0),
             wake: AtomicWaker::new(),
+            sent: AtomicU64::new(0),
             inner,
         }
+    }
+
+    /// Start counting request bytes. A closed call has nobody to tell.
+    pub(crate) fn meter_reads(&self) -> Arc<ByteMeter> {
+        let meter = Arc::<ByteMeter>::default();
+        let mut state = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if self.flags.load(Ordering::Acquire) & Self::CLOSED == 0 {
+            state.received = Some(Arc::clone(&meter));
+        }
+        meter
+    }
+
+    pub(crate) fn note_sent_frame(&self, frame_len: usize) {
+        let payload = frame_len.saturating_sub(crate::codec::HEADER_LEN);
+        self.sent.fetch_add(payload as u64, Ordering::Relaxed);
+    }
+
+    /// Totals for the one terminal report of this call.
+    pub(crate) fn message_bytes(&self) -> MessageBytes {
+        let mut bytes = self
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .received
+            .take()
+            .map(|meter| meter.totals())
+            .unwrap_or_default();
+        bytes.sent = self.sent.load(Ordering::Relaxed);
+        bytes
     }
 
     /// Reset only when the cancellation allocation is uniquely owned.
@@ -76,6 +113,10 @@ impl CallDeadline {
         }
         if flags & Self::ACTIVE != 0 {
             self.inner.lock().unwrap_or_else(|p| p.into_inner()).at = None;
+        }
+        // Only an observed call writes the total, so read before storing.
+        if self.sent.load(Ordering::Relaxed) != 0 {
+            self.sent.store(0, Ordering::Relaxed);
         }
         self.flags.store(0, Ordering::Release);
     }

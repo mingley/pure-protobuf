@@ -62,6 +62,15 @@
 
 ### pbrs-grpc
 
+- Client observers, channelz and OpenTelemetry now end a server-streaming or
+  bidirectional call when its response stream ends. They reported `OK` as
+  soon as headers arrived, so later failures and early drops were invisible.
+  Call durations for these calls now cover the whole stream.
+- `otel::Metrics` records message sizes for each attempt and server call,
+  and retries, hedges and backoff for each client call. Histograms suggest
+  the gRPC bucket boundaries instead of the SDK defaults. Custom observers
+  can use `on_attempt_message_bytes`, `on_server_message_bytes` and
+  `on_call_retries`.
 - The optional `xds` feature routes calls with an xDS control plane. Connect
   to `xds:///service` and supply a bootstrap document. Routes, weighted
   clusters, locality failover, retries, timeouts, circuit breaking, outlier

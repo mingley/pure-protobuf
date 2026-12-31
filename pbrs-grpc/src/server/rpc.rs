@@ -1185,12 +1185,28 @@ impl InboundRpc {
         }
     }
 
+    /// The logger for request messages, which also counts their bytes when an
+    /// observer asks. Writes keep the plain logger and their batched path.
+    fn read_tap(&self) -> Option<crate::binlog::CallLogger> {
+        let log = self.binlog.as_ref();
+        if self
+            .observer
+            .as_ref()
+            .is_some_and(|observer| observer.counts_message_bytes())
+        {
+            let meter = self.cancel_tx.flag().deadline.meter_reads();
+            return Some(crate::binlog::CallLogger::metered(log, meter));
+        }
+        log.cloned()
+    }
+
     async fn read_unary_frame<Req: CodecMessage>(
         &mut self,
     ) -> Result<crate::stream::Framed<Req>, Status> {
         let limits = self.config.limits();
         let accept = self.config.accepts_compressed();
         let codec = self.request_codec;
+        let tap = self.read_tap();
         #[cfg(feature = "grpc-web")]
         let text = self.web.is_some_and(|web| web.mode.is_text());
         let recv = self
@@ -1204,11 +1220,11 @@ impl InboundRpc {
                 limits,
                 accept,
                 codec,
-                self.binlog.as_ref(),
+                tap.as_ref(),
             ))
             .await;
         }
-        read_one_message::<Req>(recv, limits, accept, codec, self.binlog.as_ref(), None)
+        read_one_message::<Req>(recv, limits, accept, codec, tap.as_ref(), None)
             .await?
             .ok_or_else(|| Status::internal("Missing request message."))
     }
@@ -1223,6 +1239,7 @@ impl InboundRpc {
         F: FnOnce(Request<Streaming<Req>>) -> Fut,
         Fut: Future<Output = Result<T, Status>>,
     {
+        let tap = self.read_tap();
         let recv = self
             .recv
             .take()
@@ -1233,7 +1250,7 @@ impl InboundRpc {
             self.deadline,
             self.config.accepts_compressed(),
             self.request_codec,
-            self.binlog.clone(),
+            tap,
         ))
         .bind_channelz_socket_count_only(self.channelz_socket);
         let mut req = self.base_request(stream, retain_path);
@@ -1337,6 +1354,13 @@ pub(crate) fn end_call(
                     call: *labels.unwrap_or(&CallLabels::UNLABELED_SERVER),
                     reason: CancellationReason::DeadlineExceeded,
                 });
+            }
+            if observer.counts_message_bytes() {
+                observer.on_server_message_bytes(
+                    labels.unwrap_or(&CallLabels::UNLABELED_SERVER),
+                    status,
+                    &flag.deadline.message_bytes(),
+                );
             }
             observer.on_server_call_end(
                 labels.unwrap_or(&CallLabels::UNLABELED_SERVER),

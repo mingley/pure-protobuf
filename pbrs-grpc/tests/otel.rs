@@ -137,6 +137,22 @@ fn snapshot(provider: &SdkMeterProvider, exporter: &InMemoryMetricExporter) -> S
                         out.sums.insert(name.clone(), total as f64);
                         out.counts.insert(name, total);
                     }
+                    AggregatedMetrics::U64(MetricData::Histogram(hist)) => {
+                        let mut count = 0u64;
+                        let mut sum = 0u64;
+                        for point in hist.data_points() {
+                            count += point.count();
+                            sum += point.sum();
+                            out.attrs.entry(name.clone()).or_default().push(
+                                point
+                                    .attributes()
+                                    .map(|kv| (kv.key.to_string(), kv.value.to_string()))
+                                    .collect(),
+                            );
+                        }
+                        out.sums.insert(name.clone(), sum as f64);
+                        out.counts.insert(name, count);
+                    }
                     AggregatedMetrics::F64(MetricData::Histogram(hist)) => {
                         let mut count = 0u64;
                         let mut sum = 0.0;
@@ -386,6 +402,148 @@ async fn otel_static_custom_attributes() {
         assert!(
             !set.iter().any(|(k, _)| k == "team"),
             "subchannel instruments carry no custom labels"
+        );
+    }
+}
+
+fn status_of(set: &[(String, String)]) -> &str {
+    set.iter()
+        .find(|(k, _)| k == label::STATUS)
+        .map_or("", |(_, v)| v.as_str())
+}
+
+/// Each message below is a tag, a length and `n` name bytes.
+fn wire(names: &[&str]) -> f64 {
+    names.iter().map(|name| name.len() + 2).sum::<usize>() as f64
+}
+
+#[tokio::test]
+async fn otel_message_sizes_for_every_call_type() {
+    for kind in ["unary", "server", "client", "bidi"] {
+        let (provider, exporter) = provider();
+        let metrics = Metrics::with_meter(provider.meter("test"));
+        let (addr, _guard) = serve(metrics.clone()).await;
+        let channel = pbrs_grpc::Channel::connect(addr).await.expect("connect");
+        let client = GreeterClient::new(channel.observer(metrics.clone()));
+        let (sent, received) = match kind {
+            "unary" => {
+                client.say_hello(Request::new(req("ada"))).await.unwrap();
+                (wire(&["ada"]), wire(&["ada"]))
+            }
+            "server" => {
+                let mut stream = client
+                    .server_hello(Request::new(req("a,bb,ccc")))
+                    .await
+                    .unwrap()
+                    .into_inner();
+                while stream.message().await.unwrap().is_some() {}
+                (wire(&["a,bb,ccc"]), wire(&["a", "bb", "ccc"]))
+            }
+            "client" => {
+                let (tx, call) = client.client_hello(Request::new(()));
+                let (_, reply) = tokio::join!(
+                    async move {
+                        for name in ["a", "bb", "ccc"] {
+                            tx.send(req(name)).await.unwrap();
+                        }
+                        tx.close();
+                    },
+                    call
+                );
+                reply.unwrap();
+                (wire(&["a", "bb", "ccc"]), wire(&["ccc"]))
+            }
+            _ => {
+                let (tx, call) = client.stream_hello(Request::new(()));
+                tx.send(req("a")).await.unwrap();
+                tx.send(req("bb")).await.unwrap();
+                tx.close();
+                let mut stream = call.await.unwrap().into_inner();
+                while stream.message().await.unwrap().is_some() {}
+                (wire(&["a", "bb"]), wire(&["a", "bb"]))
+            }
+        };
+        // The server can settle its side just after the client sees the end.
+        let snap = loop {
+            let snap = snapshot(&provider, &exporter);
+            if snap.counts.contains_key(instrument::SERVER_CALL_SENT_SIZE) {
+                break snap;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
+        for (name, bytes) in [
+            (instrument::CLIENT_ATTEMPT_SENT_SIZE, sent),
+            (instrument::CLIENT_ATTEMPT_RECEIVED_SIZE, received),
+            (instrument::SERVER_CALL_SENT_SIZE, received),
+            (instrument::SERVER_CALL_RECEIVED_SIZE, sent),
+        ] {
+            assert_eq!(snap.counts.get(name), Some(&1), "{kind} {name}");
+            assert_eq!(snap.sums.get(name), Some(&bytes), "{kind} {name}");
+            assert_eq!(status_of(&attr_sets(&snap, name)[0]), "OK");
+        }
+        assert!(!snap.counts.contains_key(instrument::CLIENT_CALL_RETRIES));
+    }
+}
+
+#[tokio::test]
+async fn otel_streams_end_with_their_final_status() {
+    let (provider, exporter) = provider();
+    let metrics = Metrics::with_meter(provider.meter("test"));
+    let (addr, _guard) = serve(metrics.clone()).await;
+    let channel = pbrs_grpc::Channel::connect(addr).await.expect("connect");
+    let client = GreeterClient::new(channel.observer(metrics.clone()));
+
+    // Dropped after headers, before the end.
+    let stream = client.server_hello(Request::new(req("a,b"))).await.unwrap();
+    let snap = snapshot(&provider, &exporter);
+    assert!(
+        !snap.counts.contains_key(instrument::CLIENT_CALL_DURATION),
+        "headers do not end the call"
+    );
+    drop(stream);
+    let snap = snapshot(&provider, &exporter);
+    for name in [
+        instrument::CLIENT_CALL_DURATION,
+        instrument::CLIENT_ATTEMPT_DURATION,
+    ] {
+        assert_eq!(snap.counts.get(name), Some(&1));
+        assert_eq!(status_of(&attr_sets(&snap, name)[0]), "CANCELLED");
+    }
+}
+
+#[tokio::test]
+async fn otel_retry_counts_and_delay() {
+    let (provider, exporter) = provider();
+    let metrics = Metrics::with_meter(provider.meter("test"));
+    let (addr, _guard) = serve(Metrics::with_meter(provider.meter("server"))).await;
+    let config = r#"{"methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":3,
+        "initialBackoff":"0.01s","maxBackoff":"0.01s","backoffMultiplier":1,
+        "retryableStatusCodes":["INVALID_ARGUMENT"]}}]}"#;
+    let channel = pbrs_grpc::Channel::connect(addr)
+        .await
+        .expect("connect")
+        .service_config(config)
+        .expect("config");
+    let client = GreeterClient::new(channel.observer(metrics));
+    client
+        .say_hello(Request::new(req("boom")))
+        .await
+        .expect_err("boom fails");
+    let snap = snapshot(&provider, &exporter);
+    assert_eq!(snap.counts.get(instrument::CLIENT_CALL_RETRIES), Some(&1));
+    assert_eq!(snap.sums.get(instrument::CLIENT_CALL_RETRIES), Some(&2.0));
+    assert!(snap.sums.get(instrument::CLIENT_CALL_RETRY_DELAY).unwrap() > &0.0);
+    assert_eq!(
+        snap.sums.get(instrument::CLIENT_ATTEMPT_SENT_SIZE),
+        Some(&(3.0 * wire(&["boom"])))
+    );
+    for name in [
+        instrument::CLIENT_CALL_HEDGES,
+        instrument::CLIENT_CALL_TRANSPARENT_RETRIES,
+    ] {
+        assert!(
+            !snap.counts.contains_key(name),
+            "zero {name} is not reported"
         );
     }
 }

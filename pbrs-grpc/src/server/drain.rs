@@ -493,6 +493,7 @@ impl ResponseWriter {
             }
             if let Some(observer) = &self.observer {
                 observer.on_bytes_sent(labels, frame.total_len());
+                self.call.deadline.note_sent_frame(frame.total_len());
             }
             if let Some(socket) = self.channelz_socket {
                 crate::channelz::Registry::global().note_messages(socket, true, 1);
@@ -721,6 +722,7 @@ impl ResponseWriter {
             }
             if let Some(obs) = &self.observer {
                 obs.on_bytes_sent(call_labels, frame.total_len());
+                call.deadline.note_sent_frame(frame.total_len());
             }
             if let Some(entry) = &channelz_entry {
                 entry.add_messages(true, 1);
@@ -834,6 +836,7 @@ impl ResponseWriter {
                     }
                     if let Some(obs) = &self.observer {
                         obs.on_bytes_sent(call_labels, frame_len);
+                        call.deadline.note_sent_frame(frame_len);
                     }
                     if let Some(entry) = &channelz_entry {
                         entry.add_messages(true, 1);

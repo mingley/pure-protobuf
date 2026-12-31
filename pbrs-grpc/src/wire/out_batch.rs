@@ -150,7 +150,7 @@ impl OutBatch {
         }
         if let Some(tap) = &self.tap {
             let (length, segments) = guard.sink.segments_since(&guard.checkpoint);
-            tap.log_written_segments(length, segments);
+            tap.log_upload(length, segments);
         }
         guard.commit();
         Ok(())

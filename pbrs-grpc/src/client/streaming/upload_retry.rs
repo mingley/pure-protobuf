@@ -9,6 +9,7 @@ use super::{
     first_of, note_client_stream_end, policy_retry_delay, prefer_deadline, reject_attempt,
     remaining_timeout, response_commits, retry_exhausted, upload_failure_status, upload_timed_out,
 };
+use crate::client::call::meter_attempt;
 use crate::client::{
     Channel,
     call::Opened,
@@ -282,8 +283,11 @@ impl Attempt<'_> {
             };
             // The original encoder logged each saved frame. New messages
             // from a resumed producer still go through the live encoder.
-            if let (None, Some(tap)) = (&saved, self.tap) {
-                tap.log_written_frame(&frame);
+            if let Some(tap) = self.tap {
+                tap.note_sent(frame.total_len());
+                if saved.is_none() {
+                    tap.log_written_frame(&frame);
+                }
             }
             if let Some(entry) = &entry {
                 entry.add_messages(true, 1);
@@ -424,6 +428,7 @@ trait ResponseMode {
         response: Response<Self::Body<Resp>>,
         throttle: Option<CallRetryThrottle>,
         cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
+        attempt: &mut Option<AttemptGuard>,
     ) -> Response<Self::Body<Resp>>;
 }
 
@@ -453,7 +458,9 @@ impl ResponseMode for Unary {
         response: Response<Resp>,
         throttle: Option<CallRetryThrottle>,
         _cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
+        attempt: &mut Option<AttemptGuard>,
     ) -> Response<Resp> {
+        finish_attempt(attempt, &Status::ok());
         if let Some(bucket) = throttle {
             bucket.success();
         }
@@ -594,12 +601,17 @@ impl ResponseMode for Bidi {
         mut response: Response<Streaming<Resp>>,
         throttle: Option<CallRetryThrottle>,
         cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
+        attempt: &mut Option<AttemptGuard>,
     ) -> Response<Streaming<Resp>> {
         // The final stream result, not receipt of headers, settles the bucket.
         if let Some(bucket) = throttle {
             response.get_mut().bind_retry_throttle(bucket);
         }
-        response.map(|stream| stream.bind_cancel_log(cancel_log))
+        response.map(|stream| {
+            stream
+                .bind_cancel_log(cancel_log)
+                .bind_telemetry(None, attempt.take())
+        })
     }
 }
 
@@ -730,6 +742,7 @@ where
                     std::time::Instant::now(),
                 )
             });
+        let attempt_tap = meter_attempt(guard.as_ref(), tap.as_ref());
         let queued = observer.as_ref().map(|_| Instant::now());
         let opened = channel
             .open_retrying_in::<crate::rt::TokioRuntime>(
@@ -768,7 +781,7 @@ where
             wire,
             deadline,
             cancel,
-            tap: tap.as_ref(),
+            tap: attempt_tap.as_ref(),
             send_budget: &channel.local.byte_budget,
             shared,
             closing: None,
@@ -787,9 +800,11 @@ where
                                 obs.on_bytes_received(&labels.as_borrowed(), 0);
                             }
                         }
-                        M::commit(response, throttle, cancel_log)
+                        M::commit(response, throttle, cancel_log, &mut guard)
                     });
-                finish_attempt(&mut guard, result.as_ref().err().unwrap_or(&Status::ok()));
+                if let Err(status) = &result {
+                    finish_attempt(&mut guard, status);
+                }
                 break result;
             }
             Err(status) => status,
@@ -849,6 +864,10 @@ where
                     }
                     None => Input::Retry(Arc::clone(retained)),
                 };
+                call.note_retry(|r| {
+                    r.retries += 1;
+                    r.delay += delay;
+                });
                 dispatch.arm(via_pushback, false);
                 attempts += 1;
                 continue;
@@ -875,7 +894,12 @@ where
         call.cancel(CancellationReason::DeadlineExceeded);
     }
     stats.record_committed(result.is_ok());
-    call.finish(result.as_ref().err().unwrap_or(&Status::ok()));
+    match &result {
+        // The response stream reports the call once it ends.
+        Ok(_) if M::STREAMING => {}
+        Ok(_) => call.finish(&Status::ok()),
+        Err(status) => call.finish(status),
+    }
     result
 }
 

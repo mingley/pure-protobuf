@@ -9,6 +9,7 @@ use crate::codec::CodecMessage;
 use crate::limits::MessageLimits;
 use crate::metadata::Metadata;
 use crate::status::Status;
+use crate::telemetry::CancellationReason;
 use futures_core::Stream;
 use futures_core::stream::FusedStream;
 use std::future::{Future, poll_fn};
@@ -103,6 +104,9 @@ struct WireInput<T> {
     /// Remains occupied until drop even after the response ends.
     rpc_slot: Option<crate::client::call::RpcPermit>,
     channelz: Option<ChannelzStream>,
+    /// Client calls and attempts end with their response stream.
+    call: Option<crate::telemetry::CallGuard>,
+    attempt: Option<Box<crate::telemetry::AttemptGuard>>,
 }
 
 struct External<T> {
@@ -271,6 +275,7 @@ impl<T> WireInput<T> {
             self.reader.account_terminal(result);
             self.load
                 .finish(result.as_ref().map(|_| self.reader.trailers()));
+            self.finish_telemetry(result.as_ref().err());
             self.cancel_log.take();
             self.outbound_completion.take();
             if result.is_ok() {
@@ -294,6 +299,44 @@ impl<T> WireInput<T> {
         poll
     }
 
+    /// Report the attempt, then the call. The first outcome wins, and a
+    /// stream dropped before its end reports a cancellation instead.
+    fn finish_telemetry(&mut self, error: Option<&Status>) {
+        let mut attempt = self.attempt.take();
+        let mut call = self.call.take();
+        if attempt.is_none() && call.is_none() {
+            return;
+        }
+        if let Some(status) = error {
+            let cancelled = self
+                .reset
+                .as_ref()
+                .is_some_and(crate::rpc_cancel::RpcCancel::is_cancelled);
+            let reason =
+                if status.code() == crate::Code::DeadlineExceeded && !status.is_peer_error() {
+                    Some(CancellationReason::DeadlineExceeded)
+                } else {
+                    cancelled.then_some(CancellationReason::CallerCancelled)
+                };
+            if let Some(reason) = reason {
+                if let Some(attempt) = &mut attempt {
+                    attempt.cancel(reason);
+                }
+                if let Some(call) = &mut call {
+                    call.cancel(reason);
+                }
+            }
+        }
+        let ok = Status::ok();
+        let status = error.unwrap_or(&ok);
+        if let Some(mut attempt) = attempt {
+            attempt.finish(status);
+        }
+        if let Some(mut call) = call {
+            call.finish(status);
+        }
+    }
+
     fn channelz_end(&mut self, ok: bool) {
         if let Some(state) = self
             .channelz
@@ -314,6 +357,9 @@ impl<T> Drop for WireInput<T> {
             }
         }
         self.cancel_log.take();
+        // Attempts end before the call that owns them.
+        drop(self.attempt.take());
+        drop(self.call.take());
         let clean = self.channelz.as_ref().is_some_and(|state| state.clean_end);
         self.channelz_end(clean);
     }
@@ -480,6 +526,8 @@ impl<T> Streaming<T> {
             outbound_completion: None,
             rpc_slot: None,
             channelz: None,
+            call: None,
+            attempt: None,
         })))
     }
 
@@ -503,6 +551,26 @@ impl<T> Streaming<T> {
         if let Source::Wire(wire) = &mut self.source {
             if !wire.reader.finished() {
                 wire.cancel_log = cancel_log;
+            }
+        }
+        self
+    }
+
+    /// Report the end of the call and attempt when this stream ends.
+    pub(crate) fn bind_telemetry(
+        mut self,
+        call: Option<crate::telemetry::CallGuard>,
+        attempt: Option<crate::telemetry::AttemptGuard>,
+    ) -> Self {
+        if let Source::Wire(wire) = &mut self.source {
+            if call.is_some() {
+                wire.call = call;
+            }
+            if attempt.is_some() {
+                wire.attempt = attempt.map(Box::new);
+            }
+            if wire.reader.ended_in_headers() {
+                wire.finish_telemetry(None);
             }
         }
         self

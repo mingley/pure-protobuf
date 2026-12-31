@@ -4,7 +4,7 @@ mod upload_retry;
 
 use super::call::{
     AttemptCommitment, CallSignals, UploadHead, cancel_attempt, finish_attempt, first_of,
-    is_direct_cancellation, open, peer_rejection_with_metadata_from_head, poll_now,
+    is_direct_cancellation, meter_attempt, open, peer_rejection_with_metadata_from_head, poll_now,
     prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt, reset_send_on_cancel,
     response_commits, send_request_frame,
 };
@@ -1816,6 +1816,10 @@ impl super::Channel {
                     if let Some(obs) = &observer {
                         obs.on_bytes_sent(&labels(), replay.total_len());
                     }
+                    if let Some(guard) = &attempt_guard {
+                        guard.sent_frame(replay.total_len());
+                    }
+                    let attempt_tap = meter_attempt(attempt_guard.as_ref(), tap.as_ref());
                     let attempt_deadline = retry_policy
                         .and_then(|policy| policy.per_attempt_recv_timeout)
                         .and_then(|budget| deadline_from(Some(budget)))
@@ -1836,7 +1840,7 @@ impl super::Channel {
                         wire,
                         ua.clone(),
                         byte_permit,
-                        tap.as_ref(),
+                        attempt_tap.as_ref(),
                         live_socket,
                         policy_attempts - 1,
                         policy_dispatch.as_mut(),
@@ -1857,8 +1861,6 @@ impl super::Channel {
                                             ),
                                         );
                                     }
-                                    finish_attempt(&mut attempt_guard, &Status::ok());
-                                    call_guard.finish(&Status::ok());
                                     channel.local.retry_stats.record_committed(true);
                                     return Ok(pool::attach_conn(
                                         response.map(|stream| stream.bind_cancel_log(cancel_log)),
@@ -1868,7 +1870,10 @@ impl super::Channel {
                                         permit,
                                         live_socket,
                                         load,
-                                    ));
+                                    )
+                                    .map(|stream| {
+                                        stream.bind_telemetry(Some(call_guard), attempt_guard)
+                                    }));
                                 }
                                 Err(status) => {
                                     if cancel_rx.is_cancelled() {
@@ -1904,6 +1909,7 @@ impl super::Channel {
                             // The peer proved non-processing; replay the retained frame.
                             retried = true;
                             channel.local.retry_stats.record_transparent_retry();
+                            call_guard.note_retry(|r| r.transparent_retries += 1);
                             channel.inner.discard_conn(&route).await;
                             attempt_idx += 1;
                         }
@@ -1964,6 +1970,10 @@ impl super::Channel {
                                     if let Some(dispatch) = policy_dispatch.as_mut() {
                                         dispatch.arm(via_pushback, per_attempt_timeout);
                                     }
+                                    call_guard.note_retry(|r| {
+                                        r.retries += 1;
+                                        r.delay += delay;
+                                    });
                                     policy_attempts += 1;
                                     attempt_idx += 1;
                                     continue;
@@ -2266,6 +2276,7 @@ impl super::Channel {
                 let _cancel_log = tap
                     .as_ref()
                     .map(|logger| cancel_rx.observe_unary_cancel(logger));
+                let tap = meter_attempt(attempt_guard.as_ref(), tap.as_ref());
                 let opened = match channel
                     .open_retrying(
                         cancel_rx.clone(),
@@ -2641,7 +2652,7 @@ impl super::Channel {
                         throttler: state.as_ref().and_then(|s| s.throttler.as_deref()),
                         throttle,
                     };
-                    return Box::pin(upload_retry::execute_bidi(
+                    let result = Box::pin(upload_retry::execute_bidi(
                         prepared,
                         owned_labels,
                         &mut call_guard,
@@ -2649,6 +2660,10 @@ impl super::Channel {
                         permit,
                     ))
                     .await;
+                    // The stream reports the call that opened it.
+                    return result.map(|response| {
+                        response.map(|stream| stream.bind_telemetry(Some(call_guard), None))
+                    });
                 }
                 drop(state);
                 if let Some(obs) = &observer {
@@ -2673,6 +2688,7 @@ impl super::Channel {
                 let cancel_log = tap
                     .as_ref()
                     .map(|logger| cancel_rx.observe_unary_cancel(logger));
+                let tap = meter_attempt(attempt_guard.as_ref(), tap.as_ref());
                 let opened = match channel
                     .open_retrying(
                         cancel_rx.clone(),
@@ -2829,8 +2845,6 @@ impl super::Channel {
                 if let Some(throttle) = throttle {
                     response.get_mut().bind_retry_throttle(throttle);
                 }
-                finish_attempt(&mut attempt_guard, &Status::ok());
-                call_guard.finish(&Status::ok());
                 Ok(pool::attach_conn(
                     response.map(|stream| stream.bind_cancel_log(cancel_log)),
                     lease,
@@ -2839,7 +2853,8 @@ impl super::Channel {
                     permit,
                     channelz_socket,
                     load,
-                ))
+                )
+                .map(|stream| stream.bind_telemetry(Some(call_guard), attempt_guard)))
             }),
         );
         (tx, call)
