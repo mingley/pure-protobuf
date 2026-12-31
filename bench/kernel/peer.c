@@ -1,6 +1,7 @@
 // Same input, field walk, ownership and operation boundaries as driver.rs.
 #define _POSIX_C_SOURCE 200809L
 #include <inttypes.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,9 +77,16 @@ static const upb_MiniTable* child_table;
 // The fields that `edit_all` changes in order: a value of the message, of a
 // child or of each message in a list, or of a child of those. A list of
 // other values gets one more.
-static const int (*all)[3];
-static char wire[65536];
+// The path is resolved once, as generated C code does with constants.
+struct step { const upb_MiniTableField* field; const upb_MiniTable* child; };
+static struct step all[16][3];
+static size_t changes;
+static char buffer[65536];
+static const char* wire = buffer;
 static size_t wire_len;
+// For work on many messages: the input and the parsed form of each.
+static upb_StringView* inputs;
+static const upb_Message** sources;
 static const upb_Message* source;
 
 static upb_Message* parse(upb_Arena* arena) {
@@ -148,27 +156,31 @@ static upb_MessageValue changed(const upb_MiniTableField* field) {
   return value;
 }
 
+static void copy_string(upb_Message* to, const upb_Message* from,
+                        const upb_MiniTableField* field, upb_Arena* arena) {
+  upb_StringView value = upb_Message_GetString(from, field, (upb_StringView){0});
+  if (!value.size) return;
+  char* data = upb_Arena_Malloc(arena, value.size);
+  if (!data) abort();
+  memcpy(data, value.data, value.size);
+  upb_Message_SetBaseFieldString(to, field, (upb_StringView){data, value.size});
+}
+
 static void set(upb_Message* msg, const upb_MiniTableField* field) {
   upb_MessageValue value = changed(field);
   upb_Message_SetBaseField(msg, field, &value);
 }
 
-// Generated C code knows its fields at compile time, so find them once.
-struct step {
-  const upb_MiniTableField* field;
-  const upb_MiniTable* child;
-};
-static struct step steps[32][4];
-
-static void resolve(void) {
-  for (int i = 0; all[i][0]; ++i) {
+static void resolve(const int (*paths)[3]) {
+  for (; paths[changes][0]; ++changes) {
     const upb_MiniTable* type = table;
-    if (i == 31) abort();
-    for (int j = 0; j < 3 && all[i][j]; ++j) {
-      steps[i][j].field = upb_MiniTable_FindFieldByNumber(type, all[i][j]);
-      if (!steps[i][j].field) abort();
-      if (j < 2 && all[i][j + 1])
-        type = steps[i][j].child = upb_MiniTable_SubMessage(steps[i][j].field);
+    struct step* steps = all[changes];
+    for (int i = 0; i < 3 && paths[changes][i]; ++i) {
+      steps[i].field = upb_MiniTable_FindFieldByNumber(type, paths[changes][i]);
+      if (!steps[i].field) abort();
+      if (i < 2 && paths[changes][i + 1]) {
+        type = steps[i].child = upb_MiniTable_SubMessage(steps[i].field);
+      }
     }
   }
 }
@@ -198,6 +210,10 @@ static void change(upb_Message* msg, const struct step* step, upb_Arena* arena) 
   }
 }
 
+static void edit_all(upb_Message* msg, upb_Arena* arena) {
+  for (size_t i = 0; i < changes; ++i) change(msg, all[i], arena);
+}
+
 static void edit_record(upb_Message* msg, int child, upb_Arena* arena) {
   if (!child) {
     set(msg, edits[0]);
@@ -218,15 +234,87 @@ static void edit_record(upb_Message* msg, int child, upb_Arena* arena) {
 
 enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, PARSE_EDIT, PARSE_READ,
                  CLONE_READ, PARSE_EQ, CLONE_EQ,
-                 ENCODE, FORWARD, EDIT, EDIT_CHILD, EDIT_ALL };
+                 ENCODE, FORWARD, EDIT, EDIT_CHILD, EDIT_ALL,
+                 VARIED, VARIED_EDIT, LIVE, BUILD, HELD };
 static const char* names[] = {"parse", "clone", "scan", "parse_scan",
                               "clone_scan", "parse_edit", "parse_read", "clone_read", "parse_eq",
-                              "clone_eq", "encode", "forward", "edit", "edit_child", "edit_all"};
+                              "clone_eq", "encode", "forward", "edit", "edit_child", "edit_all",
+                              "varied", "varied_edit", "live", "build", "held"};
 
 // An optimization barrier keeps the result observable before its arena dies.
 #define observe(x) __asm__ __volatile__("" : : "r"(x) : "memory")
 
+static upb_Message* parse_input(size_t i, upb_Arena* arena) {
+  wire = inputs[i].data;
+  wire_len = inputs[i].size;
+  return parse(arena);
+}
+
+// Fields 1 to 6 of the gRPC response, with the body as field 2 of field 1.
+static upb_Message* build(const upb_Message* from, upb_Arena* arena) {
+  upb_Message* reply = upb_Message_New(table, arena);
+  if (upb_Message_HasBaseField(from, fields[1])) {
+    upb_Message* child = upb_Message_GetOrCreateMutableMessage(reply, fields[1], arena);
+    if (!child) abort();
+    const upb_Message* payload = upb_Message_GetMessage(from, fields[1]);
+    copy_string(child, payload, fields[0], arena);
+  }
+  for (size_t i = 1; i < changes; ++i) copy_string(reply, from, all[i][0].field, arena);
+  return reply;
+}
+
+// Work on `n` different messages.
+static void corpus(enum operation op, size_t n) {
+  if (op == LIVE) {
+    upb_Arena** arenas = malloc(n * sizeof *arenas);
+    if (!arenas) abort();
+    for (size_t i = 0; i < n; ++i) {
+      arenas[i] = fresh();
+      observe(parse_input(i, arenas[i]));
+    }
+    observe(arenas);
+    for (size_t i = 0; i < n; ++i) upb_Arena_Free(arenas[i]);
+    free(arenas);
+    return;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    upb_Arena* arena = fresh();
+    upb_Message* msg = op == BUILD ? build(sources[i], arena) : parse_input(i, arena);
+    if (op == VARIED_EDIT) edit_all(msg, arena);
+    if (op != VARIED) {
+      upb_StringView out = encode(msg, arena);
+      observe(out.data);
+      observe(out.size);
+    }
+    observe(msg);
+    upb_Arena_Free(arena);
+  }
+}
+
+static size_t live_bytes(void) {
+  struct mallinfo2 info = mallinfo2();
+  return info.uordblks + info.hblkhd;
+}
+
+static void held(size_t n) {
+  upb_Arena** arenas = malloc(n * sizeof *arenas);
+  upb_Message** messages = malloc(n * sizeof *messages);
+  if (!arenas || !messages) abort();
+  size_t start = live_bytes();
+  for (size_t i = 0; i < n; ++i) {
+    arenas[i] = fresh();
+    messages[i] = parse_input(i, arenas[i]);
+  }
+  size_t parsed = live_bytes() - start;
+  for (size_t i = 0; i < n; ++i) edit_all(messages[i], arenas[i]);
+  printf("%zu %zu\n", parsed / n, (live_bytes() - start) / n);
+}
+
 static void batch(enum operation op, size_t n) {
+  if (op >= VARIED) {
+    corpus(op, n);
+    return;
+  }
   for (size_t i = 0; i < n; ++i) {
     observe(source);
     if (op == SCAN) {
@@ -241,7 +329,7 @@ static void batch(enum operation op, size_t n) {
     } else if (op >= EDIT) {
       upb_Message* msg = parse(arena);
       if (op == EDIT_ALL) {
-        for (const struct step(*path)[4] = steps; (*path)[0].field; ++path) change(msg, *path, arena);
+        edit_all(msg, arena);
       } else {
         edit_record(msg, op == EDIT_CHILD, arena);
       }
@@ -274,9 +362,9 @@ static void batch(enum operation op, size_t n) {
 }
 
 static void init_batch(char** argv, upb_Arena* owner) {
-  char desc[128], expected[sizeof wire];
+  char desc[128], expected[sizeof buffer];
   size_t desc_len = read_file("table", desc, sizeof desc);
-  wire_len = read_file(argv[2], wire, sizeof wire);
+  wire_len = read_file(argv[2], buffer, sizeof buffer);
   size_t len = read_file(argv[3], expected, sizeof expected);
   uint64_t checksum = strtoull(argv[5], NULL, 10);
   table = upb_MiniTable_Build(desc, desc_len, owner, NULL);
@@ -294,9 +382,46 @@ static void init_batch(char** argv, upb_Arena* owner) {
   }
 }
 
+static void check(const upb_Message* msg, int maps, upb_Arena* owner) {
+  for (int i = 0; i < 2; ++i) {
+    const upb_Message* value = i ? upb_Message_DeepClone(msg, table, owner) : msg;
+    if (!value) abort();
+    upb_StringView out = encode(value, owner);
+    if (out.size != wire_len) abort();
+    // ORCA maps are unordered. Match the Rust driver's round-trip check.
+    if (maps) {
+      upb_Message* copy = upb_Message_New(table, owner);
+      if (upb_Decode(out.data, out.size, copy, table, NULL,
+                     kUpb_DecodeOption_CheckRequired, owner) != kUpb_DecodeStatus_Ok ||
+          !upb_Message_IsEqual(msg, copy, table, 0)) abort();
+    } else if (wire_len && memcmp(out.data, wire, wire_len)) {
+      abort();
+    }
+  }
+}
+
+// The file holds each message after its length.
+static void init_corpus(const char* name, size_t n, int maps, upb_Arena* owner) {
+  const size_t cap = (size_t)1 << 26;
+  char* data = upb_Arena_Malloc(owner, cap);
+  inputs = upb_Arena_Malloc(owner, n * sizeof *inputs);
+  sources = upb_Arena_Malloc(owner, n * sizeof *sources);
+  if (!data || !inputs || !sources) abort();
+  const char* end = data + read_file(name, data, cap);
+  for (size_t i = 0; i < n; ++i) {
+    uint32_t size;
+    memcpy(&size, data, sizeof size);
+    inputs[i] = upb_StringView_FromDataAndSize(data + sizeof size, size);
+    data += sizeof size + size;
+    sources[i] = parse_input(i, owner);
+    check(sources[i], maps, owner);
+  }
+  if (data != end) abort();
+}
+
 // Build all tables once, outside the timed region. Descriptors and owned
 // messages come from the same version of upb as the Rust peer.
-static void init_records(char** argv, upb_DefPool* pool, upb_Arena* owner) {
+static void init_records(char** argv, int many, upb_DefPool* pool, upb_Arena* owner) {
   char data[65536];
   size_t size = read_file("records.pb", data, sizeof data);
   google_protobuf_FileDescriptorSet* set =
@@ -357,25 +482,14 @@ static void init_records(char** argv, upb_DefPool* pool, upb_Arena* owner) {
   static const int request[][3] = {{2}, {4}, {5}, {9}, {10}, {3, 2}, {6, 1},
                                    {7, 1}, {8, 1}, {11, 1}, {0}};
   static const int response[][3] = {{1, 2}, {2}, {3}, {4}, {6}, {0}};
-  all = !strcmp(argv[1], "gm2") ? gm2 : !strcmp(argv[1], "request") ? request
-      : !strcmp(argv[1], "response") ? response : gm1;
-  resolve();
-  wire_len = read_file(argv[3], wire, sizeof wire);
-  const upb_Message* msg = parse(owner);
-  for (int i = 0; i < 2; ++i) {
-    const upb_Message* value = i ? upb_Message_DeepClone(msg, table, owner) : msg;
-    if (!value) abort();
-    upb_StringView out = encode(value, owner);
-    if (out.size != wire_len) abort();
-    // ORCA maps are unordered. Match the Rust driver's round-trip check.
-    if (!strcmp(argv[1], "request")) {
-      upb_Message* copy = upb_Message_New(table, owner);
-      if (upb_Decode(out.data, out.size, copy, table, NULL,
-                     kUpb_DecodeOption_CheckRequired, owner) != kUpb_DecodeStatus_Ok ||
-          !upb_Message_IsEqual(msg, copy, table, 0)) abort();
-    } else if (wire_len && memcmp(out.data, wire, wire_len)) {
-      abort();
-    }
+  resolve(!strcmp(argv[1], "gm2") ? gm2 : !strcmp(argv[1], "request") ? request
+      : !strcmp(argv[1], "response") ? response : gm1);
+  const int maps = !strcmp(argv[1], "request");
+  if (many) {
+    init_corpus(argv[3], strtoull(argv[4], NULL, 10), maps, owner);
+  } else {
+    wire_len = read_file(argv[3], buffer, sizeof buffer);
+    check(parse(owner), maps, owner);
   }
 }
 
@@ -393,19 +507,23 @@ int main(int argc, char** argv) {
     if (!strcmp(name, "parse_view")) name = "parse_eq";
     if (!strcmp(name, "clone_view")) name = "clone_eq";
   }
-  while (op <= EDIT_ALL && strcmp(names[op], name)) ++op;
-  if (op > EDIT_ALL || (!records && op >= EDIT) || (records && op >= SCAN && op <= PARSE_EDIT) ||
+  while (op <= HELD && strcmp(names[op], name)) ++op;
+  if (op > HELD || (!records && op >= EDIT) || (records && op >= SCAN && op <= PARSE_EDIT) ||
       (argc == 7) != (op == PARSE_EDIT)) return 2;
+#ifdef REUSE
+  // One block cannot hold many live messages.
+  if (op >= VARIED) return 2;
+#endif
   size_t n = strtoull(argv[4], NULL, 10);
   upb_Arena* owner = upb_Arena_New();
   upb_DefPool* pool = NULL;
   if (records) {
     pool = upb_DefPool_New();
-    init_records(argv, pool, owner);
+    init_records(argv, op >= VARIED, pool, owner);
   } else {
     init_batch(argv, owner);
     if (op == PARSE_EDIT) {
-      char expected[sizeof wire];
+      char expected[sizeof buffer];
       size_t len = read_file(argv[6], expected, sizeof expected);
       upb_Message* check = parse(owner);
       clear_first(check);
@@ -413,7 +531,17 @@ int main(int argc, char** argv) {
       if (out.size != len || memcmp(out.data, expected, len)) abort();
     }
   }
+  if (op == HELD) {
+    held(n);
+    return 0;
+  }
   source = parse(owner);
+  if (op == BUILD) {
+    for (size_t i = 0; i < n; ++i) {
+      upb_StringView out = encode(build(sources[i], owner), owner);
+      if (out.size != inputs[i].size || memcmp(out.data, inputs[i].data, out.size)) abort();
+    }
+  }
   for (int i = 0; i < 16; ++i) batch(op, n);
 #ifdef COUNT
   calls = requested = 0;

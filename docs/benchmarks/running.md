@@ -34,6 +34,7 @@ for suite in packed shuffled; do
 done
 # Google kernel against C upb
 python3 bench/tables.py kernel "$data/kernel-peers-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel-corpus "$data/kernel-newer-upb-20261231/corpus.csv.gz" --cases
 # gRPC against Tonic
 for codec in prost pbrs; do
   python3 bench/tables.py rpc "$data/scheduling-20261219/readers/$codec.csv" --blocks 6
@@ -150,6 +151,16 @@ changes one field and serializes. `edit_child` does the same inside a child,
 or appends to the repeated group of GoogleMessage2. `edit_all` sets up to
 nine fields and changes every child and list except the maps of the gRPC
 request, so little of the message can stay in its original bytes.
+
+`compare.py` also writes `corpus.csv` and `held.csv`. Add `all` or `corpus`
+after the directory to run one part. The `corpus` cases use 1,000 different
+messages, made from each fixture by dropping fields and changing numbers and
+lengths. `varied` parses and drops each message, and `varied_edit` also makes
+the changes of `edit_all` and serializes. `live` parses all of them before it
+drops the first. `build` makes a gRPC response from values held elsewhere and
+serializes it. `held.csv` has the bytes that malloc gave out for each live
+message, after parsing and after the same changes. Print the times with
+`python3 bench/tables.py kernel-corpus "$run/kernel/corpus.csv"`.
 
 For [repeated byte edits](experiments.md#repeated-byte-edits), use the
 [promotion](../evidence/kernel-short-owners/sparse/promotion/) and

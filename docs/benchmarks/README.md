@@ -75,7 +75,9 @@ often slower.**
 change every part, nine of ten that read one field through mutable access,
 and edits of tiny messages and short lists. Clones win by the most because
 pbrs shares the data and upb copies it. Without the 94 clone cases, pbrs
-leads 160 of 216. When C reuses one memory block for every message, pbrs leads
+leads 160 of 216. Building a reply takes
+[three times as long](../evidence/kernel-newer-upb-20261231/) as in C, and a fully changed
+message holds 1.6 to 7 times the memory. When C reuses one memory block for every message, pbrs leads
 234 of 310 instead of 250. [Full tables](google-kernel.md) ·
 [Every loss and its cause](../evidence/kernel-peers-20261231/#what-c-upb-still-wins)
 

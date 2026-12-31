@@ -72,7 +72,7 @@ fn oneof_setters_clear_the_other_members() {
     m.set_oneof_bytes(b"x");
     assert_that!(m.has_oneof_uint32(), eq(false));
     // Google 4.36.2 keeps the old case when `_mut()` replaces another member,
-    // so only `tests/typed.rs` covers that call.
+    // so `case_wire_edits.rs` covers that call.
     m.clear_oneof_bytes();
     m.oneof_nested_message_mut().set_bb(4);
     assert_that!(m.has_oneof_bytes(), eq(false));

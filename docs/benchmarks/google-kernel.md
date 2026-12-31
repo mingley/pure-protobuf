@@ -74,7 +74,8 @@ CPU ns per operation on December 31, 2026, including drop. The columns 35.1,
 | gRPC response · all | 387.6 | 232.1 | 213.2 | 198.4 | 223.7 | 683.8 | 0.52× |
 | gRPC response · tree | 181.4 | 168.0 | 145.7 | 127.2 | 124.5 | 309.2 | 0.69× |
 
-The [study](../evidence/kernel-peers-20261231/) has the small messages and
+[Another study](../evidence/kernel-newer-upb-20261231/) covers 1,000 different messages, building a
+reply and memory. The [main one](../evidence/kernel-peers-20261231/) has the small messages and
 [every case that C upb wins](../evidence/kernel-peers-20261231/#what-c-upb-still-wins).
 
 ### Edits of parsed messages

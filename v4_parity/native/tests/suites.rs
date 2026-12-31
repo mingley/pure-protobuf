@@ -8,4 +8,7 @@ mod protos {
     }
 }
 
+#[path = "../../target.rs"]
+mod target;
+
 include!(concat!(env!("OUT_DIR"), "/suites.rs"));
