@@ -16,7 +16,7 @@ pub(super) struct Reports {
     epoch: watch::Sender<u32>,
     streams: Arc<AtomicUsize>,
     features: Arc<Mutex<Vec<String>>>,
-    stats: Arc<Mutex<Vec<ClusterStats>>>,
+    pub(super) stats: Arc<Mutex<Vec<ClusterStats>>>,
 }
 
 impl Default for Reports {
@@ -88,11 +88,11 @@ impl LoadReportingService for Reports {
 
 /// Sums over every report so far. `active` is the latest value.
 #[derive(Debug, Default, PartialEq)]
-struct Totals {
-    issued: u64,
-    succeeded: u64,
-    failed: u64,
-    active: u64,
+pub(super) struct Totals {
+    pub(super) issued: u64,
+    pub(super) succeeded: u64,
+    pub(super) failed: u64,
+    pub(super) active: u64,
 }
 
 impl Reports {
@@ -114,7 +114,7 @@ impl Reports {
         totals
     }
 
-    async fn settles(&self, cluster: &str, zone: &str, want: Totals) {
+    pub(super) async fn settles(&self, cluster: &str, zone: &str, want: Totals) {
         let last = Arc::new(Mutex::new(Totals::default()));
         let seen = Arc::clone(&last);
         let wait = async {
@@ -149,7 +149,7 @@ impl Reports {
     }
 }
 
-fn reporting(name: &str) -> cluster_pb::Cluster {
+pub(super) fn reporting(name: &str) -> cluster_pb::Cluster {
     let mut source = core_pb::ConfigSource::new();
     source.set_self(core_pb::SelfConfigSource::new());
     let mut cluster = eds_cluster(name);

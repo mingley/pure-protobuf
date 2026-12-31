@@ -246,10 +246,17 @@ impl AttemptLoad {
         }
     }
 
+    /// The end of a call from the tonic bridge, which has raw trailers.
     #[cfg(feature = "tonic")]
-    pub(crate) fn note_status(&mut self, code: Code) {
+    pub(crate) fn note_status(&mut self, code: Code, trailers: Option<&http::HeaderMap>) {
         if let Self::Selected { reports, .. } = self {
-            reports.note_code(code);
+            let trailers = trailers
+                .filter(|_| reports.wants_metrics())
+                .map(Metadata::from_headers)
+                .unwrap_or_default();
+            let report = reports.finish(code, &trailers);
+            // See `finish` for why this does not wait.
+            let _sample = super::call::poll_now(std::pin::pin!(report));
         }
     }
 

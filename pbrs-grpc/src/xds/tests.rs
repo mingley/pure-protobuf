@@ -1110,3 +1110,5 @@ async fn runs_interceptors_once_before_routing() {
 mod lrs;
 mod server;
 mod tls;
+#[cfg(feature = "tonic")]
+mod tonic_client;

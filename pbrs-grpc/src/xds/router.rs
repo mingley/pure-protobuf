@@ -141,6 +141,27 @@ impl Decision {
     }
 }
 
+/// What the routes say about one request.
+pub(crate) struct Plan {
+    /// Where it goes, or why it fails.
+    pub(crate) channel: Result<Channel, Status>,
+    /// The time it has once `pause` is over.
+    pub(crate) timeout: Option<Duration>,
+    /// An injected delay, which comes before either outcome. The fault is
+    /// active until it ends.
+    pub(crate) pause: Option<(Duration, Option<InFlight>)>,
+}
+
+impl Plan {
+    fn failed(status: Status) -> Self {
+        Self {
+            channel: Err(status),
+            timeout: None,
+            pause: None,
+        }
+    }
+}
+
 struct Pick<'a> {
     view: &'a ClusterView,
     service_config: SharedServiceConfig,
@@ -208,46 +229,61 @@ impl Router {
         request: &mut Request<T>,
         prepared: Result<(), Status>,
     ) -> Decision {
-        let table = self.table.borrow().clone();
-        let picked = prepared.and_then(|()| {
-            let routes = table
-                .as_ref()
-                .ok_or_else(|| Status::unavailable("no xDS configuration"))?
-                .result
-                .as_ref()
-                .map_err(Clone::clone)?;
-            self.pick(routes, path, request.metadata(), request.wait_for_ready())
-        });
-        let pick = match picked {
-            Ok(pick) => pick,
-            Err(status) => {
-                return Decision {
-                    channel: failing(root, status),
-                    pause: None,
-                };
-            }
+        let plan = match prepared {
+            Ok(()) => self.plan(
+                root,
+                path,
+                request.metadata(),
+                request.timeout(),
+                request.wait_for_ready(),
+            ),
+            Err(status) => Plan::failed(status),
         };
-        let timeout = match (request.timeout(), pick.timeout) {
+        if let Some(timeout) = plan.timeout {
+            request.set_timeout(timeout);
+        }
+        Decision {
+            channel: plan.channel.unwrap_or_else(|status| failing(root, status)),
+            pause: plan.pause,
+        }
+    }
+
+    /// Decide where a request goes. `timeout` is the request's own.
+    pub(crate) fn plan(
+        &self,
+        root: &Channel,
+        path: &str,
+        metadata: &Metadata,
+        timeout: Option<Duration>,
+        wait_for_ready: bool,
+    ) -> Plan {
+        let table = self.table.borrow().clone();
+        let routes = table
+            .as_ref()
+            .ok_or_else(|| Status::unavailable("no xDS configuration"))
+            .and_then(|table| table.result.as_ref().map_err(Clone::clone));
+        let pick = match routes.and_then(|routes| self.pick(routes, path, metadata, wait_for_ready))
+        {
+            Ok(pick) => pick,
+            Err(status) => return Plan::failed(status),
+        };
+        let mut timeout = match (timeout, pick.timeout) {
             (Some(own), Some(route)) => Some(own.min(route)),
             (own, route) => own.or(route),
         };
         let mut failure = pick.fault.abort;
         let mut pause = pick.fault.delay;
-        if let Some((delay, _)) = &mut pause {
+        if let (Some((delay, _)), Some(limit)) = (&mut pause, &mut timeout) {
             // The delay is part of the call's time.
-            if let Some(timeout) = timeout {
-                if *delay >= timeout {
-                    *delay = timeout;
-                    failure = Some(Status::deadline_exceeded());
-                } else {
-                    request.set_timeout(timeout.saturating_sub(*delay));
-                }
+            if *delay >= *limit {
+                *delay = *limit;
+                failure = Some(Status::deadline_exceeded());
+            } else {
+                *limit = limit.saturating_sub(*delay);
             }
-        } else if let Some(timeout) = timeout {
-            request.set_timeout(timeout);
         }
         let channel = match failure {
-            Some(status) => failing(root, status),
+            Some(status) => Err(status),
             None => {
                 let mut local = ChannelLocal::clone(&root.local);
                 local.interceptors = Arc::from([]);
@@ -263,13 +299,17 @@ impl Router {
                     hash: pick.hash,
                     loads: pick.view.loads.clone(),
                 });
-                Channel {
+                Ok(Channel {
                     inner: Arc::clone(&pick.view.channel.inner),
                     local: Arc::new(local),
-                }
+                })
             }
         };
-        Decision { channel, pause }
+        Plan {
+            channel,
+            timeout,
+            pause,
+        }
     }
 
     fn pick<'a>(

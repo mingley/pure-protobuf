@@ -96,12 +96,19 @@ pub(crate) struct CallReports {
 }
 
 impl CallReports {
+    /// Whether the backend metrics in the trailers matter to anyone.
+    pub(crate) fn wants_metrics(&self) -> bool {
+        #[cfg(feature = "xds")]
+        if self.load.as_ref().is_some_and(|load| load.wants_metrics()) {
+            return true;
+        }
+        self.weighted.is_some() || self.finished.is_some()
+    }
+
     pub(crate) async fn finish(&mut self, code: crate::Code, trailers: &crate::Metadata) {
         self.outlier.record(code);
-        let wanted = self.weighted.is_some() || self.finished.is_some();
-        #[cfg(feature = "xds")]
-        let wanted = wanted || self.load.as_ref().is_some_and(|load| load.wants_metrics());
-        let report = wanted
+        let report = self
+            .wants_metrics()
             .then(|| crate::orca::report_from_trailers(trailers))
             .flatten();
         #[cfg(feature = "xds")]
@@ -113,15 +120,6 @@ impl CallReports {
         }
         if let (Some(target), Some(report)) = (&self.weighted, &report) {
             target.record(report).await;
-        }
-    }
-
-    /// A code without trailers, as the tonic bridge learns it.
-    #[cfg(feature = "tonic")]
-    pub(crate) fn note_code(&mut self, code: crate::Code) {
-        self.outlier.record(code);
-        if let Some(finished) = self.finished.take() {
-            finished.run(code, None);
         }
     }
 

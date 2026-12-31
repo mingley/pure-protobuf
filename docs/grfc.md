@@ -138,7 +138,7 @@ connects these feature rows to SDK parity and production tests.
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
 | A27 | xDS global load balancing | partial | With the `xds` feature: bootstrap (environment or `XdsBootstrap`), one ADS stream per authority, LDS/RDS/CDS/EDS with priorities, locality weights, health and drops, and load reports (LRS) with calls by locality and drops by category. `google_default` credentials are missing. [Guide](guides/xds.md) · [Client](../pbrs-grpc/src/xds/) |
-| A28 | xDS traffic splitting and routing | partial | Path, header, fraction and weighted-cluster routing for all four native call types, including `safe_regex` matchers. `xds:` channels do not carry tonic HTTP bodies. [Router](../pbrs-grpc/src/xds/router.rs) |
+| A28 | xDS traffic splitting and routing | partial | Path, header, fraction and weighted-cluster routing for all four native call types, including `safe_regex` matchers. Clients that tonic generates work too, without retries. [Router](../pbrs-grpc/src/xds/router.rs) |
 | A30 | xDS v3 | shipped | State-of-the-world v3 ADS, including `Resource` wrappers. [Stream](../pbrs-grpc/src/xds/ads.rs) |
 | A36 | xDS for servers | shipped | `Router::serve_xds`: filter chain matching, serving modes, live routes, and draining when a listener changes. TCP only, without per-core listeners. [Server](../pbrs-grpc/src/xds/server.rs) · [Guide](guides/xds.md#servers) |
 | A37 | xDS aggregate and logical-DNS clusters | partial | Aggregate clusters, with one level per leaf priority. LOGICAL_DNS clusters need [`ResolverConfig::with_dns`](resolver-contract.md) bounds and use `pick_first`. Drops do not apply to aggregates. |
