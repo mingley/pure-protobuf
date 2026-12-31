@@ -64,6 +64,7 @@ impl<T> OwnedMessageInner<T> {
         true
     }
     #[doc(hidden)]
+    #[inline]
     pub fn verified(&self) -> Option<(MiniTablePtr, &[u8])> {
         self.state.verified()
     }

@@ -830,20 +830,27 @@ fn initial_capacity(slots: &[FieldKind]) -> usize {
     }
 }
 
+#[inline(never)]
+fn serialize_message(raw: *const MsgData) -> Result<Vec<u8>, SerializeError> {
+    // SAFETY: the caller borrows the message.
+    let hint = unsafe { &*raw }.deferred().map_or(0, Deferred::len_hint);
+    let mut out = Vec::with_capacity(hint);
+    encode_msg(raw, &mut out, ROOT_BUDGET)?;
+    Ok(out)
+}
+
 impl<T> Serialize for T
 where
     Self: SealedInternal + UpbGetMessagePtr,
 {
+    // Inline the copy of an untouched frame. A `Vec` returned through memory
+    // is written in three parts that the caller then moves together.
+    #[inline]
     fn serialize(&self) -> Result<Vec<u8>, SerializeError> {
         if let Some(wire) = self.canonical_wire(Private) {
             return Ok(wire.to_vec());
         }
-        let raw = self.get_ptr(Private).raw;
-        // SAFETY: this borrow keeps the message alive.
-        let hint = unsafe { &*raw }.deferred().map_or(0, Deferred::len_hint);
-        let mut out = Vec::with_capacity(hint);
-        encode_msg(raw, &mut out, ROOT_BUDGET)?;
-        Ok(out)
+        serialize_message(self.get_ptr(Private).raw)
     }
     fn encode(&self, out: &mut impl crate::wire::WireOut) -> Result<(), SerializeError> {
         if let Some(raw) = self.canonical_wire(Private) {
