@@ -46,6 +46,15 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all -- --check
       - run: python3 scripts/plan-lint.py
+      - name: Check that every workflow file parses
+        # GitHub starts no jobs for an invalid file, so Full tests cannot
+        # report this itself.
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import pathlib, yaml
+          for path in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              yaml.safe_load(path.read_text())
+          PY
       - run: python3 -B -m unittest tests.test_release_context -q
       - name: Check documentation links and anchors
         run: |
