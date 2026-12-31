@@ -2,6 +2,7 @@
 //! reflective messages with Google's runtime. Expected results are Google's.
 #![cfg(all(feature = "json", feature = "text"))]
 #![allow(
+    clippy::cast_possible_truncation,
     clippy::unwrap_used,
     clippy::panic,
     reason = "integration tests fail by panicking"

@@ -288,7 +288,7 @@ fn supported_typed_iterators_keep_send_and_sync() {
     );
 }
 
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug)]
 struct CountedKey(i32);
 
 impl PartialEq for CountedKey {
@@ -310,6 +310,12 @@ impl Ord for CountedKey {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         KEY_COMPARISONS.with(|count| count.set(count.get() + 1));
         self.0.cmp(&other.0)
+    }
+}
+
+impl std::hash::Hash for CountedKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
     }
 }
 
