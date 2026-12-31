@@ -6,6 +6,7 @@
 use self::h2 as backend;
 
 pub(crate) mod h2;
+pub(crate) mod hosted;
 
 pub(crate) use self::h2::{Error, Reason};
 

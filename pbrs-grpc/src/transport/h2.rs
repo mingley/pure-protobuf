@@ -738,6 +738,13 @@ pub(crate) struct ResponseFuture {
     recorder: bdp::Recorder,
 }
 
+impl ResponseFuture {
+    /// Where the driver takes this stream's upload while no other is open.
+    pub(crate) fn lone_upload_slot(&self) -> Option<&super::hosted::UploadSlot> {
+        self.inner.lone_upload_slot()
+    }
+}
+
 impl fmt::Debug for ResponseFuture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ResponseFuture").finish_non_exhaustive()
@@ -863,6 +870,16 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> Future for ClientConnection<IO> {
             }
         }
         Pin::new(&mut self.inner).poll(cx).map_err(Error)
+    }
+}
+
+impl<IO: AsyncRead + AsyncWrite + Unpin> super::hosted::HostConnection for ClientConnection<IO> {
+    fn upload_slot(&self) -> &super::hosted::UploadSlot {
+        self.inner.upload_slot()
+    }
+
+    fn open_streams(&self) -> usize {
+        self.inner.num_send_streams()
     }
 }
 

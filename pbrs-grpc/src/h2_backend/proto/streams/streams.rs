@@ -25,6 +25,7 @@ use std::{fmt, io};
 // The send-buffer guard is always acquired last and released first.
 #[derive(Debug)]
 struct Shared {
+    uploads: crate::transport::hosted::UploadSlot,
     state: Mutex<Inner>,
 }
 
@@ -283,6 +284,7 @@ where
             Inner::new(peer, config);
         Streams {
             inner: Arc::new(Shared {
+                uploads: Default::default(),
                 state: Mutex::new(inner),
             }),
             send_buffer: Arc::new(SendBuffer::new()),
@@ -891,6 +893,14 @@ where
     /// End one grace period. Returns true while any slot is still held.
     pub(crate) fn expire_send_grants(&self) -> bool {
         self.inner.lock().unwrap().counts.expire_grants()
+    }
+
+    pub(crate) fn upload_slot(&self) -> &crate::transport::hosted::UploadSlot {
+        &self.inner.uploads
+    }
+
+    pub(crate) fn num_send_streams(&self) -> usize {
+        self.inner.lock().unwrap().counts.num_send_streams()
     }
 
     pub(crate) fn set_tcp_peer(&self, peer: std::net::SocketAddr) {
@@ -2605,6 +2615,13 @@ impl<B> Clone for StreamRef<B> {
 impl OpaqueStreamRef {
     pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
         self.inner.lock().unwrap().tcp_peer
+    }
+
+    /// The connection's upload slot while no other request stream is open.
+    pub(crate) fn lone_upload_slot(&self) -> Option<&crate::transport::hosted::UploadSlot> {
+        let shared = &self.inner;
+        let lone = shared.lock().unwrap().counts.num_send_streams() <= 1;
+        lone.then_some(&shared.uploads)
     }
 
     fn new(inner: Arc<Shared>, stream: &mut store::Ptr) -> OpaqueStreamRef {

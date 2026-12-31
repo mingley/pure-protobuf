@@ -1361,13 +1361,11 @@ where
     let (fail_tx, fail_rx) = tokio::sync::oneshot::channel();
     let (completed_tx, mut completed_rx) = tokio::sync::oneshot::channel::<()>();
     let pump_tap = tap.clone();
-    #[cfg(feature = "copy-counts")]
-    crate::copy_counts::note_spawn(crate::copy_counts::SpawnSite::ClientBidiUpload);
     // Capture an armed guard before spawning: task destruction before its
     // first poll, an upload panic, or runtime shutdown must still reset the
     // request while the response future/stream owns another HTTP/2 reference.
     let send = ResetSend::new(send_stream);
-    let pump_task = tokio::spawn({
+    let upload = {
         let cancel_rx = cancel_rx.clone();
         async move {
             let mut send = send;
@@ -1468,7 +1466,15 @@ where
             // observed clean response completion after request half-close.
             send.live = false;
         }
-    });
+    };
+    // A log sink may block until the peer answers, so it must not run on the
+    // task that reads the answer.
+    let slot = if tap.is_none() {
+        resp_fut.lone_upload_slot()
+    } else {
+        None
+    };
+    let pump_task = crate::transport::hosted::run(upload, slot);
     let (result, deadline_checked) = {
         let fut = async {
             let response = resp_fut.await.map_err(Status::from_h2_post_dispatch)?;

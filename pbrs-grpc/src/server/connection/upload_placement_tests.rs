@@ -38,7 +38,7 @@ impl Service for Uploads {
             while input.message().await?.is_some() {
                 if heavy {
                     let begun = Instant::now();
-                    while begun.elapsed() < 2 * super::parallel::LOCAL_BUDGET {
+                    while begun.elapsed() < 2 * crate::local_budget::LOCAL_BUDGET {
                         std::hint::spin_loop();
                     }
                 }
@@ -97,13 +97,13 @@ impl Drop for Peer {
 }
 
 impl Peer {
-    /// Upload two messages and tell whether the call stayed put.
+    /// Upload a few messages and tell whether the call stayed put.
     async fn upload(&mut self, path: &'static str) -> bool {
         let (tx, call) = self
             .channel
             .client_streaming::<HelloRequest, HelloReply>(path, Request::new(()));
         let call = tokio::spawn(call);
-        for _ in 0..2 {
+        for _ in 0..4 {
             tx.send(HelloRequest::new()).await.expect("send");
             self.waiting.notified().await;
         }

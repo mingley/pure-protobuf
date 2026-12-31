@@ -230,6 +230,11 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   replies, and the server from 0.81× to 1.14× receiving uploads. Messages of
   1 MiB still trail Tonic. On Linux the end of a long transfer can arrive
   about 2 ms later.
+- A bidirectional stream that is alone on its connection runs on the
+  connection's own tasks, and the connection lock retries before it sleeps.
+  With idle cores, calls of eight ping-pongs reach
+  [1.65× Tonic](docs/evidence/lone-pingpong-20261231/README.md) one at a time
+  and 1.16× eight at a time.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

@@ -1,6 +1,7 @@
 //! Establish TCP, Unix and TLS connections and drive the HTTP/2 handshake.
 
 use super::*;
+use crate::transport::hosted::Host;
 
 #[cfg(unix)]
 pub(super) async fn handshake(
@@ -388,6 +389,8 @@ where
     })
     .await?;
     let (stop_tx, mut stop_rx) = watch::channel(false);
+    // A custom executor runs only the connection. Uploads stay on Tokio.
+    let conn = crate::coalesced::Coalesced::new(Host::new(conn, !executor.is_custom()));
     #[cfg(feature = "copy-counts")]
     crate::copy_counts::note_spawn(crate::copy_counts::SpawnSite::ClientConnectionDriver);
     executor.spawn(async move {

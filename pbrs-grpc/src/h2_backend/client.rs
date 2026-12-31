@@ -1638,6 +1638,14 @@ where
     T: AsyncRead + AsyncWrite + Unpin,
     B: Buf,
 {
+    pub(crate) fn upload_slot(&self) -> &crate::transport::hosted::UploadSlot {
+        self.inner.streams().upload_slot()
+    }
+
+    pub(crate) fn num_send_streams(&self) -> usize {
+        self.inner.streams().num_send_streams()
+    }
+
     #[inline]
     fn poll_slot_grace(&mut self, cx: &mut Context<'_>) {
         if self.grace.armed || self.grace.held.load(std::sync::atomic::Ordering::Acquire) {
@@ -1724,6 +1732,10 @@ impl Future for ResponseFuture {
 }
 
 impl ResponseFuture {
+    pub(crate) fn lone_upload_slot(&self) -> Option<&crate::transport::hosted::UploadSlot> {
+        self.inner.as_ref()?.lone_upload_slot()
+    }
+
     #[inline]
     fn inner(&self) -> &proto::OpaqueStreamRef {
         match &self.inner {
