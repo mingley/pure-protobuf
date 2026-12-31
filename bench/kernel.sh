@@ -2,6 +2,7 @@
 # Compare the Google-generated Rust API and C upb. Pass a git revision to
 # include an earlier Rust kernel with the same drivers and generated code.
 # Use --test instead of a revision to run only the generated consumer tests.
+# Arguments after it go to Cargo, such as --features fixed-kernel.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:?new absolute output directory}
@@ -36,7 +37,7 @@ protoc -Ibench/corpora/grpc-testing/protos --rust_out="$RECORDS" \
 export BATCH_RS="$out/protos/generated.rs" CARGO_TARGET_DIR="$out/target"
 if [[ ${2:-} == --test ]]; then
     prepare current . "$out/protos"
-    exec cargo test --locked --manifest-path bench/kernel/Cargo.toml --features records --test verified
+    exec cargo test --locked --manifest-path bench/kernel/Cargo.toml --features records --test verified "${@:3}"
 fi
 
 bash scripts/fetch-protobuf.sh

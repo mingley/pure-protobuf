@@ -25,8 +25,31 @@ use protobuf::__internal::{Private, runtime::UpbGetMessagePtr};
 use protobuf::{
     Clear, ClearAndParse, CopyFrom, IntoView, Parse, ProtoBytes, Repeated, Serialize, TakeFrom,
 };
+/// The kernel with fixed offsets builds the tree at once and writes a message
+/// that did not change as it came. Input that fails to merge changes nothing.
+const FIXED: bool = cfg!(feature = "fixed-kernel");
+
+/// Whether the message still has its input.
 fn pending<T: UpbGetMessagePtr>(v: &T) -> bool {
     v.canonical_wire(Private).is_some()
+}
+/// Building the tree on demand gives up the input. The other kernel has both.
+fn built<T: UpbGetMessagePtr>(v: &T) -> bool {
+    pending(v) == FIXED
+}
+/// The same as `exact` for a message whose input was not in canonical form.
+fn normal<T: protobuf::Message>(v: &T, bytes: &[u8]) {
+    if FIXED {
+        exact(&changed(v), bytes);
+    } else {
+        exact(v, bytes);
+    }
+}
+/// The same content, not taken from input.
+fn changed<T: protobuf::Message>(v: &T) -> T {
+    let mut copy = T::default();
+    copy.merge_from(v.as_view());
+    copy
 }
 fn field(tag: u8, bytes: &[u8]) -> Vec<u8> {
     let mut v = vec![tag];
@@ -74,7 +97,7 @@ fn fixed_views_survive_materialization() {
             assert!(pending(&msg));
             let tree = msg.as_view();
             let _ = tree.get_ptr(Private);
-            assert!(!pending(&msg));
+            assert!(built(&msg));
             assert!(items.all(|value| value == item));
             assert!(values.iter().eq(tree.values()));
             exact(&msg, &wire);
@@ -109,13 +132,14 @@ fn merging_after_verified_runs_still_checks_text_and_retains_the_valid_prefix() 
         let mut request = grpc::LoadBalancerStatsRequest::parse(&wire).unwrap();
         assert!(pending(&request));
         assert_eq!(request.metadata_keys().len(), 2);
-        assert!(!pending(&request));
+        assert!(built(&request));
         exact(&request, &wire);
 
         let extra = field(26, "λ".as_bytes());
         let edit = [&extra[..], &[8, 2, 26, 1, 0xff]].concat();
         assert!(request.merge_from_bytes(&edit).is_err());
-        exact(&request, &[&[8, 2][..], &keys, &extra].concat());
+        let prefix = [&[8, 2][..], &keys, &extra].concat();
+        exact(&request, if FIXED { &wire } else { &prefix });
     }
 }
 
@@ -155,7 +179,7 @@ fn utf8_cursors_cross_materialization_and_the_length_boundary() {
         assert_eq!(cursor.len(), 2);
         assert!(pending(&msg));
         let _ = msg.as_view().get_ptr(Private);
-        assert!(!pending(&msg));
+        assert!(built(&msg));
         assert_eq!(cursor.last().unwrap().as_bytes(), labels[4]);
         assert!(msg.labels().iter().map(|v| v.as_bytes()).eq(&labels));
         let mut exhausted = msg.labels().iter();
@@ -256,7 +280,7 @@ fn verified_child_outlives_first_materialization_and_can_be_transferred() {
         assert_eq!(bytes, body);
         assert!(pending(&request));
         let _ = child.r#type();
-        assert!(!pending(&request));
+        assert!(built(&request));
         assert_eq!(bytes, child.body());
         assert_eq!(bytes, request.payload().body());
         exact(&request, &encoded);
@@ -368,11 +392,12 @@ fn shared_materialization_retains_borrowed_slices() {
                 assert!(view.iter().all(|item| item == b"fixed8xx"));
             }
         });
-        assert!(!pending(&msg) && !pending(&owner));
+        assert!(built(&msg) && built(&owner));
         assert_eq!(old, vec![7; n]);
     }
 }
 
+#[cfg(not(feature = "fixed-kernel"))]
 #[test]
 fn repeated_view_requires_bytes_or_string() {
     use protobuf::__internal::runtime::OwnedMessageInner;
@@ -402,7 +427,8 @@ fn long_fields_survive_partial_merges_and_independent_edits() {
     let partial = [field(18, b"another long username"), vec![26, 4, 1]].concat();
     for owner in [&mut from_wire, &mut ordinary] {
         assert!(owner.merge_from_bytes(&partial).is_err());
-        assert_eq!(owner.username().as_bytes(), b"another long username");
+        let name = if FIXED { "first" } else { "another" };
+        assert_eq!(*owner.username(), *format!("{name} long username"));
     }
     exact(&from_wire, &ordinary.serialize().unwrap());
     let copy = from_wire.clone();
