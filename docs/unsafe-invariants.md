@@ -308,6 +308,12 @@ to itself.
 `Wire::lend` gives a generated parser a parent slot that owns no reference.
 The parser may read, clone or window a populated slot. It must never replace
 or take it. Hand-written callers must not pass other closures.
+`Wire::with_window` lends a borrowed window of its parent in the same way. The
+callee only reads it, and the window must not outlive the parent.
+
+`LazyMsg::read_child` reads a small child from checked input and keeps no
+wire for it. The wire of an unedited ancestor covers the child. An edit
+reaches the child through that ancestor, which drops its wire first.
 
 ### 4.2 Packed fixed-width scalars
 
@@ -371,6 +377,8 @@ with Acquire. Edits need exclusive access. `Sync` requires `E: Send + Sync`.
 In `std` builds, [RaceCell](../src/once.rs) publishes lazy children under the
 same protocol with one slot. Constructors may run more than once and may
 unwind or reenter before publication. Losing values drop outside the cell.
+`RaceCell::write_ready` initializes a cell in place through a raw pointer. The
+memory must be writable, uninitialized and not yet shared.
 
 In the [alloc-only publication cell](../src/alloc_cell.rs), concurrent and
 reentrant constructors may run more than once. Publish a fully initialized

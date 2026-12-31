@@ -86,9 +86,9 @@ The experimental Google kernel led FASTTABLE in 275 of 310 cases in a
 also supplies the GoogleMessage2 rows. FASTTABLE still won eight of
 ten mixed-record cases that change every part of a message. The native decoder
 led Prost in all 24 [packed full reads](docs/evidence/packed-windows-20261231/)
-on one Intel host. On [36 other inputs](docs/evidence/native-records-20261231/)
-it led 35 parses and 32 full reads. Prost still reads deep nesting faster and
-builds many small messages faster.
+on one Intel host. On [36 other inputs](docs/evidence/native-nested-20261231/)
+it led 34 parses and 32 full reads. Prost still builds many small messages
+faster.
 
 [Full results, versions and allocation counts](docs/benchmarks/README.md) ·
 [Run locally](docs/benchmarks/running.md)

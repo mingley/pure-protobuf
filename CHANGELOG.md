@@ -64,10 +64,14 @@ The adapters expose `pbrs` types, so they need new versions too.
   [measurements](docs/evidence/packed-windows-20261231/).
 - Reading a fixed-width packed field borrows aligned bytes. On the same host
   a parse and read of 1 MiB of `fixed64` is 6× faster. Lists of byte strings
-  parse 2.3 to 2.8× faster and nested messages read up to 1.4× faster. A
-  string kept from a long parsed list now holds the buffer of the whole list.
-  Copy it into a `String` to release the rest. See the
-  [comparison with Prost and C upb](docs/evidence/native-records-20261231/).
+  parse 2.3 to 2.8× faster and nested messages read up to 1.4× faster. See
+  the [comparison with Prost and C upb](docs/evidence/native-records-20261231/).
+- Deeply nested messages read 1.5 to 1.7× faster on that host, and a sparse
+  record builds 1.3× faster. Regenerate bindings to get this. Values in a
+  parsed list share one buffer. A clone of up to 1,024 bytes gets its own copy
+  when the buffer is much larger, so it does not hold the whole list. Copy a
+  longer value, or one moved out with `mem::take`, to release the rest. See
+  the [measurements](docs/evidence/native-nested-20261231/).
 - Setting a bytes member of a oneof, or editing a message member through
   its `_mut` accessor, now clears the other members in native bindings.
   Regenerate bindings to get the fix.
