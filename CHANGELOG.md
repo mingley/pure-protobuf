@@ -151,6 +151,8 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
 
 - **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
   wildcard arm where you match on them.
+- A 64 KiB message now goes out over TLS in one socket write instead of two.
+  A blocked TLS connection can hold 128 KiB of encrypted output, up from 64.
 - Servers can take TLS settings, routes and RBAC access rules from an xDS
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)
