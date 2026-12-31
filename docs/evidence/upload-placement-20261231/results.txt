@@ -1,0 +1,52 @@
+# idle, 10 blocks, scale 0.4
+client_stream 8 tonic rps 23052 cpu_us 53.1 p50 334 p99 682 first50 0 util s1.24 c1.46 sys0.35 vs tonic 1.000 [1.00-1.00] wins 0/10
+client_stream 8 before rps 22552 cpu_us 43.0 p50 339 p99 694 first50 0 util s0.98 c1.42 sys0.45 vs tonic 0.975 [0.86-1.05] wins 3/10
+client_stream 8 now rps 25004 cpu_us 20.3 p50 308 p99 612 first50 0 util s0.51 c1.48 sys0.32 vs tonic 1.107 [1.01-1.15] wins 10/10
+
+# saturated, 8 blocks, scale 0.5
+client_stream 8 tonic rps 45032 cpu_us 19.4 p50 1311 p99 3889 first50 0 util s0.89 c2.42 sys0.33 vs tonic 1.000 [1.00-1.00] wins 0/8
+client_stream 8 before rps 48318 cpu_us 16.3 p50 1253 p99 2786 first50 0 util s0.79 c2.47 sys0.38 vs tonic 1.064 [1.02-1.18] wins 8/8
+client_stream 8 now rps 48115 cpu_us 13.8 p50 1303 p99 2555 first50 0 util s0.66 c2.46 sys0.27 vs tonic 1.065 [0.94-1.22] wins 7/8
+
+# saturated, 6 blocks, scale 0.5
+bidi 8 tonic rps 10089 cpu_us 104.0 p50 5590 p99 14331 first50 0 util s1.08 c2.28 sys0.48 vs tonic 1.000 [1.00-1.00] wins 0/6
+bidi 8 before rps 19066 cpu_us 58.0 p50 2499 p99 11296 first50 0 util s1.11 c2.93 sys0.52 vs tonic 1.944 [1.54-2.22] wins 6/6
+bidi 8 now rps 20347 cpu_us 56.0 p50 2474 p99 9887 first50 0 util s1.11 c3.03 sys0.40 vs tonic 1.943 [1.83-2.52] wins 6/6
+unary 1 tonic rps 50478 cpu_us 19.3 p50 975 p99 5243 first50 0 util s0.98 c2.35 sys0.37 vs tonic 1.000 [1.00-1.00] wins 0/6
+unary 1 before rps 62756 cpu_us 14.7 p50 917 p99 3134 first50 0 util s0.91 c2.69 sys0.39 vs tonic 1.285 [1.16-1.43] wins 6/6
+unary 1 now rps 70486 cpu_us 12.7 p50 836 p99 2708 first50 0 util s0.90 c2.67 sys0.32 vs tonic 1.445 [1.17-1.56] wins 6/6
+server_stream 4 tonic rps 35876 cpu_us 27.5 p50 1358 p99 6174 first50 1343 util s0.98 c2.04 sys0.33 vs tonic 1.000 [1.00-1.00] wins 0/6
+server_stream 4 before rps 51013 cpu_us 20.0 p50 998 p99 5037 first50 992 util s0.99 c2.46 sys0.36 vs tonic 1.380 [0.97-1.75] wins 5/6
+server_stream 4 now rps 55532 cpu_us 17.5 p50 896 p99 4931 first50 891 util s0.96 c2.55 sys0.30 vs tonic 1.523 [1.08-1.74] wins 6/6
+
+# idle, 6 blocks, scale 0.1, PB=65536
+client_stream 8 tonic rps 2235 cpu_us 356.2 p50 3469 p99 7016 first50 0 util s0.81 c1.42 sys0.52 vs tonic 1.000 [1.00-1.00] wins 0/6
+client_stream 8 before rps 2314 cpu_us 275.0 p50 3298 p99 6796 first50 0 util s0.67 c1.46 sys0.58 vs tonic 1.040 [0.99-1.33] wins 4/6
+client_stream 8 now rps 2348 cpu_us 193.8 p50 3328 p99 6560 first50 0 util s0.46 c1.45 sys0.58 vs tonic 1.062 [0.99-1.12] wins 5/6
+
+# idle, 6 blocks, scale 0.4, CODEC=pbrs
+client_stream 8 tonic rps 24866 cpu_us 51.6 p50 310 p99 632 first50 0 util s1.27 c1.50 sys0.39 vs tonic 1.000 [1.00-1.00] wins 0/6
+client_stream 8 before rps 23695 cpu_us 42.2 p50 321 p99 686 first50 0 util s0.99 c1.43 sys0.44 vs tonic 0.959 [0.92-0.98] wins 0/6
+client_stream 8 now rps 27252 cpu_us 18.8 p50 288 p99 495 first50 0 util s0.53 c1.49 sys0.35 vs tonic 1.090 [0.99-1.17] wins 5/6
+
+# Ping-pong before cleanup. any is the shipped gathering rule, none turns it off.
+# idle, 8 blocks, scale 0.25, IF=1
+bidi 8 tonic rps 1068 cpu_us 584.0 p50 919 p99 1295 vs tonic 1.000 [1.00-1.00] wins 0/8
+bidi 8 any rps 1248 cpu_us 392.0 p50 785 p99 1141 vs tonic 1.151 [1.11-1.19] wins 8/8
+bidi 8 none rps 1256 cpu_us 388.0 p50 777 p99 1139 vs tonic 1.154 [1.11-1.20] wins 8/8
+# idle, 8 blocks, scale 0.5, IF=2
+bidi 8 tonic rps 1733 cpu_us 508.0 p50 1125 p99 1749 vs tonic 1.000 [1.00-1.00] wins 0/8
+bidi 8 any rps 1856 cpu_us 374.0 p50 1043 p99 1717 vs tonic 1.072 [1.03-1.18] wins 8/8
+bidi 8 none rps 1853 cpu_us 370.0 p50 1042 p99 1791 vs tonic 1.085 [1.04-1.16] wins 8/8
+# idle, 8 blocks, scale 0.5, IF=4
+bidi 8 tonic rps 3084 cpu_us 360.0 p50 1256 p99 2061 vs tonic 1.000 [1.00-1.00] wins 0/8
+bidi 8 any rps 3184 cpu_us 330.0 p50 1229 p99 1923 vs tonic 1.000 [0.90-1.06] wins 4/8
+bidi 8 none rps 3102 cpu_us 336.0 p50 1255 p99 2003 vs tonic 1.011 [0.92-1.08] wins 4/8
+# idle, 24 blocks, scale 0.6, IF=8
+bidi 8 tonic rps 5071 cpu_us 261.7 p50 1538 p99 2417 vs tonic 1.000 [1.00-1.00] wins 0/24
+bidi 8 any rps 5030 cpu_us 250.0 p50 1540 p99 2472 vs tonic 1.011 [0.84-1.17] wins 13/24
+bidi 8 none rps 5022 cpu_us 253.3 p50 1540 p99 2397 vs tonic 1.009 [0.79-1.19] wins 16/24
+# idle, 8 blocks, scale 0.5, IF=16
+bidi 8 tonic rps 7408 cpu_us 202.0 p50 2113 p99 3079 vs tonic 1.000 [1.00-1.00] wins 0/8
+bidi 8 any rps 7119 cpu_us 194.0 p50 2171 p99 3218 vs tonic 1.007 [0.89-1.08] wins 5/8
+bidi 8 none rps 7342 cpu_us 196.0 p50 2128 p99 3294 vs tonic 1.011 [0.93-1.10] wins 5/8

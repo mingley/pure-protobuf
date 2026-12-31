@@ -139,8 +139,12 @@ The adapters expose `pbrs` types, so they need new versions too.
   it early. It can read JWT files. Tokens are never sent without TLS.
 - The server writes output from concurrently ready streams together. On one
   saturated core this raised throughput for eight ping-pongs per call by
-  [about 46%](docs/evidence/server-gather-20261231/README.md). With idle
-  cores the same workload lost about 1.5%.
+  [about 46%](docs/evidence/server-gather-20261231/README.md).
+- A client-streaming handler stays on its connection's task until it has
+  used 100 µs, then moves to its own task. With idle cores and a Tonic
+  client, eight-message uploads went from 0.98× to
+  [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
+  server CPU per call fell by half.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

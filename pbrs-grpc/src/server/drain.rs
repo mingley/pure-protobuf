@@ -49,6 +49,7 @@ pub(crate) struct CancelFlag {
 impl CancelFlag {
     const CANCELLED: u8 = 1;
     const ARMED: u8 = 2;
+    const FOLLOWS_INPUT: u8 = 4;
 
     pub(crate) fn new() -> Arc<Self> {
         if let Some(flag) = take_spare_cancel() {
@@ -68,6 +69,16 @@ impl CancelFlag {
             state: AtomicU8::new(0),
             waiters,
         })
+    }
+
+    /// The call mostly waits for request DATA, so it can stay on the
+    /// connection task that decodes it.
+    pub(super) fn set_follows_input(&self) {
+        self.state.fetch_or(Self::FOLLOWS_INPUT, Ordering::Relaxed);
+    }
+
+    pub(super) fn follows_input(&self) -> bool {
+        self.state.load(Ordering::Relaxed) & Self::FOLLOWS_INPUT != 0
     }
 
     pub(crate) fn is_cancelled(&self) -> bool {

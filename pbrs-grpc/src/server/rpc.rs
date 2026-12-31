@@ -732,6 +732,7 @@ impl Rpc {
             ));
             return;
         }
+        self.call_cancel.set_follows_input();
         self.serve_request(handler, InboundRpc::read_streaming, ResponseWriter::unary)
             .await;
     }
