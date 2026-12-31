@@ -440,6 +440,16 @@ mod __gen_rust_test_fields_with_imported_types_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.num.is_some() {
+                self.num = ::core::clone::Clone::clone(&from.num);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> ImportedMessageView<'msg> {
         pub fn has_num(self) -> bool {
@@ -452,7 +462,7 @@ mod __gen_rust_test_fields_with_imported_types_proto {
             self.0.num_opt()
         }
     }
-    ::pbrs::impl_typed_message!(ImportedMessage, ImportedMessageView, ImportedMessageMut);
+    ::pbrs::impl_typed_message!(ImportedMessage, ImportedMessageView, ImportedMessageMut ~ __pbrs_merge_message);
     /// This will produce a module called imported_types_proto. Let's verify that we
     /// can do this without conflicting with the crate of the same name.
     ///
@@ -632,12 +642,14 @@ mod __gen_rust_test_fields_with_imported_types_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        ImportedTypesProto,
-        ImportedTypesProtoView,
-        ImportedTypesProtoMut
-    );
+    ::pbrs::impl_typed_message!(ImportedTypesProto, ImportedTypesProtoView, ImportedTypesProtoMut ~ __pbrs_merge_message);
     /// The `main.ImportedTypesProto.Nested` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Nested {
@@ -814,8 +826,14 @@ mod __gen_rust_test_fields_with_imported_types_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(Nested, NestedView, NestedMut);
+    ::pbrs::impl_typed_message!(Nested, NestedView, NestedMut ~ __pbrs_merge_message);
     /// The `main.MsgWithFieldsWithImportedTypes` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MsgWithFieldsWithImportedTypes {
@@ -1427,6 +1445,33 @@ mod __gen_rust_test_fields_with_imported_types_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.imported_message_field.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.imported_message_field,
+                    &from.imported_message_field,
+                );
+            }
+            if from.imported_enum_field.is_some() {
+                self.imported_enum_field = ::core::clone::Clone::clone(&from.imported_enum_field);
+            }
+            if from.imported_message_oneof.is_some() {
+                self.imported_enum_oneof = ::core::option::Option::None;
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.imported_message_oneof,
+                    &from.imported_message_oneof,
+                );
+            }
+            if from.imported_enum_oneof.is_some() {
+                self.imported_message_oneof = ::core::default::Default::default();
+                self.imported_enum_oneof = ::core::clone::Clone::clone(&from.imported_enum_oneof);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> MsgWithFieldsWithImportedTypesView<'msg> {
         pub fn has_imported_message_field(self) -> bool {
@@ -1486,7 +1531,7 @@ mod __gen_rust_test_fields_with_imported_types_proto {
             self.0.imported_types_oneof_case()
         }
     }
-    ::pbrs::impl_typed_message!(MsgWithFieldsWithImportedTypes, MsgWithFieldsWithImportedTypesView, MsgWithFieldsWithImportedTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(MsgWithFieldsWithImportedTypes, MsgWithFieldsWithImportedTypesView, MsgWithFieldsWithImportedTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     pub mod imported_types_proto {
         pub use super::Nested;
         pub use super::NestedMut;

@@ -668,6 +668,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -771,7 +777,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(EnumOnlyProto2, EnumOnlyProto2View, EnumOnlyProto2Mut);
+    ::pbrs::impl_typed_message!(EnumOnlyProto2, EnumOnlyProto2View, EnumOnlyProto2Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.ForeignMessageProto2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct ForeignMessageProto2 {
@@ -1011,6 +1017,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.c.is_some() {
+                self.c = ::core::clone::Clone::clone(&from.c);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -1158,11 +1174,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.c_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        ForeignMessageProto2,
-        ForeignMessageProto2View,
-        ForeignMessageProto2Mut
-    );
+    ::pbrs::impl_typed_message!(ForeignMessageProto2, ForeignMessageProto2View, ForeignMessageProto2Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.GroupField` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct GroupField {
@@ -1455,6 +1467,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.group_int32.is_some() {
+                self.group_int32 = ::core::clone::Clone::clone(&from.group_int32);
+            }
+            if from.group_uint32.is_some() {
+                self.group_uint32 = ::core::clone::Clone::clone(&from.group_uint32);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -1647,7 +1672,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.group_uint32_opt()
         }
     }
-    ::pbrs::impl_typed_message!(GroupField, GroupFieldView, GroupFieldMut);
+    ::pbrs::impl_typed_message!(GroupField, GroupFieldView, GroupFieldMut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.NullHypothesisProto2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NullHypothesisProto2 {
@@ -1825,6 +1850,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -1928,11 +1959,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(
-        NullHypothesisProto2,
-        NullHypothesisProto2View,
-        NullHypothesisProto2Mut
-    );
+    ::pbrs::impl_typed_message!(NullHypothesisProto2, NullHypothesisProto2View, NullHypothesisProto2Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.OneStringProto2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct OneStringProto2 {
@@ -2175,6 +2202,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -2322,7 +2359,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(OneStringProto2, OneStringProto2View, OneStringProto2Mut);
+    ::pbrs::impl_typed_message!(OneStringProto2, OneStringProto2View, OneStringProto2Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.ProtoWithKeywords` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct ProtoWithKeywords {
@@ -2730,6 +2767,22 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.inline.is_some() {
+                self.inline = ::core::clone::Clone::clone(&from.inline);
+            }
+            if from.concept.is_some() {
+                self.concept = ::core::clone::Clone::clone(&from.concept);
+            }
+            if !from.requires.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.requires, &from.requires);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -2972,11 +3025,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.requires()
         }
     }
-    ::pbrs::impl_typed_message!(
-        ProtoWithKeywords,
-        ProtoWithKeywordsView,
-        ProtoWithKeywordsMut
-    );
+    ::pbrs::impl_typed_message!(ProtoWithKeywords, ProtoWithKeywordsView, ProtoWithKeywordsMut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestAllRequiredTypesProto2 {
@@ -5560,6 +5609,144 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_int32.is_some() {
+                self.required_int32 = ::core::clone::Clone::clone(&from.required_int32);
+            }
+            if from.required_int64.is_some() {
+                self.required_int64 = ::core::clone::Clone::clone(&from.required_int64);
+            }
+            if from.required_uint32.is_some() {
+                self.required_uint32 = ::core::clone::Clone::clone(&from.required_uint32);
+            }
+            if from.required_uint64.is_some() {
+                self.required_uint64 = ::core::clone::Clone::clone(&from.required_uint64);
+            }
+            if from.required_sint32.is_some() {
+                self.required_sint32 = ::core::clone::Clone::clone(&from.required_sint32);
+            }
+            if from.required_sint64.is_some() {
+                self.required_sint64 = ::core::clone::Clone::clone(&from.required_sint64);
+            }
+            if from.required_fixed32.is_some() {
+                self.required_fixed32 = ::core::clone::Clone::clone(&from.required_fixed32);
+            }
+            if from.required_fixed64.is_some() {
+                self.required_fixed64 = ::core::clone::Clone::clone(&from.required_fixed64);
+            }
+            if from.required_sfixed32.is_some() {
+                self.required_sfixed32 = ::core::clone::Clone::clone(&from.required_sfixed32);
+            }
+            if from.required_sfixed64.is_some() {
+                self.required_sfixed64 = ::core::clone::Clone::clone(&from.required_sfixed64);
+            }
+            if from.required_float.is_some() {
+                self.required_float = ::core::clone::Clone::clone(&from.required_float);
+            }
+            if from.required_double.is_some() {
+                self.required_double = ::core::clone::Clone::clone(&from.required_double);
+            }
+            if from.required_bool.is_some() {
+                self.required_bool = ::core::clone::Clone::clone(&from.required_bool);
+            }
+            if from.required_string.is_some() {
+                self.required_string = ::core::clone::Clone::clone(&from.required_string);
+            }
+            if from.required_bytes.is_some() {
+                self.required_bytes = ::core::clone::Clone::clone(&from.required_bytes);
+            }
+            if from.required_nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.required_nested_message,
+                    &from.required_nested_message,
+                );
+            }
+            if from.required_foreign_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.required_foreign_message,
+                    &from.required_foreign_message,
+                );
+            }
+            if from.required_nested_enum.is_some() {
+                self.required_nested_enum = ::core::clone::Clone::clone(&from.required_nested_enum);
+            }
+            if from.required_foreign_enum.is_some() {
+                self.required_foreign_enum =
+                    ::core::clone::Clone::clone(&from.required_foreign_enum);
+            }
+            if from.required_string_piece.is_some() {
+                self.required_string_piece =
+                    ::core::clone::Clone::clone(&from.required_string_piece);
+            }
+            if from.required_cord.is_some() {
+                self.required_cord = ::core::clone::Clone::clone(&from.required_cord);
+            }
+            if from.recursive_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.recursive_message,
+                    &from.recursive_message,
+                );
+            }
+            if from.optional_recursive_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_recursive_message,
+                    &from.optional_recursive_message,
+                );
+            }
+            if from.data.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.data, &from.data);
+            }
+            if from.default_int32.is_some() {
+                self.default_int32 = ::core::clone::Clone::clone(&from.default_int32);
+            }
+            if from.default_int64.is_some() {
+                self.default_int64 = ::core::clone::Clone::clone(&from.default_int64);
+            }
+            if from.default_uint32.is_some() {
+                self.default_uint32 = ::core::clone::Clone::clone(&from.default_uint32);
+            }
+            if from.default_uint64.is_some() {
+                self.default_uint64 = ::core::clone::Clone::clone(&from.default_uint64);
+            }
+            if from.default_sint32.is_some() {
+                self.default_sint32 = ::core::clone::Clone::clone(&from.default_sint32);
+            }
+            if from.default_sint64.is_some() {
+                self.default_sint64 = ::core::clone::Clone::clone(&from.default_sint64);
+            }
+            if from.default_fixed32.is_some() {
+                self.default_fixed32 = ::core::clone::Clone::clone(&from.default_fixed32);
+            }
+            if from.default_fixed64.is_some() {
+                self.default_fixed64 = ::core::clone::Clone::clone(&from.default_fixed64);
+            }
+            if from.default_sfixed32.is_some() {
+                self.default_sfixed32 = ::core::clone::Clone::clone(&from.default_sfixed32);
+            }
+            if from.default_sfixed64.is_some() {
+                self.default_sfixed64 = ::core::clone::Clone::clone(&from.default_sfixed64);
+            }
+            if from.default_float.is_some() {
+                self.default_float = ::core::clone::Clone::clone(&from.default_float);
+            }
+            if from.default_double.is_some() {
+                self.default_double = ::core::clone::Clone::clone(&from.default_double);
+            }
+            if from.default_bool.is_some() {
+                self.default_bool = ::core::clone::Clone::clone(&from.default_bool);
+            }
+            if from.default_string.is_some() {
+                self.default_string = ::core::clone::Clone::clone(&from.default_string);
+            }
+            if from.default_bytes.is_some() {
+                self.default_bytes = ::core::clone::Clone::clone(&from.default_bytes);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -6011,7 +6198,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.default_bytes_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestAllRequiredTypesProto2, TestAllRequiredTypesProto2View, TestAllRequiredTypesProto2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestAllRequiredTypesProto2, TestAllRequiredTypesProto2View, TestAllRequiredTypesProto2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestAllRequiredTypesProto2 {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -6305,6 +6492,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.group_int32.is_some() {
+                self.group_int32 = ::core::clone::Clone::clone(&from.group_int32);
+            }
+            if from.group_uint32.is_some() {
+                self.group_uint32 = ::core::clone::Clone::clone(&from.group_uint32);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -6497,7 +6697,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.group_uint32_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Data, DataView, DataMut);
+    ::pbrs::impl_typed_message!(Data, DataView, DataMut ~ __pbrs_merge_message);
     /// message_set test case.
     ///
     /// The `protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrect` protobuf message.
@@ -6986,6 +7186,25 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.message_set_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.message_set_extension,
+                    &from.message_set_extension,
+                );
+            }
+            if from.message_set_extension_4135312.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.message_set_extension_4135312,
+                    &from.message_set_extension_4135312,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -7161,11 +7380,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.message_set_extension_4135312_view()
         }
     }
-    ::pbrs::impl_typed_message!(
-        MessageSetCorrect,
-        MessageSetCorrectView,
-        MessageSetCorrectMut
-    );
+    ::pbrs::impl_typed_message!(MessageSetCorrect, MessageSetCorrectView, MessageSetCorrectMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for MessageSetCorrect {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -7406,6 +7621,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.str.is_some() {
+                self.str = ::core::clone::Clone::clone(&from.str);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -7553,11 +7778,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.str_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        MessageSetCorrectExtension1,
-        MessageSetCorrectExtension1View,
-        MessageSetCorrectExtension1Mut
-    );
+    ::pbrs::impl_typed_message!(MessageSetCorrectExtension1, MessageSetCorrectExtension1View, MessageSetCorrectExtension1Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MessageSetCorrectExtension2 {
@@ -7778,6 +7999,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.i.is_some() {
+                self.i = ::core::clone::Clone::clone(&from.i);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -7925,11 +8156,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.i_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        MessageSetCorrectExtension2,
-        MessageSetCorrectExtension2View,
-        MessageSetCorrectExtension2Mut
-    );
+    ::pbrs::impl_typed_message!(MessageSetCorrectExtension2, MessageSetCorrectExtension2View, MessageSetCorrectExtension2Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NestedMessage {
@@ -8369,6 +8596,25 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.corecursive.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.corecursive, &from.corecursive);
+            }
+            if from.optional_corecursive.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_corecursive,
+                    &from.optional_corecursive,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -8473,7 +8719,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.optional_corecursive_view()
         }
     }
-    ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestAllTypesProto2Cold {
         repeated_int32: ::pbrs::Repeated<i32>,
@@ -8994,8 +9240,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllTypesProto2Cold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestAllTypesProto2Cold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -20430,6 +20675,734 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32.is_some() {
+                self.optional_int32 = ::core::clone::Clone::clone(&from.optional_int32);
+            }
+            if from.optional_int64.is_some() {
+                self.optional_int64 = ::core::clone::Clone::clone(&from.optional_int64);
+            }
+            if from.optional_uint32.is_some() {
+                self.optional_uint32 = ::core::clone::Clone::clone(&from.optional_uint32);
+            }
+            if from.optional_uint64.is_some() {
+                self.optional_uint64 = ::core::clone::Clone::clone(&from.optional_uint64);
+            }
+            if from.optional_sint32.is_some() {
+                self.optional_sint32 = ::core::clone::Clone::clone(&from.optional_sint32);
+            }
+            if from.optional_sint64.is_some() {
+                self.optional_sint64 = ::core::clone::Clone::clone(&from.optional_sint64);
+            }
+            if from.optional_fixed32.is_some() {
+                self.optional_fixed32 = ::core::clone::Clone::clone(&from.optional_fixed32);
+            }
+            if from.optional_fixed64.is_some() {
+                self.optional_fixed64 = ::core::clone::Clone::clone(&from.optional_fixed64);
+            }
+            if from.optional_sfixed32.is_some() {
+                self.optional_sfixed32 = ::core::clone::Clone::clone(&from.optional_sfixed32);
+            }
+            if from.optional_sfixed64.is_some() {
+                self.optional_sfixed64 = ::core::clone::Clone::clone(&from.optional_sfixed64);
+            }
+            if from.optional_float.is_some() {
+                self.optional_float = ::core::clone::Clone::clone(&from.optional_float);
+            }
+            if from.optional_double.is_some() {
+                self.optional_double = ::core::clone::Clone::clone(&from.optional_double);
+            }
+            if from.optional_bool.is_some() {
+                self.optional_bool = ::core::clone::Clone::clone(&from.optional_bool);
+            }
+            if from.optional_string.is_some() {
+                self.optional_string = ::core::clone::Clone::clone(&from.optional_string);
+            }
+            if from.optional_bytes.is_some() {
+                self.optional_bytes = ::core::clone::Clone::clone(&from.optional_bytes);
+            }
+            if from.optional_nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested_message,
+                    &from.optional_nested_message,
+                );
+            }
+            if from.optional_foreign_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_foreign_message,
+                    &from.optional_foreign_message,
+                );
+            }
+            if from.optional_nested_enum.is_some() {
+                self.optional_nested_enum = ::core::clone::Clone::clone(&from.optional_nested_enum);
+            }
+            if from.optional_foreign_enum.is_some() {
+                self.optional_foreign_enum =
+                    ::core::clone::Clone::clone(&from.optional_foreign_enum);
+            }
+            if from.optional_string_piece.is_some() {
+                self.optional_string_piece =
+                    ::core::clone::Clone::clone(&from.optional_string_piece);
+            }
+            if from.optional_cord.is_some() {
+                self.optional_cord = ::core::clone::Clone::clone(&from.optional_cord);
+            }
+            if from.recursive_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.recursive_message,
+                    &from.recursive_message,
+                );
+            }
+            if !from.repeated_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string,
+                    &from.repeated_string,
+                );
+            }
+            if !from.repeated_bytes.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_bytes,
+                    &from.repeated_bytes,
+                );
+            }
+            if !from.repeated_nested_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_nested_message,
+                    &from.repeated_nested_message,
+                );
+            }
+            if !from.repeated_foreign_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_foreign_message,
+                    &from.repeated_foreign_message,
+                );
+            }
+            if !from.repeated_string_piece.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_piece,
+                    &from.repeated_string_piece,
+                );
+            }
+            if !from.repeated_cord.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_cord,
+                    &from.repeated_cord,
+                );
+            }
+            if !from.map_int32_int32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_int32,
+                    &from.map_int32_int32,
+                );
+            }
+            if !from.map_int64_int64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int64_int64,
+                    &from.map_int64_int64,
+                );
+            }
+            if !from.map_uint32_uint32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint32_uint32,
+                    &from.map_uint32_uint32,
+                );
+            }
+            if !from.map_uint64_uint64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint64_uint64,
+                    &from.map_uint64_uint64,
+                );
+            }
+            if !from.map_sint32_sint32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint32_sint32,
+                    &from.map_sint32_sint32,
+                );
+            }
+            if !from.map_sint64_sint64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint64_sint64,
+                    &from.map_sint64_sint64,
+                );
+            }
+            if !from.map_fixed32_fixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed32_fixed32,
+                    &from.map_fixed32_fixed32,
+                );
+            }
+            if !from.map_fixed64_fixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed64_fixed64,
+                    &from.map_fixed64_fixed64,
+                );
+            }
+            if !from.map_sfixed32_sfixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed32_sfixed32,
+                    &from.map_sfixed32_sfixed32,
+                );
+            }
+            if !from.map_sfixed64_sfixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed64_sfixed64,
+                    &from.map_sfixed64_sfixed64,
+                );
+            }
+            if !from.map_int32_float.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_float,
+                    &from.map_int32_float,
+                );
+            }
+            if !from.map_int32_double.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_double,
+                    &from.map_int32_double,
+                );
+            }
+            if !from.map_bool_bool.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_bool_bool,
+                    &from.map_bool_bool,
+                );
+            }
+            if !from.map_string_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_string,
+                    &from.map_string_string,
+                );
+            }
+            if !from.map_string_bytes.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_bytes,
+                    &from.map_string_bytes,
+                );
+            }
+            if !from.map_string_nested_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_nested_message,
+                    &from.map_string_nested_message,
+                );
+            }
+            if !from.map_string_foreign_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_foreign_message,
+                    &from.map_string_foreign_message,
+                );
+            }
+            if !from.map_string_nested_enum.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_nested_enum,
+                    &from.map_string_nested_enum,
+                );
+            }
+            if !from.map_string_foreign_enum.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_foreign_enum,
+                    &from.map_string_foreign_enum,
+                );
+            }
+            if !from.packed_fixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_fixed32,
+                    &from.packed_fixed32,
+                );
+            }
+            if !from.packed_fixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_fixed64,
+                    &from.packed_fixed64,
+                );
+            }
+            if !from.packed_sfixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_sfixed32,
+                    &from.packed_sfixed32,
+                );
+            }
+            if !from.packed_sfixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_sfixed64,
+                    &from.packed_sfixed64,
+                );
+            }
+            if !from.packed_float.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.packed_float, &from.packed_float);
+            }
+            if !from.packed_double.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_double,
+                    &from.packed_double,
+                );
+            }
+            if !from.map_int32_nested_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_nested_message,
+                    &from.map_int32_nested_message,
+                );
+            }
+            if !from.map_int32_bool.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_bool,
+                    &from.map_int32_bool,
+                );
+            }
+            if from.oneof_uint32.is_some() {
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                self.oneof_uint32 = ::core::clone::Clone::clone(&from.oneof_uint32);
+            }
+            if from.oneof_nested_message.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.oneof_nested_message,
+                    &from.oneof_nested_message,
+                );
+            }
+            if from.oneof_string.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                self.oneof_string = ::core::clone::Clone::clone(&from.oneof_string);
+            }
+            if from.oneof_bytes.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                self.oneof_bytes = ::core::clone::Clone::clone(&from.oneof_bytes);
+            }
+            if from.oneof_bool.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                self.oneof_bool = ::core::clone::Clone::clone(&from.oneof_bool);
+            }
+            if from.oneof_uint64.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                self.oneof_uint64 = ::core::clone::Clone::clone(&from.oneof_uint64);
+            }
+            if from.oneof_float.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                self.oneof_float = ::core::clone::Clone::clone(&from.oneof_float);
+            }
+            if from.oneof_double.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_enum = ::core::option::Option::None;
+                self.oneof_double = ::core::clone::Clone::clone(&from.oneof_double);
+            }
+            if from.oneof_enum.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_bool = ::pbrs::rt::OptBool::NONE;
+                self.oneof_uint64 = ::core::option::Option::None;
+                self.oneof_float = ::core::option::Option::None;
+                self.oneof_double = ::core::option::Option::None;
+                self.oneof_enum = ::core::clone::Clone::clone(&from.oneof_enum);
+            }
+            if from.extension_int32.is_some() {
+                self.extension_int32 = ::core::clone::Clone::clone(&from.extension_int32);
+            }
+            if from.groupfield.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.groupfield, &from.groupfield);
+            }
+            if from.extension_string.is_some() {
+                self.extension_string = ::core::clone::Clone::clone(&from.extension_string);
+            }
+            if from.extension_bytes.is_some() {
+                self.extension_bytes = ::core::clone::Clone::clone(&from.extension_bytes);
+            }
+            if from.data.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.data, &from.data);
+            }
+            if from.multiwordgroupfield.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.multiwordgroupfield, &from.multiwordgroupfield);
+            }
+            if from.default_int32.is_some() {
+                self.default_int32 = ::core::clone::Clone::clone(&from.default_int32);
+            }
+            if from.default_int64.is_some() {
+                self.default_int64 = ::core::clone::Clone::clone(&from.default_int64);
+            }
+            if from.default_uint32.is_some() {
+                self.default_uint32 = ::core::clone::Clone::clone(&from.default_uint32);
+            }
+            if from.default_uint64.is_some() {
+                self.default_uint64 = ::core::clone::Clone::clone(&from.default_uint64);
+            }
+            if from.default_sint32.is_some() {
+                self.default_sint32 = ::core::clone::Clone::clone(&from.default_sint32);
+            }
+            if from.default_sint64.is_some() {
+                self.default_sint64 = ::core::clone::Clone::clone(&from.default_sint64);
+            }
+            if from.default_fixed32.is_some() {
+                self.default_fixed32 = ::core::clone::Clone::clone(&from.default_fixed32);
+            }
+            if from.default_fixed64.is_some() {
+                self.default_fixed64 = ::core::clone::Clone::clone(&from.default_fixed64);
+            }
+            if from.default_sfixed32.is_some() {
+                self.default_sfixed32 = ::core::clone::Clone::clone(&from.default_sfixed32);
+            }
+            if from.default_sfixed64.is_some() {
+                self.default_sfixed64 = ::core::clone::Clone::clone(&from.default_sfixed64);
+            }
+            if from.default_float.is_some() {
+                self.default_float = ::core::clone::Clone::clone(&from.default_float);
+            }
+            if from.default_double.is_some() {
+                self.default_double = ::core::clone::Clone::clone(&from.default_double);
+            }
+            if from.default_bool.is_some() {
+                self.default_bool = ::core::clone::Clone::clone(&from.default_bool);
+            }
+            if from.default_string.is_some() {
+                self.default_string = ::core::clone::Clone::clone(&from.default_string);
+            }
+            if from.default_bytes.is_some() {
+                self.default_bytes = ::core::clone::Clone::clone(&from.default_bytes);
+            }
+            if from.fieldname1.is_some() {
+                self.fieldname1 = ::core::clone::Clone::clone(&from.fieldname1);
+            }
+            if from.field_name2.is_some() {
+                self.field_name2 = ::core::clone::Clone::clone(&from.field_name2);
+            }
+            if from._field_name3.is_some() {
+                self._field_name3 = ::core::clone::Clone::clone(&from._field_name3);
+            }
+            if from.field__name4_.is_some() {
+                self.field__name4_ = ::core::clone::Clone::clone(&from.field__name4_);
+            }
+            if from.field0name5.is_some() {
+                self.field0name5 = ::core::clone::Clone::clone(&from.field0name5);
+            }
+            if from.field_0_name6.is_some() {
+                self.field_0_name6 = ::core::clone::Clone::clone(&from.field_0_name6);
+            }
+            if from.fieldName7.is_some() {
+                self.fieldName7 = ::core::clone::Clone::clone(&from.fieldName7);
+            }
+            if from.FieldName8.is_some() {
+                self.FieldName8 = ::core::clone::Clone::clone(&from.FieldName8);
+            }
+            if from.field_Name9.is_some() {
+                self.field_Name9 = ::core::clone::Clone::clone(&from.field_Name9);
+            }
+            if from.Field_Name10.is_some() {
+                self.Field_Name10 = ::core::clone::Clone::clone(&from.Field_Name10);
+            }
+            if from.FIELD_NAME11.is_some() {
+                self.FIELD_NAME11 = ::core::clone::Clone::clone(&from.FIELD_NAME11);
+            }
+            if from.FIELD_name12.is_some() {
+                self.FIELD_name12 = ::core::clone::Clone::clone(&from.FIELD_name12);
+            }
+            if from.__field_name13.is_some() {
+                self.__field_name13 = ::core::clone::Clone::clone(&from.__field_name13);
+            }
+            if from.__Field_name14.is_some() {
+                self.__Field_name14 = ::core::clone::Clone::clone(&from.__Field_name14);
+            }
+            if from.field__name15.is_some() {
+                self.field__name15 = ::core::clone::Clone::clone(&from.field__name15);
+            }
+            if from.field__Name16.is_some() {
+                self.field__Name16 = ::core::clone::Clone::clone(&from.field__Name16);
+            }
+            if from.field_name17__.is_some() {
+                self.field_name17__ = ::core::clone::Clone::clone(&from.field_name17__);
+            }
+            if from.Field_name18__.is_some() {
+                self.Field_name18__ = ::core::clone::Clone::clone(&from.Field_name18__);
+            }
+            if from.message_set_correct.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.message_set_correct,
+                    &from.message_set_correct,
+                );
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.repeated_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32,
+                        &from.repeated_int32,
+                    );
+                }
+                if !from.repeated_int64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int64,
+                        &from.repeated_int64,
+                    );
+                }
+                if !from.repeated_uint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_uint32,
+                        &from.repeated_uint32,
+                    );
+                }
+                if !from.repeated_uint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_uint64,
+                        &from.repeated_uint64,
+                    );
+                }
+                if !from.repeated_sint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sint32,
+                        &from.repeated_sint32,
+                    );
+                }
+                if !from.repeated_sint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sint64,
+                        &from.repeated_sint64,
+                    );
+                }
+                if !from.repeated_fixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed32,
+                        &from.repeated_fixed32,
+                    );
+                }
+                if !from.repeated_fixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed64,
+                        &from.repeated_fixed64,
+                    );
+                }
+                if !from.repeated_sfixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sfixed32,
+                        &from.repeated_sfixed32,
+                    );
+                }
+                if !from.repeated_sfixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sfixed64,
+                        &from.repeated_sfixed64,
+                    );
+                }
+                if !from.repeated_float.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_float,
+                        &from.repeated_float,
+                    );
+                }
+                if !from.repeated_double.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_double,
+                        &from.repeated_double,
+                    );
+                }
+                if !from.repeated_bool.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_bool,
+                        &from.repeated_bool,
+                    );
+                }
+                if !from.repeated_nested_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_nested_enum,
+                        &from.repeated_nested_enum,
+                    );
+                }
+                if !from.repeated_foreign_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_foreign_enum,
+                        &from.repeated_foreign_enum,
+                    );
+                }
+                if !from.packed_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_int32,
+                        &from.packed_int32,
+                    );
+                }
+                if !from.packed_int64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_int64,
+                        &from.packed_int64,
+                    );
+                }
+                if !from.packed_uint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_uint32,
+                        &from.packed_uint32,
+                    );
+                }
+                if !from.packed_uint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_uint64,
+                        &from.packed_uint64,
+                    );
+                }
+                if !from.packed_sint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_sint32,
+                        &from.packed_sint32,
+                    );
+                }
+                if !from.packed_sint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_sint64,
+                        &from.packed_sint64,
+                    );
+                }
+                if !from.packed_bool.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_bool,
+                        &from.packed_bool,
+                    );
+                }
+                if !from.packed_nested_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_nested_enum,
+                        &from.packed_nested_enum,
+                    );
+                }
+                if !from.unpacked_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_int32,
+                        &from.unpacked_int32,
+                    );
+                }
+                if !from.unpacked_int64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_int64,
+                        &from.unpacked_int64,
+                    );
+                }
+                if !from.unpacked_uint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_uint32,
+                        &from.unpacked_uint32,
+                    );
+                }
+                if !from.unpacked_uint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_uint64,
+                        &from.unpacked_uint64,
+                    );
+                }
+                if !from.unpacked_sint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sint32,
+                        &from.unpacked_sint32,
+                    );
+                }
+                if !from.unpacked_sint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sint64,
+                        &from.unpacked_sint64,
+                    );
+                }
+                if !from.unpacked_fixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_fixed32,
+                        &from.unpacked_fixed32,
+                    );
+                }
+                if !from.unpacked_fixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_fixed64,
+                        &from.unpacked_fixed64,
+                    );
+                }
+                if !from.unpacked_sfixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sfixed32,
+                        &from.unpacked_sfixed32,
+                    );
+                }
+                if !from.unpacked_sfixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sfixed64,
+                        &from.unpacked_sfixed64,
+                    );
+                }
+                if !from.unpacked_float.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_float,
+                        &from.unpacked_float,
+                    );
+                }
+                if !from.unpacked_double.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_double,
+                        &from.unpacked_double,
+                    );
+                }
+                if !from.unpacked_bool.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_bool,
+                        &from.unpacked_bool,
+                    );
+                }
+                if !from.unpacked_nested_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_nested_enum,
+                        &from.unpacked_nested_enum,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -21420,7 +22393,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.oneof_field_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestAllTypesProto2, TestAllTypesProto2View, TestAllTypesProto2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestAllTypesProto2, TestAllTypesProto2View, TestAllTypesProto2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestAllTypesProto2_map_int32_int32_56(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -22459,6 +23432,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.group_int32.is_some() {
+                self.group_int32 = ::core::clone::Clone::clone(&from.group_int32);
+            }
+            if from.group_uint32.is_some() {
+                self.group_uint32 = ::core::clone::Clone::clone(&from.group_uint32);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -22651,11 +23637,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.group_uint32_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestAllTypesProto2Data,
-        TestAllTypesProto2DataView,
-        TestAllTypesProto2DataMut
-    );
+    ::pbrs::impl_typed_message!(TestAllTypesProto2Data, TestAllTypesProto2DataView, TestAllTypesProto2DataMut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllTypesProto2.ExtensionWithOneof` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct ExtensionWithOneof {
@@ -22985,6 +23967,21 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.b = ::core::option::Option::None;
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.b.is_some() {
+                self.a = ::core::option::Option::None;
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -23214,11 +24211,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.oneof_field_case()
         }
     }
-    ::pbrs::impl_typed_message!(
-        ExtensionWithOneof,
-        ExtensionWithOneofView,
-        ExtensionWithOneofMut
-    );
+    ::pbrs::impl_typed_message!(ExtensionWithOneof, ExtensionWithOneofView, ExtensionWithOneofMut ~ __pbrs_merge_message);
     /// message_set test case.
     ///
     /// The `protobuf_test_messages.editions.proto2.TestAllTypesProto2.MessageSetCorrect` protobuf message.
@@ -23951,6 +24944,31 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.message_set_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.message_set_extension,
+                    &from.message_set_extension,
+                );
+            }
+            if from.message_set_extension_4135312.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.message_set_extension_4135312,
+                    &from.message_set_extension_4135312,
+                );
+            }
+            if from.extension_with_oneof.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.extension_with_oneof,
+                    &from.extension_with_oneof,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -24090,12 +25108,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.extension_with_oneof_view()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestAllTypesProto2MessageSetCorrect,
-        TestAllTypesProto2MessageSetCorrectView,
-        TestAllTypesProto2MessageSetCorrectMut,
-        __pbrs_merge_prevalidated
-    );
+    ::pbrs::impl_typed_message!(TestAllTypesProto2MessageSetCorrect, TestAllTypesProto2MessageSetCorrectView, TestAllTypesProto2MessageSetCorrectMut, __pbrs_merge_prevalidated ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestAllTypesProto2MessageSetCorrect {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -24355,6 +25368,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.str.is_some() {
+                self.str = ::core::clone::Clone::clone(&from.str);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -24502,11 +25525,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.str_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestAllTypesProto2MessageSetCorrectExtension1,
-        TestAllTypesProto2MessageSetCorrectExtension1View,
-        TestAllTypesProto2MessageSetCorrectExtension1Mut
-    );
+    ::pbrs::impl_typed_message!(TestAllTypesProto2MessageSetCorrectExtension1, TestAllTypesProto2MessageSetCorrectExtension1View, TestAllTypesProto2MessageSetCorrectExtension1Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllTypesProto2.MessageSetCorrectExtension2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestAllTypesProto2MessageSetCorrectExtension2 {
@@ -24910,6 +25929,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.i.is_some() {
+                self.i = ::core::clone::Clone::clone(&from.i);
+            }
+            if from.sub_msg.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.sub_msg, &from.sub_msg);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -25000,7 +26032,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.sub_msg_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestAllTypesProto2MessageSetCorrectExtension2, TestAllTypesProto2MessageSetCorrectExtension2View, TestAllTypesProto2MessageSetCorrectExtension2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestAllTypesProto2MessageSetCorrectExtension2, TestAllTypesProto2MessageSetCorrectExtension2View, TestAllTypesProto2MessageSetCorrectExtension2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllTypesProto2.MultiWordGroupField` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MultiWordGroupField {
@@ -25294,6 +26326,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.group_int32.is_some() {
+                self.group_int32 = ::core::clone::Clone::clone(&from.group_int32);
+            }
+            if from.group_uint32.is_some() {
+                self.group_uint32 = ::core::clone::Clone::clone(&from.group_uint32);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -25486,11 +26531,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.group_uint32_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        MultiWordGroupField,
-        MultiWordGroupFieldView,
-        MultiWordGroupFieldMut
-    );
+    ::pbrs::impl_typed_message!(MultiWordGroupField, MultiWordGroupFieldView, MultiWordGroupFieldMut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllTypesProto2.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestAllTypesProto2NestedMessage {
@@ -25883,6 +26924,19 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.corecursive.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.corecursive, &from.corecursive);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -25991,7 +27045,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.corecursive_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestAllTypesProto2NestedMessage, TestAllTypesProto2NestedMessageView, TestAllTypesProto2NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestAllTypesProto2NestedMessage, TestAllTypesProto2NestedMessageView, TestAllTypesProto2NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestLargeOneof` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestLargeOneof {
@@ -26842,6 +27896,48 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a1.is_some() {
+                self.a2 = ::core::default::Default::default();
+                self.a3 = ::core::default::Default::default();
+                self.a4 = ::core::default::Default::default();
+                self.a5 = ::core::default::Default::default();
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a1, &from.a1);
+            }
+            if from.a2.is_some() {
+                self.a1 = ::core::default::Default::default();
+                self.a3 = ::core::default::Default::default();
+                self.a4 = ::core::default::Default::default();
+                self.a5 = ::core::default::Default::default();
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a2, &from.a2);
+            }
+            if from.a3.is_some() {
+                self.a1 = ::core::default::Default::default();
+                self.a2 = ::core::default::Default::default();
+                self.a4 = ::core::default::Default::default();
+                self.a5 = ::core::default::Default::default();
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a3, &from.a3);
+            }
+            if from.a4.is_some() {
+                self.a1 = ::core::default::Default::default();
+                self.a2 = ::core::default::Default::default();
+                self.a3 = ::core::default::Default::default();
+                self.a5 = ::core::default::Default::default();
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a4, &from.a4);
+            }
+            if from.a5.is_some() {
+                self.a1 = ::core::default::Default::default();
+                self.a2 = ::core::default::Default::default();
+                self.a3 = ::core::default::Default::default();
+                self.a4 = ::core::default::Default::default();
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a5, &from.a5);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -27523,7 +28619,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.large_oneof_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestLargeOneof, TestLargeOneofView, TestLargeOneofMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestLargeOneof, TestLargeOneofView, TestLargeOneofMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestLargeOneof.A1` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A1 {
@@ -27701,6 +28797,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -27804,7 +28906,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(A1, A1View, A1Mut);
+    ::pbrs::impl_typed_message!(A1, A1View, A1Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestLargeOneof.A2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A2 {
@@ -27982,6 +29084,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -28085,7 +29193,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(A2, A2View, A2Mut);
+    ::pbrs::impl_typed_message!(A2, A2View, A2Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestLargeOneof.A3` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A3 {
@@ -28263,6 +29371,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -28366,7 +29480,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(A3, A3View, A3Mut);
+    ::pbrs::impl_typed_message!(A3, A3View, A3Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestLargeOneof.A4` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A4 {
@@ -28544,6 +29658,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -28647,7 +29767,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(A4, A4View, A4Mut);
+    ::pbrs::impl_typed_message!(A4, A4View, A4Mut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestLargeOneof.A5` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A5 {
@@ -28825,6 +29945,12 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -28928,7 +30054,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(A5, A5View, A5Mut);
+    ::pbrs::impl_typed_message!(A5, A5View, A5Mut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct UnknownToTestAllTypesCold {
         optional_string: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -28994,8 +30120,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut UnknownToTestAllTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(UnknownToTestAllTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -29672,6 +30797,43 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32.is_some() {
+                self.optional_int32 = ::core::clone::Clone::clone(&from.optional_int32);
+            }
+            if from.optional_bool.is_some() {
+                self.optional_bool = ::core::clone::Clone::clone(&from.optional_bool);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.optional_string.is_some() {
+                    self.cold_mut().optional_string =
+                        ::core::clone::Clone::clone(&from.optional_string);
+                }
+                if from.nested_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().nested_message,
+                        &from.nested_message,
+                    );
+                }
+                if from.optionalgroup.is_some() {
+                    ::pbrs::rt::merge_boxed(
+                        &mut self.cold_mut().optionalgroup,
+                        &from.optionalgroup,
+                    );
+                }
+                if !from.repeated_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32,
+                        &from.repeated_int32,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -30086,7 +31248,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.repeated_int32()
         }
     }
-    ::pbrs::impl_typed_message!(UnknownToTestAllTypes, UnknownToTestAllTypesView, UnknownToTestAllTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(UnknownToTestAllTypes, UnknownToTestAllTypesView, UnknownToTestAllTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.UnknownToTestAllTypes.OptionalGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct OptionalGroup {
@@ -30326,6 +31488,16 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -30473,7 +31645,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(OptionalGroup, OptionalGroupView, OptionalGroupMut);
+    ::pbrs::impl_typed_message!(OptionalGroup, OptionalGroupView, OptionalGroupMut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrectExtension1.message_set_extension` extension of `protobuf_test_messages.editions.proto2.TestAllRequiredTypesProto2.MessageSetCorrect`, field number 1547769.
     #[doc(hidden)]
     #[allow(non_upper_case_globals, reason = "the name includes a message name")]

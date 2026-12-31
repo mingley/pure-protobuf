@@ -440,6 +440,16 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.d.is_some() {
+                self.d = ::core::clone::Clone::clone(&from.d);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -587,7 +597,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             self.0.d_opt()
         }
     }
-    ::pbrs::impl_typed_message!(ComplexMessage, ComplexMessageView, ComplexMessageMut);
+    ::pbrs::impl_typed_message!(ComplexMessage, ComplexMessageView, ComplexMessageMut ~ __pbrs_merge_message);
     /// The `protobuf_test_messages.edition_unstable.ForeignMessageEditionUnstable` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct ForeignMessageEditionUnstable {
@@ -826,6 +836,16 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.c.is_some() {
+                self.c = ::core::clone::Clone::clone(&from.c);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -973,11 +993,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             self.0.c_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        ForeignMessageEditionUnstable,
-        ForeignMessageEditionUnstableView,
-        ForeignMessageEditionUnstableMut
-    );
+    ::pbrs::impl_typed_message!(ForeignMessageEditionUnstable, ForeignMessageEditionUnstableView, ForeignMessageEditionUnstableMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestAllTypesEditionUnstableCold {
         optional_foreign_message: ::pbrs::rt::LazyMsg<ForeignMessageEditionUnstable>,
@@ -1057,9 +1073,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllTypesEditionUnstableCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestAllTypesEditionUnstableCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -2077,54 +2091,13 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                         )?),
                 },
                 14 => match w {
-                    ::pbrs::rt::WIRE_LEN => {
-                        let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                        let mut rest = &data[e..];
-                        let mut count = 1;
-                        while let [114, first, tail @ ..] = rest {
-                            if *first < 128 {
-                                let ::core::option::Option::Some(next) =
-                                    tail.get(*first as usize..)
-                                else {
-                                    break;
-                                };
-                                rest = next;
-                            } else {
-                                let mut start = 1;
-                                let ::core::result::Result::Ok(len) =
-                                    ::pbrs::rt::decode_varint(rest, &mut start)
-                                else {
-                                    break;
-                                };
-                                if len > (rest.len() - start) as u64 {
-                                    break;
-                                }
-                                rest = &rest[start + len as usize..];
-                            }
-                            count += 1;
-                        }
-                        let run_end = data.len() - rest.len();
-                        if count > 1 {
-                            self.cold_mut().repeated_bytes.reserve(count);
-                        }
-                        loop {
-                            self.cold_mut()
-                                .repeated_bytes
-                                .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                            if e == run_end {
-                                break;
-                            }
-                            let first = data[e + 1];
-                            if first < 128 {
-                                s = e + 2;
-                                e = s + first as usize;
-                                *pos = e;
-                            } else {
-                                *pos = e + 1;
-                                (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            }
-                        }
-                    }
+                    ::pbrs::rt::WIRE_LEN => ::pbrs::rt::LazyBytes::merge_run(
+                        &mut self.cold_mut().repeated_bytes,
+                        wire,
+                        data,
+                        pos,
+                        114,
+                    )?,
                     _ => self
                         .unknown
                         .fields
@@ -2757,6 +2730,101 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32.is_some() {
+                self.optional_int32 = ::core::clone::Clone::clone(&from.optional_int32);
+            }
+            if from.optional_foreign_enum.is_some() {
+                self.optional_foreign_enum =
+                    ::core::clone::Clone::clone(&from.optional_foreign_enum);
+            }
+            if from.extension_int32.is_some() {
+                self.extension_int32 = ::core::clone::Clone::clone(&from.extension_int32);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.optional_foreign_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().optional_foreign_message,
+                        &from.optional_foreign_message,
+                    );
+                }
+                if from.recursive_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().recursive_message,
+                        &from.recursive_message,
+                    );
+                }
+                if !from.repeated_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32,
+                        &from.repeated_int32,
+                    );
+                }
+                if !from.repeated_foreign_message.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_foreign_message,
+                        &from.repeated_foreign_message,
+                    );
+                }
+                if !from.repeated_foreign_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_foreign_enum,
+                        &from.repeated_foreign_enum,
+                    );
+                }
+                if !from.map_int32_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().map_int32_int32,
+                        &from.map_int32_int32,
+                    );
+                }
+                if !from.map_bool_bool.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().map_bool_bool,
+                        &from.map_bool_bool,
+                    );
+                }
+                if !from.map_string_string.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().map_string_string,
+                        &from.map_string_string,
+                    );
+                }
+                if !from.map_string_foreign_message.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().map_string_foreign_message,
+                        &from.map_string_foreign_message,
+                    );
+                }
+                if !from.map_string_foreign_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().map_string_foreign_enum,
+                        &from.map_string_foreign_enum,
+                    );
+                }
+                if from.optional_bytes.is_some() {
+                    self.cold_mut().optional_bytes =
+                        ::core::clone::Clone::clone(&from.optional_bytes);
+                }
+                if !from.repeated_bytes.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_bytes,
+                        &from.repeated_bytes,
+                    );
+                }
+                if !from.map_string_bytes.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().map_string_bytes,
+                        &from.map_string_bytes,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -2942,7 +3010,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             self.0.extension_int32_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestAllTypesEditionUnstable, TestAllTypesEditionUnstableView, TestAllTypesEditionUnstableMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestAllTypesEditionUnstable, TestAllTypesEditionUnstableView, TestAllTypesEditionUnstableMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestAllTypesEditionUnstable_map_int32_int32_8(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,

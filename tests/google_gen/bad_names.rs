@@ -855,6 +855,25 @@ mod __gen_rust_test_bad_names_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.set_x_2.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.set_x_2, &from.set_x_2);
+            }
+            if from.x.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.x, &from.x);
+            }
+            if from.x_mut_5.is_some() {
+                self.x_mut_5 = ::core::clone::Clone::clone(&from.x_mut_5);
+            }
+            if from.clear_x_7.is_some() {
+                self.clear_x_7 = ::core::clone::Clone::clone(&from.clear_x_7);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> AccessorsCollideView<'msg> {
         pub fn has_set_x_2(self) -> bool {
@@ -906,7 +925,7 @@ mod __gen_rust_test_bad_names_proto {
             self.0.o_case()
         }
     }
-    ::pbrs::impl_typed_message!(AccessorsCollide, AccessorsCollideView, AccessorsCollideMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(AccessorsCollide, AccessorsCollideView, AccessorsCollideMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `type.type.AccessorsCollide.SetX` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct SetX {
@@ -1083,8 +1102,14 @@ mod __gen_rust_test_bad_names_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(SetX, SetXView, SetXMut);
+    ::pbrs::impl_typed_message!(SetX, SetXView, SetXMut ~ __pbrs_merge_message);
     /// The `type.type.AccessorsCollide.X` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct X {
@@ -1261,8 +1286,14 @@ mod __gen_rust_test_bad_names_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(X, XView, XMut);
+    ::pbrs::impl_typed_message!(X, XView, XMut ~ __pbrs_merge_message);
     /// The `type.type.MangleViewTest` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MangleViewTest {
@@ -1439,8 +1470,14 @@ mod __gen_rust_test_bad_names_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(MangleViewTest, MangleViewTestView, MangleViewTestMut);
+    ::pbrs::impl_typed_message!(MangleViewTest, MangleViewTestView, MangleViewTestMut ~ __pbrs_merge_message);
     /// The `type.type.MangleViewTestView` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MangleViewTestView_ {
@@ -1617,12 +1654,14 @@ mod __gen_rust_test_bad_names_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        MangleViewTestView_,
-        MangleViewTestView_View,
-        MangleViewTestView_Mut
-    );
+    ::pbrs::impl_typed_message!(MangleViewTestView_, MangleViewTestView_View, MangleViewTestView_Mut ~ __pbrs_merge_message);
     /// The `type.type.Pub` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Pub {
@@ -1799,8 +1838,14 @@ mod __gen_rust_test_bad_names_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(Pub, PubView, PubMut);
+    ::pbrs::impl_typed_message!(Pub, PubView, PubMut ~ __pbrs_merge_message);
     /// The `type.type.Ref` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Ref {
@@ -2057,6 +2102,16 @@ mod __gen_rust_test_bad_names_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.r#const.is_some() {
+                self.r#const = ::core::clone::Clone::clone(&from.r#const);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> RefView<'msg> {
         pub fn has_const(self) -> bool {
@@ -2075,7 +2130,7 @@ mod __gen_rust_test_bad_names_proto {
             self.0.self_case()
         }
     }
-    ::pbrs::impl_typed_message!(Ref, RefView, RefMut);
+    ::pbrs::impl_typed_message!(Ref, RefView, RefMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct Self_Cold {
         self_: ::pbrs::rt::LazyMsg<Self_>,
@@ -2148,8 +2203,7 @@ mod __gen_rust_test_bad_names_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut Self_Cold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(Self_Cold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -2863,6 +2917,42 @@ mod __gen_rust_test_bad_names_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.r#for.is_some() {
+                self.r#for = ::core::clone::Clone::clone(&from.r#for);
+            }
+            if from.r#true.is_some() {
+                self.r#true = ::core::clone::Clone::clone(&from.r#true);
+            }
+            if from.clear_field.is_some() {
+                self.clear_field = ::core::clone::Clone::clone(&from.clear_field);
+            }
+            if from.new_.is_some() {
+                self.new_ = ::core::clone::Clone::clone(&from.new_);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.self_.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().self_,
+                        &from.self_,
+                    );
+                }
+                if from.r#false.is_some() {
+                    self.cold_mut().r#false = ::core::clone::Clone::clone(&from.r#false);
+                }
+                if !from.r#match.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().r#match,
+                        &from.r#match,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Self_View<'msg> {
         pub fn has_for(self) -> bool {
@@ -2926,7 +3016,7 @@ mod __gen_rust_test_bad_names_proto {
             self.0.new__opt()
         }
     }
-    ::pbrs::impl_typed_message!(Self_, Self_View, Self_Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Self_, Self_View, Self_Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `type.type.SomeMsg` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct SomeMsg {
@@ -3103,8 +3193,14 @@ mod __gen_rust_test_bad_names_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(SomeMsg, SomeMsgView, SomeMsgMut);
+    ::pbrs::impl_typed_message!(SomeMsg, SomeMsgView, SomeMsgMut ~ __pbrs_merge_message);
     /// The `type.type.enum` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct r#enum {
@@ -3281,15 +3377,21 @@ mod __gen_rust_test_bad_names_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(r#enum, r#enumView, r#enumMut);
+    ::pbrs::impl_typed_message!(r#enum, r#enumView, r#enumMut ~ __pbrs_merge_message);
     pub mod accessors_collide {
         pub use super::SetX;
         pub use super::SetXMut;
         pub use super::SetXView;
+        pub use super::X;
         pub use super::XMut;
         pub use super::XView;
-        pub use super::X;
         /// Value of the `o` oneof.
         #[non_exhaustive]
         #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]

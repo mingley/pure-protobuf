@@ -718,7 +718,7 @@ pub(crate) fn emit_message(
     if use_cold {
         let _ = writeln!(
             src,
-            "    #[inline(always)] fn cold_mut(&mut self) -> &mut {cold_name} {{ self.cold.get_or_insert_with(|| {boxed}::new({cold_name}::default())) }}"
+            "    #[inline(always)] fn cold_mut(&mut self) -> &mut {cold_name} {{ self.cold.get_or_insert_with({runtime}::rt::default_box) }}"
         );
     }
     let empty_ok = !desc
@@ -748,6 +748,7 @@ pub(crate) fn emit_message(
     }
     src.push_str(&accessors);
     emit_codec(src, desc, cold, pool);
+    merge::emit_merge(src, desc, cold, needs_size_cache(desc));
     if emit_json_enabled() || emit_text_enabled() {
         emit_json_text(src, desc);
     }
@@ -758,18 +759,8 @@ pub(crate) fn emit_message(
     } else {
         ""
     };
-    if !use_cold && can_merge_implicit_scalars(desc) {
-        let _ = writeln!(
-            src,
-            "{runtime}::impl_typed_message!({name}, {view}, {mut_} => from {{"
-        );
-        for f in desc.fields.values() {
-            let id = field_id(f);
-            let present = encode::implicit_present(&format!("from.{id}"), f.field_type);
-            let _ = writeln!(src, "    {id}: {present},");
-        }
-        src.push_str("});\n");
-    } else if let Some(field) = single_payload(desc).filter(|_| !use_cold) {
+    let merge = merge::MERGE_MESSAGE;
+    if let Some(field) = single_payload(desc).filter(|_| !use_cold) {
         let slot = field_id(field);
         let tag = field.number * 8 + 2;
         let (parse, verify) = if field.field_type == FieldType::String {
@@ -779,17 +770,17 @@ pub(crate) fn emit_message(
         };
         let _ = writeln!(
             src,
-            "{runtime}::impl_typed_message!({name}, {view}, {mut_}{shared_tail} @single({slot}, {tag}, {runtime}::rt::{parse}, {verify}));"
+            "{runtime}::impl_typed_message!({name}, {view}, {mut_}{shared_tail} @single({slot}, {tag}, {runtime}::rt::{parse}, {verify}) ~ {merge});"
         );
     } else if parse::uses_prevalidated_merge(desc) {
         let _ = writeln!(
             src,
-            "{runtime}::impl_typed_message!({name}, {view}, {mut_}, __pbrs_merge_prevalidated{shared_tail});"
+            "{runtime}::impl_typed_message!({name}, {view}, {mut_}, __pbrs_merge_prevalidated{shared_tail} ~ {merge});"
         );
     } else {
         let _ = writeln!(
             src,
-            "{runtime}::impl_typed_message!({name}, {view}, {mut_}{shared_tail});"
+            "{runtime}::impl_typed_message!({name}, {view}, {mut_}{shared_tail} ~ {merge});"
         );
     }
     if ENABLE_TYPE_NAMES.with(|enabled| enabled.get()) {

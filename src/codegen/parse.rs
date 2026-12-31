@@ -1138,6 +1138,13 @@ pub(crate) fn emit_merge_arm(
             );
         } else if f.field_type == FieldType::String {
             emit_repeated_len_run(src, num, &st, &lazy_str_from_parse(f));
+        } else if f.field_type == FieldType::Bytes && !is_selected_bytes(f) && num < 16 {
+            // One update of the parent's reference count covers the run.
+            let tag = (num << 3) | crate::wire::WIRE_LEN;
+            let _ = writeln!(
+                src,
+                "                {runtime}::rt::WIRE_LEN => {runtime}::rt::LazyBytes::merge_run(&mut {st}, wire, data, pos, {tag})?,"
+            );
         } else if f.field_type == FieldType::Bytes {
             emit_repeated_len_run(
                 src,

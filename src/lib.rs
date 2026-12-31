@@ -144,6 +144,8 @@ mod lazy;
 mod map;
 mod map_convert;
 mod message;
+#[cfg(pbrs_std)]
+mod once;
 mod packed;
 mod proxied;
 mod repeated;
@@ -151,6 +153,7 @@ pub mod rt;
 #[doc(hidden)]
 #[cfg(pbrs_std)]
 pub mod runtime;
+mod shared_buf;
 mod string;
 pub mod table;
 #[cfg(pbrs_std)]

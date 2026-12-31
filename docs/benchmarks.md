@@ -15,7 +15,7 @@ tables](evidence/upload-20261219/cases.md) measure in-process operations.
 
 | Question | Start here |
 | --- | --- |
-| How much does a generated message cost? | [Generated Rust](benchmarks/README.md#generated-rust) · [Packed integers](evidence/packed-windows-20261231/) |
+| How much does a generated message cost? | [Generated Rust](benchmarks/README.md#generated-rust) · [Packed integers](evidence/packed-windows-20261231/) · [Strings, bytes, nesting and records](evidence/native-records-20261231/) |
 | How do verified field reads compare with C upb? | [Tiny RPCs and Google messages](evidence/kernel-short-owners/lookup/) · [Isolated varint](evidence/kernel-short-owners/scalar/) |
 | What happens with Google's bindings? | [Wire kernel](benchmarks/README.md#google-wire-kernel) · [Editing parsed messages](evidence/kernel-children-20261231/) · [Clones after edits](evidence/kernel-short-owners/) · [Sparse replacements](evidence/kernel-short-owners/sparse/owned/) · [Allocator replay](evidence/kernel-short-owners/allocator/) · [Promotion and pages](benchmarks/README.md#repeated-byte-edits) |
 | How do the transports compare with one codec? | [gRPC](benchmarks/README.md#grpc-with-the-same-codec) |

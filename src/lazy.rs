@@ -5,9 +5,12 @@
 )]
 
 use crate::error::ParseError;
+#[cfg(pbrs_std)]
+use crate::once::RaceCell as MemoCell;
+#[cfg(not(pbrs_std))]
 use crate::rt::MemoCell;
+use crate::shared_buf::{SharedBuf, Shares};
 use crate::string::{OwnedStr, ProtoStr};
-use alloc::sync::Arc;
 #[cfg(not(pbrs_std))]
 use alloc::{boxed::Box, vec::Vec};
 use bytes::Bytes;
@@ -18,15 +21,44 @@ use bytes::Bytes;
 /// containing non-ASCII bytes. It accepts inline ASCII directly.
 #[inline(always)]
 pub fn require_utf8(b: &[u8]) -> Result<(), ParseError> {
+    // Most fields are short and ASCII. Longer ones have a vector path.
+    if b.len() < 64 && is_short_ascii(b) {
+        return Ok(());
+    }
     match simdutf8::basic::from_utf8(b) {
         Ok(_) => Ok(()),
         Err(_) => Err(ParseError::new("invalid utf-8")),
     }
 }
 
+/// `is_ascii` for short slices. The last word overlaps the one before it, so
+/// there is no loop over the remainder.
+#[inline]
+fn is_short_ascii(b: &[u8]) -> bool {
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    if let (Some(first), Some(last)) = (b.first_chunk::<8>(), b.last_chunk::<8>()) {
+        let mut bits = u64::from_ne_bytes(*first) | u64::from_ne_bytes(*last);
+        let mut rest = &b[8..];
+        while let (true, Some(word)) = (rest.len() > 8, rest.first_chunk::<8>()) {
+            bits |= u64::from_ne_bytes(*word);
+            rest = &rest[8..];
+        }
+        return bits & HIGH == 0;
+    }
+    if let (Some(first), Some(last)) = (b.first_chunk::<4>(), b.last_chunk::<4>()) {
+        let bits = u32::from_ne_bytes(*first) | u32::from_ne_bytes(*last);
+        return bits & HIGH as u32 == 0;
+    }
+    match b {
+        [first, .., last] => (first | b[1] | last).is_ascii(),
+        [byte] => byte.is_ascii(),
+        [] => true,
+    }
+}
+
 /// Immutable wire bytes. Windows retain the backing buffer or copy a few inline words.
 ///
-/// [`Self::from_slice`] makes a private `Arc` copy. [`Self::from_bytes`]
+/// [`Self::from_slice`] makes a private counted copy. [`Self::from_bytes`]
 /// shares the caller's [`Bytes`]. Generated parsers can store a small private
 /// payload inline when no parent buffer exists. Empty windows release the
 /// backing buffer.
@@ -46,7 +78,7 @@ enum WireInner {
         end: u8,
     },
     Private {
-        buf: Arc<[u8]>,
+        buf: SharedBuf,
         start: u32,
         end: u32,
     },
@@ -153,12 +185,30 @@ impl Wire {
         Self::first_window(slot, data, start, end)
     }
 
-    fn copy_buffer(data: &[u8]) -> Arc<[u8]> {
-        crate::copy_counts::note_wire(data.len());
-        Arc::from(data)
+    /// Run a generated parser with this window as its parent slot, without
+    /// counting another reference to the shared bytes.
+    ///
+    /// # Safety
+    ///
+    /// `parse` must leave a populated slot as it is. It may read the window,
+    /// clone it or make child windows. Generated parsers only fill empty slots.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn lend<R>(&self, parse: impl FnOnce(&mut Option<Self>) -> R) -> R {
+        // SAFETY: the copy lives shorter than `self`, which keeps the bytes
+        // alive, and is never dropped. The caller keeps `parse` from
+        // dropping or replacing it, so the original stays the only owner.
+        let copy = unsafe { core::ptr::read(self) };
+        let mut slot = core::mem::ManuallyDrop::new(Some(copy));
+        parse(&mut slot)
     }
 
-    fn private(buf: Arc<[u8]>, start: u32, end: u32) -> Self {
+    fn copy_buffer(data: &[u8]) -> SharedBuf {
+        crate::copy_counts::note_wire(data.len());
+        SharedBuf::copy_from(data)
+    }
+
+    fn private(buf: SharedBuf, start: u32, end: u32) -> Self {
         Self {
             inner: WireInner::Private { buf, start, end },
         }
@@ -170,7 +220,7 @@ impl Wire {
         debug_assert!(slot.is_none() && start < end && end <= data.len());
         let limit = u32_offset(data.len(), 0);
         let buf = Self::copy_buffer(data);
-        *slot = Some(Self::private(Arc::clone(&buf), 0, limit));
+        *slot = Some(Self::private(buf.clone(), 0, limit));
         Self::private(buf, u32_offset(0, start), u32_offset(0, end))
     }
 
@@ -209,7 +259,9 @@ impl Wire {
     pub fn as_slice(&self) -> &[u8] {
         match &self.inner {
             WireInner::Inline { buf, start, end } => &buf[usize::from(*start)..usize::from(*end)],
-            WireInner::Private { buf, start, end } => &buf[*start as usize..*end as usize],
+            WireInner::Private { buf, start, end } => {
+                &buf.as_slice()[*start as usize..*end as usize]
+            }
             WireInner::Shared { bytes, .. } => bytes,
         }
     }
@@ -275,6 +327,27 @@ impl Wire {
         slot.get_or_insert_with(|| Wire::from_slice(data))
     }
 
+    #[inline(always)]
+    fn held(&self) -> Held<'_> {
+        match &self.inner {
+            WireInner::Inline { .. } => Held::Nothing,
+            WireInner::Private { buf, .. } => Held::Buffer(buf),
+            WireInner::Shared { .. } => Held::Other,
+        }
+    }
+
+    /// Take the references for `count` windows of a private buffer at once.
+    fn share_private(&self, count: usize) -> Option<RunWindows> {
+        let WireInner::Private { buf, start, end } = &self.inner else {
+            return None;
+        };
+        Some(RunWindows {
+            shares: buf.share(count),
+            start: *start,
+            end: *end,
+        })
+    }
+
     /// `rel_start..rel_end` are indices into [`Self::as_slice`].
     pub fn window(&self, rel_start: usize, rel_end: usize) -> Self {
         if rel_start == rel_end {
@@ -296,7 +369,7 @@ impl Wire {
                 debug_assert!(base + rel_end <= *end as usize);
                 debug_assert!(rel_start <= rel_end);
                 Self::private(
-                    Arc::clone(buf),
+                    buf.clone(),
                     u32_offset(base, rel_start),
                     u32_offset(base, rel_end),
                 )
@@ -471,33 +544,15 @@ impl ProtoString {
             return Err(ParseError::new("invalid string run"));
         }
         let (mut start, mut end) = read_len_span(data, pos)?;
-        // Look ahead only through complete payloads. The caller still sees
-        // a truncated suffix or a noncanonical tag in the normal parse loop.
-        let mut rest = &data[end..];
-        let mut count = 1;
-        let mut short_headers = true;
-        while let [next, len, tail @ ..] = rest {
-            if *next != tag {
-                break;
-            }
-            if len.is_ascii() {
-                let Some(next) = tail.get(usize::from(*len)..) else {
-                    break;
-                };
-                rest = next;
-            } else {
-                short_headers = false;
-                let mut header = 1;
-                let Ok((_, end)) = read_len_span(rest, &mut header) else {
-                    break;
-                };
-                rest = &rest[end..];
-            }
-            count += 1;
-        }
+        let LenRun {
+            count,
+            long,
+            long_bytes,
+            limit,
+            short_headers,
+        } = LenRun::scan(data, start, end, tag, Self::INLINE);
         // A shared input normally points at the same bytes. A private
         // parent may be a copy, so compare only the span we will append.
-        let limit = data.len() - rest.len();
         if slot.as_ref().is_some_and(|parent| {
             let bytes = parent.as_slice();
             !core::ptr::eq(bytes, data) && bytes.get(start..limit) != Some(&data[start..limit])
@@ -512,10 +567,25 @@ impl ProtoString {
         }
 
         let out = values.reserve_run(count);
-        // Keep every intervening tag and length in the check. ASCII separators
-        // prevent a character crossing fields. Retry individual fields on
-        // failure to retain the valid prefix and the exact error cursor.
-        if count >= 64 && short_headers && require_utf8(&data[start..limit]).is_ok() {
+        let verified = |end| {
+            // Keep every intervening tag and length in the check. ASCII
+            // separators prevent a character crossing fields.
+            count >= 64 && short_headers && require_utf8(&data[start..end]).is_ok()
+        };
+        // Long strings that fill at least half of the frame share one
+        // copy of it. A sparse run copies each string by itself.
+        if long > 1
+            && long_bytes.saturating_mul(2) >= data.len()
+            && slot.as_ref().is_none_or(|parent| !parent.is_shared())
+        {
+            let verified = verified(limit);
+            if let Some(windows) = Wire::ensure(slot, data).share_private(long) {
+                return Self::merge_windows(out, windows, data, pos, start..end, limit, verified);
+            }
+        }
+        // Retry individual fields on failure to retain the valid prefix and
+        // the exact error cursor.
+        if verified(limit) {
             loop {
                 out.push(Self::checked_storage::<false>(slot, data, start, end)?);
                 if end == limit {
@@ -543,6 +613,44 @@ impl ProtoString {
         }
     }
 
+    /// Store a run whose long strings share the parent. The scan has checked
+    /// every tag, length and payload up to `limit`.
+    #[inline(never)]
+    fn merge_windows(
+        out: &mut Vec<Self>,
+        mut windows: RunWindows,
+        data: &[u8],
+        pos: &mut usize,
+        first: core::ops::Range<usize>,
+        limit: usize,
+        verified: bool,
+    ) -> Result<(), ParseError> {
+        let (mut start, mut end) = (first.start, first.end);
+        loop {
+            let value = &data[start..end];
+            if !verified {
+                require_utf8(value)?;
+            }
+            out.push(if value.len() > Self::INLINE {
+                Self(StrRepr::Wire(windows.window(start, end)))
+            } else {
+                Self::from_bytes(value)
+            });
+            if end == limit {
+                return Ok(());
+            }
+            let first = data[end + 1];
+            if first.is_ascii() {
+                start = end + 2;
+                end = start + usize::from(first);
+                *pos = end;
+            } else {
+                *pos = end + 1;
+                (start, end) = crate::wire::read_len_span(data, pos)?;
+            }
+        }
+    }
+
     #[inline]
     fn checked_storage<const VERIFY: bool>(
         slot: &mut Option<Wire>,
@@ -552,7 +660,7 @@ impl ProtoString {
     ) -> Result<Self, ParseError> {
         let s = &data[rel_start..rel_end];
         if s.len() <= Self::INLINE {
-            if VERIFY && !s.is_ascii() {
+            if VERIFY {
                 require_utf8(s)?;
             }
             return Ok(Self::from_bytes(s));
@@ -592,7 +700,7 @@ impl ProtoString {
         // could still contain a string too large to inline.
         if s.len() <= crate::string::INLINE_CAP && data.len() - rel_end <= crate::string::INLINE_CAP
         {
-            if VERIFY && !s.is_ascii() {
+            if VERIFY {
                 require_utf8(s)?;
             }
             return Ok(Self::from_bytes(s));
@@ -764,6 +872,53 @@ impl ProtoBytes {
         Self::from_wire(Wire::ensure(slot, data).window(rel_start, rel_end))
     }
 
+    /// Merge adjacent bytes fields starting at the first length. Used by
+    /// generated parsers for one-byte tags.
+    #[doc(hidden)]
+    #[inline]
+    pub fn merge_run(
+        values: &mut crate::Repeated<Self>,
+        slot: &mut Option<Wire>,
+        data: &[u8],
+        pos: &mut usize,
+        tag: u8,
+    ) -> Result<(), ParseError> {
+        use crate::wire::read_len_span;
+        if !tag.is_ascii() || tag < 10 || tag & 7 != 2 {
+            return Err(ParseError::new("invalid bytes run"));
+        }
+        let (mut start, mut end) = read_len_span(data, pos)?;
+        let run = LenRun::scan(data, start, end, tag, 0);
+        if run.count == 1 {
+            values.push(Self::from_parse_span(slot, data, start, end));
+            return Ok(());
+        }
+        let out = values.reserve_run(run.count);
+        let mut windows = None;
+        if run.long > 1 && slot.as_ref().is_none_or(|parent| !parent.is_shared()) {
+            windows = Wire::ensure(slot, data).share_private(run.long);
+        }
+        loop {
+            out.push(match &mut windows {
+                Some(windows) if start != end => Self(BytesRepr::Wire(windows.window(start, end))),
+                _ => Self::from_parse_span(slot, data, start, end),
+            });
+            if end == run.limit {
+                *pos = end;
+                return Ok(());
+            }
+            // The scan has already checked this tag, length and payload.
+            let first = data[end + 1];
+            if first.is_ascii() {
+                start = end + 2;
+                end = start + usize::from(first);
+            } else {
+                *pos = end + 1;
+                (start, end) = read_len_span(data, pos)?;
+            }
+        }
+    }
+
     /// Same threshold policy as [`Self::from_parse_span`] for callers that
     /// already hold the parent [`Wire`] (map entry decode).
     #[inline]
@@ -917,6 +1072,200 @@ pub fn parse_proto_bytes(wire: &Option<Wire>, data: &[u8], start: usize, end: us
     }
 }
 
+/// Windows of one private parent for a run of adjacent fields. Each takes a
+/// reference that was counted in advance.
+struct RunWindows {
+    shares: Shares,
+    start: u32,
+    end: u32,
+}
+
+impl RunWindows {
+    #[inline]
+    fn window(&mut self, rel_start: usize, rel_end: usize) -> Wire {
+        let base = self.start as usize;
+        let (start, end) = (u32_offset(base, rel_start), u32_offset(base, rel_end));
+        assert!(start <= end && end <= self.end);
+        Wire::private(self.shares.take(), start, end)
+    }
+}
+
+/// Adjacent length-delimited fields that share a one-byte tag.
+struct LenRun {
+    count: usize,
+    /// How many payloads are too long to inline, and their total length.
+    long: usize,
+    long_bytes: usize,
+    /// The end of the last complete payload.
+    limit: usize,
+    short_headers: bool,
+}
+
+impl LenRun {
+    /// Look ahead from the end of the first payload, only through complete
+    /// ones. The caller still sees a truncated suffix or a noncanonical tag
+    /// in its normal parse loop.
+    #[inline]
+    fn scan(data: &[u8], start: usize, end: usize, tag: u8, inline: usize) -> Self {
+        let mut run = Self {
+            count: 0,
+            long: 0,
+            long_bytes: 0,
+            limit: 0,
+            short_headers: true,
+        };
+        let mut add = |len: usize| {
+            run.count += 1;
+            if len > inline {
+                run.long += 1;
+                run.long_bytes += len;
+            }
+        };
+        add(end - start);
+        let mut rest = &data[end..];
+        while let [next, len, tail @ ..] = rest {
+            if *next != tag {
+                break;
+            }
+            if len.is_ascii() {
+                let Some(next) = tail.get(usize::from(*len)..) else {
+                    break;
+                };
+                add(usize::from(*len));
+                rest = next;
+            } else {
+                let mut header = 1;
+                let Ok((start, end)) = crate::wire::read_len_span(rest, &mut header) else {
+                    break;
+                };
+                run.short_headers = false;
+                add(end - start);
+                rest = &rest[end..];
+            }
+        }
+        run.limit = data.len() - rest.len();
+        run
+    }
+}
+
+/// Drop the elements of a repeated field. Strings and bytes from one parse
+/// hold windows of the same buffer, so give those references back together.
+pub(crate) fn drop_values<T>(values: Vec<T>) {
+    if values.len() > 1 {
+        if is_type::<T, LazyBytes>() {
+            // SAFETY: T is LazyBytes.
+            return release_run(
+                unsafe { cast_vec::<T, LazyBytes>(values) },
+                |value| match &value.0 {
+                    BytesRepr::Empty => Held::Nothing,
+                    BytesRepr::Wire(wire) => wire.held(),
+                    BytesRepr::Owned(_) => Held::Other,
+                },
+            );
+        }
+        if is_type::<T, LazyStr>() {
+            // SAFETY: T is LazyStr.
+            return release_run(
+                unsafe { cast_vec::<T, LazyStr>(values) },
+                |value| match &value.0 {
+                    StrRepr::Empty => Held::Nothing,
+                    StrRepr::Wire(wire) => wire.held(),
+                    StrRepr::Owned(_) => Held::Other,
+                },
+            );
+        }
+    }
+    drop(values);
+}
+
+/// Whether two types are the same, without requiring `T: 'static`.
+#[inline(always)]
+fn is_type<T, U: 'static>() -> bool {
+    use core::any::TypeId;
+    use core::marker::PhantomData;
+    trait Id {
+        fn id(&self) -> TypeId
+        where
+            Self: 'static;
+    }
+    impl<T> Id for PhantomData<T> {
+        #[inline(always)]
+        fn id(&self) -> TypeId
+        where
+            Self: 'static,
+        {
+            TypeId::of::<T>()
+        }
+    }
+    let marker = PhantomData::<T>;
+    let id: &dyn Id = &marker;
+    // SAFETY: only the lifetime bound of the trait object changes. The
+    // method reads no data. U has no lifetimes, so a T with an equal id
+    // has none that this could hide.
+    let id: &(dyn Id + 'static) = unsafe { core::mem::transmute(id) };
+    id.id() == TypeId::of::<U>()
+}
+
+/// # Safety
+///
+/// `T` and `U` must be the same type.
+unsafe fn cast_vec<T, U>(values: Vec<T>) -> Vec<U> {
+    let mut values = core::mem::ManuallyDrop::new(values);
+    // SAFETY: the parts come from a live vector of the same element type,
+    // and ManuallyDrop leaves this as the only owner.
+    unsafe { Vec::from_raw_parts(values.as_mut_ptr().cast(), values.len(), values.capacity()) }
+}
+
+/// The part of a value that needs a drop.
+enum Held<'a> {
+    Nothing,
+    /// One reference to a private buffer, and nothing else.
+    Buffer(&'a SharedBuf),
+    Other,
+}
+
+#[inline]
+fn release_run<T>(mut values: Vec<T>, held_by: impl Fn(&T) -> Held<'_>) {
+    let len = values.len();
+    let first = values.as_mut_ptr();
+    // SAFETY: zero is in bounds. A panic below leaks the remaining values.
+    unsafe { values.set_len(0) };
+    let mut held: Option<(SharedBuf, usize)> = None;
+    for index in 0..len {
+        // SAFETY: the vector still owns its allocation, and each of the
+        // first `len` slots holds a value that this loop visits once.
+        let slot = unsafe { first.add(index) };
+        // SAFETY: as above. The borrow ends before the slot is consumed.
+        let buf = match held_by(unsafe { &*slot }) {
+            Held::Nothing => continue,
+            Held::Buffer(buf) if !buf.is_unique() => buf,
+            _ => {
+                // SAFETY: the value is live and nothing uses the slot again.
+                unsafe { core::ptr::drop_in_place(slot) };
+                continue;
+            }
+        };
+        if let Some((first, others)) = &mut held {
+            if first.same(buf) {
+                // The slot's reference is counted here and not dropped.
+                *others += 1;
+                continue;
+            }
+        }
+        // SAFETY: this takes the slot's only owned part. Nothing uses the
+        // slot again.
+        let buf = unsafe { core::ptr::read(buf) };
+        if let Some((first, others)) = held.replace((buf, 0)) {
+            // SAFETY: each counted value owned one reference to `first`.
+            unsafe { first.release(others) };
+        }
+    }
+    if let Some((first, others)) = held {
+        // SAFETY: as above.
+        unsafe { first.release(others) };
+    }
+}
+
 /// Generated messages implement this so [`LazyMsg`] can validate without
 /// constructing `T`, then materialize on first getter.
 pub trait MergeBytes: Default + Sized {
@@ -982,6 +1331,11 @@ impl<T> LazyInner<T> {
 }
 
 impl<T: MergeBytes> LazyInner<T> {
+    #[inline(never)]
+    fn first_read(&self) -> &T {
+        self.parsed.get_or_init(|| self.materialize())
+    }
+
     #[inline(always)]
     fn materialize(&self) -> T {
         let mut value = T::default();
@@ -1127,12 +1481,16 @@ impl<T> LazyMsg<T> {
         self.inner.is_none()
     }
 
+    #[inline]
     pub fn as_deref(&self) -> Option<&T>
     where
         T: MergeBytes,
     {
         let inner = self.inner.as_ref()?;
-        Some(inner.parsed.get_or_init(|| inner.materialize()))
+        Some(match inner.parsed.get() {
+            Some(value) => value,
+            None => inner.first_read(),
+        })
     }
 
     pub fn wire_bytes(&self) -> Option<&[u8]> {
@@ -1198,6 +1556,19 @@ impl<T: Clone> Clone for LazyMsg<T> {
     }
 }
 
+impl<T> crate::rt::MergeStorage for LazyMsg<T>
+where
+    T: MergeBytes + Clone + crate::MergeFrom + crate::Proxied + crate::AsView<Proxied = T>,
+{
+    fn merge_storage(&mut self, from: &Self) {
+        if self.is_none() {
+            *self = from.clone();
+        } else if let Some(from) = from.as_deref() {
+            self.get_or_insert().merge_from(from.as_view());
+        }
+    }
+}
+
 impl<T: MergeBytes + PartialEq> PartialEq for LazyMsg<T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_deref() == other.as_deref()
@@ -1215,6 +1586,7 @@ mod tests {
     use super::{BytesRepr, StrRepr};
     use super::{LazyBytes, LazyStr, Wire};
     use crate::ProtoString;
+    use bytes::Bytes;
 
     #[test]
     fn inline_runs_preserve_all_splits_and_refuse_excess_bytes() {
@@ -1384,6 +1756,80 @@ mod tests {
         assert!(matches!(bytes.0, BytesRepr::Empty));
         assert!(bytes.as_bytes().is_empty());
         assert!(bytes.as_shared().is_empty());
+    }
+
+    #[test]
+    fn runs_share_a_parent_and_drop_next_to_other_values() {
+        let field = |out: &mut Vec<u8>, value: &[u8]| {
+            out.push(10);
+            crate::wire::encode_varint(out, value.len() as u64);
+            out.extend_from_slice(value);
+        };
+        // Cover the inline limit, two-byte lengths and empty values.
+        let lengths = [0, 1, 23, 24, 34, 35, 127, 128, 300, 0, 40];
+        for count in [1, 2, 3, 11, 70] {
+            let values: Vec<Vec<u8>> = (0..count)
+                .map(|i| vec![b'a' + (i % 26) as u8; lengths[i % lengths.len()]])
+                .collect();
+            let mut data = Vec::new();
+            values.iter().for_each(|value| field(&mut data, value));
+            let run_end = data.len();
+            // An incomplete field stays for the caller to report.
+            data.extend([10, 9, b'x']);
+            for shared in [false, true] {
+                let parent = || shared.then(|| Wire::from_bytes(Bytes::copy_from_slice(&data)));
+                let mut pos = 1;
+                let mut bytes = crate::Repeated::<LazyBytes>::default();
+                LazyBytes::merge_run(&mut bytes, &mut parent(), &data, &mut pos, 10).unwrap();
+                assert_eq!(pos, run_end);
+                let mut pos = 1;
+                let mut strings = crate::Repeated::<LazyStr>::default();
+                LazyStr::merge_run(&mut strings, &mut parent(), &data, &mut pos, 10).unwrap();
+                assert_eq!(pos, run_end);
+                assert!(bytes.iter().map(LazyBytes::as_bytes).eq(&values));
+                assert!(strings.iter().map(LazyStr::as_bytes).eq(&values));
+
+                // Values that outlive the field keep the parent. Values from
+                // elsewhere interrupt the group that drops together.
+                let kept = bytes.get(count / 2).unwrap().clone();
+                let other = Wire::from_slice(&[7; 100]);
+                bytes.as_mut_slice()[0] = LazyBytes::from_wire(other.window(1, 90));
+                bytes.push(LazyBytes::from_wire(other.window(0, 100)));
+                bytes.push(LazyBytes::from(vec![1; 64]));
+                bytes.push(LazyBytes::from_wire(other));
+                drop(bytes);
+                drop(strings);
+                assert_eq!(kept.as_bytes(), values[count / 2]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_shared_string_run_keeps_the_prefix_before_invalid_utf8() {
+        let mut data = Vec::new();
+        for byte in [b'a', b'b', 0xff, b'c'] {
+            data.extend([10, 40]);
+            data.extend([byte; 40]);
+        }
+        let (mut slot, mut pos) = (None, 1);
+        let mut strings = crate::Repeated::<LazyStr>::default();
+        assert!(LazyStr::merge_run(&mut strings, &mut slot, &data, &mut pos, 10).is_err());
+        assert_eq!(strings.len(), 2);
+        assert_eq!(pos, 3 * 42);
+        assert!(slot.is_some());
+    }
+
+    #[test]
+    fn short_ascii_check_matches_the_standard_one() {
+        for len in 0..64 {
+            let mut bytes = vec![0x7f; len];
+            assert!(super::is_short_ascii(&bytes));
+            for index in 0..len {
+                bytes[index] = 0x80;
+                assert!(!super::is_short_ascii(&bytes), "{len} {index}");
+                bytes[index] = 0x7f;
+            }
+        }
     }
 
     #[test]

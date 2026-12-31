@@ -491,6 +491,19 @@ mod __gen_google_protobuf_any_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.type_url.is_empty() {
+                self.type_url = ::core::clone::Clone::clone(&from.type_url);
+            }
+            if !from.value.is_empty() {
+                self.value = ::core::clone::Clone::clone(&from.value);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -574,7 +587,7 @@ mod __gen_google_protobuf_any_proto {
             self.0.value()
         }
     }
-    ::pbrs::impl_typed_message!(Any, AnyView, AnyMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Any, AnyView, AnyMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_any_proto::*;

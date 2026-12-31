@@ -101,6 +101,13 @@ blocks on one CPU.
 CORE="$core" bash docs/evidence/packed-windows-20261231/replay.sh
 ```
 
+Compare strings, bytes, nesting, records and large fixed-width fields with
+Prost and two builds of C upb. This also needs CMake and the submodules.
+
+```sh
+bash docs/evidence/native-records-20261231/replay.sh
+```
+
 Every shuffled sample cycles through 128 deterministic permutations of
 one set of values. Compare builds within a case. Cycling through messages
 also changes the input footprint.

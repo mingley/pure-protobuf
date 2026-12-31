@@ -876,7 +876,8 @@ pub fn message_eq<T: crate::Serialize + PartialEq>(a: &T, b: &T) -> bool {
 macro_rules! impl_typed_message {
     ($Owned:ident, $View:ident, $Mut:ident $(, $prevalidated:ident)? $(; $shared_len:ident)?
         $(=> $from:ident { $($field:ident: $present:expr,)+ })?
-        $(@single($slot:ident, $tag:literal, $parse:path, $verify:literal))?) => {
+        $(@single($slot:ident, $tag:literal, $parse:path, $verify:literal))?
+        $(~ $merge:ident)?) => {
         #[derive(::core::clone::Clone, ::core::marker::Copy)]
         pub struct $View<'msg>(pub &'msg $Owned);
         pub struct $Mut<'msg>(pub &'msg mut $Owned);
@@ -1036,8 +1037,13 @@ macro_rules! impl_typed_message {
                     until: ::core::option::Option<u32>,
                 ) -> ::core::result::Result<(), $crate::ParseError> {
                     let data = wire.as_slice();
-                    let mut w = ::core::option::Option::Some(wire.clone());
-                    $Owned::$prevalidated(self, data, &mut w, pos, depth, enforce, until)
+                    // SAFETY: the generated parser fills its parent slot
+                    // only when the slot is empty.
+                    unsafe {
+                        wire.lend(|w| {
+                            $Owned::$prevalidated(self, data, w, pos, depth, enforce, until)
+                        })
+                    }
                 }
             )?
         }
@@ -1304,6 +1310,15 @@ macro_rules! impl_typed_message {
             fn merge_from(&mut self, src: impl $crate::AsView<Proxied = Self>) {
                 let source = src.as_view().0;
                 $(
+                    return self.$merge(source);
+                )?
+                // Bindings generated before pbrs 0.3 merge through the wire.
+                #[allow(
+                    unreachable_code,
+                    reason = "current bindings return from their merge method"
+                )]
+                {
+                $(
                     // Keep the wire merge for unknown fields, including tags
                     // whose numbers also occur in the destination schema.
                     if source.unknown.fields.is_empty() {
@@ -1321,6 +1336,7 @@ macro_rules! impl_typed_message {
                 }
                 let b = $crate::Serialize::serialize(source).unwrap_or_default();
                 let _ = self.merge_bytes(&b, 0);
+                }
             }
         }
         impl $crate::MergeFrom for $Mut<'_> {

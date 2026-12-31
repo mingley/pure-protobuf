@@ -44,6 +44,9 @@ ascending `sint64` values is 8% slower than before, and parsing eight
 `uint32` values without reading them is up to 6% slower. AMD and Arm hosts
 have not been timed with this decoder.
 
+[Strings, bytes, nested messages, records and large fixed-width fields](../evidence/native-records-20261231/)
+have their own comparison, which includes C upb.
+
 Six earlier trials stayed disabled: [wide masks](../evidence/upload-20261219/packed/window.patch),
 [shared masks](../evidence/scheduling-20261219/packed),
 [direct views](../evidence/scheduling-20261219/packed/view),

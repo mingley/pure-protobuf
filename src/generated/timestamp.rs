@@ -489,6 +489,19 @@ mod __gen_google_protobuf_timestamp_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.seconds != 0 {
+                self.seconds = ::core::clone::Clone::clone(&from.seconds);
+            }
+            if from.nanos != 0 {
+                self.nanos = ::core::clone::Clone::clone(&from.nanos);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -625,10 +638,7 @@ mod __gen_google_protobuf_timestamp_proto {
             self.0.nanos()
         }
     }
-    ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut => from {
-        seconds: from.seconds != 0,
-        nanos: from.nanos != 0,
-    });
+    ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_timestamp_proto::*;

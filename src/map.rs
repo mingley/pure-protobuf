@@ -569,6 +569,18 @@ impl<K: MapKey, V: MapValue> MapInner<K, V> {
     }
 }
 
+impl<K: MapKey, V: MapValue> crate::rt::MergeStorage for Map<K, V> {
+    fn merge_storage(&mut self, from: &Self) {
+        if self.is_empty() {
+            *self = from.clone();
+            return;
+        }
+        for (key, value) in from.iter() {
+            self.insert(key.clone(), value.clone());
+        }
+    }
+}
+
 /// Adopt a vector of entries in protobuf wire order, reusing its allocation.
 /// Duplicate keys behave like entries added with [`Map::push_entry`]: only the
 /// last value is visible. An empty vector uses the ordinary empty map

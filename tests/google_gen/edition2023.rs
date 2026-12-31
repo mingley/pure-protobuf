@@ -727,6 +727,26 @@ mod __gen_rust_test_edition2023_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.legacy_closed_enum.is_some() {
+                self.legacy_closed_enum = ::core::clone::Clone::clone(&from.legacy_closed_enum);
+            }
+            if from.string_type.is_some() {
+                self.string_type = ::core::clone::Clone::clone(&from.string_type);
+            }
+            if from.enum_name_uses_string_view.is_some() {
+                self.enum_name_uses_string_view =
+                    ::core::clone::Clone::clone(&from.enum_name_uses_string_view);
+            }
+            if from.repeated_type.is_some() {
+                self.repeated_type = ::core::clone::Clone::clone(&from.repeated_type);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> CppFeaturesView<'msg> {
         pub fn has_legacy_closed_enum(self) -> bool {
@@ -766,7 +786,7 @@ mod __gen_rust_test_edition2023_proto {
             self.0.repeated_type_opt()
         }
     }
-    ::pbrs::impl_typed_message!(CppFeatures, CppFeaturesView, CppFeaturesMut);
+    ::pbrs::impl_typed_message!(CppFeatures, CppFeaturesView, CppFeaturesMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct EditionsMessageCold {
         str_view: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -831,8 +851,7 @@ mod __gen_rust_test_edition2023_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut EditionsMessageCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(EditionsMessageCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -1285,6 +1304,37 @@ mod __gen_rust_test_edition2023_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.plain_field.is_some() {
+                self.plain_field = ::core::clone::Clone::clone(&from.plain_field);
+            }
+            if from.implicit_presence_field != 0 {
+                self.implicit_presence_field =
+                    ::core::clone::Clone::clone(&from.implicit_presence_field);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.str_view.is_some() {
+                    self.cold_mut().str_view = ::core::clone::Clone::clone(&from.str_view);
+                }
+                if !from.repeated_str_view.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_str_view,
+                        &from.repeated_str_view,
+                    );
+                }
+                if !from.repeated_str.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_str,
+                        &from.repeated_str,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> EditionsMessageView<'msg> {
         pub fn has_plain_field(self) -> bool {
@@ -1315,7 +1365,7 @@ mod __gen_rust_test_edition2023_proto {
             self.0.repeated_str()
         }
     }
-    ::pbrs::impl_typed_message!(EditionsMessage, EditionsMessageView, EditionsMessageMut);
+    ::pbrs::impl_typed_message!(EditionsMessage, EditionsMessageView, EditionsMessageMut ~ __pbrs_merge_message);
     pub mod cpp_features {
         pub use super::RepeatedType;
         pub use super::StringType;

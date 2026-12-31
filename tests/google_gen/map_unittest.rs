@@ -3179,6 +3179,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.OptionalInt32.is_some() {
+                self.OptionalInt32 = ::core::clone::Clone::clone(&from.OptionalInt32);
+            }
+            if from.r#for.is_some() {
+                self.r#for = ::core::clone::Clone::clone(&from.r#for);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> BadFieldNamesView<'msg> {
         pub fn has_OptionalInt32(self) -> bool {
@@ -3200,7 +3213,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.r#for_opt()
         }
     }
-    ::pbrs::impl_typed_message!(BadFieldNames, BadFieldNamesView, BadFieldNamesMut);
+    ::pbrs::impl_typed_message!(BadFieldNames, BadFieldNamesView, BadFieldNamesMut ~ __pbrs_merge_message);
     /// The `rust_unittest.BoolMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct BoolMessage {
@@ -3438,6 +3451,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> BoolMessageView<'msg> {
         pub fn has_data(self) -> bool {
@@ -3450,7 +3473,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(BoolMessage, BoolMessageView, BoolMessageMut);
+    ::pbrs::impl_typed_message!(BoolMessage, BoolMessageView, BoolMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.EnumsForBenchmark` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct EnumsForBenchmark {
@@ -3627,12 +3650,14 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        EnumsForBenchmark,
-        EnumsForBenchmarkView,
-        EnumsForBenchmarkMut
-    );
+    ::pbrs::impl_typed_message!(EnumsForBenchmark, EnumsForBenchmarkView, EnumsForBenchmarkMut ~ __pbrs_merge_message);
     /// Define these after TestAllTypes to make sure the compiler can handle
     /// that.
     ///
@@ -3930,6 +3955,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.c.is_some() {
+                self.c = ::core::clone::Clone::clone(&from.c);
+            }
+            if from.d.is_some() {
+                self.d = ::core::clone::Clone::clone(&from.d);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> ForeignMessageView<'msg> {
         pub fn has_c(self) -> bool {
@@ -3951,7 +3989,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.d_opt()
         }
     }
-    ::pbrs::impl_typed_message!(ForeignMessage, ForeignMessageView, ForeignMessageMut);
+    ::pbrs::impl_typed_message!(ForeignMessage, ForeignMessageView, ForeignMessageMut ~ __pbrs_merge_message);
     /// Test int32, uint32, int64, uint64, and bool are all compatible
     ///
     /// The `rust_unittest.Int32Message` protobuf message.
@@ -4192,6 +4230,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Int32MessageView<'msg> {
         pub fn has_data(self) -> bool {
@@ -4204,7 +4252,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Int32Message, Int32MessageView, Int32MessageMut);
+    ::pbrs::impl_typed_message!(Int32Message, Int32MessageView, Int32MessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.Int64Message` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Int64Message {
@@ -4443,6 +4491,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Int64MessageView<'msg> {
         pub fn has_data(self) -> bool {
@@ -4455,7 +4513,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Int64Message, Int64MessageView, Int64MessageMut);
+    ::pbrs::impl_typed_message!(Int64Message, Int64MessageView, Int64MessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.ManyOptionalString` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct ManyOptionalString {
@@ -6526,6 +6584,109 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.str1.is_some() {
+                self.str1 = ::core::clone::Clone::clone(&from.str1);
+            }
+            if from.str2.is_some() {
+                self.str2 = ::core::clone::Clone::clone(&from.str2);
+            }
+            if from.str3.is_some() {
+                self.str3 = ::core::clone::Clone::clone(&from.str3);
+            }
+            if from.str4.is_some() {
+                self.str4 = ::core::clone::Clone::clone(&from.str4);
+            }
+            if from.str5.is_some() {
+                self.str5 = ::core::clone::Clone::clone(&from.str5);
+            }
+            if from.str6.is_some() {
+                self.str6 = ::core::clone::Clone::clone(&from.str6);
+            }
+            if from.str7.is_some() {
+                self.str7 = ::core::clone::Clone::clone(&from.str7);
+            }
+            if from.str8.is_some() {
+                self.str8 = ::core::clone::Clone::clone(&from.str8);
+            }
+            if from.str9.is_some() {
+                self.str9 = ::core::clone::Clone::clone(&from.str9);
+            }
+            if from.str10.is_some() {
+                self.str10 = ::core::clone::Clone::clone(&from.str10);
+            }
+            if from.str11.is_some() {
+                self.str11 = ::core::clone::Clone::clone(&from.str11);
+            }
+            if from.str12.is_some() {
+                self.str12 = ::core::clone::Clone::clone(&from.str12);
+            }
+            if from.str13.is_some() {
+                self.str13 = ::core::clone::Clone::clone(&from.str13);
+            }
+            if from.str14.is_some() {
+                self.str14 = ::core::clone::Clone::clone(&from.str14);
+            }
+            if from.str15.is_some() {
+                self.str15 = ::core::clone::Clone::clone(&from.str15);
+            }
+            if from.str16.is_some() {
+                self.str16 = ::core::clone::Clone::clone(&from.str16);
+            }
+            if from.str17.is_some() {
+                self.str17 = ::core::clone::Clone::clone(&from.str17);
+            }
+            if from.str18.is_some() {
+                self.str18 = ::core::clone::Clone::clone(&from.str18);
+            }
+            if from.str19.is_some() {
+                self.str19 = ::core::clone::Clone::clone(&from.str19);
+            }
+            if from.str20.is_some() {
+                self.str20 = ::core::clone::Clone::clone(&from.str20);
+            }
+            if from.str21.is_some() {
+                self.str21 = ::core::clone::Clone::clone(&from.str21);
+            }
+            if from.str22.is_some() {
+                self.str22 = ::core::clone::Clone::clone(&from.str22);
+            }
+            if from.str23.is_some() {
+                self.str23 = ::core::clone::Clone::clone(&from.str23);
+            }
+            if from.str24.is_some() {
+                self.str24 = ::core::clone::Clone::clone(&from.str24);
+            }
+            if from.str25.is_some() {
+                self.str25 = ::core::clone::Clone::clone(&from.str25);
+            }
+            if from.str26.is_some() {
+                self.str26 = ::core::clone::Clone::clone(&from.str26);
+            }
+            if from.str27.is_some() {
+                self.str27 = ::core::clone::Clone::clone(&from.str27);
+            }
+            if from.str28.is_some() {
+                self.str28 = ::core::clone::Clone::clone(&from.str28);
+            }
+            if from.str29.is_some() {
+                self.str29 = ::core::clone::Clone::clone(&from.str29);
+            }
+            if from.str30.is_some() {
+                self.str30 = ::core::clone::Clone::clone(&from.str30);
+            }
+            if from.str31.is_some() {
+                self.str31 = ::core::clone::Clone::clone(&from.str31);
+            }
+            if from.str32.is_some() {
+                self.str32 = ::core::clone::Clone::clone(&from.str32);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> ManyOptionalStringView<'msg> {
         pub fn has_str1(self) -> bool {
@@ -6817,11 +6978,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.str32_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        ManyOptionalString,
-        ManyOptionalStringView,
-        ManyOptionalStringMut
-    );
+    ::pbrs::impl_typed_message!(ManyOptionalString, ManyOptionalStringView, ManyOptionalStringMut ~ __pbrs_merge_message);
     /// Previously, message containing enum called Type cannot be used as value of
     /// map field.
     ///
@@ -7134,6 +7291,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.r#type.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.r#type, &from.r#type);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> MessageContainingEnumCalledTypeView<'msg> {
         pub fn r#type(
@@ -7142,7 +7309,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.r#type()
         }
     }
-    ::pbrs::impl_typed_message!(MessageContainingEnumCalledType, MessageContainingEnumCalledTypeView, MessageContainingEnumCalledTypeMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(MessageContainingEnumCalledType, MessageContainingEnumCalledTypeView, MessageContainingEnumCalledTypeMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_MessageContainingEnumCalledType_type_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -7477,17 +7644,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.entry.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.entry, &from.entry);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> MessageContainingMapCalledEntryView<'msg> {
         pub fn entry(self) -> ::pbrs::MapView<'msg, i32, i32> {
             self.0.entry()
         }
     }
-    ::pbrs::impl_typed_message!(
-        MessageContainingMapCalledEntry,
-        MessageContainingMapCalledEntryView,
-        MessageContainingMapCalledEntryMut
-    );
+    ::pbrs::impl_typed_message!(MessageContainingMapCalledEntry, MessageContainingMapCalledEntryView, MessageContainingMapCalledEntryMut ~ __pbrs_merge_message);
     fn decode_map_entry_MessageContainingMapCalledEntry_entry_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -7659,51 +7832,7 @@ mod __gen_rust_test_map_unittest_proto {
                 match n {
                     1 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let mut rest = &data[e..];
-                            let mut count = 1;
-                            while let [10, first, tail @ ..] = rest {
-                                if *first < 128 {
-                                    let ::core::option::Option::Some(next) =
-                                        tail.get(*first as usize..)
-                                    else {
-                                        break;
-                                    };
-                                    rest = next;
-                                } else {
-                                    let mut start = 1;
-                                    let ::core::result::Result::Ok(len) =
-                                        ::pbrs::rt::decode_varint(rest, &mut start)
-                                    else {
-                                        break;
-                                    };
-                                    if len > (rest.len() - start) as u64 {
-                                        break;
-                                    }
-                                    rest = &rest[start + len as usize..];
-                                }
-                                count += 1;
-                            }
-                            let run_end = data.len() - rest.len();
-                            if count > 1 {
-                                self.data.reserve(count);
-                            }
-                            loop {
-                                self.data
-                                    .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                                if e == run_end {
-                                    break;
-                                }
-                                let first = data[e + 1];
-                                if first < 128 {
-                                    s = e + 2;
-                                    e = s + first as usize;
-                                    *pos = e;
-                                } else {
-                                    *pos = e + 1;
-                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                }
-                            }
+                            ::pbrs::rt::LazyBytes::merge_run(&mut self.data, wire, data, pos, 10)?
                         }
                         _ => self
                             .unknown
@@ -7800,13 +7929,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.data.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.data, &from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> MoreBytesView<'msg> {
         pub fn data(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyBytes> {
             self.0.data()
         }
     }
-    ::pbrs::impl_typed_message!(MoreBytes, MoreBytesView, MoreBytesMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(MoreBytes, MoreBytesView, MoreBytesMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.MoreString` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MoreString {
@@ -8082,13 +8221,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.data.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.data, &from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> MoreStringView<'msg> {
         pub fn data(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
             self.0.data()
         }
     }
-    ::pbrs::impl_typed_message!(MoreString, MoreStringView, MoreStringMut);
+    ::pbrs::impl_typed_message!(MoreString, MoreStringView, MoreStringMut ~ __pbrs_merge_message);
     /// This proto includes a recursively nested message.
     ///
     /// The `rust_unittest.NestedTestAllTypes` protobuf message.
@@ -8857,6 +9006,31 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.child.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.child, &from.child);
+            }
+            if from.payload.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.payload, &from.payload);
+            }
+            if !from.repeated_child.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_child,
+                    &from.repeated_child,
+                );
+            }
+            if from.lazy_child.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.lazy_child, &from.lazy_child);
+            }
+            if from.eager_child.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.eager_child, &from.eager_child);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedTestAllTypesView<'msg> {
         pub fn has_child(self) -> bool {
@@ -8911,7 +9085,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.eager_child_view()
         }
     }
-    ::pbrs::impl_typed_message!(NestedTestAllTypes, NestedTestAllTypesView, NestedTestAllTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(NestedTestAllTypes, NestedTestAllTypesView, NestedTestAllTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.OneBytes` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct OneBytes {
@@ -9159,6 +9333,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> OneBytesView<'msg> {
         pub fn has_data(self) -> bool {
@@ -9171,7 +9355,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(OneBytes, OneBytesView, OneBytesMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(OneBytes, OneBytesView, OneBytesMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Test String and Bytes: string is for valid UTF-8 strings
     ///
     /// The `rust_unittest.OneString` protobuf message.
@@ -9415,6 +9599,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> OneStringView<'msg> {
         pub fn has_data(self) -> bool {
@@ -9427,7 +9621,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(OneString, OneStringView, OneStringMut);
+    ::pbrs::impl_typed_message!(OneString, OneStringView, OneStringMut ~ __pbrs_merge_message);
     /// The `rust_unittest.OpenEnumMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct OpenEnumMessage {
@@ -9895,6 +10089,31 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.opt_open.is_some() {
+                self.opt_open = ::core::clone::Clone::clone(&from.opt_open);
+            }
+            if from.opt_closed.is_some() {
+                self.opt_closed = ::core::clone::Clone::clone(&from.opt_closed);
+            }
+            if !from.repeated_open.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_open,
+                    &from.repeated_open,
+                );
+            }
+            if !from.repeated_closed.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_closed,
+                    &from.repeated_closed,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> OpenEnumMessageView<'msg> {
         pub fn has_opt_open(self) -> bool {
@@ -9922,7 +10141,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.repeated_closed()
         }
     }
-    ::pbrs::impl_typed_message!(OpenEnumMessage, OpenEnumMessageView, OpenEnumMessageMut);
+    ::pbrs::impl_typed_message!(OpenEnumMessage, OpenEnumMessageView, OpenEnumMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.OptionalGroup_extension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct OptionalGroup_extension {
@@ -10161,6 +10380,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> OptionalGroup_extensionView<'msg> {
         pub fn has_a(self) -> bool {
@@ -10173,11 +10402,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        OptionalGroup_extension,
-        OptionalGroup_extensionView,
-        OptionalGroup_extensionMut
-    );
+    ::pbrs::impl_typed_message!(OptionalGroup_extension, OptionalGroup_extensionView, OptionalGroup_extensionMut ~ __pbrs_merge_message);
     /// The `rust_unittest.RedactedFields` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct RedactedFields {
@@ -11553,6 +11778,76 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_redacted_string.is_some() {
+                self.optional_redacted_string =
+                    ::core::clone::Clone::clone(&from.optional_redacted_string);
+            }
+            if from.optional_unredacted_string.is_some() {
+                self.optional_unredacted_string =
+                    ::core::clone::Clone::clone(&from.optional_unredacted_string);
+            }
+            if !from.repeated_redacted_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_redacted_string,
+                    &from.repeated_redacted_string,
+                );
+            }
+            if !from.repeated_unredacted_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_unredacted_string,
+                    &from.repeated_unredacted_string,
+                );
+            }
+            if from.optional_redacted_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_redacted_message,
+                    &from.optional_redacted_message,
+                );
+            }
+            if from.optional_unredacted_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_unredacted_message,
+                    &from.optional_unredacted_message,
+                );
+            }
+            if !from.repeated_redacted_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_redacted_message,
+                    &from.repeated_redacted_message,
+                );
+            }
+            if !from.repeated_unredacted_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_unredacted_message,
+                    &from.repeated_unredacted_message,
+                );
+            }
+            if !from.map_redacted_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_redacted_string,
+                    &from.map_redacted_string,
+                );
+            }
+            if !from.map_unredacted_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_unredacted_string,
+                    &from.map_unredacted_string,
+                );
+            }
+            if from.optional_redacted_false_string.is_some() {
+                self.optional_redacted_false_string =
+                    ::core::clone::Clone::clone(&from.optional_redacted_false_string);
+            }
+            if from.redacted_extension.is_some() {
+                self.redacted_extension = ::core::clone::Clone::clone(&from.redacted_extension);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> RedactedFieldsView<'msg> {
         pub fn has_optional_redacted_string(self) -> bool {
@@ -11652,7 +11947,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.redacted_extension_opt()
         }
     }
-    ::pbrs::impl_typed_message!(RedactedFields, RedactedFieldsView, RedactedFieldsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(RedactedFields, RedactedFieldsView, RedactedFieldsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_RedactedFields_map_redacted_string_9(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -11994,6 +12289,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> RepeatedGroup_extensionView<'msg> {
         pub fn has_a(self) -> bool {
@@ -12006,11 +12311,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        RepeatedGroup_extension,
-        RepeatedGroup_extensionView,
-        RepeatedGroup_extensionMut
-    );
+    ::pbrs::impl_typed_message!(RepeatedGroup_extension, RepeatedGroup_extensionView, RepeatedGroup_extensionMut ~ __pbrs_merge_message);
     /// The `rust_unittest.SparseEnumMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct SparseEnumMessage {
@@ -12254,6 +12555,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.sparse_enum.is_some() {
+                self.sparse_enum = ::core::clone::Clone::clone(&from.sparse_enum);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> SparseEnumMessageView<'msg> {
         pub fn has_sparse_enum(self) -> bool {
@@ -12266,11 +12577,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.sparse_enum_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        SparseEnumMessage,
-        SparseEnumMessageView,
-        SparseEnumMessageMut
-    );
+    ::pbrs::impl_typed_message!(SparseEnumMessage, SparseEnumMessageView, SparseEnumMessageMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestAllExtensionsCold {
         repeated_int32_extension: ::pbrs::Repeated<i32>,
@@ -12600,8 +12907,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllExtensionsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestAllExtensionsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -15341,7 +15647,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15386,7 +15692,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15431,7 +15737,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15476,7 +15782,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15525,7 +15831,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15574,7 +15880,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15619,7 +15925,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15664,7 +15970,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15711,7 +16017,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15758,7 +16064,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15803,7 +16109,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15848,7 +16154,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -15893,7 +16199,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -18136,6 +18442,380 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_extension.is_some() {
+                self.optional_int32_extension =
+                    ::core::clone::Clone::clone(&from.optional_int32_extension);
+            }
+            if from.optional_int64_extension.is_some() {
+                self.optional_int64_extension =
+                    ::core::clone::Clone::clone(&from.optional_int64_extension);
+            }
+            if from.optional_uint32_extension.is_some() {
+                self.optional_uint32_extension =
+                    ::core::clone::Clone::clone(&from.optional_uint32_extension);
+            }
+            if from.optional_uint64_extension.is_some() {
+                self.optional_uint64_extension =
+                    ::core::clone::Clone::clone(&from.optional_uint64_extension);
+            }
+            if from.optional_sint32_extension.is_some() {
+                self.optional_sint32_extension =
+                    ::core::clone::Clone::clone(&from.optional_sint32_extension);
+            }
+            if from.optional_sint64_extension.is_some() {
+                self.optional_sint64_extension =
+                    ::core::clone::Clone::clone(&from.optional_sint64_extension);
+            }
+            if from.optional_fixed32_extension.is_some() {
+                self.optional_fixed32_extension =
+                    ::core::clone::Clone::clone(&from.optional_fixed32_extension);
+            }
+            if from.optional_fixed64_extension.is_some() {
+                self.optional_fixed64_extension =
+                    ::core::clone::Clone::clone(&from.optional_fixed64_extension);
+            }
+            if from.optional_sfixed32_extension.is_some() {
+                self.optional_sfixed32_extension =
+                    ::core::clone::Clone::clone(&from.optional_sfixed32_extension);
+            }
+            if from.optional_sfixed64_extension.is_some() {
+                self.optional_sfixed64_extension =
+                    ::core::clone::Clone::clone(&from.optional_sfixed64_extension);
+            }
+            if from.optional_float_extension.is_some() {
+                self.optional_float_extension =
+                    ::core::clone::Clone::clone(&from.optional_float_extension);
+            }
+            if from.optional_double_extension.is_some() {
+                self.optional_double_extension =
+                    ::core::clone::Clone::clone(&from.optional_double_extension);
+            }
+            if from.optional_bool_extension.is_some() {
+                self.optional_bool_extension =
+                    ::core::clone::Clone::clone(&from.optional_bool_extension);
+            }
+            if from.optional_string_extension.is_some() {
+                self.optional_string_extension =
+                    ::core::clone::Clone::clone(&from.optional_string_extension);
+            }
+            if from.optional_bytes_extension.is_some() {
+                self.optional_bytes_extension =
+                    ::core::clone::Clone::clone(&from.optional_bytes_extension);
+            }
+            if from.optionalgroup_extension.is_some() {
+                ::pbrs::rt::merge_boxed(
+                    &mut self.optionalgroup_extension,
+                    &from.optionalgroup_extension,
+                );
+            }
+            if from.optional_nested_message_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested_message_extension,
+                    &from.optional_nested_message_extension,
+                );
+            }
+            if from.optional_foreign_message_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_foreign_message_extension,
+                    &from.optional_foreign_message_extension,
+                );
+            }
+            if from.optional_import_message_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_import_message_extension,
+                    &from.optional_import_message_extension,
+                );
+            }
+            if from.optional_nested_enum_extension.is_some() {
+                self.optional_nested_enum_extension =
+                    ::core::clone::Clone::clone(&from.optional_nested_enum_extension);
+            }
+            if from.optional_foreign_enum_extension.is_some() {
+                self.optional_foreign_enum_extension =
+                    ::core::clone::Clone::clone(&from.optional_foreign_enum_extension);
+            }
+            if from.optional_import_enum_extension.is_some() {
+                self.optional_import_enum_extension =
+                    ::core::clone::Clone::clone(&from.optional_import_enum_extension);
+            }
+            if from.optional_string_piece_extension.is_some() {
+                self.optional_string_piece_extension =
+                    ::core::clone::Clone::clone(&from.optional_string_piece_extension);
+            }
+            if from.optional_cord_extension.is_some() {
+                self.optional_cord_extension =
+                    ::core::clone::Clone::clone(&from.optional_cord_extension);
+            }
+            if from.optional_lazy_message_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_lazy_message_extension,
+                    &from.optional_lazy_message_extension,
+                );
+            }
+            if !from.repeated_string_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_extension,
+                    &from.repeated_string_extension,
+                );
+            }
+            if !from.repeated_bytes_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_bytes_extension,
+                    &from.repeated_bytes_extension,
+                );
+            }
+            if !from.repeatedgroup_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeatedgroup_extension,
+                    &from.repeatedgroup_extension,
+                );
+            }
+            if !from.repeated_nested_message_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_nested_message_extension,
+                    &from.repeated_nested_message_extension,
+                );
+            }
+            if !from.repeated_foreign_message_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_foreign_message_extension,
+                    &from.repeated_foreign_message_extension,
+                );
+            }
+            if !from.repeated_import_message_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_import_message_extension,
+                    &from.repeated_import_message_extension,
+                );
+            }
+            if !from.repeated_string_piece_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_piece_extension,
+                    &from.repeated_string_piece_extension,
+                );
+            }
+            if !from.repeated_cord_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_cord_extension,
+                    &from.repeated_cord_extension,
+                );
+            }
+            if from.default_int32_extension.is_some() {
+                self.default_int32_extension =
+                    ::core::clone::Clone::clone(&from.default_int32_extension);
+            }
+            if from.default_int64_extension.is_some() {
+                self.default_int64_extension =
+                    ::core::clone::Clone::clone(&from.default_int64_extension);
+            }
+            if from.default_uint32_extension.is_some() {
+                self.default_uint32_extension =
+                    ::core::clone::Clone::clone(&from.default_uint32_extension);
+            }
+            if from.default_uint64_extension.is_some() {
+                self.default_uint64_extension =
+                    ::core::clone::Clone::clone(&from.default_uint64_extension);
+            }
+            if from.default_sint32_extension.is_some() {
+                self.default_sint32_extension =
+                    ::core::clone::Clone::clone(&from.default_sint32_extension);
+            }
+            if from.default_sint64_extension.is_some() {
+                self.default_sint64_extension =
+                    ::core::clone::Clone::clone(&from.default_sint64_extension);
+            }
+            if from.default_fixed32_extension.is_some() {
+                self.default_fixed32_extension =
+                    ::core::clone::Clone::clone(&from.default_fixed32_extension);
+            }
+            if from.default_fixed64_extension.is_some() {
+                self.default_fixed64_extension =
+                    ::core::clone::Clone::clone(&from.default_fixed64_extension);
+            }
+            if from.default_sfixed32_extension.is_some() {
+                self.default_sfixed32_extension =
+                    ::core::clone::Clone::clone(&from.default_sfixed32_extension);
+            }
+            if from.default_sfixed64_extension.is_some() {
+                self.default_sfixed64_extension =
+                    ::core::clone::Clone::clone(&from.default_sfixed64_extension);
+            }
+            if from.default_float_extension.is_some() {
+                self.default_float_extension =
+                    ::core::clone::Clone::clone(&from.default_float_extension);
+            }
+            if from.default_double_extension.is_some() {
+                self.default_double_extension =
+                    ::core::clone::Clone::clone(&from.default_double_extension);
+            }
+            if from.default_bool_extension.is_some() {
+                self.default_bool_extension =
+                    ::core::clone::Clone::clone(&from.default_bool_extension);
+            }
+            if from.default_string_extension.is_some() {
+                self.default_string_extension =
+                    ::core::clone::Clone::clone(&from.default_string_extension);
+            }
+            if from.default_bytes_extension.is_some() {
+                self.default_bytes_extension =
+                    ::core::clone::Clone::clone(&from.default_bytes_extension);
+            }
+            if from.default_nested_enum_extension.is_some() {
+                self.default_nested_enum_extension =
+                    ::core::clone::Clone::clone(&from.default_nested_enum_extension);
+            }
+            if from.default_foreign_enum_extension.is_some() {
+                self.default_foreign_enum_extension =
+                    ::core::clone::Clone::clone(&from.default_foreign_enum_extension);
+            }
+            if from.default_string_piece_extension.is_some() {
+                self.default_string_piece_extension =
+                    ::core::clone::Clone::clone(&from.default_string_piece_extension);
+            }
+            if from.default_cord_extension.is_some() {
+                self.default_cord_extension =
+                    ::core::clone::Clone::clone(&from.default_cord_extension);
+            }
+            if from.optional_bytes_cord_extension.is_some() {
+                self.optional_bytes_cord_extension =
+                    ::core::clone::Clone::clone(&from.optional_bytes_cord_extension);
+            }
+            if from.oneof_uint32_extension.is_some() {
+                self.oneof_uint32_extension =
+                    ::core::clone::Clone::clone(&from.oneof_uint32_extension);
+            }
+            if from.oneof_nested_message_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.oneof_nested_message_extension,
+                    &from.oneof_nested_message_extension,
+                );
+            }
+            if from.oneof_string_extension.is_some() {
+                self.oneof_string_extension =
+                    ::core::clone::Clone::clone(&from.oneof_string_extension);
+            }
+            if from.oneof_bytes_extension.is_some() {
+                self.oneof_bytes_extension =
+                    ::core::clone::Clone::clone(&from.oneof_bytes_extension);
+            }
+            if from.single.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.single, &from.single);
+            }
+            if !from.multi.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.multi, &from.multi);
+            }
+            if from.test.is_some() {
+                self.test = ::core::clone::Clone::clone(&from.test);
+            }
+            if from.nested_string_extension.is_some() {
+                self.nested_string_extension =
+                    ::core::clone::Clone::clone(&from.nested_string_extension);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.repeated_int32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_extension,
+                        &from.repeated_int32_extension,
+                    );
+                }
+                if !from.repeated_int64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int64_extension,
+                        &from.repeated_int64_extension,
+                    );
+                }
+                if !from.repeated_uint32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_uint32_extension,
+                        &from.repeated_uint32_extension,
+                    );
+                }
+                if !from.repeated_uint64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_uint64_extension,
+                        &from.repeated_uint64_extension,
+                    );
+                }
+                if !from.repeated_sint32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sint32_extension,
+                        &from.repeated_sint32_extension,
+                    );
+                }
+                if !from.repeated_sint64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sint64_extension,
+                        &from.repeated_sint64_extension,
+                    );
+                }
+                if !from.repeated_fixed32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed32_extension,
+                        &from.repeated_fixed32_extension,
+                    );
+                }
+                if !from.repeated_fixed64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed64_extension,
+                        &from.repeated_fixed64_extension,
+                    );
+                }
+                if !from.repeated_sfixed32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sfixed32_extension,
+                        &from.repeated_sfixed32_extension,
+                    );
+                }
+                if !from.repeated_sfixed64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sfixed64_extension,
+                        &from.repeated_sfixed64_extension,
+                    );
+                }
+                if !from.repeated_float_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_float_extension,
+                        &from.repeated_float_extension,
+                    );
+                }
+                if !from.repeated_double_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_double_extension,
+                        &from.repeated_double_extension,
+                    );
+                }
+                if !from.repeated_bool_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_bool_extension,
+                        &from.repeated_bool_extension,
+                    );
+                }
+                if !from.repeated_nested_enum_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_nested_enum_extension,
+                        &from.repeated_nested_enum_extension,
+                    );
+                }
+                if !from.repeated_foreign_enum_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_foreign_enum_extension,
+                        &from.repeated_foreign_enum_extension,
+                    );
+                }
+                if !from.repeated_import_enum_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_import_enum_extension,
+                        &from.repeated_import_enum_extension,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestAllExtensionsView<'msg> {
         pub fn has_optional_int32_extension(self) -> bool {
@@ -18733,7 +19413,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.nested_string_extension_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestAllExtensions, TestAllExtensionsView, TestAllExtensionsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestAllExtensions, TestAllExtensionsView, TestAllExtensionsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestAllExtensions {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -19069,8 +19749,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestAllTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestAllTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -21779,7 +22458,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21824,7 +22503,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21869,7 +22548,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21914,7 +22593,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -21965,7 +22644,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22016,7 +22695,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22061,7 +22740,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22106,7 +22785,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22151,7 +22830,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22196,7 +22875,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22241,7 +22920,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22286,7 +22965,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -22331,7 +23010,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -25071,6 +25750,380 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32.is_some() {
+                self.optional_int32 = ::core::clone::Clone::clone(&from.optional_int32);
+            }
+            if from.optional_int64.is_some() {
+                self.optional_int64 = ::core::clone::Clone::clone(&from.optional_int64);
+            }
+            if from.optional_uint32.is_some() {
+                self.optional_uint32 = ::core::clone::Clone::clone(&from.optional_uint32);
+            }
+            if from.optional_uint64.is_some() {
+                self.optional_uint64 = ::core::clone::Clone::clone(&from.optional_uint64);
+            }
+            if from.optional_sint32.is_some() {
+                self.optional_sint32 = ::core::clone::Clone::clone(&from.optional_sint32);
+            }
+            if from.optional_sint64.is_some() {
+                self.optional_sint64 = ::core::clone::Clone::clone(&from.optional_sint64);
+            }
+            if from.optional_fixed32.is_some() {
+                self.optional_fixed32 = ::core::clone::Clone::clone(&from.optional_fixed32);
+            }
+            if from.optional_fixed64.is_some() {
+                self.optional_fixed64 = ::core::clone::Clone::clone(&from.optional_fixed64);
+            }
+            if from.optional_sfixed32.is_some() {
+                self.optional_sfixed32 = ::core::clone::Clone::clone(&from.optional_sfixed32);
+            }
+            if from.optional_sfixed64.is_some() {
+                self.optional_sfixed64 = ::core::clone::Clone::clone(&from.optional_sfixed64);
+            }
+            if from.optional_float.is_some() {
+                self.optional_float = ::core::clone::Clone::clone(&from.optional_float);
+            }
+            if from.optional_double.is_some() {
+                self.optional_double = ::core::clone::Clone::clone(&from.optional_double);
+            }
+            if from.optional_bool.is_some() {
+                self.optional_bool = ::core::clone::Clone::clone(&from.optional_bool);
+            }
+            if from.optional_string.is_some() {
+                self.optional_string = ::core::clone::Clone::clone(&from.optional_string);
+            }
+            if from.optional_bytes.is_some() {
+                self.optional_bytes = ::core::clone::Clone::clone(&from.optional_bytes);
+            }
+            if from.optionalgroup.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.optionalgroup, &from.optionalgroup);
+            }
+            if from.optional_nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested_message,
+                    &from.optional_nested_message,
+                );
+            }
+            if from.optional_foreign_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_foreign_message,
+                    &from.optional_foreign_message,
+                );
+            }
+            if from.optional_import_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_import_message,
+                    &from.optional_import_message,
+                );
+            }
+            if from.optional_nested_enum.is_some() {
+                self.optional_nested_enum = ::core::clone::Clone::clone(&from.optional_nested_enum);
+            }
+            if from.optional_foreign_enum.is_some() {
+                self.optional_foreign_enum =
+                    ::core::clone::Clone::clone(&from.optional_foreign_enum);
+            }
+            if from.optional_import_enum.is_some() {
+                self.optional_import_enum = ::core::clone::Clone::clone(&from.optional_import_enum);
+            }
+            if from.optional_string_piece.is_some() {
+                self.optional_string_piece =
+                    ::core::clone::Clone::clone(&from.optional_string_piece);
+            }
+            if from.optional_cord.is_some() {
+                self.optional_cord = ::core::clone::Clone::clone(&from.optional_cord);
+            }
+            if from.optional_lazy_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_lazy_message,
+                    &from.optional_lazy_message,
+                );
+            }
+            if !from.repeated_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string,
+                    &from.repeated_string,
+                );
+            }
+            if !from.repeated_bytes.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_bytes,
+                    &from.repeated_bytes,
+                );
+            }
+            if !from.repeatedgroup.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeatedgroup,
+                    &from.repeatedgroup,
+                );
+            }
+            if !from.repeated_nested_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_nested_message,
+                    &from.repeated_nested_message,
+                );
+            }
+            if !from.repeated_foreign_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_foreign_message,
+                    &from.repeated_foreign_message,
+                );
+            }
+            if !from.repeated_import_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_import_message,
+                    &from.repeated_import_message,
+                );
+            }
+            if !from.repeated_string_piece.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_piece,
+                    &from.repeated_string_piece,
+                );
+            }
+            if !from.repeated_cord.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_cord,
+                    &from.repeated_cord,
+                );
+            }
+            if from.default_int32.is_some() {
+                self.default_int32 = ::core::clone::Clone::clone(&from.default_int32);
+            }
+            if from.default_int64.is_some() {
+                self.default_int64 = ::core::clone::Clone::clone(&from.default_int64);
+            }
+            if from.default_uint32.is_some() {
+                self.default_uint32 = ::core::clone::Clone::clone(&from.default_uint32);
+            }
+            if from.default_uint64.is_some() {
+                self.default_uint64 = ::core::clone::Clone::clone(&from.default_uint64);
+            }
+            if from.default_sint32.is_some() {
+                self.default_sint32 = ::core::clone::Clone::clone(&from.default_sint32);
+            }
+            if from.default_sint64.is_some() {
+                self.default_sint64 = ::core::clone::Clone::clone(&from.default_sint64);
+            }
+            if from.default_fixed32.is_some() {
+                self.default_fixed32 = ::core::clone::Clone::clone(&from.default_fixed32);
+            }
+            if from.default_fixed64.is_some() {
+                self.default_fixed64 = ::core::clone::Clone::clone(&from.default_fixed64);
+            }
+            if from.default_sfixed32.is_some() {
+                self.default_sfixed32 = ::core::clone::Clone::clone(&from.default_sfixed32);
+            }
+            if from.default_sfixed64.is_some() {
+                self.default_sfixed64 = ::core::clone::Clone::clone(&from.default_sfixed64);
+            }
+            if from.default_float.is_some() {
+                self.default_float = ::core::clone::Clone::clone(&from.default_float);
+            }
+            if from.default_double.is_some() {
+                self.default_double = ::core::clone::Clone::clone(&from.default_double);
+            }
+            if from.default_bool.is_some() {
+                self.default_bool = ::core::clone::Clone::clone(&from.default_bool);
+            }
+            if from.default_string.is_some() {
+                self.default_string = ::core::clone::Clone::clone(&from.default_string);
+            }
+            if from.default_bytes.is_some() {
+                self.default_bytes = ::core::clone::Clone::clone(&from.default_bytes);
+            }
+            if from.default_nested_enum.is_some() {
+                self.default_nested_enum = ::core::clone::Clone::clone(&from.default_nested_enum);
+            }
+            if from.default_foreign_enum.is_some() {
+                self.default_foreign_enum = ::core::clone::Clone::clone(&from.default_foreign_enum);
+            }
+            if from.default_import_enum.is_some() {
+                self.default_import_enum = ::core::clone::Clone::clone(&from.default_import_enum);
+            }
+            if from.default_string_piece.is_some() {
+                self.default_string_piece = ::core::clone::Clone::clone(&from.default_string_piece);
+            }
+            if from.default_cord.is_some() {
+                self.default_cord = ::core::clone::Clone::clone(&from.default_cord);
+            }
+            if from.optional_bytes_cord.is_some() {
+                self.optional_bytes_cord = ::core::clone::Clone::clone(&from.optional_bytes_cord);
+            }
+            if from.oneof_uint32.is_some() {
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_cord = ::core::option::Option::None;
+                self.oneof_string_piece = ::core::option::Option::None;
+                self.oneof_lazy_nested_message = ::core::default::Default::default();
+                self.oneof_uint32 = ::core::clone::Clone::clone(&from.oneof_uint32);
+            }
+            if from.oneof_nested_message.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_cord = ::core::option::Option::None;
+                self.oneof_string_piece = ::core::option::Option::None;
+                self.oneof_lazy_nested_message = ::core::default::Default::default();
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.oneof_nested_message,
+                    &from.oneof_nested_message,
+                );
+            }
+            if from.oneof_string.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_cord = ::core::option::Option::None;
+                self.oneof_string_piece = ::core::option::Option::None;
+                self.oneof_lazy_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::clone::Clone::clone(&from.oneof_string);
+            }
+            if from.oneof_bytes.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_cord = ::core::option::Option::None;
+                self.oneof_string_piece = ::core::option::Option::None;
+                self.oneof_lazy_nested_message = ::core::default::Default::default();
+                self.oneof_bytes = ::core::clone::Clone::clone(&from.oneof_bytes);
+            }
+            if from.oneof_cord.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_string_piece = ::core::option::Option::None;
+                self.oneof_lazy_nested_message = ::core::default::Default::default();
+                self.oneof_cord = ::core::clone::Clone::clone(&from.oneof_cord);
+            }
+            if from.oneof_string_piece.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_cord = ::core::option::Option::None;
+                self.oneof_lazy_nested_message = ::core::default::Default::default();
+                self.oneof_string_piece = ::core::clone::Clone::clone(&from.oneof_string_piece);
+            }
+            if from.oneof_lazy_nested_message.is_some() {
+                self.oneof_uint32 = ::core::option::Option::None;
+                self.oneof_nested_message = ::core::default::Default::default();
+                self.oneof_string = ::core::option::Option::None;
+                self.oneof_bytes = ::core::option::Option::None;
+                self.oneof_cord = ::core::option::Option::None;
+                self.oneof_string_piece = ::core::option::Option::None;
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.oneof_lazy_nested_message,
+                    &from.oneof_lazy_nested_message,
+                );
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.repeated_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32,
+                        &from.repeated_int32,
+                    );
+                }
+                if !from.repeated_int64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int64,
+                        &from.repeated_int64,
+                    );
+                }
+                if !from.repeated_uint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_uint32,
+                        &from.repeated_uint32,
+                    );
+                }
+                if !from.repeated_uint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_uint64,
+                        &from.repeated_uint64,
+                    );
+                }
+                if !from.repeated_sint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sint32,
+                        &from.repeated_sint32,
+                    );
+                }
+                if !from.repeated_sint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sint64,
+                        &from.repeated_sint64,
+                    );
+                }
+                if !from.repeated_fixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed32,
+                        &from.repeated_fixed32,
+                    );
+                }
+                if !from.repeated_fixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed64,
+                        &from.repeated_fixed64,
+                    );
+                }
+                if !from.repeated_sfixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sfixed32,
+                        &from.repeated_sfixed32,
+                    );
+                }
+                if !from.repeated_sfixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_sfixed64,
+                        &from.repeated_sfixed64,
+                    );
+                }
+                if !from.repeated_float.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_float,
+                        &from.repeated_float,
+                    );
+                }
+                if !from.repeated_double.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_double,
+                        &from.repeated_double,
+                    );
+                }
+                if !from.repeated_bool.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_bool,
+                        &from.repeated_bool,
+                    );
+                }
+                if !from.repeated_nested_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_nested_enum,
+                        &from.repeated_nested_enum,
+                    );
+                }
+                if !from.repeated_foreign_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_foreign_enum,
+                        &from.repeated_foreign_enum,
+                    );
+                }
+                if !from.repeated_import_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_import_enum,
+                        &from.repeated_import_enum,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestAllTypesView<'msg> {
         pub fn has_optional_int32(self) -> bool {
@@ -25658,7 +26711,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.oneof_field_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestAllTypes, TestAllTypesView, TestAllTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestAllTypes, TestAllTypesView, TestAllTypesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestAllTypes.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NestedMessage {
@@ -25904,6 +26957,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.bb.is_some() {
+                self.bb = ::core::clone::Clone::clone(&from.bb);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedMessageView<'msg> {
         pub fn has_bb(self) -> bool {
@@ -25916,7 +26979,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.bb_opt()
         }
     }
-    ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut);
+    ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestAllTypes.OptionalGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct OptionalGroup {
@@ -26155,6 +27218,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> OptionalGroupView<'msg> {
         pub fn has_a(self) -> bool {
@@ -26167,7 +27240,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(OptionalGroup, OptionalGroupView, OptionalGroupMut);
+    ::pbrs::impl_typed_message!(OptionalGroup, OptionalGroupView, OptionalGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestAllTypes.RepeatedGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct RepeatedGroup {
@@ -26406,6 +27479,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> RepeatedGroupView<'msg> {
         pub fn has_a(self) -> bool {
@@ -26418,7 +27501,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(RepeatedGroup, RepeatedGroupView, RepeatedGroupMut);
+    ::pbrs::impl_typed_message!(RepeatedGroup, RepeatedGroupView, RepeatedGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestArenaMap` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestArenaMap {
@@ -28232,6 +29315,115 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.map_int32_int32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_int32,
+                    &from.map_int32_int32,
+                );
+            }
+            if !from.map_int64_int64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int64_int64,
+                    &from.map_int64_int64,
+                );
+            }
+            if !from.map_uint32_uint32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint32_uint32,
+                    &from.map_uint32_uint32,
+                );
+            }
+            if !from.map_uint64_uint64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint64_uint64,
+                    &from.map_uint64_uint64,
+                );
+            }
+            if !from.map_sint32_sint32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint32_sint32,
+                    &from.map_sint32_sint32,
+                );
+            }
+            if !from.map_sint64_sint64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint64_sint64,
+                    &from.map_sint64_sint64,
+                );
+            }
+            if !from.map_fixed32_fixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed32_fixed32,
+                    &from.map_fixed32_fixed32,
+                );
+            }
+            if !from.map_fixed64_fixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed64_fixed64,
+                    &from.map_fixed64_fixed64,
+                );
+            }
+            if !from.map_sfixed32_sfixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed32_sfixed32,
+                    &from.map_sfixed32_sfixed32,
+                );
+            }
+            if !from.map_sfixed64_sfixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed64_sfixed64,
+                    &from.map_sfixed64_sfixed64,
+                );
+            }
+            if !from.map_int32_float.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_float,
+                    &from.map_int32_float,
+                );
+            }
+            if !from.map_int32_double.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_double,
+                    &from.map_int32_double,
+                );
+            }
+            if !from.map_bool_bool.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_bool_bool,
+                    &from.map_bool_bool,
+                );
+            }
+            if !from.map_string_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_string,
+                    &from.map_string_string,
+                );
+            }
+            if !from.map_int32_bytes.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_bytes,
+                    &from.map_int32_bytes,
+                );
+            }
+            if !from.map_int32_enum.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_enum,
+                    &from.map_int32_enum,
+                );
+            }
+            if !from.map_int32_foreign_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_foreign_message,
+                    &from.map_int32_foreign_message,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestArenaMapView<'msg> {
         pub fn map_int32_int32(self) -> ::pbrs::MapView<'msg, i32, i32> {
@@ -28288,7 +29480,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.map_int32_foreign_message()
         }
     }
-    ::pbrs::impl_typed_message!(TestArenaMap, TestArenaMapView, TestArenaMapMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestArenaMap, TestArenaMapView, TestArenaMapMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestArenaMap_map_int32_int32_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -28890,9 +30082,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestCamelCaseFieldNamesCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestCamelCaseFieldNamesCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -30089,6 +31279,73 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.PrimitiveField.is_some() {
+                self.PrimitiveField = ::core::clone::Clone::clone(&from.PrimitiveField);
+            }
+            if from.EnumField.is_some() {
+                self.EnumField = ::core::clone::Clone::clone(&from.EnumField);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.StringField.is_some() {
+                    self.cold_mut().StringField = ::core::clone::Clone::clone(&from.StringField);
+                }
+                if from.MessageField.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().MessageField,
+                        &from.MessageField,
+                    );
+                }
+                if from.StringPieceField.is_some() {
+                    self.cold_mut().StringPieceField =
+                        ::core::clone::Clone::clone(&from.StringPieceField);
+                }
+                if from.CordField.is_some() {
+                    self.cold_mut().CordField = ::core::clone::Clone::clone(&from.CordField);
+                }
+                if !from.RepeatedPrimitiveField.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().RepeatedPrimitiveField,
+                        &from.RepeatedPrimitiveField,
+                    );
+                }
+                if !from.RepeatedStringField.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().RepeatedStringField,
+                        &from.RepeatedStringField,
+                    );
+                }
+                if !from.RepeatedEnumField.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().RepeatedEnumField,
+                        &from.RepeatedEnumField,
+                    );
+                }
+                if !from.RepeatedMessageField.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().RepeatedMessageField,
+                        &from.RepeatedMessageField,
+                    );
+                }
+                if !from.RepeatedStringPieceField.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().RepeatedStringPieceField,
+                        &from.RepeatedStringPieceField,
+                    );
+                }
+                if !from.RepeatedCordField.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().RepeatedCordField,
+                        &from.RepeatedCordField,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestCamelCaseFieldNamesView<'msg> {
         pub fn has_PrimitiveField(self) -> bool {
@@ -30167,7 +31424,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.RepeatedCordField()
         }
     }
-    ::pbrs::impl_typed_message!(TestCamelCaseFieldNames, TestCamelCaseFieldNamesView, TestCamelCaseFieldNamesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestCamelCaseFieldNames, TestCamelCaseFieldNamesView, TestCamelCaseFieldNamesMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestChildExtension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestChildExtension {
@@ -30537,6 +31794,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.b.is_some() {
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            if from.optional_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_extension,
+                    &from.optional_extension,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestChildExtensionView<'msg> {
         pub fn has_a(self) -> bool {
@@ -30570,7 +31846,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_extension_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestChildExtension, TestChildExtensionView, TestChildExtensionMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestChildExtension, TestChildExtensionView, TestChildExtensionMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Emulates wireformat data of TestChildExtension with dynamic extension
     /// (DynamicExtension).
     ///
@@ -31022,6 +32298,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.b.is_some() {
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            if from.optional_extension.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_extension,
+                    &from.optional_extension,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestChildExtensionDataView<'msg> {
         pub fn has_a(self) -> bool {
@@ -31057,7 +32352,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_extension_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestChildExtensionData, TestChildExtensionDataView, TestChildExtensionDataMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestChildExtensionData, TestChildExtensionDataView, TestChildExtensionDataMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestChildExtensionData.NestedTestAllExtensionsData` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NestedTestAllExtensionsData {
@@ -31381,6 +32676,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.dynamic.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.dynamic, &from.dynamic);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedTestAllExtensionsDataView<'msg> {
         pub fn has_dynamic(self) -> bool {
@@ -31396,7 +32701,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.dynamic_view()
         }
     }
-    ::pbrs::impl_typed_message!(NestedTestAllExtensionsData, NestedTestAllExtensionsDataView, NestedTestAllExtensionsDataMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(NestedTestAllExtensionsData, NestedTestAllExtensionsDataView, NestedTestAllExtensionsDataMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestChildExtensionData.NestedTestAllExtensionsData.NestedDynamicExtensions` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NestedDynamicExtensions {
@@ -31691,6 +32996,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.b.is_some() {
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedDynamicExtensionsView<'msg> {
         pub fn has_a(self) -> bool {
@@ -31712,11 +33030,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.b_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        NestedDynamicExtensions,
-        NestedDynamicExtensionsView,
-        NestedDynamicExtensionsMut
-    );
+    ::pbrs::impl_typed_message!(NestedDynamicExtensions, NestedDynamicExtensionsView, NestedDynamicExtensionsMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestCommentInjectionMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestCommentInjectionMessage {
@@ -31961,6 +33275,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestCommentInjectionMessageView<'msg> {
         pub fn has_a(self) -> bool {
@@ -31973,11 +33297,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestCommentInjectionMessage,
-        TestCommentInjectionMessageView,
-        TestCommentInjectionMessageMut
-    );
+    ::pbrs::impl_typed_message!(TestCommentInjectionMessage, TestCommentInjectionMessageView, TestCommentInjectionMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestCord` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestCord {
@@ -32299,6 +33619,20 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_bytes_cord.is_some() {
+                self.optional_bytes_cord = ::core::clone::Clone::clone(&from.optional_bytes_cord);
+            }
+            if from.optional_bytes_cord_default.is_some() {
+                self.optional_bytes_cord_default =
+                    ::core::clone::Clone::clone(&from.optional_bytes_cord_default);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestCordView<'msg> {
         pub fn has_optional_bytes_cord(self) -> bool {
@@ -32320,7 +33654,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_bytes_cord_default_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestCord, TestCordView, TestCordMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestCord, TestCordView, TestCordMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestDeprecatedFieldsCold {
         deprecated_message: ::pbrs::rt::LazyMsg<NestedMessage>,
@@ -32385,8 +33719,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestDeprecatedFieldsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestDeprecatedFieldsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -33071,6 +34404,40 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.deprecated_int32.is_some() {
+                self.deprecated_int32 = ::core::clone::Clone::clone(&from.deprecated_int32);
+            }
+            if from.deprecated_int32_in_oneof.is_some() {
+                self.deprecated_int32_in_oneof =
+                    ::core::clone::Clone::clone(&from.deprecated_int32_in_oneof);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.deprecated_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().deprecated_message,
+                        &from.deprecated_message,
+                    );
+                }
+                if !from.deprecated_repeated_string.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().deprecated_repeated_string,
+                        &from.deprecated_repeated_string,
+                    );
+                }
+                if from.nested.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().nested,
+                        &from.nested,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestDeprecatedFieldsView<'msg> {
         #[deprecated]
@@ -33136,7 +34503,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.oneof_fields_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestDeprecatedFields, TestDeprecatedFieldsView, TestDeprecatedFieldsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestDeprecatedFields, TestDeprecatedFieldsView, TestDeprecatedFieldsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestDeprecatedMessage` protobuf message.
     ///
     /// # Deprecated
@@ -33316,12 +34683,14 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        TestDeprecatedMessage,
-        TestDeprecatedMessageView,
-        TestDeprecatedMessageMut
-    );
+    ::pbrs::impl_typed_message!(TestDeprecatedMessage, TestDeprecatedMessageView, TestDeprecatedMessageMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestDynamicExtensionsCold {
         message_extension: ::pbrs::rt::LazyMsg<ForeignMessage>,
@@ -33395,8 +34764,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestDynamicExtensionsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestDynamicExtensionsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -33967,7 +35335,7 @@ mod __gen_rust_test_map_unittest_proto {
                                     break;
                                 }
                                 ::core::result::Result::Err(e) => {
-                                    return ::core::result::Result::Err(e)
+                                    return ::core::result::Result::Err(e);
                                 }
                             }
                         }
@@ -34204,6 +35572,49 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.scalar_extension.is_some() {
+                self.scalar_extension = ::core::clone::Clone::clone(&from.scalar_extension);
+            }
+            if from.enum_extension.is_some() {
+                self.enum_extension = ::core::clone::Clone::clone(&from.enum_extension);
+            }
+            if from.dynamic_enum_extension.is_some() {
+                self.dynamic_enum_extension =
+                    ::core::clone::Clone::clone(&from.dynamic_enum_extension);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.message_extension.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().message_extension,
+                        &from.message_extension,
+                    );
+                }
+                if from.dynamic_message_extension.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().dynamic_message_extension,
+                        &from.dynamic_message_extension,
+                    );
+                }
+                if !from.repeated_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_extension,
+                        &from.repeated_extension,
+                    );
+                }
+                if !from.packed_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_extension,
+                        &from.packed_extension,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestDynamicExtensionsView<'msg> {
         pub fn has_scalar_extension(self) -> bool {
@@ -34266,7 +35677,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.packed_extension()
         }
     }
-    ::pbrs::impl_typed_message!(TestDynamicExtensions, TestDynamicExtensionsView, TestDynamicExtensionsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestDynamicExtensions, TestDynamicExtensionsView, TestDynamicExtensionsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestDynamicExtensions.DynamicMessageType` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct DynamicMessageType {
@@ -34505,6 +35916,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.dynamic_field.is_some() {
+                self.dynamic_field = ::core::clone::Clone::clone(&from.dynamic_field);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> DynamicMessageTypeView<'msg> {
         pub fn has_dynamic_field(self) -> bool {
@@ -34517,11 +35938,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.dynamic_field_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        DynamicMessageType,
-        DynamicMessageTypeView,
-        DynamicMessageTypeMut
-    );
+    ::pbrs::impl_typed_message!(DynamicMessageType, DynamicMessageTypeView, DynamicMessageTypeMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestEagerMaybeLazy` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestEagerMaybeLazy {
@@ -35058,6 +36475,22 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.message_foo.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.message_foo, &from.message_foo);
+            }
+            if from.message_bar.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.message_bar, &from.message_bar);
+            }
+            if from.message_baz.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.message_baz, &from.message_baz);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestEagerMaybeLazyView<'msg> {
         pub fn has_message_foo(self) -> bool {
@@ -35099,7 +36532,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.message_baz_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestEagerMaybeLazy, TestEagerMaybeLazyView, TestEagerMaybeLazyMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestEagerMaybeLazy, TestEagerMaybeLazyView, TestEagerMaybeLazyMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestEagerMaybeLazy.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestEagerMaybeLazyNestedMessage {
@@ -35422,6 +36855,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.packed.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.packed, &from.packed);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestEagerMaybeLazyNestedMessageView<'msg> {
         pub fn has_packed(self) -> bool {
@@ -35437,7 +36880,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.packed_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestEagerMaybeLazyNestedMessage, TestEagerMaybeLazyNestedMessageView, TestEagerMaybeLazyNestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestEagerMaybeLazyNestedMessage, TestEagerMaybeLazyNestedMessageView, TestEagerMaybeLazyNestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Additional messages for testing lazy fields.
     ///
     /// The `rust_unittest.TestEagerMessage` protobuf message.
@@ -35755,6 +37198,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.sub_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.sub_message, &from.sub_message);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestEagerMessageView<'msg> {
         pub fn has_sub_message(self) -> bool {
@@ -35770,7 +37223,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.sub_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestEagerMessage, TestEagerMessageView, TestEagerMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestEagerMessage, TestEagerMessageView, TestEagerMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Tests eager verification of a lazy message field.
     ///
     /// The `rust_unittest.TestEagerlyVerifiedLazyMessage` protobuf message.
@@ -36088,6 +37541,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.lazy_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.lazy_message, &from.lazy_message);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestEagerlyVerifiedLazyMessageView<'msg> {
         pub fn has_lazy_message(self) -> bool {
@@ -36103,7 +37566,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.lazy_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestEagerlyVerifiedLazyMessage, TestEagerlyVerifiedLazyMessageView, TestEagerlyVerifiedLazyMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestEagerlyVerifiedLazyMessage, TestEagerlyVerifiedLazyMessageView, TestEagerlyVerifiedLazyMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestEagerlyVerifiedLazyMessage.LazyMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct LazyMessage {
@@ -36356,6 +37819,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.bytes_field.is_some() {
+                self.bytes_field = ::core::clone::Clone::clone(&from.bytes_field);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> LazyMessageView<'msg> {
         pub fn has_bytes_field(self) -> bool {
@@ -36368,7 +37841,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.bytes_field_opt()
         }
     }
-    ::pbrs::impl_typed_message!(LazyMessage, LazyMessageView, LazyMessageMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(LazyMessage, LazyMessageView, LazyMessageMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// TestEmptyMessage is used to test unknown field support.
     ///
     /// The `rust_unittest.TestEmptyMessage` protobuf message.
@@ -36547,8 +38020,14 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(TestEmptyMessage, TestEmptyMessageView, TestEmptyMessageMut);
+    ::pbrs::impl_typed_message!(TestEmptyMessage, TestEmptyMessageView, TestEmptyMessageMut ~ __pbrs_merge_message);
     /// Like above, but declare all field numbers as potential extensions.  No
     /// actual extensions should ever be defined for this type.
     ///
@@ -36734,12 +38213,15 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        TestEmptyMessageWithExtensions,
-        TestEmptyMessageWithExtensionsView,
-        TestEmptyMessageWithExtensionsMut
-    );
+    ::pbrs::impl_typed_message!(TestEmptyMessageWithExtensions, TestEmptyMessageWithExtensionsView, TestEmptyMessageWithExtensionsMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestEmptyMessageWithExtensions {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -37501,6 +38983,44 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.field1.is_some() {
+                self.field1 = ::core::clone::Clone::clone(&from.field1);
+            }
+            if from.field2.is_some() {
+                self.field2 = ::core::clone::Clone::clone(&from.field2);
+            }
+            if from.field3.is_some() {
+                self.field3 = ::core::clone::Clone::clone(&from.field3);
+            }
+            if from.field4.is_some() {
+                self.field4 = ::core::clone::Clone::clone(&from.field4);
+            }
+            if from.test_extension_inside_table_extension.is_some() {
+                self.test_extension_inside_table_extension =
+                    ::core::clone::Clone::clone(&from.test_extension_inside_table_extension);
+            }
+            if from.field6.is_some() {
+                self.field6 = ::core::clone::Clone::clone(&from.field6);
+            }
+            if from.field7.is_some() {
+                self.field7 = ::core::clone::Clone::clone(&from.field7);
+            }
+            if from.field8.is_some() {
+                self.field8 = ::core::clone::Clone::clone(&from.field8);
+            }
+            if from.field9.is_some() {
+                self.field9 = ::core::clone::Clone::clone(&from.field9);
+            }
+            if from.field10.is_some() {
+                self.field10 = ::core::clone::Clone::clone(&from.field10);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestExtensionInsideTableView<'msg> {
         pub fn has_field1(self) -> bool {
@@ -37594,11 +39114,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.field10_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestExtensionInsideTable,
-        TestExtensionInsideTableView,
-        TestExtensionInsideTableMut
-    );
+    ::pbrs::impl_typed_message!(TestExtensionInsideTable, TestExtensionInsideTableView, TestExtensionInsideTableMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestExtensionInsideTable {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -37857,6 +39373,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.my_string.is_some() {
+                self.my_string = ::core::clone::Clone::clone(&from.my_string);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestExtensionOrderings1View<'msg> {
         pub fn has_my_string(self) -> bool {
@@ -37869,11 +39395,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.my_string_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestExtensionOrderings1,
-        TestExtensionOrderings1View,
-        TestExtensionOrderings1Mut
-    );
+    ::pbrs::impl_typed_message!(TestExtensionOrderings1, TestExtensionOrderings1View, TestExtensionOrderings1Mut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestExtensionOrderings2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestExtensionOrderings2 {
@@ -38115,6 +39637,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.my_string.is_some() {
+                self.my_string = ::core::clone::Clone::clone(&from.my_string);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestExtensionOrderings2View<'msg> {
         pub fn has_my_string(self) -> bool {
@@ -38127,11 +39659,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.my_string_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestExtensionOrderings2,
-        TestExtensionOrderings2View,
-        TestExtensionOrderings2Mut
-    );
+    ::pbrs::impl_typed_message!(TestExtensionOrderings2, TestExtensionOrderings2View, TestExtensionOrderings2Mut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestExtensionOrderings2.TestExtensionOrderings3` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestExtensionOrderings3 {
@@ -38374,6 +39902,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.my_string.is_some() {
+                self.my_string = ::core::clone::Clone::clone(&from.my_string);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestExtensionOrderings3View<'msg> {
         pub fn has_my_string(self) -> bool {
@@ -38386,11 +39924,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.my_string_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestExtensionOrderings3,
-        TestExtensionOrderings3View,
-        TestExtensionOrderings3Mut
-    );
+    ::pbrs::impl_typed_message!(TestExtensionOrderings3, TestExtensionOrderings3View, TestExtensionOrderings3Mut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestExtensionRangeSerialize` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestExtensionRangeSerialize {
@@ -39072,6 +40606,40 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.foo_one.is_some() {
+                self.foo_one = ::core::clone::Clone::clone(&from.foo_one);
+            }
+            if from.bar_one.is_some() {
+                self.bar_one = ::core::clone::Clone::clone(&from.bar_one);
+            }
+            if from.bar_two.is_some() {
+                self.bar_two = ::core::clone::Clone::clone(&from.bar_two);
+            }
+            if from.foo_two.is_some() {
+                self.foo_two = ::core::clone::Clone::clone(&from.foo_two);
+            }
+            if from.foo_three.is_some() {
+                self.foo_three = ::core::clone::Clone::clone(&from.foo_three);
+            }
+            if from.bar_three.is_some() {
+                self.bar_three = ::core::clone::Clone::clone(&from.bar_three);
+            }
+            if from.foo_four.is_some() {
+                self.foo_four = ::core::clone::Clone::clone(&from.foo_four);
+            }
+            if from.bar_four.is_some() {
+                self.bar_four = ::core::clone::Clone::clone(&from.bar_four);
+            }
+            if from.bar_five.is_some() {
+                self.bar_five = ::core::clone::Clone::clone(&from.bar_five);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestExtensionRangeSerializeView<'msg> {
         pub fn has_foo_one(self) -> bool {
@@ -39156,11 +40724,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.bar_five_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestExtensionRangeSerialize,
-        TestExtensionRangeSerializeView,
-        TestExtensionRangeSerializeMut
-    );
+    ::pbrs::impl_typed_message!(TestExtensionRangeSerialize, TestExtensionRangeSerializeView, TestExtensionRangeSerializeMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestExtensionRangeSerialize {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -40928,6 +42492,95 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.escaped_bytes.is_some() {
+                self.escaped_bytes = ::core::clone::Clone::clone(&from.escaped_bytes);
+            }
+            if from.large_uint32.is_some() {
+                self.large_uint32 = ::core::clone::Clone::clone(&from.large_uint32);
+            }
+            if from.large_uint64.is_some() {
+                self.large_uint64 = ::core::clone::Clone::clone(&from.large_uint64);
+            }
+            if from.small_int32.is_some() {
+                self.small_int32 = ::core::clone::Clone::clone(&from.small_int32);
+            }
+            if from.small_int64.is_some() {
+                self.small_int64 = ::core::clone::Clone::clone(&from.small_int64);
+            }
+            if from.utf8_string.is_some() {
+                self.utf8_string = ::core::clone::Clone::clone(&from.utf8_string);
+            }
+            if from.zero_float.is_some() {
+                self.zero_float = ::core::clone::Clone::clone(&from.zero_float);
+            }
+            if from.one_float.is_some() {
+                self.one_float = ::core::clone::Clone::clone(&from.one_float);
+            }
+            if from.small_float.is_some() {
+                self.small_float = ::core::clone::Clone::clone(&from.small_float);
+            }
+            if from.negative_one_float.is_some() {
+                self.negative_one_float = ::core::clone::Clone::clone(&from.negative_one_float);
+            }
+            if from.negative_float.is_some() {
+                self.negative_float = ::core::clone::Clone::clone(&from.negative_float);
+            }
+            if from.large_float.is_some() {
+                self.large_float = ::core::clone::Clone::clone(&from.large_float);
+            }
+            if from.small_negative_float.is_some() {
+                self.small_negative_float = ::core::clone::Clone::clone(&from.small_negative_float);
+            }
+            if from.inf_double.is_some() {
+                self.inf_double = ::core::clone::Clone::clone(&from.inf_double);
+            }
+            if from.neg_inf_double.is_some() {
+                self.neg_inf_double = ::core::clone::Clone::clone(&from.neg_inf_double);
+            }
+            if from.nan_double.is_some() {
+                self.nan_double = ::core::clone::Clone::clone(&from.nan_double);
+            }
+            if from.inf_float.is_some() {
+                self.inf_float = ::core::clone::Clone::clone(&from.inf_float);
+            }
+            if from.neg_inf_float.is_some() {
+                self.neg_inf_float = ::core::clone::Clone::clone(&from.neg_inf_float);
+            }
+            if from.nan_float.is_some() {
+                self.nan_float = ::core::clone::Clone::clone(&from.nan_float);
+            }
+            if from.cpp_trigraph.is_some() {
+                self.cpp_trigraph = ::core::clone::Clone::clone(&from.cpp_trigraph);
+            }
+            if from.really_small_int32.is_some() {
+                self.really_small_int32 = ::core::clone::Clone::clone(&from.really_small_int32);
+            }
+            if from.really_small_int64.is_some() {
+                self.really_small_int64 = ::core::clone::Clone::clone(&from.really_small_int64);
+            }
+            if from.string_with_zero.is_some() {
+                self.string_with_zero = ::core::clone::Clone::clone(&from.string_with_zero);
+            }
+            if from.bytes_with_zero.is_some() {
+                self.bytes_with_zero = ::core::clone::Clone::clone(&from.bytes_with_zero);
+            }
+            if from.string_piece_with_zero.is_some() {
+                self.string_piece_with_zero =
+                    ::core::clone::Clone::clone(&from.string_piece_with_zero);
+            }
+            if from.cord_with_zero.is_some() {
+                self.cord_with_zero = ::core::clone::Clone::clone(&from.cord_with_zero);
+            }
+            if from.replacement_string.is_some() {
+                self.replacement_string = ::core::clone::Clone::clone(&from.replacement_string);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestExtremeDefaultValuesView<'msg> {
         pub fn has_escaped_bytes(self) -> bool {
@@ -41174,7 +42827,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.replacement_string_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestExtremeDefaultValues, TestExtremeDefaultValuesView, TestExtremeDefaultValuesMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestExtremeDefaultValues, TestExtremeDefaultValuesView, TestExtremeDefaultValuesMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestFieldOrderingsCold {
         my_string: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -41249,8 +42902,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestFieldOrderingsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestFieldOrderingsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -42251,6 +43903,55 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.my_int.is_some() {
+                self.my_int = ::core::clone::Clone::clone(&from.my_int);
+            }
+            if from.my_extension_int.is_some() {
+                self.my_extension_int = ::core::clone::Clone::clone(&from.my_extension_int);
+            }
+            if from.my_float.is_some() {
+                self.my_float = ::core::clone::Clone::clone(&from.my_float);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.my_string.is_some() {
+                    self.cold_mut().my_string = ::core::clone::Clone::clone(&from.my_string);
+                }
+                if from.test_ext_orderings2.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().test_ext_orderings2,
+                        &from.test_ext_orderings2,
+                    );
+                }
+                if from.test_ext_orderings1.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().test_ext_orderings1,
+                        &from.test_ext_orderings1,
+                    );
+                }
+                if from.test_ext_orderings3.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().test_ext_orderings3,
+                        &from.test_ext_orderings3,
+                    );
+                }
+                if from.my_extension_string.is_some() {
+                    self.cold_mut().my_extension_string =
+                        ::core::clone::Clone::clone(&from.my_extension_string);
+                }
+                if from.optional_nested_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().optional_nested_message,
+                        &from.optional_nested_message,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestFieldOrderingsView<'msg> {
         pub fn has_my_int(self) -> bool {
@@ -42355,7 +44056,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_nested_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestFieldOrderings, TestFieldOrderingsView, TestFieldOrderingsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestFieldOrderings, TestFieldOrderingsView, TestFieldOrderingsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestFieldOrderings {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -42674,6 +44375,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.bb.is_some() {
+                self.bb = ::core::clone::Clone::clone(&from.bb);
+            }
+            if from.oo.is_some() {
+                self.oo = ::core::clone::Clone::clone(&from.oo);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestFieldOrderingsNestedMessageView<'msg> {
         pub fn has_bb(self) -> bool {
@@ -42695,11 +44409,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.oo_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestFieldOrderingsNestedMessage,
-        TestFieldOrderingsNestedMessageView,
-        TestFieldOrderingsNestedMessageMut
-    );
+    ::pbrs::impl_typed_message!(TestFieldOrderingsNestedMessage, TestFieldOrderingsNestedMessageView, TestFieldOrderingsNestedMessageMut ~ __pbrs_merge_message);
     /// Test that we can use NestedMessage from outside TestAllTypes.
     ///
     /// The `rust_unittest.TestForeignNested` protobuf message.
@@ -43017,6 +44727,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.foreign_nested.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.foreign_nested,
+                    &from.foreign_nested,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestForeignNestedView<'msg> {
         pub fn has_foreign_nested(self) -> bool {
@@ -43032,7 +44755,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.foreign_nested_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestForeignNested, TestForeignNestedView, TestForeignNestedMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestForeignNested, TestForeignNestedView, TestForeignNestedMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestGroup {
@@ -43387,6 +45110,20 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optionalgroup.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.optionalgroup, &from.optionalgroup);
+            }
+            if from.optional_foreign_enum.is_some() {
+                self.optional_foreign_enum =
+                    ::core::clone::Clone::clone(&from.optional_foreign_enum);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestGroupView<'msg> {
         pub fn has_optionalgroup(self) -> bool {
@@ -43411,7 +45148,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_foreign_enum_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestGroup, TestGroupView, TestGroupMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestGroup, TestGroupView, TestGroupMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestGroup.OptionalGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestGroupOptionalGroup {
@@ -43709,6 +45446,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.zz.is_some() {
+                self.zz = ::core::clone::Clone::clone(&from.zz);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestGroupOptionalGroupView<'msg> {
         pub fn has_a(self) -> bool {
@@ -43730,11 +45480,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.zz_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestGroupOptionalGroup,
-        TestGroupOptionalGroupView,
-        TestGroupOptionalGroupMut
-    );
+    ::pbrs::impl_typed_message!(TestGroupOptionalGroup, TestGroupOptionalGroupView, TestGroupOptionalGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestGroupExtension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestGroupExtension {
@@ -44095,6 +45841,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optionalgroup_extension.is_some() {
+                ::pbrs::rt::merge_boxed(
+                    &mut self.optionalgroup_extension,
+                    &from.optionalgroup_extension,
+                );
+            }
+            if from.optional_foreign_enum_extension.is_some() {
+                self.optional_foreign_enum_extension =
+                    ::core::clone::Clone::clone(&from.optional_foreign_enum_extension);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestGroupExtensionView<'msg> {
         pub fn has_optionalgroup_extension(self) -> bool {
@@ -44125,7 +45888,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_foreign_enum_extension_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestGroupExtension, TestGroupExtensionView, TestGroupExtensionMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestGroupExtension, TestGroupExtensionView, TestGroupExtensionMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestGroupExtension {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -44223,8 +45986,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestHugeFieldNumbersCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestHugeFieldNumbersCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -45042,7 +46804,7 @@ mod __gen_rust_test_map_unittest_proto {
                                     break;
                                 }
                                 ::core::result::Result::Err(e) => {
-                                    return ::core::result::Result::Err(e)
+                                    return ::core::result::Result::Err(e);
                                 }
                             }
                         }
@@ -45086,7 +46848,7 @@ mod __gen_rust_test_map_unittest_proto {
                                     break;
                                 }
                                 ::core::result::Result::Err(e) => {
-                                    return ::core::result::Result::Err(e)
+                                    return ::core::result::Result::Err(e);
                                 }
                             }
                         }
@@ -45676,6 +47438,95 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32.is_some() {
+                self.optional_int32 = ::core::clone::Clone::clone(&from.optional_int32);
+            }
+            if from.fixed_32.is_some() {
+                self.fixed_32 = ::core::clone::Clone::clone(&from.fixed_32);
+            }
+            if from.optional_enum.is_some() {
+                self.optional_enum = ::core::clone::Clone::clone(&from.optional_enum);
+            }
+            if from.oneof_uint32.is_some() {
+                self.cold_mut().oneof_test_all_types = ::core::default::Default::default();
+                self.cold_mut().oneof_string = ::core::option::Option::None;
+                self.cold_mut().oneof_bytes = ::core::option::Option::None;
+                self.oneof_uint32 = ::core::clone::Clone::clone(&from.oneof_uint32);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.test_all_types.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().test_all_types,
+                        &from.test_all_types,
+                    );
+                }
+                if !from.repeated_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32,
+                        &from.repeated_int32,
+                    );
+                }
+                if !from.packed_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_int32,
+                        &from.packed_int32,
+                    );
+                }
+                if from.optional_string.is_some() {
+                    self.cold_mut().optional_string =
+                        ::core::clone::Clone::clone(&from.optional_string);
+                }
+                if from.optional_bytes.is_some() {
+                    self.cold_mut().optional_bytes =
+                        ::core::clone::Clone::clone(&from.optional_bytes);
+                }
+                if from.optional_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().optional_message,
+                        &from.optional_message,
+                    );
+                }
+                if from.optionalgroup.is_some() {
+                    ::pbrs::rt::merge_boxed(
+                        &mut self.cold_mut().optionalgroup,
+                        &from.optionalgroup,
+                    );
+                }
+                if !from.string_string_map.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().string_string_map,
+                        &from.string_string_map,
+                    );
+                }
+                if from.oneof_test_all_types.is_some() {
+                    self.oneof_uint32 = ::core::option::Option::None;
+                    self.cold_mut().oneof_string = ::core::option::Option::None;
+                    self.cold_mut().oneof_bytes = ::core::option::Option::None;
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().oneof_test_all_types,
+                        &from.oneof_test_all_types,
+                    );
+                }
+                if from.oneof_string.is_some() {
+                    self.oneof_uint32 = ::core::option::Option::None;
+                    self.cold_mut().oneof_test_all_types = ::core::default::Default::default();
+                    self.cold_mut().oneof_bytes = ::core::option::Option::None;
+                    self.cold_mut().oneof_string = ::core::clone::Clone::clone(&from.oneof_string);
+                }
+                if from.oneof_bytes.is_some() {
+                    self.oneof_uint32 = ::core::option::Option::None;
+                    self.cold_mut().oneof_test_all_types = ::core::default::Default::default();
+                    self.cold_mut().oneof_string = ::core::option::Option::None;
+                    self.cold_mut().oneof_bytes = ::core::clone::Clone::clone(&from.oneof_bytes);
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestHugeFieldNumbersView<'msg> {
         pub fn has_test_all_types(self) -> bool {
@@ -45818,7 +47669,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.oneof_field_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestHugeFieldNumbers, TestHugeFieldNumbersView, TestHugeFieldNumbersMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestHugeFieldNumbers, TestHugeFieldNumbersView, TestHugeFieldNumbersMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestHugeFieldNumbers_string_string_map_536870010(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -46117,6 +47968,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.group_a.is_some() {
+                self.group_a = ::core::clone::Clone::clone(&from.group_a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestHugeFieldNumbersOptionalGroupView<'msg> {
         pub fn has_group_a(self) -> bool {
@@ -46129,11 +47990,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.group_a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestHugeFieldNumbersOptionalGroup,
-        TestHugeFieldNumbersOptionalGroupView,
-        TestHugeFieldNumbersOptionalGroupMut
-    );
+    ::pbrs::impl_typed_message!(TestHugeFieldNumbersOptionalGroup, TestHugeFieldNumbersOptionalGroupView, TestHugeFieldNumbersOptionalGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestI32StrMap` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestI32StrMap {
@@ -46414,13 +48271,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.m_32_str.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.m_32_str, &from.m_32_str);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestI32StrMapView<'msg> {
         pub fn m_32_str(self) -> ::pbrs::MapView<'msg, i32, ::pbrs::rt::LazyStr> {
             self.0.m_32_str()
         }
     }
-    ::pbrs::impl_typed_message!(TestI32StrMap, TestI32StrMapView, TestI32StrMapMut);
+    ::pbrs::impl_typed_message!(TestI32StrMap, TestI32StrMapView, TestI32StrMapMut ~ __pbrs_merge_message);
     fn decode_map_entry_TestI32StrMap_m_32_str_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -46719,6 +48586,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.sub_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.sub_message, &from.sub_message);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestIsInitializedView<'msg> {
         pub fn has_sub_message(self) -> bool {
@@ -46734,7 +48611,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.sub_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestIsInitialized, TestIsInitializedView, TestIsInitializedMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestIsInitialized, TestIsInitializedView, TestIsInitializedMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestIsInitialized.SubMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct SubMessage {
@@ -46983,6 +48860,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.subgroup.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.subgroup, &from.subgroup);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> SubMessageView<'msg> {
         pub fn has_subgroup(self) -> bool {
@@ -46998,7 +48885,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.subgroup_view()
         }
     }
-    ::pbrs::impl_typed_message!(SubMessage, SubMessageView, SubMessageMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(SubMessage, SubMessageView, SubMessageMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestIsInitialized.SubMessage.SubGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct SubGroup {
@@ -47219,6 +49106,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.i.is_some() {
+                self.i = ::core::clone::Clone::clone(&from.i);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> SubGroupView<'msg> {
         pub fn has_i(self) -> bool {
@@ -47231,7 +49128,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.i_opt()
         }
     }
-    ::pbrs::impl_typed_message!(SubGroup, SubGroupView, SubGroupMut);
+    ::pbrs::impl_typed_message!(SubGroup, SubGroupView, SubGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestJsonName` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestJsonName {
@@ -47799,6 +49696,34 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.field_name1.is_some() {
+                self.field_name1 = ::core::clone::Clone::clone(&from.field_name1);
+            }
+            if from.fieldName2.is_some() {
+                self.fieldName2 = ::core::clone::Clone::clone(&from.fieldName2);
+            }
+            if from.FieldName3.is_some() {
+                self.FieldName3 = ::core::clone::Clone::clone(&from.FieldName3);
+            }
+            if from._field_name4.is_some() {
+                self._field_name4 = ::core::clone::Clone::clone(&from._field_name4);
+            }
+            if from.FIELD_NAME5.is_some() {
+                self.FIELD_NAME5 = ::core::clone::Clone::clone(&from.FIELD_NAME5);
+            }
+            if from.field_name6.is_some() {
+                self.field_name6 = ::core::clone::Clone::clone(&from.field_name6);
+            }
+            if from.fieldname7.is_some() {
+                self.fieldname7 = ::core::clone::Clone::clone(&from.fieldname7);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestJsonNameView<'msg> {
         pub fn has_field_name1(self) -> bool {
@@ -47865,7 +49790,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.fieldname7_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestJsonName, TestJsonNameView, TestJsonNameMut);
+    ::pbrs::impl_typed_message!(TestJsonName, TestJsonNameView, TestJsonNameMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestLazyMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestLazyMessage {
@@ -48181,6 +50106,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.sub_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.sub_message, &from.sub_message);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestLazyMessageView<'msg> {
         pub fn has_sub_message(self) -> bool {
@@ -48196,7 +50131,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.sub_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestLazyMessage, TestLazyMessageView, TestLazyMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestLazyMessage, TestLazyMessageView, TestLazyMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestLazyMessageRepeated` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestLazyMessageRepeated {
@@ -48513,13 +50448,26 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.repeated_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_message,
+                    &from.repeated_message,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestLazyMessageRepeatedView<'msg> {
         pub fn repeated_message(self) -> ::pbrs::RepeatedView<'msg, TestLazyMessage> {
             self.0.repeated_message()
         }
     }
-    ::pbrs::impl_typed_message!(TestLazyMessageRepeated, TestLazyMessageRepeatedView, TestLazyMessageRepeatedMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestLazyMessageRepeated, TestLazyMessageRepeatedView, TestLazyMessageRepeatedMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Tests maps.
     ///
     /// The `rust_unittest.TestMap` protobuf message.
@@ -50567,6 +52515,127 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.map_int32_int32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_int32,
+                    &from.map_int32_int32,
+                );
+            }
+            if !from.map_int64_int64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int64_int64,
+                    &from.map_int64_int64,
+                );
+            }
+            if !from.map_uint32_uint32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint32_uint32,
+                    &from.map_uint32_uint32,
+                );
+            }
+            if !from.map_uint64_uint64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint64_uint64,
+                    &from.map_uint64_uint64,
+                );
+            }
+            if !from.map_sint32_sint32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint32_sint32,
+                    &from.map_sint32_sint32,
+                );
+            }
+            if !from.map_sint64_sint64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint64_sint64,
+                    &from.map_sint64_sint64,
+                );
+            }
+            if !from.map_fixed32_fixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed32_fixed32,
+                    &from.map_fixed32_fixed32,
+                );
+            }
+            if !from.map_fixed64_fixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed64_fixed64,
+                    &from.map_fixed64_fixed64,
+                );
+            }
+            if !from.map_sfixed32_sfixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed32_sfixed32,
+                    &from.map_sfixed32_sfixed32,
+                );
+            }
+            if !from.map_sfixed64_sfixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed64_sfixed64,
+                    &from.map_sfixed64_sfixed64,
+                );
+            }
+            if !from.map_int32_float.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_float,
+                    &from.map_int32_float,
+                );
+            }
+            if !from.map_int32_double.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_double,
+                    &from.map_int32_double,
+                );
+            }
+            if !from.map_bool_bool.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_bool_bool,
+                    &from.map_bool_bool,
+                );
+            }
+            if !from.map_string_string.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_string,
+                    &from.map_string_string,
+                );
+            }
+            if !from.map_int32_bytes.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_bytes,
+                    &from.map_int32_bytes,
+                );
+            }
+            if !from.map_int32_enum.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_enum,
+                    &from.map_int32_enum,
+                );
+            }
+            if !from.map_int32_foreign_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_foreign_message,
+                    &from.map_int32_foreign_message,
+                );
+            }
+            if !from.map_string_foreign_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_foreign_message,
+                    &from.map_string_foreign_message,
+                );
+            }
+            if !from.map_int32_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_all_types,
+                    &from.map_int32_all_types,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMapView<'msg> {
         pub fn map_int32_int32(self) -> ::pbrs::MapView<'msg, i32, i32> {
@@ -50631,7 +52700,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.map_int32_all_types()
         }
     }
-    ::pbrs::impl_typed_message!(TestMap, TestMapView, TestMapMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMap, TestMapView, TestMapMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestMap_map_int32_int32_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -51572,6 +53641,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.test_map.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.test_map, &from.test_map);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMapSubmessageView<'msg> {
         pub fn has_test_map(self) -> bool {
@@ -51587,7 +53666,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.test_map_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestMapSubmessage, TestMapSubmessageView, TestMapSubmessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMapSubmessage, TestMapSubmessageView, TestMapSubmessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMapWithMessages` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMapWithMessages {
@@ -53161,6 +55240,85 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.map_int32_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_all_types,
+                    &from.map_int32_all_types,
+                );
+            }
+            if !from.map_int64_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int64_all_types,
+                    &from.map_int64_all_types,
+                );
+            }
+            if !from.map_uint32_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint32_all_types,
+                    &from.map_uint32_all_types,
+                );
+            }
+            if !from.map_uint64_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_uint64_all_types,
+                    &from.map_uint64_all_types,
+                );
+            }
+            if !from.map_sint32_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint32_all_types,
+                    &from.map_sint32_all_types,
+                );
+            }
+            if !from.map_sint64_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sint64_all_types,
+                    &from.map_sint64_all_types,
+                );
+            }
+            if !from.map_fixed32_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed32_all_types,
+                    &from.map_fixed32_all_types,
+                );
+            }
+            if !from.map_fixed64_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_fixed64_all_types,
+                    &from.map_fixed64_all_types,
+                );
+            }
+            if !from.map_sfixed32_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed32_all_types,
+                    &from.map_sfixed32_all_types,
+                );
+            }
+            if !from.map_sfixed64_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_sfixed64_all_types,
+                    &from.map_sfixed64_all_types,
+                );
+            }
+            if !from.map_bool_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_bool_all_types,
+                    &from.map_bool_all_types,
+                );
+            }
+            if !from.map_string_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_string_all_types,
+                    &from.map_string_all_types,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMapWithMessagesView<'msg> {
         pub fn map_int32_all_types(self) -> ::pbrs::MapView<'msg, i32, TestAllTypes> {
@@ -53202,7 +55360,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.map_string_all_types()
         }
     }
-    ::pbrs::impl_typed_message!(TestMapWithMessages, TestMapWithMessagesView, TestMapWithMessagesMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMapWithMessages, TestMapWithMessagesView, TestMapWithMessagesMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestMapWithMessages_map_int32_all_types_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -54004,6 +56162,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.all_extensions.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.all_extensions,
+                    &from.all_extensions,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMergeExceptionView<'msg> {
         pub fn has_all_extensions(self) -> bool {
@@ -54019,7 +56190,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.all_extensions_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestMergeException, TestMergeExceptionView, TestMergeExceptionMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMergeException, TestMergeExceptionView, TestMergeExceptionMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMessageMap` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMessageMap {
@@ -54322,13 +56493,26 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.map_int32_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.map_int32_message,
+                    &from.map_int32_message,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMessageMapView<'msg> {
         pub fn map_int32_message(self) -> ::pbrs::MapView<'msg, i32, TestAllTypes> {
             self.0.map_int32_message()
         }
     }
-    ::pbrs::impl_typed_message!(TestMessageMap, TestMessageMapView, TestMessageMapMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMessageMap, TestMessageMapView, TestMessageMapMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestMessageMap_map_int32_message_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -54896,6 +57080,31 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.m1.is_some() {
+                self.m1 = ::core::clone::Clone::clone(&from.m1);
+            }
+            if from.m2.is_some() {
+                self.m2 = ::core::clone::Clone::clone(&from.m2);
+            }
+            if from.m3.is_some() {
+                self.m3 = ::core::clone::Clone::clone(&from.m3);
+            }
+            if from.m4.is_some() {
+                self.m4 = ::core::clone::Clone::clone(&from.m4);
+            }
+            if from.m5.is_some() {
+                self.m5 = ::core::clone::Clone::clone(&from.m5);
+            }
+            if from.m6.is_some() {
+                self.m6 = ::core::clone::Clone::clone(&from.m6);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMessageSizeView<'msg> {
         pub fn has_m1(self) -> bool {
@@ -54953,7 +57162,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.m6_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestMessageSize, TestMessageSizeView, TestMessageSizeMut);
+    ::pbrs::impl_typed_message!(TestMessageSize, TestMessageSizeView, TestMessageSizeMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMessageWithManyRepeatedPtrFields` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMessageWithManyRepeatedPtrFields {
@@ -58144,6 +60353,205 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.repeated_string_1.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_1,
+                    &from.repeated_string_1,
+                );
+            }
+            if !from.repeated_string_2.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_2,
+                    &from.repeated_string_2,
+                );
+            }
+            if !from.repeated_string_3.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_3,
+                    &from.repeated_string_3,
+                );
+            }
+            if !from.repeated_string_4.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_4,
+                    &from.repeated_string_4,
+                );
+            }
+            if !from.repeated_string_5.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_5,
+                    &from.repeated_string_5,
+                );
+            }
+            if !from.repeated_string_6.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_6,
+                    &from.repeated_string_6,
+                );
+            }
+            if !from.repeated_string_7.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_7,
+                    &from.repeated_string_7,
+                );
+            }
+            if !from.repeated_string_8.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_8,
+                    &from.repeated_string_8,
+                );
+            }
+            if !from.repeated_string_9.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_9,
+                    &from.repeated_string_9,
+                );
+            }
+            if !from.repeated_string_10.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_10,
+                    &from.repeated_string_10,
+                );
+            }
+            if !from.repeated_string_11.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_11,
+                    &from.repeated_string_11,
+                );
+            }
+            if !from.repeated_string_12.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_12,
+                    &from.repeated_string_12,
+                );
+            }
+            if !from.repeated_string_13.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_13,
+                    &from.repeated_string_13,
+                );
+            }
+            if !from.repeated_string_14.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_14,
+                    &from.repeated_string_14,
+                );
+            }
+            if !from.repeated_string_15.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_15,
+                    &from.repeated_string_15,
+                );
+            }
+            if !from.repeated_string_16.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_16,
+                    &from.repeated_string_16,
+                );
+            }
+            if !from.repeated_string_17.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_17,
+                    &from.repeated_string_17,
+                );
+            }
+            if !from.repeated_string_18.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_18,
+                    &from.repeated_string_18,
+                );
+            }
+            if !from.repeated_string_19.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_19,
+                    &from.repeated_string_19,
+                );
+            }
+            if !from.repeated_string_20.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_20,
+                    &from.repeated_string_20,
+                );
+            }
+            if !from.repeated_string_21.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_21,
+                    &from.repeated_string_21,
+                );
+            }
+            if !from.repeated_string_22.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_22,
+                    &from.repeated_string_22,
+                );
+            }
+            if !from.repeated_string_23.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_23,
+                    &from.repeated_string_23,
+                );
+            }
+            if !from.repeated_string_24.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_24,
+                    &from.repeated_string_24,
+                );
+            }
+            if !from.repeated_string_25.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_25,
+                    &from.repeated_string_25,
+                );
+            }
+            if !from.repeated_string_26.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_26,
+                    &from.repeated_string_26,
+                );
+            }
+            if !from.repeated_string_27.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_27,
+                    &from.repeated_string_27,
+                );
+            }
+            if !from.repeated_string_28.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_28,
+                    &from.repeated_string_28,
+                );
+            }
+            if !from.repeated_string_29.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_29,
+                    &from.repeated_string_29,
+                );
+            }
+            if !from.repeated_string_30.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_30,
+                    &from.repeated_string_30,
+                );
+            }
+            if !from.repeated_string_31.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_31,
+                    &from.repeated_string_31,
+                );
+            }
+            if !from.repeated_string_32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string_32,
+                    &from.repeated_string_32,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMessageWithManyRepeatedPtrFieldsView<'msg> {
         pub fn repeated_string_1(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
@@ -58243,11 +60651,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.repeated_string_32()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestMessageWithManyRepeatedPtrFields,
-        TestMessageWithManyRepeatedPtrFieldsView,
-        TestMessageWithManyRepeatedPtrFieldsMut
-    );
+    ::pbrs::impl_typed_message!(TestMessageWithManyRepeatedPtrFields, TestMessageWithManyRepeatedPtrFieldsView, TestMessageWithManyRepeatedPtrFieldsMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMixedFieldsAndExtensions` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMixedFieldsAndExtensions {
@@ -58693,6 +61097,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.c.is_some() {
+                self.c = ::core::clone::Clone::clone(&from.c);
+            }
+            if !from.b.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.b, &from.b);
+            }
+            if !from.d.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.d, &from.d);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMixedFieldsAndExtensionsView<'msg> {
         pub fn has_a(self) -> bool {
@@ -58720,11 +61143,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.d()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestMixedFieldsAndExtensions,
-        TestMixedFieldsAndExtensionsView,
-        TestMixedFieldsAndExtensionsMut
-    );
+    ::pbrs::impl_typed_message!(TestMixedFieldsAndExtensions, TestMixedFieldsAndExtensionsView, TestMixedFieldsAndExtensionsMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestMixedFieldsAndExtensions {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -58924,12 +61343,15 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        TestMultipleExtensionRanges,
-        TestMultipleExtensionRangesView,
-        TestMultipleExtensionRangesMut
-    );
+    ::pbrs::impl_typed_message!(TestMultipleExtensionRanges, TestMultipleExtensionRangesView, TestMultipleExtensionRangesMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestMultipleExtensionRanges {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -59415,6 +61837,22 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.bb.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.bb, &from.bb);
+            }
+            if from.subgroup.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.subgroup, &from.subgroup);
+            }
+            if !from.subgroupr.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.subgroupr, &from.subgroupr);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMutualRecursionAView<'msg> {
         pub fn has_bb(self) -> bool {
@@ -59447,7 +61885,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.subgroupr()
         }
     }
-    ::pbrs::impl_typed_message!(TestMutualRecursionA, TestMutualRecursionAView, TestMutualRecursionAMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMutualRecursionA, TestMutualRecursionAView, TestMutualRecursionAMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMutualRecursionA.SubGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMutualRecursionASubGroup {
@@ -59884,6 +62322,22 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.sub_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.sub_message, &from.sub_message);
+            }
+            if from.not_in_this_scc.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.not_in_this_scc,
+                    &from.not_in_this_scc,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMutualRecursionASubGroupView<'msg> {
         pub fn has_sub_message(self) -> bool {
@@ -59913,7 +62367,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.not_in_this_scc_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestMutualRecursionASubGroup, TestMutualRecursionASubGroupView, TestMutualRecursionASubGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMutualRecursionASubGroup, TestMutualRecursionASubGroupView, TestMutualRecursionASubGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMutualRecursionA.SubGroupR` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct SubGroupR {
@@ -60228,6 +62682,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.payload.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.payload, &from.payload);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> SubGroupRView<'msg> {
         pub fn has_payload(self) -> bool {
@@ -60243,7 +62707,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.payload_view()
         }
     }
-    ::pbrs::impl_typed_message!(SubGroupR, SubGroupRView, SubGroupRMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(SubGroupR, SubGroupRView, SubGroupRMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMutualRecursionA.SubMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMutualRecursionASubMessage {
@@ -60566,6 +63030,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.b.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.b, &from.b);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMutualRecursionASubMessageView<'msg> {
         pub fn has_b(self) -> bool {
@@ -60581,7 +63055,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.b_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestMutualRecursionASubMessage, TestMutualRecursionASubMessageView, TestMutualRecursionASubMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMutualRecursionASubMessage, TestMutualRecursionASubMessageView, TestMutualRecursionASubMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestMutualRecursionB` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestMutualRecursionB {
@@ -60976,6 +63450,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a, &from.a);
+            }
+            if from.optional_int32.is_some() {
+                self.optional_int32 = ::core::clone::Clone::clone(&from.optional_int32);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestMutualRecursionBView<'msg> {
         pub fn has_a(self) -> bool {
@@ -61000,7 +63487,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestMutualRecursionB, TestMutualRecursionBView, TestMutualRecursionBMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestMutualRecursionB, TestMutualRecursionBView, TestMutualRecursionBMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedChildExtension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestNestedChildExtension {
@@ -61328,6 +63815,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.child.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.child, &from.child);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedChildExtensionView<'msg> {
         pub fn has_a(self) -> bool {
@@ -61352,7 +63852,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.child_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestNestedChildExtension, TestNestedChildExtensionView, TestNestedChildExtensionMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestNestedChildExtension, TestNestedChildExtensionView, TestNestedChildExtensionMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Emulates wireformat data of TestNestedChildExtension with dynamic extension
     /// (DynamicExtension).
     ///
@@ -61751,6 +64251,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.child.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.child, &from.child);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedChildExtensionDataView<'msg> {
         pub fn has_a(self) -> bool {
@@ -61775,7 +64288,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.child_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestNestedChildExtensionData, TestNestedChildExtensionDataView, TestNestedChildExtensionDataMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestNestedChildExtensionData, TestNestedChildExtensionDataView, TestNestedChildExtensionDataMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedExtension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestNestedExtension {
@@ -61952,12 +64465,14 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        TestNestedExtension,
-        TestNestedExtensionView,
-        TestNestedExtensionMut
-    );
+    ::pbrs::impl_typed_message!(TestNestedExtension, TestNestedExtensionView, TestNestedExtensionMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedExtension.OptionalGroup_extension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestNestedExtensionOptionalGroup_extension {
@@ -62197,6 +64712,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedExtensionOptionalGroup_extensionView<'msg> {
         pub fn has_a(self) -> bool {
@@ -62209,11 +64734,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestNestedExtensionOptionalGroup_extension,
-        TestNestedExtensionOptionalGroup_extensionView,
-        TestNestedExtensionOptionalGroup_extensionMut
-    );
+    ::pbrs::impl_typed_message!(TestNestedExtensionOptionalGroup_extension, TestNestedExtensionOptionalGroup_extensionView, TestNestedExtensionOptionalGroup_extensionMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedGroupExtensionInnerExtension` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestNestedGroupExtensionInnerExtension {
@@ -62455,6 +64976,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.inner_name.is_some() {
+                self.inner_name = ::core::clone::Clone::clone(&from.inner_name);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedGroupExtensionInnerExtensionView<'msg> {
         pub fn has_inner_name(self) -> bool {
@@ -62467,11 +64998,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.inner_name_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestNestedGroupExtensionInnerExtension,
-        TestNestedGroupExtensionInnerExtensionView,
-        TestNestedGroupExtensionInnerExtensionMut
-    );
+    ::pbrs::impl_typed_message!(TestNestedGroupExtensionInnerExtension, TestNestedGroupExtensionInnerExtensionView, TestNestedGroupExtensionInnerExtensionMut ~ __pbrs_merge_message);
     /// NOTE: Intentionally nested to mirror go/glep.
     ///
     /// The `rust_unittest.TestNestedGroupExtensionOuter` protobuf message.
@@ -62754,6 +65281,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.layer1optionalgroup.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.layer1optionalgroup, &from.layer1optionalgroup);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedGroupExtensionOuterView<'msg> {
         pub fn has_layer1optionalgroup(self) -> bool {
@@ -62771,7 +65308,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.layer1optionalgroup_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestNestedGroupExtensionOuter, TestNestedGroupExtensionOuterView, TestNestedGroupExtensionOuterMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestNestedGroupExtensionOuter, TestNestedGroupExtensionOuterView, TestNestedGroupExtensionOuterMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedGroupExtensionOuter.Layer1OptionalGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Layer1OptionalGroup {
@@ -63089,6 +65626,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.layer2repeatedgroup.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.layer2repeatedgroup,
+                    &from.layer2repeatedgroup,
+                );
+            }
+            if !from.layer2anotheroptionalrepeatedgroup.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.layer2anotheroptionalrepeatedgroup,
+                    &from.layer2anotheroptionalrepeatedgroup,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Layer1OptionalGroupView<'msg> {
         pub fn layer2repeatedgroup(self) -> ::pbrs::RepeatedView<'msg, Layer2RepeatedGroup> {
@@ -63100,7 +65656,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.layer2anotheroptionalrepeatedgroup()
         }
     }
-    ::pbrs::impl_typed_message!(Layer1OptionalGroup, Layer1OptionalGroupView, Layer1OptionalGroupMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Layer1OptionalGroup, Layer1OptionalGroupView, Layer1OptionalGroupMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedGroupExtensionOuter.Layer1OptionalGroup.Layer2AnotherOptionalRepeatedGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Layer2AnotherOptionalRepeatedGroup {
@@ -63345,6 +65901,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.but_why_tho.is_some() {
+                self.but_why_tho = ::core::clone::Clone::clone(&from.but_why_tho);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Layer2AnotherOptionalRepeatedGroupView<'msg> {
         pub fn has_but_why_tho(self) -> bool {
@@ -63357,11 +65923,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.but_why_tho_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        Layer2AnotherOptionalRepeatedGroup,
-        Layer2AnotherOptionalRepeatedGroupView,
-        Layer2AnotherOptionalRepeatedGroupMut
-    );
+    ::pbrs::impl_typed_message!(Layer2AnotherOptionalRepeatedGroup, Layer2AnotherOptionalRepeatedGroupView, Layer2AnotherOptionalRepeatedGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedGroupExtensionOuter.Layer1OptionalGroup.Layer2RepeatedGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Layer2RepeatedGroup {
@@ -63754,6 +66316,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.inner.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.inner, &from.inner);
+            }
+            if from.another_field.is_some() {
+                self.another_field = ::core::clone::Clone::clone(&from.another_field);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Layer2RepeatedGroupView<'msg> {
         pub fn has_inner(self) -> bool {
@@ -63780,7 +66355,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.another_field_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Layer2RepeatedGroup, Layer2RepeatedGroupView, Layer2RepeatedGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Layer2RepeatedGroup, Layer2RepeatedGroupView, Layer2RepeatedGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for Layer2RepeatedGroup {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -64137,6 +66712,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested_message,
+                    &from.optional_nested_message,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedMessageHasBitsView<'msg> {
         pub fn has_optional_nested_message(self) -> bool {
@@ -64156,7 +66744,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_nested_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestNestedMessageHasBits, TestNestedMessageHasBitsView, TestNestedMessageHasBitsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestNestedMessageHasBits, TestNestedMessageHasBitsView, TestNestedMessageHasBitsMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedMessageHasBits.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestNestedMessageHasBitsNestedMessage {
@@ -64549,6 +67137,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.nestedmessage_repeated_int32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.nestedmessage_repeated_int32,
+                    &from.nestedmessage_repeated_int32,
+                );
+            }
+            if !from.nestedmessage_repeated_foreignmessage.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.nestedmessage_repeated_foreignmessage,
+                    &from.nestedmessage_repeated_foreignmessage,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedMessageHasBitsNestedMessageView<'msg> {
         pub fn nestedmessage_repeated_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
@@ -64560,7 +67167,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.nestedmessage_repeated_foreignmessage()
         }
     }
-    ::pbrs::impl_typed_message!(TestNestedMessageHasBitsNestedMessage, TestNestedMessageHasBitsNestedMessageView, TestNestedMessageHasBitsNestedMessageMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestNestedMessageHasBitsNestedMessage, TestNestedMessageHasBitsNestedMessageView, TestNestedMessageHasBitsNestedMessageMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestNestedMessageRedaction` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestNestedMessageRedaction {
@@ -64885,6 +67492,21 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_unredacted_nested_string.is_some() {
+                self.optional_unredacted_nested_string =
+                    ::core::clone::Clone::clone(&from.optional_unredacted_nested_string);
+            }
+            if from.optional_redacted_nested_string.is_some() {
+                self.optional_redacted_nested_string =
+                    ::core::clone::Clone::clone(&from.optional_redacted_nested_string);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedMessageRedactionView<'msg> {
         pub fn has_optional_unredacted_nested_string(self) -> bool {
@@ -64910,11 +67532,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_redacted_nested_string_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestNestedMessageRedaction,
-        TestNestedMessageRedactionView,
-        TestNestedMessageRedactionMut
-    );
+    ::pbrs::impl_typed_message!(TestNestedMessageRedaction, TestNestedMessageRedactionView, TestNestedMessageRedactionMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestNestedRequiredForeignCold {
         child: ::pbrs::rt::LazyMsg<TestNestedRequiredForeign>,
@@ -64978,9 +67596,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestNestedRequiredForeignCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestNestedRequiredForeignCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -65764,6 +68380,54 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.dummy.is_some() {
+                self.dummy = ::core::clone::Clone::clone(&from.dummy);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.child.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().child,
+                        &from.child,
+                    );
+                }
+                if from.payload.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().payload,
+                        &from.payload,
+                    );
+                }
+                if from.required_enum.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().required_enum,
+                        &from.required_enum,
+                    );
+                }
+                if from.required_enum_no_mask.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().required_enum_no_mask,
+                        &from.required_enum_no_mask,
+                    );
+                }
+                if from.required_enum_multi.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().required_enum_multi,
+                        &from.required_enum_multi,
+                    );
+                }
+                if from.required_no_mask.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().required_no_mask,
+                        &from.required_no_mask,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestNestedRequiredForeignView<'msg> {
         pub fn has_child(self) -> bool {
@@ -65854,7 +68518,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.required_no_mask_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestNestedRequiredForeign, TestNestedRequiredForeignView, TestNestedRequiredForeignMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestNestedRequiredForeign, TestNestedRequiredForeignView, TestNestedRequiredForeignMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestOneofCold {
         foo_string: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -65917,8 +68581,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestOneofCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestOneofCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -66511,6 +69174,42 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.foo_int.is_some() {
+                self.cold_mut().foo_string = ::core::option::Option::None;
+                self.cold_mut().foo_message = ::core::default::Default::default();
+                self.cold_mut().foogroup = ::core::option::Option::None;
+                self.foo_int = ::core::clone::Clone::clone(&from.foo_int);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.foo_string.is_some() {
+                    self.foo_int = ::core::option::Option::None;
+                    self.cold_mut().foo_message = ::core::default::Default::default();
+                    self.cold_mut().foogroup = ::core::option::Option::None;
+                    self.cold_mut().foo_string = ::core::clone::Clone::clone(&from.foo_string);
+                }
+                if from.foo_message.is_some() {
+                    self.foo_int = ::core::option::Option::None;
+                    self.cold_mut().foo_string = ::core::option::Option::None;
+                    self.cold_mut().foogroup = ::core::option::Option::None;
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().foo_message,
+                        &from.foo_message,
+                    );
+                }
+                if from.foogroup.is_some() {
+                    self.foo_int = ::core::option::Option::None;
+                    self.cold_mut().foo_string = ::core::option::Option::None;
+                    self.cold_mut().foo_message = ::core::default::Default::default();
+                    ::pbrs::rt::merge_boxed(&mut self.cold_mut().foogroup, &from.foogroup);
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestOneofView<'msg> {
         pub fn has_foo_int(self) -> bool {
@@ -66562,7 +69261,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.foo_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestOneof, TestOneofView, TestOneofMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestOneof, TestOneofView, TestOneofMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestOneof.FooGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct FooGroup {
@@ -66876,6 +69575,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.b.is_some() {
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> FooGroupView<'msg> {
         pub fn has_a(self) -> bool {
@@ -66897,7 +69609,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.b_opt()
         }
     }
-    ::pbrs::impl_typed_message!(FooGroup, FooGroupView, FooGroupMut);
+    ::pbrs::impl_typed_message!(FooGroup, FooGroupView, FooGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestOneof2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestOneof2 {
@@ -69170,6 +71882,266 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.foo_int.is_some() {
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                self.foo_int = ::core::clone::Clone::clone(&from.foo_int);
+            }
+            if from.foo_string.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                self.foo_string = ::core::clone::Clone::clone(&from.foo_string);
+            }
+            if from.foo_cord.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                self.foo_cord = ::core::clone::Clone::clone(&from.foo_cord);
+            }
+            if from.foo_string_piece.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::clone::Clone::clone(&from.foo_string_piece);
+            }
+            if from.foo_bytes.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                self.foo_bytes = ::core::clone::Clone::clone(&from.foo_bytes);
+            }
+            if from.foo_enum.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                self.foo_enum = ::core::clone::Clone::clone(&from.foo_enum);
+            }
+            if from.foo_message.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.foo_message, &from.foo_message);
+            }
+            if from.foogroup.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::option::Option::None;
+                ::pbrs::rt::merge_boxed(&mut self.foogroup, &from.foogroup);
+            }
+            if from.foo_lazy_message.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_bytes_cord = ::core::option::Option::None;
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.foo_lazy_message,
+                    &from.foo_lazy_message,
+                );
+            }
+            if from.bar_int.is_some() {
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_int = ::core::clone::Clone::clone(&from.bar_int);
+            }
+            if from.bar_string.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_string = ::core::clone::Clone::clone(&from.bar_string);
+            }
+            if from.bar_cord.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_cord = ::core::clone::Clone::clone(&from.bar_cord);
+            }
+            if from.bar_string_piece.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece = ::core::clone::Clone::clone(&from.bar_string_piece);
+            }
+            if from.bar_bytes.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes = ::core::clone::Clone::clone(&from.bar_bytes);
+            }
+            if from.bar_enum.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_enum = ::core::clone::Clone::clone(&from.bar_enum);
+            }
+            if from.baz_int.is_some() {
+                self.baz_int = ::core::clone::Clone::clone(&from.baz_int);
+            }
+            if from.baz_string.is_some() {
+                self.baz_string = ::core::clone::Clone::clone(&from.baz_string);
+            }
+            if from.bar_string_with_empty_default.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_string_with_empty_default =
+                    ::core::clone::Clone::clone(&from.bar_string_with_empty_default);
+            }
+            if from.bar_cord_with_empty_default.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default =
+                    ::core::clone::Clone::clone(&from.bar_cord_with_empty_default);
+            }
+            if from.bar_string_piece_with_empty_default.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default =
+                    ::core::clone::Clone::clone(&from.bar_string_piece_with_empty_default);
+            }
+            if from.bar_bytes_with_empty_default.is_some() {
+                self.bar_int = ::core::option::Option::None;
+                self.bar_string = ::core::option::Option::None;
+                self.bar_cord = ::core::option::Option::None;
+                self.bar_string_piece = ::core::option::Option::None;
+                self.bar_bytes = ::core::option::Option::None;
+                self.bar_enum = ::core::option::Option::None;
+                self.bar_string_with_empty_default = ::core::option::Option::None;
+                self.bar_cord_with_empty_default = ::core::option::Option::None;
+                self.bar_string_piece_with_empty_default = ::core::option::Option::None;
+                self.bar_bytes_with_empty_default =
+                    ::core::clone::Clone::clone(&from.bar_bytes_with_empty_default);
+            }
+            if from.foo_bytes_cord.is_some() {
+                self.foo_int = ::core::option::Option::None;
+                self.foo_string = ::core::option::Option::None;
+                self.foo_cord = ::core::option::Option::None;
+                self.foo_string_piece = ::core::option::Option::None;
+                self.foo_bytes = ::core::option::Option::None;
+                self.foo_enum = ::core::option::Option::None;
+                self.foo_message = ::core::default::Default::default();
+                self.foogroup = ::core::option::Option::None;
+                self.foo_lazy_message = ::core::default::Default::default();
+                self.foo_bytes_cord = ::core::clone::Clone::clone(&from.foo_bytes_cord);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestOneof2View<'msg> {
         pub fn has_foo_int(self) -> bool {
@@ -69400,7 +72372,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.bar_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestOneof2, TestOneof2View, TestOneof2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestOneof2, TestOneof2View, TestOneof2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestOneof2.FooGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestOneof2FooGroup {
@@ -69714,6 +72686,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.b.is_some() {
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestOneof2FooGroupView<'msg> {
         pub fn has_a(self) -> bool {
@@ -69735,11 +72720,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.b_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestOneof2FooGroup,
-        TestOneof2FooGroupView,
-        TestOneof2FooGroupMut
-    );
+    ::pbrs::impl_typed_message!(TestOneof2FooGroup, TestOneof2FooGroupView, TestOneof2FooGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestOneof2.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestOneof2NestedMessage {
@@ -70219,6 +73200,22 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.moo_int.is_some() {
+                self.moo_int = ::core::clone::Clone::clone(&from.moo_int);
+            }
+            if !from.corge_int.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.corge_int, &from.corge_int);
+            }
+            if from.child.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.child, &from.child);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestOneof2NestedMessageView<'msg> {
         pub fn has_moo_int(self) -> bool {
@@ -70246,7 +73243,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.child_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestOneof2NestedMessage, TestOneof2NestedMessageView, TestOneof2NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestOneof2NestedMessage, TestOneof2NestedMessageView, TestOneof2NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestOneofBackwardsCompatibleCold {
         foo_string: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -70307,9 +73304,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestOneofBackwardsCompatibleCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestOneofBackwardsCompatibleCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -70837,6 +73832,30 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.foo_int.is_some() {
+                self.foo_int = ::core::clone::Clone::clone(&from.foo_int);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.foo_string.is_some() {
+                    self.cold_mut().foo_string = ::core::clone::Clone::clone(&from.foo_string);
+                }
+                if from.foo_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().foo_message,
+                        &from.foo_message,
+                    );
+                }
+                if from.foogroup.is_some() {
+                    ::pbrs::rt::merge_boxed(&mut self.cold_mut().foogroup, &from.foogroup);
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestOneofBackwardsCompatibleView<'msg> {
         pub fn has_foo_int(self) -> bool {
@@ -70884,7 +73903,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.foogroup_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestOneofBackwardsCompatible, TestOneofBackwardsCompatibleView, TestOneofBackwardsCompatibleMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestOneofBackwardsCompatible, TestOneofBackwardsCompatibleView, TestOneofBackwardsCompatibleMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestOneofBackwardsCompatible.FooGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestOneofBackwardsCompatibleFooGroup {
@@ -71198,6 +74217,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.b.is_some() {
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestOneofBackwardsCompatibleFooGroupView<'msg> {
         pub fn has_a(self) -> bool {
@@ -71219,11 +74251,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.b_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestOneofBackwardsCompatibleFooGroup,
-        TestOneofBackwardsCompatibleFooGroupView,
-        TestOneofBackwardsCompatibleFooGroupMut
-    );
+    ::pbrs::impl_typed_message!(TestOneofBackwardsCompatibleFooGroup, TestOneofBackwardsCompatibleFooGroupView, TestOneofBackwardsCompatibleFooGroupMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestPackedEnumSmallRange` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestPackedEnumSmallRange {
@@ -71485,17 +74513,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.vals.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.vals, &from.vals);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestPackedEnumSmallRangeView<'msg> {
         pub fn vals(self) -> ::pbrs::RepeatedView<'msg, TestPackedEnumSmallRangeNestedEnum> {
             self.0.vals()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestPackedEnumSmallRange,
-        TestPackedEnumSmallRangeView,
-        TestPackedEnumSmallRangeMut
-    );
+    ::pbrs::impl_typed_message!(TestPackedEnumSmallRange, TestPackedEnumSmallRangeView, TestPackedEnumSmallRangeMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestPackedExtensionsCold {
         packed_int32_extension: ::pbrs::rt::PackedI32,
@@ -71581,8 +74615,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestPackedExtensionsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestPackedExtensionsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -72036,7 +75069,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72080,7 +75113,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72124,7 +75157,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72168,7 +75201,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72214,7 +75247,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72260,7 +75293,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72303,7 +75336,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72346,7 +75379,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72389,7 +75422,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72432,7 +75465,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72476,7 +75509,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72520,7 +75553,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72564,7 +75597,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -72971,6 +76004,99 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.packed_fixed32_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_fixed32_extension,
+                    &from.packed_fixed32_extension,
+                );
+            }
+            if !from.packed_fixed64_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_fixed64_extension,
+                    &from.packed_fixed64_extension,
+                );
+            }
+            if !from.packed_sfixed32_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_sfixed32_extension,
+                    &from.packed_sfixed32_extension,
+                );
+            }
+            if !from.packed_sfixed64_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_sfixed64_extension,
+                    &from.packed_sfixed64_extension,
+                );
+            }
+            if !from.packed_float_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_float_extension,
+                    &from.packed_float_extension,
+                );
+            }
+            if !from.packed_double_extension.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_double_extension,
+                    &from.packed_double_extension,
+                );
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.packed_int32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_int32_extension,
+                        &from.packed_int32_extension,
+                    );
+                }
+                if !from.packed_int64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_int64_extension,
+                        &from.packed_int64_extension,
+                    );
+                }
+                if !from.packed_uint32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_uint32_extension,
+                        &from.packed_uint32_extension,
+                    );
+                }
+                if !from.packed_uint64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_uint64_extension,
+                        &from.packed_uint64_extension,
+                    );
+                }
+                if !from.packed_sint32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_sint32_extension,
+                        &from.packed_sint32_extension,
+                    );
+                }
+                if !from.packed_sint64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_sint64_extension,
+                        &from.packed_sint64_extension,
+                    );
+                }
+                if !from.packed_bool_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_bool_extension,
+                        &from.packed_bool_extension,
+                    );
+                }
+                if !from.packed_enum_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_enum_extension,
+                        &from.packed_enum_extension,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestPackedExtensionsView<'msg> {
         pub fn packed_int32_extension(self) -> ::pbrs::RepeatedView<'msg, i32> {
@@ -73016,11 +76142,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.packed_enum_extension()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestPackedExtensions,
-        TestPackedExtensionsView,
-        TestPackedExtensionsMut
-    );
+    ::pbrs::impl_typed_message!(TestPackedExtensions, TestPackedExtensionsView, TestPackedExtensionsMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestPackedExtensions {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -73124,8 +76246,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestPackedTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestPackedTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -73540,7 +76661,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73584,7 +76705,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73628,7 +76749,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73672,7 +76793,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73720,7 +76841,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73768,7 +76889,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73807,7 +76928,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73846,7 +76967,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73885,7 +77006,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73924,7 +77045,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -73964,7 +77085,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -74004,7 +77125,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -74048,7 +77169,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -74420,6 +77541,96 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.packed_fixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_fixed32,
+                    &from.packed_fixed32,
+                );
+            }
+            if !from.packed_fixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_fixed64,
+                    &from.packed_fixed64,
+                );
+            }
+            if !from.packed_sfixed32.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_sfixed32,
+                    &from.packed_sfixed32,
+                );
+            }
+            if !from.packed_sfixed64.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_sfixed64,
+                    &from.packed_sfixed64,
+                );
+            }
+            if !from.packed_float.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.packed_float, &from.packed_float);
+            }
+            if !from.packed_double.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_double,
+                    &from.packed_double,
+                );
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.packed_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_int32,
+                        &from.packed_int32,
+                    );
+                }
+                if !from.packed_int64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_int64,
+                        &from.packed_int64,
+                    );
+                }
+                if !from.packed_uint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_uint32,
+                        &from.packed_uint32,
+                    );
+                }
+                if !from.packed_uint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_uint64,
+                        &from.packed_uint64,
+                    );
+                }
+                if !from.packed_sint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_sint32,
+                        &from.packed_sint32,
+                    );
+                }
+                if !from.packed_sint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_sint64,
+                        &from.packed_sint64,
+                    );
+                }
+                if !from.packed_bool.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_bool,
+                        &from.packed_bool,
+                    );
+                }
+                if !from.packed_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().packed_enum,
+                        &from.packed_enum,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestPackedTypesView<'msg> {
         pub fn packed_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
@@ -74465,7 +77676,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.packed_enum()
         }
     }
-    ::pbrs::impl_typed_message!(TestPackedTypes, TestPackedTypesView, TestPackedTypesMut);
+    ::pbrs::impl_typed_message!(TestPackedTypes, TestPackedTypesView, TestPackedTypesMut ~ __pbrs_merge_message);
     /// Test that if an optional or required message/group field appears multiple
     /// times in the input, they need to be merged.
     ///
@@ -75321,6 +78532,46 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.required_all_types,
+                    &from.required_all_types,
+                );
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optionalgroup.is_some() {
+                ::pbrs::rt::merge_boxed(&mut self.optionalgroup, &from.optionalgroup);
+            }
+            if !from.repeatedgroup.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeatedgroup,
+                    &from.repeatedgroup,
+                );
+            }
+            if from.optional_ext.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.optional_ext, &from.optional_ext);
+            }
+            if !from.repeated_ext.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.repeated_ext, &from.repeated_ext);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestParsingMergeView<'msg> {
         pub fn has_required_all_types(self) -> bool {
@@ -75383,7 +78634,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.repeated_ext()
         }
     }
-    ::pbrs::impl_typed_message!(TestParsingMerge, TestParsingMergeView, TestParsingMergeMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestParsingMerge, TestParsingMergeView, TestParsingMergeMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestParsingMerge {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -75721,6 +78972,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_group_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_group_all_types,
+                    &from.optional_group_all_types,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestParsingMergeOptionalGroupView<'msg> {
         pub fn has_optional_group_all_types(self) -> bool {
@@ -75738,7 +79002,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_group_all_types_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestParsingMergeOptionalGroup, TestParsingMergeOptionalGroupView, TestParsingMergeOptionalGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestParsingMergeOptionalGroup, TestParsingMergeOptionalGroupView, TestParsingMergeOptionalGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// RepeatedFieldsGenerator defines matching field types as TestParsingMerge,
     /// except that all fields are repeated. In the tests, we will serialize the
     /// RepeatedFieldsGenerator to bytes, and parse the bytes to TestParsingMerge.
@@ -76649,6 +79913,34 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.field1.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.field1, &from.field1);
+            }
+            if !from.field2.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.field2, &from.field2);
+            }
+            if !from.field3.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.field3, &from.field3);
+            }
+            if !from.group1.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.group1, &from.group1);
+            }
+            if !from.group2.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.group2, &from.group2);
+            }
+            if !from.ext1.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.ext1, &from.ext1);
+            }
+            if !from.ext2.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.ext2, &from.ext2);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> RepeatedFieldsGeneratorView<'msg> {
         pub fn field1(self) -> ::pbrs::RepeatedView<'msg, TestAllTypes> {
@@ -76673,7 +79965,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.ext2()
         }
     }
-    ::pbrs::impl_typed_message!(RepeatedFieldsGenerator, RepeatedFieldsGeneratorView, RepeatedFieldsGeneratorMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(RepeatedFieldsGenerator, RepeatedFieldsGeneratorView, RepeatedFieldsGeneratorMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestParsingMerge.RepeatedFieldsGenerator.Group1` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Group1 {
@@ -76989,6 +80281,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.field1.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.field1, &from.field1);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Group1View<'msg> {
         pub fn has_field1(self) -> bool {
@@ -77004,7 +80306,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.field1_view()
         }
     }
-    ::pbrs::impl_typed_message!(Group1, Group1View, Group1Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Group1, Group1View, Group1Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestParsingMerge.RepeatedFieldsGenerator.Group2` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Group2 {
@@ -77320,6 +80622,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.field1.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.field1, &from.field1);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Group2View<'msg> {
         pub fn has_field1(self) -> bool {
@@ -77335,7 +80647,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.field1_view()
         }
     }
-    ::pbrs::impl_typed_message!(Group2, Group2View, Group2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Group2, Group2View, Group2Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestParsingMerge.RepeatedGroup` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestParsingMergeRepeatedGroup {
@@ -77656,6 +80968,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.repeated_group_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_group_all_types,
+                    &from.repeated_group_all_types,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestParsingMergeRepeatedGroupView<'msg> {
         pub fn has_repeated_group_all_types(self) -> bool {
@@ -77673,7 +80998,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.repeated_group_all_types_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestParsingMergeRepeatedGroup, TestParsingMergeRepeatedGroupView, TestParsingMergeRepeatedGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestParsingMergeRepeatedGroup, TestParsingMergeRepeatedGroupView, TestParsingMergeRepeatedGroupMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Needed for a Python test.
     ///
     /// The `rust_unittest.TestPickleNestedMessage` protobuf message.
@@ -77852,12 +81177,14 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        TestPickleNestedMessage,
-        TestPickleNestedMessageView,
-        TestPickleNestedMessageMut
-    );
+    ::pbrs::impl_typed_message!(TestPickleNestedMessage, TestPickleNestedMessageView, TestPickleNestedMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestPickleNestedMessage.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestPickleNestedMessageNestedMessage {
@@ -78096,6 +81423,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.bb.is_some() {
+                self.bb = ::core::clone::Clone::clone(&from.bb);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestPickleNestedMessageNestedMessageView<'msg> {
         pub fn has_bb(self) -> bool {
@@ -78108,11 +81445,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.bb_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestPickleNestedMessageNestedMessage,
-        TestPickleNestedMessageNestedMessageView,
-        TestPickleNestedMessageNestedMessageMut
-    );
+    ::pbrs::impl_typed_message!(TestPickleNestedMessageNestedMessage, TestPickleNestedMessageNestedMessageView, TestPickleNestedMessageNestedMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestPickleNestedMessage.NestedMessage.NestedNestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NestedNestedMessage {
@@ -78352,6 +81685,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.cc.is_some() {
+                self.cc = ::core::clone::Clone::clone(&from.cc);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedNestedMessageView<'msg> {
         pub fn has_cc(self) -> bool {
@@ -78364,11 +81707,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.cc_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        NestedNestedMessage,
-        NestedNestedMessageView,
-        NestedNestedMessageMut
-    );
+    ::pbrs::impl_typed_message!(NestedNestedMessage, NestedNestedMessageView, NestedNestedMessageMut ~ __pbrs_merge_message);
     /// Test that really large tag numbers don't break anything.
     ///
     /// The `rust_unittest.TestReallyLargeTagNumber` protobuf message.
@@ -78670,6 +82009,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.bb.is_some() {
+                self.bb = ::core::clone::Clone::clone(&from.bb);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestReallyLargeTagNumberView<'msg> {
         pub fn has_a(self) -> bool {
@@ -78691,11 +82043,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.bb_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestReallyLargeTagNumber,
-        TestReallyLargeTagNumberView,
-        TestReallyLargeTagNumberMut
-    );
+    ::pbrs::impl_typed_message!(TestReallyLargeTagNumber, TestReallyLargeTagNumberView, TestReallyLargeTagNumberMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestRecursiveMapMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestRecursiveMapMessage {
@@ -79001,13 +82349,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.a.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a, &from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRecursiveMapMessageView<'msg> {
         pub fn a(self) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, TestRecursiveMapMessage> {
             self.0.a()
         }
     }
-    ::pbrs::impl_typed_message!(TestRecursiveMapMessage, TestRecursiveMapMessageView, TestRecursiveMapMessageMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRecursiveMapMessage, TestRecursiveMapMessageView, TestRecursiveMapMessageMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestRecursiveMapMessage_a_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -79469,6 +82827,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.a, &from.a);
+            }
+            if from.i.is_some() {
+                self.i = ::core::clone::Clone::clone(&from.i);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRecursiveMessageView<'msg> {
         pub fn has_a(self) -> bool {
@@ -79493,7 +82864,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.i_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestRecursiveMessage, TestRecursiveMessageView, TestRecursiveMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRecursiveMessage, TestRecursiveMessageView, TestRecursiveMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestRepeatedScalarDifferentTagSizesCold {
         repeated_fixed32: ::pbrs::Repeated<u32>,
@@ -79553,9 +82924,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestRepeatedScalarDifferentTagSizesCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestRepeatedScalarDifferentTagSizesCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -79898,7 +83267,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -79943,7 +83312,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -79988,7 +83357,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80033,7 +83402,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -80222,6 +83591,51 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.repeated_fixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed32,
+                        &from.repeated_fixed32,
+                    );
+                }
+                if !from.repeated_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32,
+                        &from.repeated_int32,
+                    );
+                }
+                if !from.repeated_fixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_fixed64,
+                        &from.repeated_fixed64,
+                    );
+                }
+                if !from.repeated_int64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int64,
+                        &from.repeated_int64,
+                    );
+                }
+                if !from.repeated_float.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_float,
+                        &from.repeated_float,
+                    );
+                }
+                if !from.repeated_uint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_uint64,
+                        &from.repeated_uint64,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRepeatedScalarDifferentTagSizesView<'msg> {
         pub fn repeated_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
@@ -80243,11 +83657,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.repeated_uint64()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestRepeatedScalarDifferentTagSizes,
-        TestRepeatedScalarDifferentTagSizesView,
-        TestRepeatedScalarDifferentTagSizesMut
-    );
+    ::pbrs::impl_typed_message!(TestRepeatedScalarDifferentTagSizes, TestRepeatedScalarDifferentTagSizesView, TestRepeatedScalarDifferentTagSizesMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestRepeatedString` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestRepeatedString {
@@ -80576,53 +83986,13 @@ mod __gen_rust_test_map_unittest_proto {
                             )?),
                     },
                     11 => match w {
-                        ::pbrs::rt::WIRE_LEN => {
-                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let mut rest = &data[e..];
-                            let mut count = 1;
-                            while let [90, first, tail @ ..] = rest {
-                                if *first < 128 {
-                                    let ::core::option::Option::Some(next) =
-                                        tail.get(*first as usize..)
-                                    else {
-                                        break;
-                                    };
-                                    rest = next;
-                                } else {
-                                    let mut start = 1;
-                                    let ::core::result::Result::Ok(len) =
-                                        ::pbrs::rt::decode_varint(rest, &mut start)
-                                    else {
-                                        break;
-                                    };
-                                    if len > (rest.len() - start) as u64 {
-                                        break;
-                                    }
-                                    rest = &rest[start + len as usize..];
-                                }
-                                count += 1;
-                            }
-                            let run_end = data.len() - rest.len();
-                            if count > 1 {
-                                self.repeated_bytes11.reserve(count);
-                            }
-                            loop {
-                                self.repeated_bytes11
-                                    .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                                if e == run_end {
-                                    break;
-                                }
-                                let first = data[e + 1];
-                                if first < 128 {
-                                    s = e + 2;
-                                    e = s + first as usize;
-                                    *pos = e;
-                                } else {
-                                    *pos = e + 1;
-                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                }
-                            }
-                        }
+                        ::pbrs::rt::WIRE_LEN => ::pbrs::rt::LazyBytes::merge_run(
+                            &mut self.repeated_bytes11,
+                            wire,
+                            data,
+                            pos,
+                            90,
+                        )?,
                         _ => self
                             .unknown
                             .fields
@@ -80631,53 +84001,13 @@ mod __gen_rust_test_map_unittest_proto {
                             )?),
                     },
                     12 => match w {
-                        ::pbrs::rt::WIRE_LEN => {
-                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let mut rest = &data[e..];
-                            let mut count = 1;
-                            while let [98, first, tail @ ..] = rest {
-                                if *first < 128 {
-                                    let ::core::option::Option::Some(next) =
-                                        tail.get(*first as usize..)
-                                    else {
-                                        break;
-                                    };
-                                    rest = next;
-                                } else {
-                                    let mut start = 1;
-                                    let ::core::result::Result::Ok(len) =
-                                        ::pbrs::rt::decode_varint(rest, &mut start)
-                                    else {
-                                        break;
-                                    };
-                                    if len > (rest.len() - start) as u64 {
-                                        break;
-                                    }
-                                    rest = &rest[start + len as usize..];
-                                }
-                                count += 1;
-                            }
-                            let run_end = data.len() - rest.len();
-                            if count > 1 {
-                                self.repeated_bytes12.reserve(count);
-                            }
-                            loop {
-                                self.repeated_bytes12
-                                    .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                                if e == run_end {
-                                    break;
-                                }
-                                let first = data[e + 1];
-                                if first < 128 {
-                                    s = e + 2;
-                                    e = s + first as usize;
-                                    *pos = e;
-                                } else {
-                                    *pos = e + 1;
-                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                }
-                            }
-                        }
+                        ::pbrs::rt::WIRE_LEN => ::pbrs::rt::LazyBytes::merge_run(
+                            &mut self.repeated_bytes12,
+                            wire,
+                            data,
+                            pos,
+                            98,
+                        )?,
                         _ => self
                             .unknown
                             .fields
@@ -80812,6 +84142,37 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.repeated_string1.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string1,
+                    &from.repeated_string1,
+                );
+            }
+            if !from.repeated_string2.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_string2,
+                    &from.repeated_string2,
+                );
+            }
+            if !from.repeated_bytes11.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_bytes11,
+                    &from.repeated_bytes11,
+                );
+            }
+            if !from.repeated_bytes12.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_bytes12,
+                    &from.repeated_bytes12,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRepeatedStringView<'msg> {
         pub fn repeated_string1(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
@@ -80827,7 +84188,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.repeated_bytes12()
         }
     }
-    ::pbrs::impl_typed_message!(TestRepeatedString, TestRepeatedStringView, TestRepeatedStringMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRepeatedString, TestRepeatedStringView, TestRepeatedStringMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// We have separate messages for testing required fields because it's
     /// annoying to have to fill in required fields in TestProto in order to
     /// do anything with it.  Note that we don't need to test every type of
@@ -82797,6 +86158,118 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            if from.dummy2.is_some() {
+                self.dummy2 = ::core::clone::Clone::clone(&from.dummy2);
+            }
+            if from.b.is_some() {
+                self.b = ::core::clone::Clone::clone(&from.b);
+            }
+            if from.dummy4.is_some() {
+                self.dummy4 = ::core::clone::Clone::clone(&from.dummy4);
+            }
+            if from.dummy5.is_some() {
+                self.dummy5 = ::core::clone::Clone::clone(&from.dummy5);
+            }
+            if from.dummy6.is_some() {
+                self.dummy6 = ::core::clone::Clone::clone(&from.dummy6);
+            }
+            if from.dummy7.is_some() {
+                self.dummy7 = ::core::clone::Clone::clone(&from.dummy7);
+            }
+            if from.dummy8.is_some() {
+                self.dummy8 = ::core::clone::Clone::clone(&from.dummy8);
+            }
+            if from.dummy9.is_some() {
+                self.dummy9 = ::core::clone::Clone::clone(&from.dummy9);
+            }
+            if from.dummy10.is_some() {
+                self.dummy10 = ::core::clone::Clone::clone(&from.dummy10);
+            }
+            if from.dummy11.is_some() {
+                self.dummy11 = ::core::clone::Clone::clone(&from.dummy11);
+            }
+            if from.dummy12.is_some() {
+                self.dummy12 = ::core::clone::Clone::clone(&from.dummy12);
+            }
+            if from.dummy13.is_some() {
+                self.dummy13 = ::core::clone::Clone::clone(&from.dummy13);
+            }
+            if from.dummy14.is_some() {
+                self.dummy14 = ::core::clone::Clone::clone(&from.dummy14);
+            }
+            if from.dummy15.is_some() {
+                self.dummy15 = ::core::clone::Clone::clone(&from.dummy15);
+            }
+            if from.dummy16.is_some() {
+                self.dummy16 = ::core::clone::Clone::clone(&from.dummy16);
+            }
+            if from.dummy17.is_some() {
+                self.dummy17 = ::core::clone::Clone::clone(&from.dummy17);
+            }
+            if from.dummy18.is_some() {
+                self.dummy18 = ::core::clone::Clone::clone(&from.dummy18);
+            }
+            if from.dummy19.is_some() {
+                self.dummy19 = ::core::clone::Clone::clone(&from.dummy19);
+            }
+            if from.dummy20.is_some() {
+                self.dummy20 = ::core::clone::Clone::clone(&from.dummy20);
+            }
+            if from.dummy21.is_some() {
+                self.dummy21 = ::core::clone::Clone::clone(&from.dummy21);
+            }
+            if from.dummy22.is_some() {
+                self.dummy22 = ::core::clone::Clone::clone(&from.dummy22);
+            }
+            if from.dummy23.is_some() {
+                self.dummy23 = ::core::clone::Clone::clone(&from.dummy23);
+            }
+            if from.dummy24.is_some() {
+                self.dummy24 = ::core::clone::Clone::clone(&from.dummy24);
+            }
+            if from.dummy25.is_some() {
+                self.dummy25 = ::core::clone::Clone::clone(&from.dummy25);
+            }
+            if from.dummy26.is_some() {
+                self.dummy26 = ::core::clone::Clone::clone(&from.dummy26);
+            }
+            if from.dummy27.is_some() {
+                self.dummy27 = ::core::clone::Clone::clone(&from.dummy27);
+            }
+            if from.dummy28.is_some() {
+                self.dummy28 = ::core::clone::Clone::clone(&from.dummy28);
+            }
+            if from.dummy29.is_some() {
+                self.dummy29 = ::core::clone::Clone::clone(&from.dummy29);
+            }
+            if from.dummy30.is_some() {
+                self.dummy30 = ::core::clone::Clone::clone(&from.dummy30);
+            }
+            if from.dummy31.is_some() {
+                self.dummy31 = ::core::clone::Clone::clone(&from.dummy31);
+            }
+            if from.dummy32.is_some() {
+                self.dummy32 = ::core::clone::Clone::clone(&from.dummy32);
+            }
+            if from.c.is_some() {
+                self.c = ::core::clone::Clone::clone(&from.c);
+            }
+            if from.optional_foreign.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_foreign,
+                    &from.optional_foreign,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredView<'msg> {
         pub fn has_a(self) -> bool {
@@ -83109,7 +86582,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_foreign_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestRequired, TestRequiredView, TestRequiredMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRequired, TestRequiredView, TestRequiredMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Required and closed enum fields are considered unknown fields if the value is
     /// not valid. We need to make sure it functions as expected.
     ///
@@ -83390,6 +86863,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_enum.is_some() {
+                self.required_enum = ::core::clone::Clone::clone(&from.required_enum);
+            }
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredEnumView<'msg> {
         pub fn has_required_enum(self) -> bool {
@@ -83411,7 +86897,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestRequiredEnum, TestRequiredEnumView, TestRequiredEnumMut);
+    ::pbrs::impl_typed_message!(TestRequiredEnum, TestRequiredEnumView, TestRequiredEnumMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestRequiredEnumMulti` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestRequiredEnumMulti {
@@ -83815,6 +87301,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_enum_1.is_some() {
+                self.required_enum_1 = ::core::clone::Clone::clone(&from.required_enum_1);
+            }
+            if from.required_enum_2.is_some() {
+                self.required_enum_2 = ::core::clone::Clone::clone(&from.required_enum_2);
+            }
+            if from.a_3.is_some() {
+                self.a_3 = ::core::clone::Clone::clone(&from.a_3);
+            }
+            if from.required_enum_4.is_some() {
+                self.required_enum_4 = ::core::clone::Clone::clone(&from.required_enum_4);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredEnumMultiView<'msg> {
         pub fn has_required_enum_1(self) -> bool {
@@ -83858,11 +87363,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.required_enum_4_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestRequiredEnumMulti,
-        TestRequiredEnumMultiView,
-        TestRequiredEnumMultiMut
-    );
+    ::pbrs::impl_typed_message!(TestRequiredEnumMulti, TestRequiredEnumMultiView, TestRequiredEnumMultiMut ~ __pbrs_merge_message);
     /// TestRequiredEnum + using enum values that won't fit to 64 bitmask.
     ///
     /// The `rust_unittest.TestRequiredEnumNoMask` protobuf message.
@@ -84145,6 +87646,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_enum.is_some() {
+                self.required_enum = ::core::clone::Clone::clone(&from.required_enum);
+            }
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredEnumNoMaskView<'msg> {
         pub fn has_required_enum(self) -> bool {
@@ -84166,11 +87680,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestRequiredEnumNoMask,
-        TestRequiredEnumNoMaskView,
-        TestRequiredEnumNoMaskMut
-    );
+    ::pbrs::impl_typed_message!(TestRequiredEnumNoMask, TestRequiredEnumNoMaskView, TestRequiredEnumNoMaskMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestRequiredForeignCold {
         optional_message: ::pbrs::rt::LazyMsg<TestRequired>,
@@ -84231,8 +87741,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestRequiredForeignCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestRequiredForeignCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -84800,6 +88309,36 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.dummy.is_some() {
+                self.dummy = ::core::clone::Clone::clone(&from.dummy);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.optional_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().optional_message,
+                        &from.optional_message,
+                    );
+                }
+                if !from.repeated_message.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_message,
+                        &from.repeated_message,
+                    );
+                }
+                if from.optional_lazy_message.is_some() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().optional_lazy_message,
+                        &from.optional_lazy_message,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredForeignView<'msg> {
         pub fn has_optional_message(self) -> bool {
@@ -84841,7 +88380,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_lazy_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestRequiredForeign, TestRequiredForeignView, TestRequiredForeignMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRequiredForeign, TestRequiredForeignView, TestRequiredForeignMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestRequiredMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestRequiredMessage {
@@ -85317,6 +88856,31 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_message,
+                    &from.optional_message,
+                );
+            }
+            if !from.repeated_message.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_message,
+                    &from.repeated_message,
+                );
+            }
+            if from.required_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.required_message,
+                    &from.required_message,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredMessageView<'msg> {
         pub fn has_optional_message(self) -> bool {
@@ -85347,7 +88911,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.required_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestRequiredMessage, TestRequiredMessageView, TestRequiredMessageMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRequiredMessage, TestRequiredMessageView, TestRequiredMessageMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Test embedded message with required fields
     ///
     /// The `rust_unittest.TestRequiredMessageMap` protobuf message.
@@ -85597,13 +89161,23 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.map_field.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.map_field, &from.map_field);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredMessageMapView<'msg> {
         pub fn map_field(self) -> ::pbrs::MapView<'msg, i32, TestRequired> {
             self.0.map_field()
         }
     }
-    ::pbrs::impl_typed_message!(TestRequiredMessageMap, TestRequiredMessageMapView, TestRequiredMessageMapMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRequiredMessageMap, TestRequiredMessageMapView, TestRequiredMessageMapMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_TestRequiredMessageMap_map_field_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -86220,6 +89794,34 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_enum_1.is_some() {
+                self.required_enum_1 = ::core::clone::Clone::clone(&from.required_enum_1);
+            }
+            if from.required_enum_2.is_some() {
+                self.required_enum_2 = ::core::clone::Clone::clone(&from.required_enum_2);
+            }
+            if from.a_3.is_some() {
+                self.a_3 = ::core::clone::Clone::clone(&from.a_3);
+            }
+            if from.required_enum_4.is_some() {
+                self.required_enum_4 = ::core::clone::Clone::clone(&from.required_enum_4);
+            }
+            if from.required_enum_64.is_some() {
+                self.required_enum_64 = ::core::clone::Clone::clone(&from.required_enum_64);
+            }
+            if from.required_fixed32_70.is_some() {
+                self.required_fixed32_70 = ::core::clone::Clone::clone(&from.required_fixed32_70);
+            }
+            if from.required_fixed32_80.is_some() {
+                self.required_fixed32_80 = ::core::clone::Clone::clone(&from.required_fixed32_80);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredNoMaskMultiView<'msg> {
         pub fn has_required_enum_1(self) -> bool {
@@ -86292,11 +89894,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.required_fixed32_80_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestRequiredNoMaskMulti,
-        TestRequiredNoMaskMultiView,
-        TestRequiredNoMaskMultiMut
-    );
+    ::pbrs::impl_typed_message!(TestRequiredNoMaskMulti, TestRequiredNoMaskMultiView, TestRequiredNoMaskMultiMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestRequiredOneofCold {
         foo_string: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -86357,8 +89955,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestRequiredOneofCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestRequiredOneofCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -86900,6 +90497,45 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.foo_int.is_some() {
+                self.cold_mut().foo_string = ::core::option::Option::None;
+                self.cold_mut().foo_message = ::core::default::Default::default();
+                self.cold_mut().foo_lazy_message = ::core::default::Default::default();
+                self.foo_int = ::core::clone::Clone::clone(&from.foo_int);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.foo_string.is_some() {
+                    self.foo_int = ::core::option::Option::None;
+                    self.cold_mut().foo_message = ::core::default::Default::default();
+                    self.cold_mut().foo_lazy_message = ::core::default::Default::default();
+                    self.cold_mut().foo_string = ::core::clone::Clone::clone(&from.foo_string);
+                }
+                if from.foo_message.is_some() {
+                    self.foo_int = ::core::option::Option::None;
+                    self.cold_mut().foo_string = ::core::option::Option::None;
+                    self.cold_mut().foo_lazy_message = ::core::default::Default::default();
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().foo_message,
+                        &from.foo_message,
+                    );
+                }
+                if from.foo_lazy_message.is_some() {
+                    self.foo_int = ::core::option::Option::None;
+                    self.cold_mut().foo_string = ::core::option::Option::None;
+                    self.cold_mut().foo_message = ::core::default::Default::default();
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().foo_lazy_message,
+                        &from.foo_lazy_message,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredOneofView<'msg> {
         pub fn has_foo_int(self) -> bool {
@@ -86955,7 +90591,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.foo_case()
         }
     }
-    ::pbrs::impl_typed_message!(TestRequiredOneof, TestRequiredOneofView, TestRequiredOneofMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestRequiredOneof, TestRequiredOneofView, TestRequiredOneofMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestRequiredOneof.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestRequiredOneofNestedMessage {
@@ -87174,6 +90810,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_double.is_some() {
+                self.required_double = ::core::clone::Clone::clone(&from.required_double);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredOneofNestedMessageView<'msg> {
         pub fn has_required_double(self) -> bool {
@@ -87186,11 +90832,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.required_double_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestRequiredOneofNestedMessage,
-        TestRequiredOneofNestedMessageView,
-        TestRequiredOneofNestedMessageMut
-    );
+    ::pbrs::impl_typed_message!(TestRequiredOneofNestedMessage, TestRequiredOneofNestedMessageView, TestRequiredOneofNestedMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestRequiredOpenEnum` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestRequiredOpenEnum {
@@ -87463,6 +91105,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_enum.is_some() {
+                self.required_enum = ::core::clone::Clone::clone(&from.required_enum);
+            }
+            if from.a.is_some() {
+                self.a = ::core::clone::Clone::clone(&from.a);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestRequiredOpenEnumView<'msg> {
         pub fn has_required_enum(self) -> bool {
@@ -87484,11 +91139,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.a_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestRequiredOpenEnum,
-        TestRequiredOpenEnumView,
-        TestRequiredOpenEnumMut
-    );
+    ::pbrs::impl_typed_message!(TestRequiredOpenEnum, TestRequiredOpenEnumView, TestRequiredOpenEnumMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestReservedFields` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestReservedFields {
@@ -87665,12 +91316,14 @@ mod __gen_rust_test_map_unittest_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        TestReservedFields,
-        TestReservedFieldsView,
-        TestReservedFieldsMut
-    );
+    ::pbrs::impl_typed_message!(TestReservedFields, TestReservedFieldsView, TestReservedFieldsMut ~ __pbrs_merge_message);
     /// Two map fields share the same entry default instance.
     ///
     /// The `rust_unittest.TestSameTypeMap` protobuf message.
@@ -88039,6 +91692,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.map1.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.map1, &from.map1);
+            }
+            if !from.map2.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.map2, &from.map2);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestSameTypeMapView<'msg> {
         pub fn map1(self) -> ::pbrs::MapView<'msg, i32, i32> {
@@ -88048,7 +91714,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.map2()
         }
     }
-    ::pbrs::impl_typed_message!(TestSameTypeMap, TestSameTypeMapView, TestSameTypeMapMut);
+    ::pbrs::impl_typed_message!(TestSameTypeMap, TestSameTypeMapView, TestSameTypeMapMut ~ __pbrs_merge_message);
     fn decode_map_entry_TestSameTypeMap_map1_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -88202,8 +91868,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestSplitFieldsCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestSplitFieldsCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -89048,7 +92713,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -89420,6 +93085,87 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_1.is_some() {
+                self.optional_int32_1 = ::core::clone::Clone::clone(&from.optional_int32_1);
+            }
+            if from.optional_int32_2.is_some() {
+                self.optional_int32_2 = ::core::clone::Clone::clone(&from.optional_int32_2);
+            }
+            if from.optional_int32_3.is_some() {
+                self.optional_int32_3 = ::core::clone::Clone::clone(&from.optional_int32_3);
+            }
+            if from.optional_int32_4.is_some() {
+                self.optional_int32_4 = ::core::clone::Clone::clone(&from.optional_int32_4);
+            }
+            if from.optional_int32_5.is_some() {
+                self.optional_int32_5 = ::core::clone::Clone::clone(&from.optional_int32_5);
+            }
+            if from.optional_int32_6.is_some() {
+                self.optional_int32_6 = ::core::clone::Clone::clone(&from.optional_int32_6);
+            }
+            if from.optional_int32_7.is_some() {
+                self.optional_int32_7 = ::core::clone::Clone::clone(&from.optional_int32_7);
+            }
+            if from.optional_int32_8.is_some() {
+                self.optional_int32_8 = ::core::clone::Clone::clone(&from.optional_int32_8);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.repeated_int32_1.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_1,
+                        &from.repeated_int32_1,
+                    );
+                }
+                if !from.repeated_int32_2.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_2,
+                        &from.repeated_int32_2,
+                    );
+                }
+                if !from.repeated_int32_3.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_3,
+                        &from.repeated_int32_3,
+                    );
+                }
+                if !from.repeated_int32_4.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_4,
+                        &from.repeated_int32_4,
+                    );
+                }
+                if !from.repeated_int32_5.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_5,
+                        &from.repeated_int32_5,
+                    );
+                }
+                if !from.repeated_int32_6.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_6,
+                        &from.repeated_int32_6,
+                    );
+                }
+                if !from.repeated_int32_7.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_7,
+                        &from.repeated_int32_7,
+                    );
+                }
+                if !from.repeated_int32_8.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().repeated_int32_8,
+                        &from.repeated_int32_8,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestSplitFieldsView<'msg> {
         pub fn has_optional_int32_1(self) -> bool {
@@ -89519,7 +93265,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.repeated_int32_8()
         }
     }
-    ::pbrs::impl_typed_message!(TestSplitFields, TestSplitFieldsView, TestSplitFieldsMut);
+    ::pbrs::impl_typed_message!(TestSplitFields, TestSplitFieldsView, TestSplitFieldsMut ~ __pbrs_merge_message);
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct TestUnpackedExtensionsCold {
         unpacked_int32_extension: ::pbrs::Repeated<i32>,
@@ -89587,9 +93333,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestUnpackedExtensionsCold {
-            self.cold.get_or_insert_with(|| {
-                ::std::boxed::Box::new(TestUnpackedExtensionsCold::default())
-            })
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -90080,7 +93824,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90125,7 +93869,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90170,7 +93914,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90215,7 +93959,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90264,7 +94008,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90313,7 +94057,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90358,7 +94102,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90403,7 +94147,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90450,7 +94194,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90497,7 +94241,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90542,7 +94286,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90587,7 +94331,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -90632,7 +94376,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91003,6 +94747,99 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.unpacked_int32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_int32_extension,
+                        &from.unpacked_int32_extension,
+                    );
+                }
+                if !from.unpacked_int64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_int64_extension,
+                        &from.unpacked_int64_extension,
+                    );
+                }
+                if !from.unpacked_uint32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_uint32_extension,
+                        &from.unpacked_uint32_extension,
+                    );
+                }
+                if !from.unpacked_uint64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_uint64_extension,
+                        &from.unpacked_uint64_extension,
+                    );
+                }
+                if !from.unpacked_sint32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sint32_extension,
+                        &from.unpacked_sint32_extension,
+                    );
+                }
+                if !from.unpacked_sint64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sint64_extension,
+                        &from.unpacked_sint64_extension,
+                    );
+                }
+                if !from.unpacked_fixed32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_fixed32_extension,
+                        &from.unpacked_fixed32_extension,
+                    );
+                }
+                if !from.unpacked_fixed64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_fixed64_extension,
+                        &from.unpacked_fixed64_extension,
+                    );
+                }
+                if !from.unpacked_sfixed32_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sfixed32_extension,
+                        &from.unpacked_sfixed32_extension,
+                    );
+                }
+                if !from.unpacked_sfixed64_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sfixed64_extension,
+                        &from.unpacked_sfixed64_extension,
+                    );
+                }
+                if !from.unpacked_float_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_float_extension,
+                        &from.unpacked_float_extension,
+                    );
+                }
+                if !from.unpacked_double_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_double_extension,
+                        &from.unpacked_double_extension,
+                    );
+                }
+                if !from.unpacked_bool_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_bool_extension,
+                        &from.unpacked_bool_extension,
+                    );
+                }
+                if !from.unpacked_enum_extension.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_enum_extension,
+                        &from.unpacked_enum_extension,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestUnpackedExtensionsView<'msg> {
         pub fn unpacked_int32_extension(self) -> ::pbrs::RepeatedView<'msg, i32> {
@@ -91048,11 +94885,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.unpacked_enum_extension()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestUnpackedExtensions,
-        TestUnpackedExtensionsView,
-        TestUnpackedExtensionsMut
-    );
+    ::pbrs::impl_typed_message!(TestUnpackedExtensions, TestUnpackedExtensionsView, TestUnpackedExtensionsMut ~ __pbrs_merge_message);
     impl ::pbrs::ExtensionHost for TestUnpackedExtensions {
         fn __extension_fields(&self) -> &::pbrs::UnknownFields {
             &self.unknown
@@ -91140,8 +94973,7 @@ mod __gen_rust_test_map_unittest_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut TestUnpackedTypesCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(TestUnpackedTypesCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -91599,7 +95431,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91644,7 +95476,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91689,7 +95521,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91734,7 +95566,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91785,7 +95617,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91836,7 +95668,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91881,7 +95713,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91926,7 +95758,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -91971,7 +95803,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -92016,7 +95848,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -92061,7 +95893,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -92106,7 +95938,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -92151,7 +95983,7 @@ mod __gen_rust_test_map_unittest_proto {
                                         break;
                                     }
                                     ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
+                                        return ::core::result::Result::Err(e);
                                     }
                                 }
                             }
@@ -92522,6 +96354,99 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if !from.unpacked_int32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_int32,
+                        &from.unpacked_int32,
+                    );
+                }
+                if !from.unpacked_int64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_int64,
+                        &from.unpacked_int64,
+                    );
+                }
+                if !from.unpacked_uint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_uint32,
+                        &from.unpacked_uint32,
+                    );
+                }
+                if !from.unpacked_uint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_uint64,
+                        &from.unpacked_uint64,
+                    );
+                }
+                if !from.unpacked_sint32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sint32,
+                        &from.unpacked_sint32,
+                    );
+                }
+                if !from.unpacked_sint64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sint64,
+                        &from.unpacked_sint64,
+                    );
+                }
+                if !from.unpacked_fixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_fixed32,
+                        &from.unpacked_fixed32,
+                    );
+                }
+                if !from.unpacked_fixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_fixed64,
+                        &from.unpacked_fixed64,
+                    );
+                }
+                if !from.unpacked_sfixed32.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sfixed32,
+                        &from.unpacked_sfixed32,
+                    );
+                }
+                if !from.unpacked_sfixed64.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_sfixed64,
+                        &from.unpacked_sfixed64,
+                    );
+                }
+                if !from.unpacked_float.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_float,
+                        &from.unpacked_float,
+                    );
+                }
+                if !from.unpacked_double.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_double,
+                        &from.unpacked_double,
+                    );
+                }
+                if !from.unpacked_bool.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_bool,
+                        &from.unpacked_bool,
+                    );
+                }
+                if !from.unpacked_enum.is_empty() {
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().unpacked_enum,
+                        &from.unpacked_enum,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestUnpackedTypesView<'msg> {
         pub fn unpacked_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
@@ -92567,11 +96492,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.unpacked_enum()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestUnpackedTypes,
-        TestUnpackedTypesView,
-        TestUnpackedTypesMut
-    );
+    ::pbrs::impl_typed_message!(TestUnpackedTypes, TestUnpackedTypesView, TestUnpackedTypesMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerify` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerify {
@@ -92938,6 +96859,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_nested.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested,
+                    &from.optional_nested,
+                );
+            }
+            if from.optional_nested_big_field.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested_big_field,
+                    &from.optional_nested_big_field,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyView<'msg> {
         pub fn has_optional_nested(self) -> bool {
@@ -92967,7 +96907,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_nested_big_field_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerify, TestVerifyView, TestVerifyMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerify, TestVerifyView, TestVerifyMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerify.Nested` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Nested {
@@ -93907,6 +97847,61 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_uint32_1.is_some() {
+                self.optional_uint32_1 = ::core::clone::Clone::clone(&from.optional_uint32_1);
+            }
+            if !from.packed_uint32_2.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.packed_uint32_2,
+                    &from.packed_uint32_2,
+                );
+            }
+            if from.optional_int32_3.is_some() {
+                self.optional_int32_3 = ::core::clone::Clone::clone(&from.optional_int32_3);
+            }
+            if from.optional_uint32_4.is_some() {
+                self.optional_uint32_4 = ::core::clone::Clone::clone(&from.optional_uint32_4);
+            }
+            if from.optional_uint32_5.is_some() {
+                self.optional_uint32_5 = ::core::clone::Clone::clone(&from.optional_uint32_5);
+            }
+            if from.optional_int32_6.is_some() {
+                self.optional_int32_6 = ::core::clone::Clone::clone(&from.optional_int32_6);
+            }
+            if from.optional_uint32_7.is_some() {
+                self.optional_uint32_7 = ::core::clone::Clone::clone(&from.optional_uint32_7);
+            }
+            if from.optional_uint32_8.is_some() {
+                self.optional_uint32_8 = ::core::clone::Clone::clone(&from.optional_uint32_8);
+            }
+            if from.optional_nested.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested,
+                    &from.optional_nested,
+                );
+            }
+            if !from.repeated_nested.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_nested,
+                    &from.repeated_nested,
+                );
+            }
+            if from.required_uint32_30.is_some() {
+                self.required_uint32_30 = ::core::clone::Clone::clone(&from.required_uint32_30);
+            }
+            if from.required_uint32_63.is_some() {
+                self.required_uint32_63 = ::core::clone::Clone::clone(&from.required_uint32_63);
+            }
+            if from.required_int32_64.is_some() {
+                self.required_int32_64 = ::core::clone::Clone::clone(&from.required_int32_64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedView<'msg> {
         pub fn has_optional_uint32_1(self) -> bool {
@@ -94018,7 +98013,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.required_int32_64_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Nested, NestedView, NestedMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Nested, NestedView, NestedMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerify.NestedBigFieldNumber` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NestedBigFieldNumber {
@@ -94390,6 +98385,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.required_uint32_1.is_some() {
+                self.required_uint32_1 = ::core::clone::Clone::clone(&from.required_uint32_1);
+            }
+            if from.optional_uint32_7.is_some() {
+                self.optional_uint32_7 = ::core::clone::Clone::clone(&from.optional_uint32_7);
+            }
+            if from.optional_uint32_8.is_some() {
+                self.optional_uint32_8 = ::core::clone::Clone::clone(&from.optional_uint32_8);
+            }
+            if from.required_int32_80.is_some() {
+                self.required_int32_80 = ::core::clone::Clone::clone(&from.required_int32_80);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedBigFieldNumberView<'msg> {
         pub fn has_required_uint32_1(self) -> bool {
@@ -94429,11 +98443,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.required_int32_80_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        NestedBigFieldNumber,
-        NestedBigFieldNumberView,
-        NestedBigFieldNumberMut
-    );
+    ::pbrs::impl_typed_message!(NestedBigFieldNumber, NestedBigFieldNumberView, NestedBigFieldNumberMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyBigFieldNumber` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyBigFieldNumber {
@@ -94764,6 +98774,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_nested.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested,
+                    &from.optional_nested,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyBigFieldNumberView<'msg> {
         pub fn has_optional_nested(self) -> bool {
@@ -94781,7 +98804,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_nested_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumber, TestVerifyBigFieldNumberView, TestVerifyBigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumber, TestVerifyBigFieldNumberView, TestVerifyBigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyBigFieldNumber.Nested` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyBigFieldNumberNested {
@@ -95710,6 +99733,49 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_1.is_some() {
+                self.optional_int32_1 = ::core::clone::Clone::clone(&from.optional_int32_1);
+            }
+            if from.optional_uint32_2.is_some() {
+                self.optional_uint32_2 = ::core::clone::Clone::clone(&from.optional_uint32_2);
+            }
+            if from.optional_nested.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested,
+                    &from.optional_nested,
+                );
+            }
+            if !from.repeated_nested.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_nested,
+                    &from.repeated_nested,
+                );
+            }
+            if from.optional_uint32_63.is_some() {
+                self.optional_uint32_63 = ::core::clone::Clone::clone(&from.optional_uint32_63);
+            }
+            if from.optional_int32_64.is_some() {
+                self.optional_int32_64 = ::core::clone::Clone::clone(&from.optional_int32_64);
+            }
+            if from.optional_int32_65.is_some() {
+                self.optional_int32_65 = ::core::clone::Clone::clone(&from.optional_int32_65);
+            }
+            if from.optional_int32_66.is_some() {
+                self.optional_int32_66 = ::core::clone::Clone::clone(&from.optional_int32_66);
+            }
+            if from.optional_int32_1000.is_some() {
+                self.optional_int32_1000 = ::core::clone::Clone::clone(&from.optional_int32_1000);
+            }
+            if from.optional_int32_5000.is_some() {
+                self.optional_int32_5000 = ::core::clone::Clone::clone(&from.optional_int32_5000);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyBigFieldNumberNestedView<'msg> {
         pub fn has_optional_int32_1(self) -> bool {
@@ -95802,7 +99868,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_5000_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumberNested, TestVerifyBigFieldNumberNestedView, TestVerifyBigFieldNumberNestedMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumberNested, TestVerifyBigFieldNumberNestedView, TestVerifyBigFieldNumberNestedMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyBigFieldNumberUint32` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyBigFieldNumberUint32 {
@@ -96133,6 +100199,19 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_nested.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested,
+                    &from.optional_nested,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyBigFieldNumberUint32View<'msg> {
         pub fn has_optional_nested(self) -> bool {
@@ -96150,7 +100229,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_nested_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumberUint32, TestVerifyBigFieldNumberUint32View, TestVerifyBigFieldNumberUint32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumberUint32, TestVerifyBigFieldNumberUint32View, TestVerifyBigFieldNumberUint32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyBigFieldNumberUint32.Nested` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyBigFieldNumberUint32Nested {
@@ -97081,6 +101160,49 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_uint32_1.is_some() {
+                self.optional_uint32_1 = ::core::clone::Clone::clone(&from.optional_uint32_1);
+            }
+            if from.optional_uint32_2.is_some() {
+                self.optional_uint32_2 = ::core::clone::Clone::clone(&from.optional_uint32_2);
+            }
+            if from.optional_nested.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested,
+                    &from.optional_nested,
+                );
+            }
+            if !from.repeated_nested.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_nested,
+                    &from.repeated_nested,
+                );
+            }
+            if from.optional_uint32_63.is_some() {
+                self.optional_uint32_63 = ::core::clone::Clone::clone(&from.optional_uint32_63);
+            }
+            if from.optional_uint32_64.is_some() {
+                self.optional_uint32_64 = ::core::clone::Clone::clone(&from.optional_uint32_64);
+            }
+            if from.optional_uint32_65.is_some() {
+                self.optional_uint32_65 = ::core::clone::Clone::clone(&from.optional_uint32_65);
+            }
+            if from.optional_uint32_66.is_some() {
+                self.optional_uint32_66 = ::core::clone::Clone::clone(&from.optional_uint32_66);
+            }
+            if from.optional_uint32_1000.is_some() {
+                self.optional_uint32_1000 = ::core::clone::Clone::clone(&from.optional_uint32_1000);
+            }
+            if from.optional_uint32_5000.is_some() {
+                self.optional_uint32_5000 = ::core::clone::Clone::clone(&from.optional_uint32_5000);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyBigFieldNumberUint32NestedView<'msg> {
         pub fn has_optional_uint32_1(self) -> bool {
@@ -97175,7 +101297,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_uint32_5000_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumberUint32Nested, TestVerifyBigFieldNumberUint32NestedView, TestVerifyBigFieldNumberUint32NestedMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyBigFieldNumberUint32Nested, TestVerifyBigFieldNumberUint32NestedView, TestVerifyBigFieldNumberUint32NestedMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyInt32` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyInt32 {
@@ -97861,6 +101983,37 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_1.is_some() {
+                self.optional_int32_1 = ::core::clone::Clone::clone(&from.optional_int32_1);
+            }
+            if from.optional_int32_2.is_some() {
+                self.optional_int32_2 = ::core::clone::Clone::clone(&from.optional_int32_2);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_int32_63.is_some() {
+                self.optional_int32_63 = ::core::clone::Clone::clone(&from.optional_int32_63);
+            }
+            if from.optional_int32_64.is_some() {
+                self.optional_int32_64 = ::core::clone::Clone::clone(&from.optional_int32_64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyInt32View<'msg> {
         pub fn has_optional_int32_1(self) -> bool {
@@ -97915,7 +102068,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_64_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyInt32, TestVerifyInt32View, TestVerifyInt32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyInt32, TestVerifyInt32View, TestVerifyInt32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyInt32BigFieldNumber` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyInt32BigFieldNumber {
@@ -98685,6 +102838,43 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_1.is_some() {
+                self.optional_int32_1 = ::core::clone::Clone::clone(&from.optional_int32_1);
+            }
+            if from.optional_int32_2.is_some() {
+                self.optional_int32_2 = ::core::clone::Clone::clone(&from.optional_int32_2);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_int32_63.is_some() {
+                self.optional_int32_63 = ::core::clone::Clone::clone(&from.optional_int32_63);
+            }
+            if from.optional_int32_64.is_some() {
+                self.optional_int32_64 = ::core::clone::Clone::clone(&from.optional_int32_64);
+            }
+            if from.optional_int32_65.is_some() {
+                self.optional_int32_65 = ::core::clone::Clone::clone(&from.optional_int32_65);
+            }
+            if from.optional_int32_1000.is_some() {
+                self.optional_int32_1000 = ::core::clone::Clone::clone(&from.optional_int32_1000);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyInt32BigFieldNumberView<'msg> {
         pub fn has_optional_int32_1(self) -> bool {
@@ -98757,7 +102947,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_1000_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyInt32BigFieldNumber, TestVerifyInt32BigFieldNumberView, TestVerifyInt32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyInt32BigFieldNumber, TestVerifyInt32BigFieldNumberView, TestVerifyInt32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyInt32Simple` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyInt32Simple {
@@ -99160,6 +103350,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_1.is_some() {
+                self.optional_int32_1 = ::core::clone::Clone::clone(&from.optional_int32_1);
+            }
+            if from.optional_int32_2.is_some() {
+                self.optional_int32_2 = ::core::clone::Clone::clone(&from.optional_int32_2);
+            }
+            if from.optional_int32_63.is_some() {
+                self.optional_int32_63 = ::core::clone::Clone::clone(&from.optional_int32_63);
+            }
+            if from.optional_int32_64.is_some() {
+                self.optional_int32_64 = ::core::clone::Clone::clone(&from.optional_int32_64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyInt32SimpleView<'msg> {
         pub fn has_optional_int32_1(self) -> bool {
@@ -99199,11 +103408,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_64_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestVerifyInt32Simple,
-        TestVerifyInt32SimpleView,
-        TestVerifyInt32SimpleMut
-    );
+    ::pbrs::impl_typed_message!(TestVerifyInt32Simple, TestVerifyInt32SimpleView, TestVerifyInt32SimpleMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyMostlyInt32` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyMostlyInt32 {
@@ -100028,6 +104233,46 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_1.is_some() {
+                self.optional_int32_1 = ::core::clone::Clone::clone(&from.optional_int32_1);
+            }
+            if from.optional_int32_2.is_some() {
+                self.optional_int32_2 = ::core::clone::Clone::clone(&from.optional_int32_2);
+            }
+            if from.optional_int32_3.is_some() {
+                self.optional_int32_3 = ::core::clone::Clone::clone(&from.optional_int32_3);
+            }
+            if from.optional_int32_4.is_some() {
+                self.optional_int32_4 = ::core::clone::Clone::clone(&from.optional_int32_4);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_int64_30.is_some() {
+                self.optional_int64_30 = ::core::clone::Clone::clone(&from.optional_int64_30);
+            }
+            if from.optional_int32_63.is_some() {
+                self.optional_int32_63 = ::core::clone::Clone::clone(&from.optional_int32_63);
+            }
+            if from.optional_int32_64.is_some() {
+                self.optional_int32_64 = ::core::clone::Clone::clone(&from.optional_int32_64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyMostlyInt32View<'msg> {
         pub fn has_optional_int32_1(self) -> bool {
@@ -100109,7 +104354,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_64_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyMostlyInt32, TestVerifyMostlyInt32View, TestVerifyMostlyInt32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyMostlyInt32, TestVerifyMostlyInt32View, TestVerifyMostlyInt32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyMostlyInt32BigFieldNumber` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyMostlyInt32BigFieldNumber {
@@ -100989,6 +105234,49 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32_1.is_some() {
+                self.optional_int32_1 = ::core::clone::Clone::clone(&from.optional_int32_1);
+            }
+            if from.optional_int32_2.is_some() {
+                self.optional_int32_2 = ::core::clone::Clone::clone(&from.optional_int32_2);
+            }
+            if from.optional_int32_3.is_some() {
+                self.optional_int32_3 = ::core::clone::Clone::clone(&from.optional_int32_3);
+            }
+            if from.optional_int32_4.is_some() {
+                self.optional_int32_4 = ::core::clone::Clone::clone(&from.optional_int32_4);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_int64_30.is_some() {
+                self.optional_int64_30 = ::core::clone::Clone::clone(&from.optional_int64_30);
+            }
+            if from.optional_int32_63.is_some() {
+                self.optional_int32_63 = ::core::clone::Clone::clone(&from.optional_int32_63);
+            }
+            if from.optional_int32_64.is_some() {
+                self.optional_int32_64 = ::core::clone::Clone::clone(&from.optional_int32_64);
+            }
+            if from.optional_int32_300.is_some() {
+                self.optional_int32_300 = ::core::clone::Clone::clone(&from.optional_int32_300);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyMostlyInt32BigFieldNumberView<'msg> {
         pub fn has_optional_int32_1(self) -> bool {
@@ -101079,7 +105367,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_300_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyMostlyInt32BigFieldNumber, TestVerifyMostlyInt32BigFieldNumberView, TestVerifyMostlyInt32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyMostlyInt32BigFieldNumber, TestVerifyMostlyInt32BigFieldNumberView, TestVerifyMostlyInt32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyOneInt32BigFieldNumber` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyOneInt32BigFieldNumber {
@@ -101794,6 +106082,40 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int64_1.is_some() {
+                self.optional_int64_1 = ::core::clone::Clone::clone(&from.optional_int64_1);
+            }
+            if from.optional_int64_2.is_some() {
+                self.optional_int64_2 = ::core::clone::Clone::clone(&from.optional_int64_2);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_int64_63.is_some() {
+                self.optional_int64_63 = ::core::clone::Clone::clone(&from.optional_int64_63);
+            }
+            if from.optional_int64_64.is_some() {
+                self.optional_int64_64 = ::core::clone::Clone::clone(&from.optional_int64_64);
+            }
+            if from.optional_int32_65.is_some() {
+                self.optional_int32_65 = ::core::clone::Clone::clone(&from.optional_int32_65);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyOneInt32BigFieldNumberView<'msg> {
         pub fn has_optional_int64_1(self) -> bool {
@@ -101857,7 +106179,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_65_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyOneInt32BigFieldNumber, TestVerifyOneInt32BigFieldNumberView, TestVerifyOneInt32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyOneInt32BigFieldNumber, TestVerifyOneInt32BigFieldNumberView, TestVerifyOneInt32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyOneUint32` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyOneUint32 {
@@ -102543,6 +106865,37 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_uint32_1.is_some() {
+                self.optional_uint32_1 = ::core::clone::Clone::clone(&from.optional_uint32_1);
+            }
+            if from.optional_int32_2.is_some() {
+                self.optional_int32_2 = ::core::clone::Clone::clone(&from.optional_int32_2);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_int32_63.is_some() {
+                self.optional_int32_63 = ::core::clone::Clone::clone(&from.optional_int32_63);
+            }
+            if from.optional_int32_64.is_some() {
+                self.optional_int32_64 = ::core::clone::Clone::clone(&from.optional_int32_64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyOneUint32View<'msg> {
         pub fn has_optional_uint32_1(self) -> bool {
@@ -102597,7 +106950,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_int32_64_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyOneUint32, TestVerifyOneUint32View, TestVerifyOneUint32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyOneUint32, TestVerifyOneUint32View, TestVerifyOneUint32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyUint32` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyUint32 {
@@ -103283,6 +107636,37 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_uint32_1.is_some() {
+                self.optional_uint32_1 = ::core::clone::Clone::clone(&from.optional_uint32_1);
+            }
+            if from.optional_uint32_2.is_some() {
+                self.optional_uint32_2 = ::core::clone::Clone::clone(&from.optional_uint32_2);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_uint32_63.is_some() {
+                self.optional_uint32_63 = ::core::clone::Clone::clone(&from.optional_uint32_63);
+            }
+            if from.optional_uint32_64.is_some() {
+                self.optional_uint32_64 = ::core::clone::Clone::clone(&from.optional_uint32_64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyUint32View<'msg> {
         pub fn has_optional_uint32_1(self) -> bool {
@@ -103337,7 +107721,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_uint32_64_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyUint32, TestVerifyUint32View, TestVerifyUint32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyUint32, TestVerifyUint32View, TestVerifyUint32Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyUint32BigFieldNumber` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyUint32BigFieldNumber {
@@ -104107,6 +108491,43 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_uint32_1.is_some() {
+                self.optional_uint32_1 = ::core::clone::Clone::clone(&from.optional_uint32_1);
+            }
+            if from.optional_uint32_2.is_some() {
+                self.optional_uint32_2 = ::core::clone::Clone::clone(&from.optional_uint32_2);
+            }
+            if from.optional_all_types.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_all_types,
+                    &from.optional_all_types,
+                );
+            }
+            if !from.repeated_all_types.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.repeated_all_types,
+                    &from.repeated_all_types,
+                );
+            }
+            if from.optional_uint32_63.is_some() {
+                self.optional_uint32_63 = ::core::clone::Clone::clone(&from.optional_uint32_63);
+            }
+            if from.optional_uint32_64.is_some() {
+                self.optional_uint32_64 = ::core::clone::Clone::clone(&from.optional_uint32_64);
+            }
+            if from.optional_uint32_65.is_some() {
+                self.optional_uint32_65 = ::core::clone::Clone::clone(&from.optional_uint32_65);
+            }
+            if from.optional_uint32_1000.is_some() {
+                self.optional_uint32_1000 = ::core::clone::Clone::clone(&from.optional_uint32_1000);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyUint32BigFieldNumberView<'msg> {
         pub fn has_optional_uint32_1(self) -> bool {
@@ -104179,7 +108600,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_uint32_1000_opt()
         }
     }
-    ::pbrs::impl_typed_message!(TestVerifyUint32BigFieldNumber, TestVerifyUint32BigFieldNumberView, TestVerifyUint32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestVerifyUint32BigFieldNumber, TestVerifyUint32BigFieldNumberView, TestVerifyUint32BigFieldNumberMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest.TestVerifyUint32Simple` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestVerifyUint32Simple {
@@ -104582,6 +109003,25 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_uint32_1.is_some() {
+                self.optional_uint32_1 = ::core::clone::Clone::clone(&from.optional_uint32_1);
+            }
+            if from.optional_uint32_2.is_some() {
+                self.optional_uint32_2 = ::core::clone::Clone::clone(&from.optional_uint32_2);
+            }
+            if from.optional_uint32_63.is_some() {
+                self.optional_uint32_63 = ::core::clone::Clone::clone(&from.optional_uint32_63);
+            }
+            if from.optional_uint32_64.is_some() {
+                self.optional_uint32_64 = ::core::clone::Clone::clone(&from.optional_uint32_64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestVerifyUint32SimpleView<'msg> {
         pub fn has_optional_uint32_1(self) -> bool {
@@ -104621,11 +109061,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.optional_uint32_64_opt()
         }
     }
-    ::pbrs::impl_typed_message!(
-        TestVerifyUint32Simple,
-        TestVerifyUint32SimpleView,
-        TestVerifyUint32SimpleMut
-    );
+    ::pbrs::impl_typed_message!(TestVerifyUint32Simple, TestVerifyUint32SimpleView, TestVerifyUint32SimpleMut ~ __pbrs_merge_message);
     /// The `rust_unittest.Uint32Message` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Uint32Message {
@@ -104864,6 +109300,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Uint32MessageView<'msg> {
         pub fn has_data(self) -> bool {
@@ -104876,7 +109322,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Uint32Message, Uint32MessageView, Uint32MessageMut);
+    ::pbrs::impl_typed_message!(Uint32Message, Uint32MessageView, Uint32MessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.Uint64Message` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Uint64Message {
@@ -105113,6 +109559,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.data.is_some() {
+                self.data = ::core::clone::Clone::clone(&from.data);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> Uint64MessageView<'msg> {
         pub fn has_data(self) -> bool {
@@ -105125,7 +109581,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.data_opt()
         }
     }
-    ::pbrs::impl_typed_message!(Uint64Message, Uint64MessageView, Uint64MessageMut);
+    ::pbrs::impl_typed_message!(Uint64Message, Uint64MessageView, Uint64MessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest_import.ImportMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct ImportMessage {
@@ -105364,6 +109820,16 @@ mod __gen_rust_test_map_unittest_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.d.is_some() {
+                self.d = ::core::clone::Clone::clone(&from.d);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> ImportMessageView<'msg> {
         pub fn has_d(self) -> bool {
@@ -105376,7 +109842,7 @@ mod __gen_rust_test_map_unittest_proto {
             self.0.d_opt()
         }
     }
-    ::pbrs::impl_typed_message!(ImportMessage, ImportMessageView, ImportMessageMut);
+    ::pbrs::impl_typed_message!(ImportMessage, ImportMessageView, ImportMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest.TestExtensionOrderings1.test_ext_orderings1` extension of `rust_unittest.TestFieldOrderings`, field number 13.
     #[doc(hidden)]
     #[allow(non_upper_case_globals, reason = "the name includes a message name")]
@@ -107510,8 +111976,8 @@ mod __gen_rust_test_map_unittest_proto {
     }
     pub mod test_nested_extension {
         pub use super::__EXTENSION_TestNestedExtension_NESTED_STRING_EXTENSION as NESTED_STRING_EXTENSION;
-        pub use super::__EXTENSION_TestNestedExtension_OPTIONALGROUP_EXTENSION as OPTIONALGROUP_EXTENSION;
         pub use super::__EXTENSION_TestNestedExtension_OPTIONAL_FOREIGN_ENUM_EXTENSION as OPTIONAL_FOREIGN_ENUM_EXTENSION;
+        pub use super::__EXTENSION_TestNestedExtension_OPTIONALGROUP_EXTENSION as OPTIONALGROUP_EXTENSION;
         pub use super::__EXTENSION_TestNestedExtension_TEST as TEST;
         pub use super::TestNestedExtensionOptionalGroup_extension as OptionalGroup_extension;
         pub use super::TestNestedExtensionOptionalGroup_extensionMut as OptionalGroup_extensionMut;

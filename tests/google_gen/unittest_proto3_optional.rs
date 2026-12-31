@@ -1664,6 +1664,82 @@ mod __gen_rust_test_unittest_proto3_optional_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.optional_int32.is_some() {
+                self.optional_int32 = ::core::clone::Clone::clone(&from.optional_int32);
+            }
+            if from.optional_int64.is_some() {
+                self.optional_int64 = ::core::clone::Clone::clone(&from.optional_int64);
+            }
+            if from.optional_uint32.is_some() {
+                self.optional_uint32 = ::core::clone::Clone::clone(&from.optional_uint32);
+            }
+            if from.optional_uint64.is_some() {
+                self.optional_uint64 = ::core::clone::Clone::clone(&from.optional_uint64);
+            }
+            if from.optional_sint32.is_some() {
+                self.optional_sint32 = ::core::clone::Clone::clone(&from.optional_sint32);
+            }
+            if from.optional_sint64.is_some() {
+                self.optional_sint64 = ::core::clone::Clone::clone(&from.optional_sint64);
+            }
+            if from.optional_fixed32.is_some() {
+                self.optional_fixed32 = ::core::clone::Clone::clone(&from.optional_fixed32);
+            }
+            if from.optional_fixed64.is_some() {
+                self.optional_fixed64 = ::core::clone::Clone::clone(&from.optional_fixed64);
+            }
+            if from.optional_sfixed32.is_some() {
+                self.optional_sfixed32 = ::core::clone::Clone::clone(&from.optional_sfixed32);
+            }
+            if from.optional_sfixed64.is_some() {
+                self.optional_sfixed64 = ::core::clone::Clone::clone(&from.optional_sfixed64);
+            }
+            if from.optional_float.is_some() {
+                self.optional_float = ::core::clone::Clone::clone(&from.optional_float);
+            }
+            if from.optional_double.is_some() {
+                self.optional_double = ::core::clone::Clone::clone(&from.optional_double);
+            }
+            if from.optional_bool.is_some() {
+                self.optional_bool = ::core::clone::Clone::clone(&from.optional_bool);
+            }
+            if from.optional_string.is_some() {
+                self.optional_string = ::core::clone::Clone::clone(&from.optional_string);
+            }
+            if from.optional_bytes.is_some() {
+                self.optional_bytes = ::core::clone::Clone::clone(&from.optional_bytes);
+            }
+            if from.optional_cord.is_some() {
+                self.optional_cord = ::core::clone::Clone::clone(&from.optional_cord);
+            }
+            if from.optional_nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested_message,
+                    &from.optional_nested_message,
+                );
+            }
+            if from.lazy_nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.lazy_nested_message,
+                    &from.lazy_nested_message,
+                );
+            }
+            if from.optional_nested_enum.is_some() {
+                self.optional_nested_enum = ::core::clone::Clone::clone(&from.optional_nested_enum);
+            }
+            if from.singular_int32 != 0 {
+                self.singular_int32 = ::core::clone::Clone::clone(&from.singular_int32);
+            }
+            if from.singular_int64 != 0 {
+                self.singular_int64 = ::core::clone::Clone::clone(&from.singular_int64);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestProto3OptionalView<'msg> {
         pub fn has_optional_int32(self) -> bool {
@@ -1852,7 +1928,7 @@ mod __gen_rust_test_unittest_proto3_optional_proto {
             self.0.singular_int64()
         }
     }
-    ::pbrs::impl_typed_message!(TestProto3Optional, TestProto3OptionalView, TestProto3OptionalMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestProto3Optional, TestProto3OptionalView, TestProto3OptionalMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest_proto3_optional.TestProto3Optional.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NestedMessage {
@@ -2099,6 +2175,16 @@ mod __gen_rust_test_unittest_proto3_optional_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.bb.is_some() {
+                self.bb = ::core::clone::Clone::clone(&from.bb);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> NestedMessageView<'msg> {
         pub fn has_bb(self) -> bool {
@@ -2111,7 +2197,7 @@ mod __gen_rust_test_unittest_proto3_optional_proto {
             self.0.bb_opt()
         }
     }
-    ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut);
+    ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut ~ __pbrs_merge_message);
     /// The `rust_unittest_proto3_optional.TestProto3OptionalMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestProto3OptionalMessage {
@@ -2567,6 +2653,25 @@ mod __gen_rust_test_unittest_proto3_optional_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.nested_message,
+                    &from.nested_message,
+                );
+            }
+            if from.optional_nested_message.is_some() {
+                ::pbrs::rt::MergeStorage::merge_storage(
+                    &mut self.optional_nested_message,
+                    &from.optional_nested_message,
+                );
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestProto3OptionalMessageView<'msg> {
         pub fn has_nested_message(self) -> bool {
@@ -2600,7 +2705,7 @@ mod __gen_rust_test_unittest_proto3_optional_proto {
             self.0.optional_nested_message_view()
         }
     }
-    ::pbrs::impl_typed_message!(TestProto3OptionalMessage, TestProto3OptionalMessageView, TestProto3OptionalMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(TestProto3OptionalMessage, TestProto3OptionalMessageView, TestProto3OptionalMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// The `rust_unittest_proto3_optional.TestProto3OptionalMessage.NestedMessage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct TestProto3OptionalMessageNestedMessage {
@@ -2831,13 +2936,23 @@ mod __gen_rust_test_unittest_proto3_optional_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.s.is_empty() {
+                self.s = ::core::clone::Clone::clone(&from.s);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> TestProto3OptionalMessageNestedMessageView<'msg> {
         pub fn s(self) -> &'msg ::pbrs::ProtoStr {
             self.0.s()
         }
     }
-    ::pbrs::impl_typed_message!(TestProto3OptionalMessageNestedMessage, TestProto3OptionalMessageNestedMessageView, TestProto3OptionalMessageNestedMessageMut @single(s, 10, ::pbrs::rt::LazyStr::from_bytes, true));
+    ::pbrs::impl_typed_message!(TestProto3OptionalMessageNestedMessage, TestProto3OptionalMessageNestedMessageView, TestProto3OptionalMessageNestedMessageMut @single(s, 10, ::pbrs::rt::LazyStr::from_bytes, true) ~ __pbrs_merge_message);
     pub mod test_proto3_optional {
         pub use super::NestedEnum;
         pub use super::NestedMessage;

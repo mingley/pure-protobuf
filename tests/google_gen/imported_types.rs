@@ -440,6 +440,16 @@ mod __gen_rust_test_imported_types_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.num.is_some() {
+                self.num = ::core::clone::Clone::clone(&from.num);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> ImportedMessageView<'msg> {
         pub fn has_num(self) -> bool {
@@ -452,7 +462,7 @@ mod __gen_rust_test_imported_types_proto {
             self.0.num_opt()
         }
     }
-    ::pbrs::impl_typed_message!(ImportedMessage, ImportedMessageView, ImportedMessageMut);
+    ::pbrs::impl_typed_message!(ImportedMessage, ImportedMessageView, ImportedMessageMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_rust_test_imported_types_proto::*;

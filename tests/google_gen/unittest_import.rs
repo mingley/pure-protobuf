@@ -538,6 +538,16 @@ mod __gen_rust_test_unittest_import_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.d.is_some() {
+                self.d = ::core::clone::Clone::clone(&from.d);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
     impl<'msg> ImportMessageView<'msg> {
         pub fn has_d(self) -> bool {
@@ -550,7 +560,7 @@ mod __gen_rust_test_unittest_import_proto {
             self.0.d_opt()
         }
     }
-    ::pbrs::impl_typed_message!(ImportMessage, ImportMessageView, ImportMessageMut);
+    ::pbrs::impl_typed_message!(ImportMessage, ImportMessageView, ImportMessageMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_rust_test_unittest_import_proto::*;

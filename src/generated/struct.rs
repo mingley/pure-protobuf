@@ -519,6 +519,16 @@ mod __gen_google_protobuf_struct_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.values.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.values, &from.values);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -599,7 +609,7 @@ mod __gen_google_protobuf_struct_proto {
             self.0.values()
         }
     }
-    ::pbrs::impl_typed_message!(ListValue, ListValueView, ListValueMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(ListValue, ListValueView, ListValueMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     /// Represents a JSON object.
     ///
     /// An unordered key-value map, intending to perfectly capture the semantics of a
@@ -915,6 +925,16 @@ mod __gen_google_protobuf_struct_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if !from.fields.is_empty() {
+                ::pbrs::rt::MergeStorage::merge_storage(&mut self.fields, &from.fields);
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -995,7 +1015,7 @@ mod __gen_google_protobuf_struct_proto {
             self.0.fields()
         }
     }
-    ::pbrs::impl_typed_message!(Struct, StructView, StructMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Struct, StructView, StructMut; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     fn decode_map_entry_Struct_fields_1(
         parent_data: &[u8],
         wire: &mut ::core::option::Option<::pbrs::rt::Wire>,
@@ -1129,8 +1149,7 @@ mod __gen_google_protobuf_struct_proto {
         }
         #[inline(always)]
         fn cold_mut(&mut self) -> &mut ValueCold {
-            self.cold
-                .get_or_insert_with(|| ::std::boxed::Box::new(ValueCold::default()))
+            self.cold.get_or_insert_with(::pbrs::rt::default_box)
         }
         /// Whether an empty byte slice is a valid encoding of this message.
         pub const EMPTY_PARSE_OK: bool = true;
@@ -1924,6 +1943,69 @@ mod __gen_google_protobuf_struct_proto {
             }
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.cached_size.dirty();
+            if from.null_value.is_some() {
+                self.number_value = ::core::option::Option::None;
+                self.cold_mut().string_value = ::core::option::Option::None;
+                self.bool_value = ::pbrs::rt::OptBool::NONE;
+                self.cold_mut().struct_value = ::core::default::Default::default();
+                self.cold_mut().list_value = ::core::default::Default::default();
+                self.null_value = ::core::clone::Clone::clone(&from.null_value);
+            }
+            if from.number_value.is_some() {
+                self.null_value = ::core::option::Option::None;
+                self.cold_mut().string_value = ::core::option::Option::None;
+                self.bool_value = ::pbrs::rt::OptBool::NONE;
+                self.cold_mut().struct_value = ::core::default::Default::default();
+                self.cold_mut().list_value = ::core::default::Default::default();
+                self.number_value = ::core::clone::Clone::clone(&from.number_value);
+            }
+            if from.bool_value.is_some() {
+                self.null_value = ::core::option::Option::None;
+                self.number_value = ::core::option::Option::None;
+                self.cold_mut().string_value = ::core::option::Option::None;
+                self.cold_mut().struct_value = ::core::default::Default::default();
+                self.cold_mut().list_value = ::core::default::Default::default();
+                self.bool_value = ::core::clone::Clone::clone(&from.bool_value);
+            }
+            if let ::core::option::Option::Some(from) = from.cold.as_deref() {
+                if from.string_value.is_some() {
+                    self.null_value = ::core::option::Option::None;
+                    self.number_value = ::core::option::Option::None;
+                    self.bool_value = ::pbrs::rt::OptBool::NONE;
+                    self.cold_mut().struct_value = ::core::default::Default::default();
+                    self.cold_mut().list_value = ::core::default::Default::default();
+                    self.cold_mut().string_value = ::core::clone::Clone::clone(&from.string_value);
+                }
+                if from.struct_value.is_some() {
+                    self.null_value = ::core::option::Option::None;
+                    self.number_value = ::core::option::Option::None;
+                    self.cold_mut().string_value = ::core::option::Option::None;
+                    self.bool_value = ::pbrs::rt::OptBool::NONE;
+                    self.cold_mut().list_value = ::core::default::Default::default();
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().struct_value,
+                        &from.struct_value,
+                    );
+                }
+                if from.list_value.is_some() {
+                    self.null_value = ::core::option::Option::None;
+                    self.number_value = ::core::option::Option::None;
+                    self.cold_mut().string_value = ::core::option::Option::None;
+                    self.bool_value = ::pbrs::rt::OptBool::NONE;
+                    self.cold_mut().struct_value = ::core::default::Default::default();
+                    ::pbrs::rt::MergeStorage::merge_storage(
+                        &mut self.cold_mut().list_value,
+                        &from.list_value,
+                    );
+                }
+            }
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
         pub fn to_json(
             &self,
         ) -> ::core::result::Result<::std::string::String, ::pbrs::SerializeError> {
@@ -2067,7 +2149,7 @@ mod __gen_google_protobuf_struct_proto {
             self.0.kind_case()
         }
     }
-    ::pbrs::impl_typed_message!(Value, ValueView, ValueMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(Value, ValueView, ValueMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len ~ __pbrs_merge_message);
     pub mod value {
         /// Value of the `kind` oneof.
         #[non_exhaustive]

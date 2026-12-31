@@ -458,12 +458,14 @@ mod __gen_rust_test_no_package_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        ImportedMsgWithoutPackage,
-        ImportedMsgWithoutPackageView,
-        ImportedMsgWithoutPackageMut
-    );
+    ::pbrs::impl_typed_message!(ImportedMsgWithoutPackage, ImportedMsgWithoutPackageView, ImportedMsgWithoutPackageMut ~ __pbrs_merge_message);
     /// The `MsgWithoutPackage` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct MsgWithoutPackage {
@@ -640,12 +642,14 @@ mod __gen_rust_test_no_package_proto {
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
         }
+        #[doc(hidden)]
+        pub fn __pbrs_merge_message(&mut self, from: &Self) {
+            self.unknown
+                .fields
+                .extend(from.unknown.fields.iter().cloned());
+        }
     }
-    ::pbrs::impl_typed_message!(
-        MsgWithoutPackage,
-        MsgWithoutPackageView,
-        MsgWithoutPackageMut
-    );
+    ::pbrs::impl_typed_message!(MsgWithoutPackage, MsgWithoutPackageView, MsgWithoutPackageMut ~ __pbrs_merge_message);
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_rust_test_no_package_proto::*;

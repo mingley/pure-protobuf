@@ -284,13 +284,26 @@ the same bytes. Empty windows release their backing.
 | Storage | Required bounds and lifetime |
 |---|---|
 | Inline | A detached payload fits `Wire::INLINE` bytes, the size of `Bytes` plus two. Copy initialized bytes and keep both `u8` offsets within that buffer. |
-| Private | Retain the `Arc<[u8]>`. Check addition and conversion to `u32` before storing absolute offsets. Private frames over `u32::MAX` are unsupported. |
+| Private | Hold one reference to the [SharedBuf](../src/shared_buf.rs). Check addition and conversion to `u32` before storing absolute offsets. Private frames over `u32::MAX` are unsupported. |
 | Shared | Slice immutable `Bytes`. The saturating `root_len` guides retention only. A caller's view can pin a larger allocation. |
 
 `LazyMsg::from_validated_wire` requires complete validation of the exact
 retained child, including nested depth and group boundaries. Preserve this
 condition through lazy materialization. Use the checked parser for untrusted
 input. An edit discards the old wire before exposing mutable access.
+
+`SharedBuf` has no weak references. The holder of every outstanding reference
+may free the bytes without a locked instruction, because nobody else can add
+one. A run of fields takes its references in one update. `Shares` hands them
+out and gives back the rest, also on an error. Dropping a repeated string or
+bytes field returns the references of neighbors with the same buffer
+together. Read each slot once and forget it. The check that a generic element
+is `LazyStr` or `LazyBytes` compares `TypeId` values and may only cast a type
+to itself.
+
+`Wire::lend` gives a generated parser a parent slot that owns no reference.
+The parser may read, clone or window a populated slot. It must never replace
+or take it. Hand-written callers must not pass other closures.
 
 ### 4.2 Packed fixed-width scalars
 
@@ -299,6 +312,10 @@ The [fixed codec](../src/packed.rs) byte casts apply only to `u32`, `i32`,
 padding and accept every bit pattern, including NaNs. Assert the wire width
 equals the element size. Custom codecs cannot enable the cast with a flag.
 
+- An immutable read may borrow the payload in place on little-endian targets
+  when its address is aligned for the element. Keep the owning window in the
+  same field and copy the values before an edit. Inline payloads use aligned
+  words.
 - Reject partial elements. Reserve enough additional elements before
   deriving the destination pointer. Copy disjoint ranges as bytes so an
   unaligned input is valid. Publish the new length only after initialization.
@@ -346,6 +363,10 @@ reader finishes its vector, then moves the state from empty to moving with
 one compare-exchange. Only that thread writes the slot, runs no other code
 and stores ready with Release. The others drop theirs and wait for ready
 with Acquire. Edits need exclusive access. `Sync` requires `E: Send + Sync`.
+
+In `std` builds, [RaceCell](../src/once.rs) publishes lazy children under the
+same protocol with one slot. Constructors may run more than once and may
+unwind or reenter before publication. Losing values drop outside the cell.
 
 In the [alloc-only publication cell](../src/alloc_cell.rs), concurrent and
 reentrant constructors may run more than once. Publish a fully initialized

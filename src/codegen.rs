@@ -38,6 +38,7 @@ mod descriptors;
 mod encode;
 mod extensions;
 mod json;
+mod merge;
 mod messages;
 mod naming;
 mod native_stubs;
