@@ -434,13 +434,15 @@ fn variable_views_original_copy_and_mutation() {
     }
     for wire in [
         vec![10, 0, 18, 0, 10, 0, 18, 0],
-        vec![10, 1, 0, 10, 1, 2, 10, 0, 10, 2, 1, 2, 26, 1, 3],
         vec![10, 1, 1, 10, 1, 2, 10, 1, 3, 10, 129, 0, 4],
         vec![10, 1, 1, 10, 1, 2, 10, 1, 3, 138, 0, 1, 4],
         vec![10, 0, 26, 1, 7, 26, 0],
     ] {
         assert_eq!(compare::<Batch>(&wire), Some(false));
     }
+    // Another field may follow a list at the start of a frame.
+    let wire = [10, 1, 0, 10, 1, 2, 10, 0, 10, 2, 1, 2, 26, 1, 3];
+    assert_eq!(compare::<Batch>(&wire), Some(true));
 }
 
 #[test]
