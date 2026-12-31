@@ -404,6 +404,24 @@ server_methods! {
             .await
     }
 
+    /// Serve on `listener` as an xDS control plane directs (A36) until
+    /// `shutdown` resolves, then drain. See [`crate::xds::XdsServerConfig`].
+    ///
+    /// The control plane supplies TLS settings and access rules, and can
+    /// change them at any time. Connections are closed until it has sent a
+    /// usable listener. This fails at once only for a bootstrap document or
+    /// address that can never work.
+    #[cfg(feature = "xds")]
+    pub async fn serve_xds(
+        self,
+        listener: TcpListener,
+        shutdown: impl Future<Output = ()> + Send,
+        xds: crate::xds::XdsServerConfig,
+    ) -> Result<(), Status> {
+        let (dispatch, config) = self.into_dispatch();
+        crate::xds::serve(Arc::new(dispatch), listener, config, shutdown, xds).await
+    }
+
     /// Bind `addr` and serve over TLS until the listener fails.
     ///
     /// To bind and then drain on a signal, use [`Self::serve_tls_until_shutdown`].

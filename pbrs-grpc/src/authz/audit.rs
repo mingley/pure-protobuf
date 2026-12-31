@@ -134,7 +134,7 @@ pub fn register_audit_logger_factory(factory: Arc<dyn AuditLoggerFactory>) {
     }
 }
 
-fn build_logger(
+pub(crate) fn build_logger(
     type_name: &str,
     config: &serde_json::Value,
 ) -> Result<Box<dyn AuditLogger>, PolicyError> {
@@ -170,6 +170,11 @@ impl core::fmt::Debug for AuditOptions {
 }
 
 impl AuditOptions {
+    #[cfg(feature = "xds")]
+    pub(crate) fn new(condition: AuditCondition, loggers: Vec<Arc<dyn AuditLogger>>) -> Self {
+        Self { condition, loggers }
+    }
+
     pub(crate) fn parse(value: &serde_json::Value) -> Result<Self, PolicyError> {
         let obj = value
             .as_object()

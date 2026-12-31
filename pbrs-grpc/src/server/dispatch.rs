@@ -90,6 +90,16 @@ pub(crate) trait Dispatch: Send + Sync + 'static {
         &crate::executor::TOKIO_EXECUTOR
     }
     fn dispatch(&self, rpc: Rpc) -> impl Future<Output = ()> + Send;
+    /// Refuse a call before its interceptors run. Observers and logs see it.
+    #[cfg(feature = "xds")]
+    fn reject(&self, rpc: Rpc, status: crate::Status) {
+        rpc.reject(status);
+    }
+    /// How long calls may continue once the connection drains, when the
+    /// reason for the drain sets a limit of its own.
+    fn drain_grace(&self) -> Option<std::time::Duration> {
+        None
+    }
     fn byte_budget(&self) -> ByteBudgetTracker {
         ByteBudgetTracker::default()
     }
@@ -140,7 +150,8 @@ pub(super) struct Hooks {
 }
 
 impl Hooks {
-    pub(super) fn prepare(&self, rpc: &mut Rpc) -> Result<(), crate::Status> {
+    /// Connect the call to its observers and logs.
+    pub(super) fn attach(&self, rpc: &mut Rpc) {
         rpc.response_interceptor = self.response_interceptor.clone();
         rpc.observer = self.observer.clone();
         if let Some(tap) = self
@@ -160,6 +171,10 @@ impl Hooks {
             rpc.call_cancel.deadline.set_binlog(&tap);
             rpc.binlog = Some(tap);
         }
+    }
+
+    pub(super) fn prepare(&self, rpc: &mut Rpc) -> Result<(), crate::Status> {
+        self.attach(rpc);
         // A synchronous log sink may have used the remaining budget.
         if rpc.call_cancel.deadline.expired() {
             return Err(crate::Status::deadline_exceeded());
@@ -214,6 +229,12 @@ impl<S: Service> Dispatch for Single<S> {
             return Handler::Done;
         }
         Handler::Call(start_service_call(self.service.as_ref(), rpc))
+    }
+
+    #[cfg(feature = "xds")]
+    fn reject(&self, mut rpc: Rpc, status: crate::Status) {
+        self.hooks.attach(&mut rpc);
+        rpc.reject(status);
     }
 
     fn observer(&self) -> Option<&Arc<dyn LifecycleObserver>> {

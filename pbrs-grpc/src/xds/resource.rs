@@ -5,6 +5,7 @@
 //! the safe answer whenever ignoring a field would weaken security or route
 //! a request somewhere the control plane did not ask for.
 
+use super::inbound::{self, Inbound};
 use super::lrs::{LocalityId, MetricFilter};
 use super::pattern::{Pattern, Rewrite};
 use super::proto::envoy::config::cluster::v3 as cluster_pb;
@@ -20,6 +21,7 @@ use super::proto::envoy::service::discovery::v3 as discovery_pb;
 use super::proto::envoy::r#type::matcher::v3 as matcher_pb;
 use super::proto::envoy::r#type::v3 as type_pb;
 use super::proto::{udpa, xds};
+use super::rbac::{self, Rbac};
 use super::security::{self, Security};
 use crate::service_config::{LbPolicyConfig, MethodConfig, RetryPolicy, ServiceConfig};
 use crate::status::Code;
@@ -80,7 +82,10 @@ impl Kind {
 /// One accepted resource.
 #[derive(Clone, Debug)]
 pub(super) enum Resource {
+    /// For clients: where requests to one service go.
     Listener(Arc<Listener>),
+    /// For servers: how one listening address treats connections.
+    Inbound(Arc<Inbound>),
     Route(Arc<RouteConfig>),
     Cluster(Arc<Cluster>),
     Endpoints(Arc<Endpoints>),
@@ -106,8 +111,24 @@ pub(super) struct RouteConfig {
     pub(super) virtual_hosts: Vec<VirtualHost>,
 }
 
+/// The settings of one HTTP filter.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Filter {
+    /// Clients only.
+    Fault(Arc<Fault>),
+    /// Servers only. `None` allows every request.
+    Rbac(Option<Arc<Rbac>>),
+}
+
 /// Filter overrides by filter instance name. `None` disables the filter.
-pub(super) type Overrides = BTreeMap<String, Option<Arc<Fault>>>;
+pub(super) type Overrides = BTreeMap<String, Option<Filter>>;
+
+/// Which end of a connection reads a resource.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    Client,
+    Server,
+}
 
 #[derive(Debug, PartialEq)]
 pub(super) struct VirtualHost {
@@ -130,7 +151,9 @@ pub(super) struct Route {
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
     Forward(Forward),
-    /// Valid on a server, or unknown here. A client fails the request.
+    /// Handle the request here. Valid on a server only.
+    Handle,
+    /// Requests that match fail.
     Unsupported,
 }
 
@@ -354,7 +377,21 @@ pub(super) fn parse(kind: Kind, any: &wkt::Any) -> (Option<String>, Result<Resou
         };
     }
     match kind {
-        Kind::Listener => resource!(listener_pb::Listener, name, parse_listener, Listener),
+        Kind::Listener => match listener_pb::Listener::parse(bytes) {
+            Err(error) => (name, Err(format!("cannot decode resource: {error}"))),
+            Ok(message) => {
+                let own = text(message.name());
+                if own.is_empty() {
+                    return (name, Err("resource has no name".to_owned()));
+                }
+                let parsed = if message.has_api_listener() || !message.has_address() {
+                    parse_listener(&message).map(|value| Resource::Listener(Arc::new(value)))
+                } else {
+                    inbound::parse(&message, bytes).map(|value| Resource::Inbound(Arc::new(value)))
+                };
+                (Some(own), parsed)
+            }
+        },
         Kind::Route => resource!(route_pb::RouteConfiguration, name, parse_routes, Route),
         Kind::Cluster => resource!(cluster_pb::Cluster, name, parse_cluster, Cluster),
         Kind::Endpoints => resource!(
@@ -370,7 +407,7 @@ pub(super) fn text(value: &ProtoStr) -> String {
     value.to_cow_lossy().into_owned()
 }
 
-fn url_is(any: &wkt::Any, name: &str) -> bool {
+pub(super) fn url_is(any: &wkt::Any, name: &str) -> bool {
     any.type_url()
         .to_str()
         .is_ok_and(|url| url.rsplit('/').next() == Some(name))
@@ -414,17 +451,41 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
     if !listener.has_api_listener() {
         return Err("listener has no api_listener".to_owned());
     }
-    let any = listener.api_listener().api_listener();
+    let manager = parse_manager(&listener.api_listener().api_listener(), Side::Client)?;
+    let faults = manager
+        .filters
+        .into_iter()
+        .filter_map(|(name, filter)| match filter {
+            Filter::Fault(fault) => Some((name, fault)),
+            Filter::Rbac(_) => None,
+        })
+        .collect();
+    Ok(Listener {
+        routes: manager.routes,
+        max_stream_duration: manager.max_stream_duration,
+        faults,
+    })
+}
+
+/// The parts of an `HttpConnectionManager` that gRPC reads.
+pub(super) struct Manager {
+    pub(super) routes: RouteSource,
+    max_stream_duration: Option<Duration>,
+    /// In chain order, by instance name.
+    pub(super) filters: Vec<(String, Filter)>,
+}
+
+pub(super) fn parse_manager(any: &wkt::Any, side: Side) -> Result<Manager, Invalid> {
     if !url_is(
-        &any,
+        any,
         "envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager",
     ) {
         return Err(format!(
-            "unexpected api_listener type {:?}",
+            "unsupported network filter type {:?}",
             text(any.type_url())
         ));
     }
-    let hcm: hcm_pb::HttpConnectionManager = decode(&any, "HttpConnectionManager")?;
+    let hcm: hcm_pb::HttpConnectionManager = decode(any, "HttpConnectionManager")?;
     if hcm.xff_num_trusted_hops() != 0 {
         return Err("xff_num_trusted_hops must be zero".to_owned());
     }
@@ -443,7 +504,7 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
     } else if hcm.has_route_config() {
         RouteSource::Inline(Arc::new(parse_routes(&hcm.route_config())?))
     } else {
-        return Err("listener has no supported route_specifier".to_owned());
+        return Err("HttpConnectionManager has no supported route_specifier".to_owned());
     };
     let options = hcm.common_http_protocol_options();
     let max_stream_duration = options
@@ -451,21 +512,25 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
         .map(|value| duration(&value, "max_stream_duration"))
         .transpose()?
         .filter(|limit| !limit.is_zero());
-    Ok(Listener {
+    Ok(Manager {
         routes,
         max_stream_duration,
-        faults: parse_filters(&hcm)?,
+        filters: parse_filters(&hcm, side)?,
     })
 }
 
 const ROUTER: &str = "envoy.extensions.filters.http.router.v3.Router";
 const FAULT: &str = "envoy.extensions.filters.http.fault.v3.HTTPFault";
 
+const RBAC: &str = "envoy.extensions.filters.http.rbac.v3.RBAC";
+const RBAC_OVERRIDE: &str = "envoy.extensions.filters.http.rbac.v3.RBACPerRoute";
+
 /// The router must come last and nowhere else (A39).
 fn parse_filters(
     hcm: &hcm_pb::HttpConnectionManager,
-) -> Result<Vec<(String, Arc<Fault>)>, Invalid> {
-    let mut faults = Vec::new();
+    side: Side,
+) -> Result<Vec<(String, Filter)>, Invalid> {
+    let mut filters = Vec::new();
     let mut names = HashSet::new();
     let mut ends_in_router = false;
     for filter in hcm.http_filters() {
@@ -477,7 +542,12 @@ fn parse_filters(
         if !names.insert(name.clone()) {
             return Err(format!("duplicate HTTP filter {name:?}"));
         }
-        let known = url_is(&config, ROUTER) || url_is(&config, FAULT);
+        // A filter that exists only on the other side counts as unknown (A39).
+        let own = match side {
+            Side::Client => FAULT,
+            Side::Server => RBAC,
+        };
+        let known = url_is(&config, ROUTER) || url_is(&config, own);
         if !known && filter.is_optional() {
             continue;
         }
@@ -486,8 +556,12 @@ fn parse_filters(
         }
         if url_is(&config, ROUTER) {
             ends_in_router = true;
-        } else if url_is(&config, FAULT) {
-            faults.push((name, Arc::new(parse_fault(&config)?)));
+        } else if known {
+            let filter = match side {
+                Side::Client => Filter::Fault(Arc::new(parse_fault(&config)?)),
+                Side::Server => Filter::Rbac(rbac::parse(&config)?),
+            };
+            filters.push((name, filter));
         } else {
             return Err(format!(
                 "HTTP filter {name:?} has unsupported type {:?}",
@@ -498,7 +572,7 @@ fn parse_filters(
     if !ends_in_router {
         return Err("the last HTTP filter must be the router".to_owned());
     }
-    Ok(faults)
+    Ok(filters)
 }
 
 fn parse_overrides(configs: MapView<'_, LazyStr, wkt::Any>) -> Result<Overrides, Invalid> {
@@ -519,7 +593,9 @@ fn parse_overrides(configs: MapView<'_, LazyStr, wkt::Any>) -> Result<Overrides,
             config = wrapper.config().0;
         }
         if url_is(config, FAULT) {
-            out.insert(name, Some(Arc::new(parse_fault(config)?)));
+            out.insert(name, Some(Filter::Fault(Arc::new(parse_fault(config)?))));
+        } else if url_is(config, RBAC_OVERRIDE) {
+            out.insert(name, Some(Filter::Rbac(rbac::parse_override(config)?)));
         } else if url_is(config, ROUTER) {
             return Err(format!(
                 "filter override {name:?}: the router has no overrides"
@@ -595,7 +671,7 @@ pub(super) fn code_from_http(status: u32) -> Code {
 
 // Routes.
 
-fn parse_routes(config: &route_pb::RouteConfiguration) -> Result<RouteConfig, Invalid> {
+pub(super) fn parse_routes(config: &route_pb::RouteConfiguration) -> Result<RouteConfig, Invalid> {
     let mut virtual_hosts = Vec::new();
     for host in config.virtual_hosts() {
         let retry = parse_retry(host.retry_policy_opt().as_deref())?;
@@ -671,6 +747,8 @@ fn parse_route(
             Some(forward) => Action::Forward(forward),
             None => return Ok(None),
         }
+    } else if route.has_non_forwarding_action() {
+        Action::Handle
     } else {
         Action::Unsupported
     };
@@ -808,7 +886,9 @@ fn parse_retry(policy: Option<&route_pb::RetryPolicy>) -> Result<Option<RetrySet
     }))
 }
 
-fn parse_header_matcher(rule: &route_pb::HeaderMatcher) -> Result<HeaderMatcher, Invalid> {
+pub(super) fn parse_header_matcher(
+    rule: &route_pb::HeaderMatcher,
+) -> Result<HeaderMatcher, Invalid> {
     let name = text(rule.name()).to_ascii_lowercase();
     if name.is_empty() {
         return Err("header matcher has no name".to_owned());

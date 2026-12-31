@@ -8,12 +8,12 @@ use crate::{Identity, ServerTls};
 use std::path::PathBuf;
 
 /// Certificate files that a test can replace. Deleted at the end.
-struct Files {
+pub(super) struct Files {
     directory: PathBuf,
 }
 
 impl Files {
-    async fn new(name: &str) -> Self {
+    pub(super) async fn new(name: &str) -> Self {
         let directory =
             std::env::temp_dir().join(format!("pbrs-xds-{name}-{}", std::process::id()));
         tokio::fs::create_dir_all(&directory).await.expect("mkdir");
@@ -24,11 +24,11 @@ impl Files {
         files
     }
 
-    fn path(&self, name: &str) -> String {
+    pub(super) fn path(&self, name: &str) -> String {
         self.directory.join(name).display().to_string()
     }
 
-    async fn write(&self, name: &str, text: &str) {
+    pub(super) async fn write(&self, name: &str, text: &str) {
         tokio::fs::write(self.path(name), text)
             .await
             .expect("write");
@@ -98,7 +98,7 @@ async fn secure_backend(tag: &'static str) -> Running {
     }
 }
 
-fn instance(name: &str) -> tls_pb::CertificateProviderPluginInstance {
+pub(super) fn instance(name: &str) -> tls_pb::CertificateProviderPluginInstance {
     let mut instance = tls_pb::CertificateProviderPluginInstance::new();
     instance.set_instance_name(name);
     instance

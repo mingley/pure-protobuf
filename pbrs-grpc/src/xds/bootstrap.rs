@@ -10,11 +10,12 @@ use crate::{BearerCredentials, Channel, resolver::ResolverConfig};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Where an `xds:` channel finds its control plane.
+/// Where an `xds:` channel or an xDS server finds its control plane.
 ///
 /// This is the JSON bootstrap document other gRPC implementations read
 /// ([A27](https://github.com/grpc/proposal/blob/master/A27-xds-global-load-balancing.md)).
@@ -23,9 +24,11 @@ use std::time::Duration;
 /// supplies one.
 ///
 /// Supported fields are `xds_servers`, `node`, `authorities`,
-/// `certificate_providers` (`file_watcher`) and
-/// `client_default_listener_resource_name_template`. Channel credentials may
-/// be `insecure` or `tls`, and call credentials `jwt_token_file`. Unknown fields and credential types are skipped.
+/// `certificate_providers` (`file_watcher`),
+/// `client_default_listener_resource_name_template` and
+/// `server_listener_resource_name_template`. Channel credentials may be
+/// `insecure` or `tls`, and call credentials `jwt_token_file`. Unknown fields
+/// and credential types are skipped.
 #[derive(Clone)]
 pub struct XdsBootstrap {
     inner: Arc<Parsed>,
@@ -36,6 +39,7 @@ pub(super) struct Parsed {
     servers: Arc<[Server]>,
     authorities: BTreeMap<String, Authority>,
     listener_template: String,
+    server_template: Option<String>,
     certificates: BTreeMap<String, CertificateFiles>,
 }
 
@@ -136,6 +140,7 @@ impl XdsBootstrap {
                 authorities,
                 listener_template: string(&raw, "client_default_listener_resource_name_template")?
                     .unwrap_or_else(|| "%s".to_owned()),
+                server_template: string(&raw, "server_listener_resource_name_template")?,
                 certificates: parse_certificates(&raw)?,
             }),
         })
@@ -180,13 +185,17 @@ impl XdsBootstrap {
                     .listener_template
             }
         };
-        // Names in the xdstp form are URIs, so the target is escaped.
-        let name = if template.starts_with("xdstp:") {
-            percent_encode(&target.name)
-        } else {
-            target.name.clone()
-        };
-        Ok(template.replace("%s", &name))
+        Ok(fill(template, &target.name))
+    }
+
+    /// The listener that configures a server on `address` (A36).
+    pub(super) fn server_listener_name(&self, address: SocketAddr) -> Result<String, Status> {
+        let template = self
+            .inner
+            .server_template
+            .as_ref()
+            .ok_or_else(|| invalid("a server needs server_listener_resource_name_template"))?;
+        Ok(fill(template, &address.to_string()))
     }
 
     /// The servers that own `resource`, best first.
@@ -249,6 +258,15 @@ impl Target {
     /// The HTTP/2 authority, which also selects the virtual host (A27).
     pub(crate) fn authority(&self) -> &str {
         self.name.rsplit('/').next().unwrap_or(&self.name)
+    }
+}
+
+/// Names in the xdstp form are URIs, so what goes into them is escaped.
+fn fill(template: &str, name: &str) -> String {
+    if template.starts_with("xdstp:") {
+        template.replace("%s", &percent_encode(name))
+    } else {
+        template.replace("%s", name)
     }
 }
 

@@ -26,7 +26,7 @@ and the [production checklist](guides/production-service.md).
   channel has no transparent retry or pool.
 - Use [DNS or explicit endpoints](resolver-contract.md) for discovery.
   The optional `xds` feature adds [xDS routing](guides/xds.md), cluster TLS and
-  load reports for clients. Servers cannot use it. The [operations guide](guides/operations.md)
+  load reports for clients, and TLS and access rules for servers. The [operations guide](guides/operations.md)
   covers health, reflection and errors. See [gRFC coverage](grfc.md) for
   channelz, logging and OpenTelemetry limits.
 

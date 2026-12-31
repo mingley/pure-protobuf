@@ -1,13 +1,14 @@
 # xDS implementation contract
 
-This is the proposed design for proxyless xDS; it is not an available feature.
+This is the original design for proxyless xDS. For what is built, see the
+[xDS guide](guides/xds.md) and the [gRFC matrix](grfc.md).
 The control plane publishes versioned configuration snapshots. Application
 traffic continues from the last good snapshot when the control plane fails,
 using separate connections and credentials.
 
 **Contract version:** 0.1 (draft). **Status:** Draft under
 [xDS build versus reuse](decisions/xds-build-vs-reuse.md) (XD-01,
-proposed for maintainer review); no xDS code ships with this document.
+proposed for maintainer review).
 **Baseline:** `2598aa12` on 2026-09-28. **Supersedes:** the scope
 portion of EX-07. **Depends on:** [the channel
 architecture](decisions/channel-architecture.md) (CH-01) for the

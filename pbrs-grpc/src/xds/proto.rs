@@ -32,6 +32,11 @@ pub mod envoy {
                 include!(concat!(env!("OUT_DIR"), "/envoy_config_listener_v3.rs"));
             }
         }
+        pub mod rbac {
+            pub mod v3 {
+                include!(concat!(env!("OUT_DIR"), "/envoy_config_rbac_v3.rs"));
+            }
+        }
         pub mod route {
             pub mod v3 {
                 include!(concat!(env!("OUT_DIR"), "/envoy_config_route_v3.rs"));
@@ -66,6 +71,14 @@ pub mod envoy {
                         include!(concat!(
                             env!("OUT_DIR"),
                             "/envoy_extensions_filters_http_fault_v3.rs"
+                        ));
+                    }
+                }
+                pub mod rbac {
+                    pub mod v3 {
+                        include!(concat!(
+                            env!("OUT_DIR"),
+                            "/envoy_extensions_filters_http_rbac_v3.rs"
                         ));
                     }
                 }
@@ -139,6 +152,18 @@ pub mod envoy {
                 }
             }
         }
+        pub mod rbac {
+            pub mod audit_loggers {
+                pub mod stream {
+                    pub mod v3 {
+                        include!(concat!(
+                            env!("OUT_DIR"),
+                            "/envoy_extensions_rbac_audit_loggers_stream_v3.rs"
+                        ));
+                    }
+                }
+            }
+        }
         pub mod transport_sockets {
             pub mod tls {
                 pub mod v3 {
@@ -173,6 +198,15 @@ pub mod envoy {
         }
     }
 }
+pub mod google {
+    pub mod api {
+        pub mod expr {
+            pub mod v1alpha1 {
+                include!(concat!(env!("OUT_DIR"), "/google_api_expr_v1alpha1.rs"));
+            }
+        }
+    }
+}
 pub mod udpa {
     pub mod r#type {
         pub mod v1 {
@@ -182,6 +216,11 @@ pub mod udpa {
 }
 pub mod xds {
     pub mod r#type {
+        pub mod matcher {
+            pub mod v3 {
+                include!(concat!(env!("OUT_DIR"), "/xds_type_matcher_v3.rs"));
+            }
+        }
         pub mod v3 {
             include!(concat!(env!("OUT_DIR"), "/xds_type_v3.rs"));
         }

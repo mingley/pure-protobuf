@@ -2,7 +2,9 @@
 //!
 //! Connect to an `xds:` target with [`Channel::connect_uri`](crate::Channel::connect_uri).
 //! The channel reads its [`XdsBootstrap`], asks the control plane how to reach
-//! the service, and follows later changes. See `docs/grfc.md` for the parts of
+//! the service, and follows later changes. A server started with
+//! [`Router::serve_xds`](crate::Router::serve_xds) takes its TLS settings and
+//! access rules from the control plane in the same way. See `docs/grfc.md` for the parts of
 //! xDS this build supports.
 //!
 //! ```no_run
@@ -26,13 +28,17 @@
 
 mod ads;
 mod bootstrap;
+mod cache;
 mod driver;
+mod inbound;
 mod lrs;
 mod pattern;
 pub(crate) mod proto;
+mod rbac;
 mod resource;
 mod router;
 mod security;
+mod server;
 #[cfg(test)]
 mod tests;
 
@@ -41,3 +47,5 @@ pub use bootstrap::XdsBootstrap;
 pub(crate) use lrs::CallLoad;
 pub(crate) use router::{Decision, InFlight, Routed, Router};
 pub(crate) use security::TlsSource;
+pub(crate) use server::serve;
+pub use server::{ServingMode, XdsServerConfig};

@@ -95,8 +95,8 @@ connects these feature rows to SDK parity and production tests.
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A29 | xDS TLS security | partial | Clients: `UpstreamTlsContext` with `file_watcher` certificate providers, mutual TLS and certificate name rules for each cluster. Settings that cannot be enforced reject the cluster. Servers cannot take TLS from xDS. [Security](../pbrs-grpc/src/xds/security.rs) · [Guide](guides/xds.md) |
-| A41 | xDS RBAC | planned | RBAC filter from xDS route config. |
+| A29 | xDS TLS security | partial | Clients: `UpstreamTlsContext` with `file_watcher` certificate providers, mutual TLS and certificate name rules for each cluster. Servers: `DownstreamTlsContext` for each filter chain, with optional or required client certificates. Settings that cannot be enforced reject the resource. Only the `file_watcher` provider exists. [Security](../pbrs-grpc/src/xds/security.rs) · [Guide](guides/xds.md) |
+| A41 | xDS RBAC | partial | The RBAC HTTP filter on servers, with overrides per route and virtual host and audit loggers (A59). CEL conditions and `matcher` reject the listener, as do rules on `-bin` headers. [Rules](../pbrs-grpc/src/xds/rbac.rs) · [Tests](../pbrs-grpc/src/xds/tests/server.rs) |
 | A43 | gRPC authorization API | shipped | `authz::{Policy, StaticDataProvider, FileWatcherProvider, AuthzInterceptor}`; `Server`/`Router::authorization_policy`; deny-first/default-deny, SAN/subject principals, header matching; denied calls are `PERMISSION_DENIED` without handler execution. |
 | A65 | xDS mTLS creds in bootstrap | shipped | `tls` channel credentials for the control plane, with its own CA and client certificate files. |
 | A69 | CRL enhancements | partial | Fail-closed CRL checking on pinned-CA constructors (`mtls_with_crl`, `ca_with_crl`, `ca_mtls_with_crl`): full-chain status required, unknown status and expired CRLs reject; fixtures cross-checked with `openssl verify -crl_check` (GF-06, in-`tls.rs` tests). The provider abstraction and asynchronous directory refresh remain open. [Native TLS APIs](../pbrs-grpc/src/tls.rs) · [A69 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A69-crl-enhancements.md) |
@@ -140,9 +140,9 @@ connects these feature rows to SDK parity and production tests.
 | A27 | xDS global load balancing | partial | With the `xds` feature: bootstrap (environment or `XdsBootstrap`), one ADS stream per authority, LDS/RDS/CDS/EDS with priorities, locality weights, health and drops, and load reports (LRS) with calls by locality and drops by category. `google_default` credentials are missing. [Guide](guides/xds.md) · [Client](../pbrs-grpc/src/xds/) |
 | A28 | xDS traffic splitting and routing | partial | Path, header, fraction and weighted-cluster routing for all four native call types, including `safe_regex` matchers. `xds:` channels do not carry tonic HTTP bodies. [Router](../pbrs-grpc/src/xds/router.rs) |
 | A30 | xDS v3 | shipped | State-of-the-world v3 ADS, including `Resource` wrappers. [Stream](../pbrs-grpc/src/xds/ads.rs) |
-| A36 | xDS for servers | planned | Server-side xDS listener/filter-chain matching. |
+| A36 | xDS for servers | shipped | `Router::serve_xds`: filter chain matching, serving modes, live routes, and draining when a listener changes. TCP only, without per-core listeners. [Server](../pbrs-grpc/src/xds/server.rs) · [Guide](guides/xds.md#servers) |
 | A37 | xDS aggregate and logical-DNS clusters | partial | Aggregate clusters, with one level per leaf priority. LOGICAL_DNS clusters need [`ResolverConfig::with_dns`](resolver-contract.md) bounds and use `pick_first`. Drops do not apply to aggregates. |
-| A39 | xDS HTTP filters | partial | Router and fault filters, `FilterConfig` overrides and optional filters. An unknown required filter rejects the resource. |
+| A39 | xDS HTTP filters | partial | Router, fault (clients) and RBAC (servers) filters, `FilterConfig` overrides and optional filters. An unknown required filter rejects the resource. |
 | A46 | xDS NACK semantics improvement | shipped | Valid resources in a rejected response are used, and the NACK names each invalid one. |
 | A47 | xDS federation | shipped | Bootstrap `authorities`, `xdstp:` names and listener templates. |
 | A93 | xDS external processing (`ext_proc`) filter | planned | With xDS HTTP filters (A39/A103; `A93-xds-ext-proc.md`). |

@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -542,7 +542,7 @@ fn accept_failure(error: &std::io::Error) -> AcceptFailure {
 /// The next connection, a fatal listener error, or `None` once `shutdown`
 /// resolves. A peer must not be able to stop the server, so failures that
 /// leave the listener usable are retried here.
-async fn next_connection<T>(
+pub(crate) async fn next_connection<T>(
     mut shutdown: Pin<&mut impl Future<Output = ()>>,
     mut poll_accept: impl FnMut(&mut Context<'_>) -> Poll<std::io::Result<T>>,
 ) -> Option<std::io::Result<T>> {
@@ -575,6 +575,54 @@ async fn next_connection<T>(
         }
     })
     .await
+}
+
+/// Serve one accepted TCP connection until it ends, after its TLS handshake
+/// if there is one.
+pub(crate) async fn serve_tcp<D: Dispatch>(
+    dispatch: Arc<D>,
+    tcp: TcpStream,
+    peer: SocketAddr,
+    config: Arc<ServerConfig>,
+    goaway: watch::Receiver<bool>,
+    rpcs: Option<Arc<Semaphore>>,
+    tls: Option<ServerTls>,
+) {
+    crate::tcp::tune_server(&tcp, *config).ok();
+    let local = tcp.local_addr().ok();
+    match tls {
+        None => {
+            drop(
+                serve_io(
+                    dispatch,
+                    tcp,
+                    ConnectionInfo::tcp(peer, local),
+                    config,
+                    goaway,
+                    rpcs,
+                )
+                .await,
+            );
+        }
+        Some(tls) => {
+            let accept = tokio::time::timeout(config.io_handshake_timeout(), tls.accept(tcp));
+            let io = tokio::select! {
+                res = accept => match res {
+                    Ok(Ok(io)) => Some(io),
+                    _ => None,
+                },
+                _ = wait_for_drain(goaway.clone()) => None,
+            };
+            if let Some(io) = io {
+                let identity = crate::tls::peer_identity_of(&io);
+                let connection = ConnectionInfo::tls(peer, local, identity);
+                #[cfg(feature = "tonic")]
+                let connection = connection
+                    .with_tonic_tls(tonic::transport::server::Connected::connect_info(&io));
+                drop(serve_io(dispatch, io, connection, config, goaway, rpcs).await);
+            }
+        }
+    }
 }
 
 /// Accept connections until `shutdown` resolves, then drain in-flight work.
@@ -648,47 +696,7 @@ pub(crate) async fn accept_loop_with_slots<D: Dispatch>(
                 let config = Arc::new(config);
                 let executor = dispatch.executor().clone();
                 executor.spawn(async move {
-                    crate::tcp::tune_server(&tcp, *config).ok();
-                    let local = tcp.local_addr().ok();
-                    match tls {
-                        None => {
-                            drop(
-                                serve_io(
-                                    dispatch,
-                                    tcp,
-                                    ConnectionInfo::tcp(peer, local),
-                                    config,
-                                    goaway,
-                                    rpcs,
-                                )
-                                .await,
-                            );
-                        }
-                        Some(tls) => {
-                            let accept = tokio::time::timeout(
-                                config.io_handshake_timeout(),
-                                tls.accept(tcp),
-                            );
-                            let io = tokio::select! {
-                                res = accept => match res {
-                                    Ok(Ok(io)) => Some(io),
-                                    _ => None,
-                                },
-                                _ = wait_for_drain(goaway.clone()) => None,
-                            };
-                            if let Some(io) = io {
-                                let identity = crate::tls::peer_identity_of(&io);
-                                let connection = ConnectionInfo::tls(peer, local, identity);
-                                #[cfg(feature = "tonic")]
-                                let connection = connection.with_tonic_tls(
-                                    tonic::transport::server::Connected::connect_info(&io),
-                                );
-                                drop(
-                                    serve_io(dispatch, io, connection, config, goaway, rpcs).await,
-                                );
-                            }
-                        }
-                    }
+                    serve_tcp(dispatch, tcp, peer, config, goaway, rpcs, tls).await;
                     drop(permit);
                     drop(drain);
                 });

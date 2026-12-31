@@ -35,6 +35,8 @@ envoy/extensions/filters/network/http_connection_manager/v3/http_connection_mana
 envoy/extensions/filters/http/router/v3/router.proto
 envoy/extensions/filters/http/fault/v3/fault.proto
 envoy/extensions/filters/common/fault/v3/fault.proto
+envoy/extensions/filters/http/rbac/v3/rbac.proto
+envoy/extensions/rbac/audit_loggers/stream/v3/stream.proto
 envoy/extensions/transport_sockets/tls/v3/tls.proto
 envoy/extensions/clusters/aggregate/v3/cluster.proto
 envoy/extensions/load_balancing_policies/round_robin/v3/round_robin.proto
@@ -74,6 +76,7 @@ envoy.config.core.v3:
   TypedExtensionConfig name typed_config
   HttpProtocolOptions max_stream_duration
   CidrRange address_prefix prefix_len
+  CelExpressionConfig
 envoy.type.v3:
   FractionalPercent numerator denominator
   Percent value
@@ -82,6 +85,8 @@ envoy.type.matcher.v3:
   StringMatcher exact prefix suffix safe_regex contains ignore_case
   RegexMatcher regex
   RegexMatchAndSubstitute pattern substitution
+  PathMatcher path
+  MetadataMatcher invert
 envoy.config.route.v3:
   RouteConfiguration name virtual_hosts
   VirtualHost name domains routes retry_policy typed_per_filter_config
@@ -101,8 +106,33 @@ envoy.config.route.v3:
   RetryPolicy.RetryBackOff base_interval max_interval
   HeaderMatcher name exact_match safe_regex_match range_match present_match prefix_match suffix_match contains_match string_match invert_match
 envoy.config.listener.v3:
-  Listener name api_listener
+  Listener name api_listener address filter_chains default_filter_chain filter_chain_matcher fcds_config use_original_dst listener_filters
   ApiListener api_listener
+  ListenerFilter name
+  Listener.FcdsConfig name
+  FilterChain filter_chain_match filters transport_socket name
+  FilterChainMatch destination_port prefix_ranges address_suffix suffix_len direct_source_prefix_ranges source_type source_prefix_ranges source_ports server_names transport_protocol application_protocols
+  Filter name typed_config
+envoy.config.rbac.v3:
+  RBAC action policies audit_logging_options
+  RBAC.AuditLoggingOptions audit_condition logger_configs
+  RBAC.AuditLoggingOptions.AuditLoggerConfig audit_logger is_optional
+  Policy permissions principals condition checked_condition cel_config
+  Permission and_rules or_rules any header url_path destination_ip destination_port metadata not_rule requested_server_name
+  Permission.Set rules
+  Principal and_ids or_ids any authenticated source_ip direct_remote_ip remote_ip header url_path metadata not_id
+  Principal.Set ids
+  Principal.Authenticated principal_name
+envoy.extensions.filters.http.rbac.v3:
+  RBAC rules matcher
+  RBACPerRoute rbac
+envoy.extensions.rbac.audit_loggers.stream.v3:
+  StdoutAuditLog
+google.api.expr.v1alpha1:
+  Expr
+  CheckedExpr
+xds.type.matcher.v3:
+  Matcher
 envoy.extensions.filters.network.http_connection_manager.v3:
   HttpConnectionManager rds route_config http_filters common_http_protocol_options xff_num_trusted_hops original_ip_detection_extensions
   Rds config_source route_config_name
@@ -142,6 +172,7 @@ envoy.config.endpoint.v3:
   EndpointLoadMetricStats metric_name num_requests_finished_with_metric total_metric_value
   UnnamedEndpointLoadMetricStats num_requests_finished_with_metric total_metric_value
 envoy.extensions.transport_sockets.tls.v3:
+  DownstreamTlsContext common_tls_context require_client_certificate require_sni ocsp_staple_policy
   UpstreamTlsContext common_tls_context sni auto_host_sni auto_sni_san_validation
   CommonTlsContext tls_certificate_provider_instance tls_certificate_certificate_provider_instance tls_params tls_certificates tls_certificate_sds_secret_configs validation_context validation_context_sds_secret_config combined_validation_context validation_context_certificate_provider_instance custom_handshaker
   CommonTlsContext.CertificateProviderInstance instance_name certificate_name
@@ -233,7 +264,9 @@ class Trim:
                 if entry and entry[0].options.map_entry:
                     m = out.nested_type.add()
                     m.CopyFrom(entry[0])
-                elif target not in self.keep and not target.startswith("google."):
+                elif target not in self.keep and not target.startswith(
+                    ("google.protobuf.", "google.rpc.")
+                ):
                     sys.exit(f"{full}.{f.name}: {target} is not in KEEP")
         missing = fields - seen - {"*"}
         if missing:
@@ -355,7 +388,7 @@ def main():
     trim.add_enums(fds.file)
 
     def owner(name):
-        if name.startswith("google."):
+        if name in google:
             return google[name].name
         return max(
             (f for p, f in trim.files.items() if name.startswith(p + ".")),

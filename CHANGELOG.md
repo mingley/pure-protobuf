@@ -113,6 +113,9 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 - **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
   wildcard arm where you match on them.
+- Servers can take TLS settings, routes and RBAC access rules from an xDS
+  control plane with `Router::serve_xds` and the `xds` feature.
+  [Guide](docs/guides/xds.md#servers)
 - Applications can supply their own load balancing policies. Implement
   `lb::LoadBalancer`, return it from `LbPolicyFactory::build` and name it in
   `loadBalancingConfig`. A policy sees each call's path and metadata and
