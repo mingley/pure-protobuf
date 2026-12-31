@@ -2,6 +2,8 @@
 members = [
     ".",
     "protobuf-tonic",
+    "protobuf-tonic-build",
+    "protobuf-tonic-derive",
     "pbrs-grpc",
     "examples/greeter",
     "examples/axum-cohost",
@@ -17,6 +19,7 @@ exclude = [
     "grpc_remap",
     "target",
     "fuzz",
+    "tests/prost-swap",
 ]
 resolver = "2"
 

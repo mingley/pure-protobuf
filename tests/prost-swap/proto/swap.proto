@@ -1,0 +1,452 @@
+// Every field kind Prost generates for proto3. The field lists are regular so
+// that a missing kind stands out.
+syntax = "proto3";
+package swap.v1;
+
+import "foreign.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+  COLOR_FAR = 2147483647;
+  COLOR_NEGATIVE = -1;
+}
+
+message Empty {}
+
+message Small {
+  int32 id = 1;
+  string name = 2;
+}
+
+message Singular {
+  double f_double = 1;
+  float f_float = 2;
+  int32 f_int32 = 3;
+  int64 f_int64 = 4;
+  uint32 f_uint32 = 5;
+  uint64 f_uint64 = 6;
+  sint32 f_sint32 = 7;
+  sint64 f_sint64 = 8;
+  fixed32 f_fixed32 = 9;
+  fixed64 f_fixed64 = 10;
+  sfixed32 f_sfixed32 = 11;
+  sfixed64 f_sfixed64 = 12;
+  bool f_bool = 13;
+  string f_string = 14;
+  bytes f_bytes = 15;
+  Color f_color = 16;
+  Small small = 17;
+}
+
+message Explicit {
+  optional double f_double = 1;
+  optional float f_float = 2;
+  optional int32 f_int32 = 3;
+  optional int64 f_int64 = 4;
+  optional uint32 f_uint32 = 5;
+  optional uint64 f_uint64 = 6;
+  optional sint32 f_sint32 = 7;
+  optional sint64 f_sint64 = 8;
+  optional fixed32 f_fixed32 = 9;
+  optional fixed64 f_fixed64 = 10;
+  optional sfixed32 f_sfixed32 = 11;
+  optional sfixed64 f_sfixed64 = 12;
+  optional bool f_bool = 13;
+  optional string f_string = 14;
+  optional bytes f_bytes = 15;
+  optional Color f_color = 16;
+  optional Small small = 17;
+}
+
+message Packed {
+  repeated double f_double = 1;
+  repeated float f_float = 2;
+  repeated int32 f_int32 = 3;
+  repeated int64 f_int64 = 4;
+  repeated uint32 f_uint32 = 5;
+  repeated uint64 f_uint64 = 6;
+  repeated sint32 f_sint32 = 7;
+  repeated sint64 f_sint64 = 8;
+  repeated fixed32 f_fixed32 = 9;
+  repeated fixed64 f_fixed64 = 10;
+  repeated sfixed32 f_sfixed32 = 11;
+  repeated sfixed64 f_sfixed64 = 12;
+  repeated bool f_bool = 13;
+  repeated string f_string = 14;
+  repeated bytes f_bytes = 15;
+  repeated Color f_color = 16;
+  repeated Small small = 17;
+}
+
+message Unpacked {
+  repeated double f_double = 1 [packed = false];
+  repeated float f_float = 2 [packed = false];
+  repeated int32 f_int32 = 3 [packed = false];
+  repeated int64 f_int64 = 4 [packed = false];
+  repeated uint32 f_uint32 = 5 [packed = false];
+  repeated uint64 f_uint64 = 6 [packed = false];
+  repeated sint32 f_sint32 = 7 [packed = false];
+  repeated sint64 f_sint64 = 8 [packed = false];
+  repeated fixed32 f_fixed32 = 9 [packed = false];
+  repeated fixed64 f_fixed64 = 10 [packed = false];
+  repeated sfixed32 f_sfixed32 = 11 [packed = false];
+  repeated sfixed64 f_sfixed64 = 12 [packed = false];
+  repeated bool f_bool = 13 [packed = false];
+  repeated Color f_color = 16 [packed = false];
+}
+
+message Maps {
+  map<int32, double> by_int32 = 1;
+  map<int64, float> by_int64 = 2;
+  map<uint32, int32> by_uint32 = 3;
+  map<uint64, int64> by_uint64 = 4;
+  map<sint32, uint32> by_sint32 = 5;
+  map<sint64, uint64> by_sint64 = 6;
+  map<fixed32, sint32> by_fixed32 = 7;
+  map<fixed64, sint64> by_fixed64 = 8;
+  map<sfixed32, fixed32> by_sfixed32 = 9;
+  map<sfixed64, fixed64> by_sfixed64 = 10;
+  map<bool, sfixed32> by_bool = 11;
+  map<string, sfixed64> by_string = 12;
+  map<string, double> to_double = 13;
+  map<string, float> to_float = 14;
+  map<string, int32> to_int32 = 15;
+  map<string, int64> to_int64 = 16;
+  map<string, uint32> to_uint32 = 17;
+  map<string, uint64> to_uint64 = 18;
+  map<string, sint32> to_sint32 = 19;
+  map<string, sint64> to_sint64 = 20;
+  map<string, fixed32> to_fixed32 = 21;
+  map<string, fixed64> to_fixed64 = 22;
+  map<string, sfixed32> to_sfixed32 = 23;
+  map<string, sfixed64> to_sfixed64 = 24;
+  map<string, bool> to_bool = 25;
+  map<string, string> to_string = 26;
+  map<string, bytes> to_bytes = 27;
+  map<string, Color> to_color = 28;
+  map<string, Small> to_small = 29;
+  map<string, Empty> to_empty = 30;
+  map<int32, Maps> to_self = 31;
+}
+
+message Choice {
+  string before = 1;
+  oneof kind {
+    double f_double = 2;
+    float f_float = 3;
+    int32 f_int32 = 4;
+    int64 f_int64 = 5;
+    uint32 f_uint32 = 6;
+    uint64 f_uint64 = 7;
+    sint32 f_sint32 = 8;
+    sint64 f_sint64 = 9;
+    fixed32 f_fixed32 = 10;
+    fixed64 f_fixed64 = 11;
+    sfixed32 f_sfixed32 = 12;
+    sfixed64 f_sfixed64 = 13;
+    bool f_bool = 14;
+    string f_string = 15;
+    bytes f_bytes = 16;
+    Color f_color = 17;
+    Small small = 18;
+    Empty empty = 19;
+    Choice again = 20;
+    Boxed boxed = 21;
+  }
+  string between = 22;
+  oneof other {
+    int32 a = 23;
+    string b = 3000;
+  }
+  string after = 24;
+}
+
+// Fields that Prost boxes because the type is recursive.
+message Tree {
+  int32 n = 1;
+  Tree left = 2;
+  repeated Tree children = 3;
+  map<string, Tree> named = 4;
+  oneof link {
+    Tree next = 5;
+    string leaf = 6;
+  }
+}
+
+// `inner` and the `picked` variant are boxed by a builder option.
+message Boxed {
+  Small inner = 1;
+  oneof pick {
+    Small picked = 2;
+    int32 number = 3;
+  }
+}
+
+// Field numbers at each tag length, declared out of order.
+message Numbers {
+  int32 max = 536870911;
+  string five = 268435456;
+  Small four_last = 268435455;
+  repeated int32 four = 2097152;
+  bytes three_last = 2097151;
+  sint64 three = 16384;
+  fixed32 two_last = 16383;
+  bool two = 16;
+  double one_last = 15;
+  int64 one = 1;
+}
+
+// Names that collide with Rust keywords, the standard library and the
+// identifiers a derive is likely to use.
+message Names {
+  int32 self = 1;
+  int32 type = 2;
+  int32 buf = 3;
+  int32 tag = 4;
+  int32 wire_type = 5;
+  int32 ctx = 6;
+  string value = 7;
+  bytes bytes = 8;
+  repeated int32 len = 9;
+  int32 out = 10;
+  int32 input = 11;
+  int32 pos = 12;
+  Option option = 13;
+  repeated Vec vec = 14;
+  String string = 15;
+  oneof result {
+    Box some = 16;
+    Default none = 17;
+    int32 ok = 18;
+    Result err = 19;
+  }
+  map<string, Bytes> map = 20;
+  int32 async = 21;
+  int32 key = 22;
+  int32 this = 23;
+  int32 msg = 24;
+}
+message Option { int32 a = 1; }
+message Vec { string a = 1; }
+message String { bytes a = 1; }
+message Box { int32 a = 1; }
+message Default { int32 a = 1; }
+message Result { int32 a = 1; }
+message Bytes { repeated string a = 1; }
+
+message WellKnown {
+  google.protobuf.Timestamp timestamp = 1;
+  google.protobuf.Duration duration = 2;
+  google.protobuf.Any any = 3;
+  google.protobuf.Struct struct = 4;
+  google.protobuf.Value json = 5;
+  google.protobuf.FieldMask mask = 6;
+  google.protobuf.StringValue string_value = 7;
+  google.protobuf.BytesValue bytes_value = 8;
+  google.protobuf.Int64Value int64_value = 9;
+  google.protobuf.DoubleValue double_value = 10;
+  google.protobuf.BoolValue bool_value = 11;
+  google.protobuf.Empty empty = 12;
+  repeated google.protobuf.Timestamp timestamps = 13;
+  map<string, google.protobuf.Value> values = 14;
+  repeated google.protobuf.UInt32Value numbers = 15;
+  oneof kind {
+    google.protobuf.Timestamp when = 16;
+    google.protobuf.StringValue text = 17;
+    google.protobuf.Empty nothing = 18;
+  }
+}
+
+// `foreign.v1` is generated by plain tonic-prost-build and has no FastMessage.
+message Foreign {
+  foreign.v1.Stamp one = 1;
+  repeated foreign.v1.Stamp many = 2;
+  map<int32, foreign.v1.Stamp> mapped = 3;
+  oneof kind {
+    foreign.v1.Stamp chosen = 4;
+    foreign.v1.Origin origin = 5;
+  }
+  foreign.v1.Origin from = 6;
+  repeated foreign.v1.Origin all = 7;
+}
+
+// Everything at once, with children of each kind.
+message Everything {
+  Singular singular = 1;
+  Explicit optional = 2;
+  repeated Packed packed = 3;
+  Unpacked unpacked = 4;
+  Maps maps = 5;
+  repeated Choice choices = 6;
+  Tree tree = 7;
+  Boxed boxed = 8;
+  Numbers numbers = 9;
+  WellKnown well_known = 10;
+  Foreign foreign = 11;
+  Everything nested = 12;
+  repeated Empty empties = 13;
+  repeated string strings = 14;
+  repeated bytes blobs = 15;
+  message Inner {
+    enum Mode {
+      MODE_ZERO = 0;
+      MODE_ONE = 1;
+    }
+    Mode mode = 1;
+    repeated Mode modes = 2;
+    map<int32, Mode> by_id = 3;
+  }
+  repeated Inner inner = 200;
+}
+
+// More singular fields than a 64-bit presence mask holds.
+message Many {
+  string f1 = 1;
+  Small f2 = 2;
+  optional uint64 f3 = 3;
+  repeated int32 f4 = 4;
+  int32 f5 = 5;
+  string f6 = 6;
+  Small f7 = 7;
+  optional uint64 f8 = 8;
+  repeated int32 f9 = 9;
+  int32 f10 = 10;
+  string f11 = 11;
+  Small f12 = 12;
+  optional uint64 f13 = 13;
+  repeated int32 f14 = 14;
+  int32 f15 = 15;
+  string f16 = 16;
+  Small f17 = 17;
+  optional uint64 f18 = 18;
+  repeated int32 f19 = 19;
+  int32 f20 = 20;
+  string f21 = 21;
+  Small f22 = 22;
+  optional uint64 f23 = 23;
+  repeated int32 f24 = 24;
+  int32 f25 = 25;
+  string f26 = 26;
+  Small f27 = 27;
+  optional uint64 f28 = 28;
+  repeated int32 f29 = 29;
+  int32 f30 = 30;
+  string f31 = 31;
+  Small f32 = 32;
+  optional uint64 f33 = 33;
+  repeated int32 f34 = 34;
+  int32 f35 = 35;
+  string f36 = 36;
+  Small f37 = 37;
+  optional uint64 f38 = 38;
+  repeated int32 f39 = 39;
+  int32 f40 = 40;
+  string f41 = 41;
+  Small f42 = 42;
+  optional uint64 f43 = 43;
+  repeated int32 f44 = 44;
+  int32 f45 = 45;
+  string f46 = 46;
+  Small f47 = 47;
+  optional uint64 f48 = 48;
+  repeated int32 f49 = 49;
+  int32 f50 = 50;
+  string f51 = 51;
+  Small f52 = 52;
+  optional uint64 f53 = 53;
+  repeated int32 f54 = 54;
+  int32 f55 = 55;
+  string f56 = 56;
+  Small f57 = 57;
+  optional uint64 f58 = 58;
+  repeated int32 f59 = 59;
+  int32 f60 = 60;
+  string f61 = 61;
+  Small f62 = 62;
+  optional uint64 f63 = 63;
+  repeated int32 f64 = 64;
+  int32 f65 = 65;
+  string f66 = 66;
+  Small f67 = 67;
+  optional uint64 f68 = 68;
+  repeated int32 f69 = 69;
+  int32 f70 = 70;
+  string f71 = 71;
+  Small f72 = 72;
+  optional uint64 f73 = 73;
+  repeated int32 f74 = 74;
+  int32 f75 = 75;
+  string f76 = 76;
+  Small f77 = 77;
+  optional uint64 f78 = 78;
+  repeated int32 f79 = 79;
+  int32 f80 = 80;
+  string f81 = 81;
+  Small f82 = 82;
+  optional uint64 f83 = 83;
+  repeated int32 f84 = 84;
+  int32 f85 = 85;
+  string f86 = 86;
+  Small f87 = 87;
+  optional uint64 f88 = 88;
+  repeated int32 f89 = 89;
+  int32 f90 = 90;
+  string f91 = 91;
+  Small f92 = 92;
+  optional uint64 f93 = 93;
+  repeated int32 f94 = 94;
+  int32 f95 = 95;
+  string f96 = 96;
+  Small f97 = 97;
+  optional uint64 f98 = 98;
+  repeated int32 f99 = 99;
+  int32 f100 = 100;
+  string f101 = 101;
+  Small f102 = 102;
+  optional uint64 f103 = 103;
+  repeated int32 f104 = 104;
+  int32 f105 = 105;
+  string f106 = 106;
+  Small f107 = 107;
+  optional uint64 f108 = 108;
+  repeated int32 f109 = 109;
+  int32 f110 = 110;
+  string f111 = 111;
+  Small f112 = 112;
+  optional uint64 f113 = 113;
+  repeated int32 f114 = 114;
+  int32 f115 = 115;
+  string f116 = 116;
+  Small f117 = 117;
+  optional uint64 f118 = 118;
+  repeated int32 f119 = 119;
+  int32 f120 = 120;
+  string f121 = 121;
+  Small f122 = 122;
+  optional uint64 f123 = 123;
+  repeated int32 f124 = 124;
+  int32 f125 = 125;
+  string f126 = 126;
+  Small f127 = 127;
+  optional uint64 f128 = 128;
+  repeated int32 f129 = 129;
+  int32 f130 = 130;
+  string f131 = 131;
+  Small f132 = 132;
+  optional uint64 f133 = 133;
+  repeated int32 f134 = 134;
+  int32 f135 = 135;
+  string f136 = 136;
+  Small f137 = 137;
+  optional uint64 f138 = 138;
+  repeated int32 f139 = 139;
+  int32 f140 = 140;
+}

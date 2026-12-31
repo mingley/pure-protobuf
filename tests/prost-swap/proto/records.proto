@@ -1,0 +1,39 @@
+// Nested record lists, as a list or search endpoint returns them.
+syntax = "proto3";
+package records;
+
+message Page {
+  repeated Record records = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message Record {
+  int64 id = 1;
+  string name = 2;
+  string email = 3;
+  State state = 4;
+  Stamp created = 5;
+  Stamp updated = 6;
+  repeated string labels = 7;
+  Price price = 8;
+  bool active = 9;
+  repeated int32 scores = 10;
+}
+
+message Stamp {
+  int64 seconds = 1;
+  int32 nanos = 2;
+}
+
+message Price {
+  string currency = 1;
+  int64 units = 2;
+  double rate = 3;
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_OPEN = 1;
+  STATE_CLOSED = 2;
+}
