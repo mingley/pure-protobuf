@@ -95,7 +95,8 @@ The adapters expose `pbrs` types, so they need new versions too.
   decoded while their input is checked. [Changing every part](docs/evidence/kernel-onepass-20261231/)
   ran 1.13 to 1.63 times as fast. [Fewer allocations](docs/evidence/kernel-mixed-20261231/)
   then added another 5 to 36%. [Lists](docs/evidence/kernel-lists-20261231/) no longer take a
-  lock for each edit.
+  lock for each edit. [Short lists and small edits](docs/evidence/kernel-short-20261231/) skip
+  most of their allocations.
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation

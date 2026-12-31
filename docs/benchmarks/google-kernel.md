@@ -33,44 +33,45 @@ can give a different answer. Above 1× favors pbrs.
 
 ### Edits of parsed messages
 
-[Before](https://github.com/mingley/pure-protobuf/commit/712e7d9d71a59412ae1f31847a6b698cf37c9b4d) · [pbrs](https://github.com/mingley/pure-protobuf/commit/e692524065f775525cd2b6e164162ff4f250694a) · [Peer versions](../evidence/kernel-lists-20261231/kernel-versions.txt) · [15,500 samples](../evidence/kernel-lists-20261231/kernel.csv.gz) · [Allocation requests](../evidence/kernel-lists-20261231/kernel-alloc.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/8121e57706cb5c24ec36ed27f2b728676845eca5) · [pbrs](https://github.com/mingley/pure-protobuf/commit/5c7fd4764ed32f8be7963b1db7ddcb70bcb5feca) · [Peer versions](../evidence/kernel-short-20261231/kernel-versions.txt) · [15,500 samples](../evidence/kernel-short-20261231/kernel.csv.gz) · [Allocation requests](../evidence/kernel-short-20261231/kernel-alloc.csv)
 
 CPU ns per operation on December 31, 2026, including drop. **Edit** parses,
 changes one field and serializes. **Child** changes a field of a child, or
 appends to a repeated group. **All** changes every child and list and up to
 nine fields. **Tree** reads one nested field after requesting mutable
-access. The [study](../evidence/kernel-lists-20261231/) has the
-small messages, where C upb leads more cases.
+access. The [study](../evidence/kernel-short-20261231/) has the
+small messages, where C upb leads more cases. The machine changed speed during
+the run, so trust the ratios over the times.
 
-| Work | Before | pbrs | Fast | C | Google | vs Fast |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| GoogleMessage1 proto2 · edit | 417.8 | 397.0 | 1,165 | 1,481 | 1,735 | 2.93× |
-| GoogleMessage1 proto2 · child | 552.4 | 553.3 | 1,167 | 1,487 | 1,749 | 2.11× |
-| GoogleMessage1 proto2 · all | 972.7 | 941.9 | 1,228 | 1,514 | 1,764 | 1.30× |
-| GoogleMessage1 proto2 · tree | 497.7 | 499.5 | 506.8 | 754.6 | 927.3 | 1.01× |
-| GoogleMessage1 proto3 · edit | 392.3 | 393.7 | 1,184 | 1,518 | 1,758 | 3.01× |
-| GoogleMessage1 proto3 · child | 529.9 | 535.0 | 1,180 | 1,514 | 1,759 | 2.20× |
-| GoogleMessage1 proto3 · all | 959.7 | 958.6 | 1,232 | 1,554 | 1,802 | 1.29× |
-| GoogleMessage1 proto3 · tree | 495.2 | 500.2 | 504.7 | 763.4 | 985.7 | 1.01× |
-| GoogleMessage2 · edit | 480.6 | 487.7 | 1,466 | 2,083 | 2,516 | 3.02× |
-| GoogleMessage2 · child | 977.8 | 964.4 | 1,494 | 2,130 | 2,652 | 1.55× |
-| GoogleMessage2 · all | 2,015 | 1,836 | 1,624 | 2,210 | 2,814 | 0.88× |
-| GoogleMessage2 · tree | 705.9 | 685.5 | 588.7 | 1,112 | 1,368 | 0.86× |
-| gRPC request · edit | 207.2 | 219.1 | 571.3 | 620.3 | 942.2 | 2.61× |
-| gRPC request · child | 316.3 | 321.9 | 575.8 | 631.1 | 997.1 | 1.79× |
-| gRPC request · all | 652.5 | 651.4 | 641.6 | 700.9 | 1,116 | 0.98× |
-| gRPC request · tree | 186.0 | 183.3 | 298.8 | 372.8 | 592.4 | 1.63× |
-| gRPC response · edit | 130.0 | 129.8 | 166.1 | 194.9 | 309.5 | 1.28× |
-| gRPC response · child | 205.0 | 213.6 | 163.1 | 194.7 | 306.4 | 0.76× |
-| gRPC response · all | 291.8 | 301.4 | 195.3 | 225.5 | 545.0 | 0.65× |
-| gRPC response · tree | 93.5 | 94.4 | 85.8 | 109.6 | 179.7 | 0.91× |
+| Work | Before | pbrs | Fast | C | Google | vs Before | vs Fast |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GoogleMessage1 proto2 · edit | 543.5 | 486.1 | 1,448 | 1,828 | 2,171 | 1.12× | 2.92× |
+| GoogleMessage1 proto2 · child | 1,068 | 875.6 | 1,940 | 2,365 | 2,887 | 1.19× | 2.23× |
+| GoogleMessage1 proto2 · all | 1,580 | 1,549 | 1,839 | 2,083 | 2,530 | 1.02× | 1.19× |
+| GoogleMessage1 proto2 · tree | 1,001 | 920.5 | 927.3 | 1,290 | 1,603 | 1.09× | 1.01× |
+| GoogleMessage1 proto3 · edit | 528.8 | 483.3 | 1,422 | 1,827 | 2,104 | 1.07× | 2.90× |
+| GoogleMessage1 proto3 · child | 536.6 | 466.9 | 1,105 | 1,409 | 1,643 | 1.15× | 2.35× |
+| GoogleMessage1 proto3 · all | 1,748 | 1,600 | 2,002 | 2,437 | 2,827 | 1.04× | 1.22× |
+| GoogleMessage1 proto3 · tree | 657.1 | 585.1 | 606.9 | 907.6 | 1,174 | 1.12× | 1.05× |
+| GoogleMessage2 · edit | 941.5 | 819.1 | 2,681 | 3,419 | 4,524 | 1.14× | 3.24× |
+| GoogleMessage2 · child | 1,771 | 1,548 | 2,798 | 3,577 | 4,646 | 1.16× | 1.80× |
+| GoogleMessage2 · all | 3,556 | 3,543 | 3,041 | 3,879 | 5,055 | 1.01× | 0.86× |
+| GoogleMessage2 · tree | 1,234 | 1,056 | 1,049 | 1,732 | 2,218 | 1.15× | 1.00× |
+| gRPC request · edit | 216.8 | 202.4 | 572.6 | 600.1 | 960.1 | 1.07× | 2.74× |
+| gRPC request · child | 393.4 | 364.8 | 670.3 | 729.8 | 1,181 | 1.09× | 1.87× |
+| gRPC request · all | 777.8 | 809.5 | 746.7 | 787.9 | 1,236 | 0.96× | 1.00× |
+| gRPC request · tree | 380.2 | 365.4 | 618.1 | 635.3 | 987.9 | 1.03× | 1.69× |
+| gRPC response · edit | 151.9 | 149.6 | 198.5 | 231.3 | 371.1 | 1.01× | 1.32× |
+| gRPC response · child | 251.3 | 237.8 | 193.8 | 232.5 | 363.5 | 1.06× | 0.82× |
+| gRPC response · all | 356.6 | 354.8 | 232.6 | 266.6 | 648.5 | 1.01× | 0.66× |
+| gRPC response · tree | 90.7 | 91.0 | 83.3 | 104.9 | 171.0 | 1.00× | 0.91× |
 
 pbrs decodes only the parts that a program reads or changes. Types that a
 program nearly always changes fully are decoded at once. FASTTABLE still
-won seven of ten cases that change every part, one of them by 2%. When a program also forwards
+won seven of ten cases that change every part, one of them by less than 1%. When a program also forwards
 the same type, the choice [cost at most 1.6%](../evidence/kernel-mixed-20261231/#programs-that-forward-and-change-one-message-type)
-on one thread. pbrs led FASTTABLE in 279 of 310 cases and Before in 191. The study gives
-[the cause of each loss](../evidence/kernel-lists-20261231/#what-c-upb-still-wins).
+on one thread. pbrs led FASTTABLE in 278 of 310 cases and Before in 205. The study gives
+[the cause of each loss](../evidence/kernel-short-20261231/#what-c-upb-still-wins).
 
 ### Previous comparison
 
@@ -162,6 +163,6 @@ Storage changes that did not pay off are in
 
 ## Next steps
 
-- [What C upb still wins, and why](../evidence/kernel-lists-20261231/#what-c-upb-still-wins)
+- [What C upb still wins, and why](../evidence/kernel-short-20261231/#what-c-upb-still-wins)
 - [Reproduce these numbers](running.md#google-wire-kernel)
 - [How the kernel works](../upb.md)

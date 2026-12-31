@@ -33,7 +33,7 @@ for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed-windows-20261231/$suite.csv" --blocks 8 --cases
 done
 # Google kernel against C upb
-python3 bench/tables.py kernel "$data/kernel-lists-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel "$data/kernel-short-20261231/kernel.csv.gz" --cases
 # gRPC against Tonic
 for codec in prost pbrs; do
   python3 bench/tables.py rpc "$data/scheduling-20261219/readers/$codec.csv" --blocks 6

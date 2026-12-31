@@ -62,21 +62,21 @@ often slower.**
 <!-- charts.py kernel -->
 | CPU ns per operation | pbrs kernel | C upb | pbrs speed |
 | --- | ---: | ---: | ---: |
-| GoogleMessage2, parse and forward | 428.3 | 1,469 | 3.43× |
-| GoogleMessage2, edit one field | 487.7 | 1,466 | 3.02× |
-| GoogleMessage1, edit every part | 958.6 | 1,232 | 1.29× |
-| GoogleMessage2, edit every part | 1,836 | 1,624 | 0.88× |
-| gRPC request, edit one field | 219.1 | 571.3 | 2.61× |
-| gRPC response, edit a child | 213.6 | 163.1 | 0.76× |
-| 4-byte gRPC request, edit every part | 364.3 | 224.4 | 0.62× |
+| GoogleMessage2, parse and forward | 697.9 | 2,761 | 3.88× |
+| GoogleMessage2, edit one field | 819.1 | 2,681 | 3.24× |
+| GoogleMessage1, edit every part | 1,600 | 2,002 | 1.22× |
+| GoogleMessage2, edit every part | 3,543 | 3,041 | 0.86× |
+| gRPC request, edit one field | 202.4 | 572.6 | 2.74× |
+| gRPC response, edit a child | 237.8 | 193.8 | 0.82× |
+| 4-byte gRPC request, edit every part | 682.1 | 449.1 | 0.66× |
 <!-- end -->
 
-**Where we lose:** seven of ten cases that change every part, six of ten that
-read one field through mutable access, five of 22 list scans, and edits of
+**Where we lose:** seven of ten cases that change every part, five of ten that
+read one field through mutable access, eight of 22 scans, and edits of
 tiny messages and short lists. Clones win by the most
 because pbrs shares the data and upb copies it. Without the 94 clone cases,
-pbrs leads 185 of 216. [Full tables](google-kernel.md) ·
-[Cause of each loss](../evidence/kernel-lists-20261231/#what-c-upb-still-wins)
+pbrs leads 184 of 216. [Full tables](google-kernel.md) ·
+[Cause of each loss](../evidence/kernel-short-20261231/#what-c-upb-still-wins)
 
 <a id="grpc-with-the-same-codec"></a>
 

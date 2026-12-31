@@ -97,8 +97,9 @@ Shared readers must never touch non-atomic borrow or reference counts.
 - An owned replacement parse can discard the whole tree. Invalidate
   every raw handle to the old arena first. A mutable proxy clears its own
   message in place because its siblings still need the arena.
-- A thread may cache one empty root. With a sole strong owner, drop the
-  internal weak link and overflow storage first. Require `Rc::get_mut`
+- A thread may cache up to [eight empty roots](../src/runtime/arena/spare.rs).
+  With a sole strong owner, drop the internal weak link first. Overflow
+  storage may stay with a whole message's root once its lists are empty. Require `Rc::get_mut`
   to succeed before caching. Empty every place to release all payloads.
   [Reuse tests](../src/runtime/arena/reuse_tests.rs) check that external
   observers prevent recycling. Unused storage is not scrubbed.
@@ -112,7 +113,8 @@ Shared readers must never touch non-atomic borrow or reference counts.
   not their memory. A copy moves to the heap or to its own arena's chunks.
   A pointer to a slot is invalid once the slots grow.
 - Fusion moves the donor's chunks to the target, even when the donor's root
-  cell stays behind. A recycled root keeps at most one 16 KiB chunk, after
+  cell stays behind. A donor that the target retains and that has no nodes
+  keeps its chunks, which then live as long as the target. A recycled root keeps at most one 16 KiB chunk, after
   its lists are empty.
 - Unsafe `Arena::fuse` requires control of both arenas and all donor handles.
   Exclude concurrent access, retire the donor message and bind surviving
@@ -135,6 +137,9 @@ Shared readers must never touch non-atomic borrow or reference counts.
   a checked offset to the LEN prefix. Bounds-check both the prefix and
   payload. Release the frame when its last shared field is replaced or
   cleared. Clones keep independent edits.
+- `FieldKind` is `repr(u8)` so that a [short value](../src/runtime/layout.rs)
+  can be built as one 16-byte block. Its tag must stay the discriminant of
+  `Inline`, and every byte must be initialized.
 - `FieldKind::Bytes` needs a live `Vec<u8>` header in stable storage or
   the static empty header. Release only matching edit storage. A clone
   must retain or deep-copy every payload, including mixed edited arrays.
@@ -147,6 +152,12 @@ slots. Even empty payloads start after the tag and length. Reuse wire only
 for canonical records of the matching field. Variable ranges must fit
 `u32` and stay inside the owned bytes. Gathering disjoint spans must
 exclude unrelated fields.
+
+A parsed message with one list builds its run
+[in place](../src/runtime/canonical.rs) through `RunFrame`, a C layout of the
+matching `Frame` variant. Initialize the tag, field and run before borrowing
+them. Reset the frame if filling the run fails. Constant assertions check
+the layout, so keep them next to any change of `Frame`.
 
 A windowed run holds the shared frame and up to three ranges within the
 first 255 bytes of its records. Check that the records lie inside that frame.
@@ -179,6 +190,8 @@ Children opened for edits are parts of the same frame. Follow these rules:
 - The first child or collection that a reader asks for gets its own private
   arena. It is a copy of the unchanged frame, so nobody may write to it.
   Look for an edit or a tree first. `settle_for` replaces it for edits.
+- An edit remembers where its field starts in the frame. Use that position
+  only with the frame it was found in, and drop it with the frame.
 - A child of more than 32 bytes stays deferred as a part of the frame, with
   one level less than its parent. Its range must come from a verified
   message inside that same frame.

@@ -17888,6 +17888,52 @@
    ]
   },
   {
+   "id": "UK-07bd",
+   "title": "Speed up short lists and small edits",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "bench/kernel/",
+    "docs/evidence/kernel-short-20261231/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Speed up short lists and small edits.",
+   "accept": [
+    "Speed up short byte lists and edits of small messages without slowing other cases by more than aligned builds confirm, and name the cause of each case C upb still wins."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07bc"
+   ],
+   "status": "done",
+   "implementer": "Claude / kernel edits",
+   "evidence": [
+    "5c7fd476 · python3 bench/tables.py kernel docs/evidence/kernel-short-20261231/kernel.csv.gz --cases. pbrs led FASTTABLE in 278 of 310 cases. Two of the 13 targeted cases moved ahead of FASTTABLE and the study lists the 32 losses with their causes.",
+    "1,100 library tests, strict Miri except one unchanged 100,000-iteration test that did not finish, and 130,028 fuzz inputs passed.",
+    "docs/evidence/kernel-short-20261231/README.md"
+   ]
+  },
+  {
    "id": "UK-08",
    "title": "Implement extensions for the official path",
    "lane": "UK",

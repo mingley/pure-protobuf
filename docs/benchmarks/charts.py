@@ -81,7 +81,7 @@ def codec(path, block="block"):
 
 def kernel():
     runs = Runs("current", "upb-fast")
-    for row in rows("kernel-lists-20261231/kernel.csv.gz"):
+    for row in rows("kernel-short-20261231/kernel.csv.gz"):
         runs.add((row["case"], row["operation"]), row["block"], row["role"],
                  int(row["cpu_ns"]) / (256 * int(row["batch"])))
     return runs
@@ -376,7 +376,7 @@ def kernel_vs_upb():
                   ["One dot per case. Upright bars mark medians. Right: cases ahead."],
                   f"Dot plot of {len(values)} cases against C upb with FASTTABLE on a log scale. " + " ".join(
                       f"{label}: ahead in {tally(KERNEL.all(op))}." for _, work in KERNEL_WORK for op, label in work))
-    strips(chart, Axis(236, 545, .25, 256), [.25, 1, 4, 16, 64, 256], KERNEL_WORK, KERNEL, "C upb", 212, 31, 3)
+    strips(chart, Axis(236, 545, .25, 400), [.25, 1, 4, 16, 64, 256], KERNEL_WORK, KERNEL, "C upb", 212, 31, 3)
     chart.notes(["Log scale. C upb v35.1 with FASTTABLE. Medians of ten paired blocks,",
                  "December 31, 2026, x86-64. Clones share data in pbrs and copy it in C upb."])
     return chart
