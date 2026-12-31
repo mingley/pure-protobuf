@@ -116,6 +116,71 @@ async fn large_fields_keep_the_tonic_decode_buffer_alive() {
     }
 }
 
+#[tokio::test]
+async fn small_messages_do_not_hold_the_tonic_decode_buffer() {
+    // Each string is longer than pbrs stores inline.
+    let texts = [
+        "a message string of some length",
+        "a second string that is also long",
+    ];
+    let mut wire = Vec::new();
+    let offset = append_field(&mut wire, 14, texts[0].as_bytes());
+    let source = texts.map(|text| {
+        let mut message = TestMessage::default();
+        message.set_optional_string(text);
+        Ok(message)
+    });
+    let mut codec = ProtobufCodec::<TestMessage, TestMessage>::new();
+    let body = EncodeBody::new_client(codec.encoder(), tokio_stream::iter(source), None, None);
+    let decoder = ObserveDecoder {
+        decoder: codec.decoder(),
+        payload_offsets: [offset; 3],
+    };
+    let mut stream = Streaming::new_request(decoder, body, None, None);
+    let mut kept = Vec::new();
+    while let Some((message, [address, ..])) = stream.message().await.expect("decode") {
+        assert_ne!(
+            message.optional_string().as_bytes().as_ptr().addr(),
+            address
+        );
+        kept.push(message);
+    }
+    drop(stream);
+    let kept: Vec<_> = kept
+        .iter()
+        .map(|m| m.optional_string().to_string())
+        .collect();
+    assert_eq!(kept, texts);
+}
+
+#[tokio::test]
+async fn decoding_agrees_on_both_sides_of_the_sharing_threshold() {
+    for len in (4085..4100).chain([0, 1, 30]) {
+        let mut wire = Vec::new();
+        let _ = append_field(&mut wire, 15, &vec![0x5a; len]);
+        let mut truncated = wire.clone();
+        truncated.push(0x72);
+        for (payload, valid) in [(&wire, true), (&truncated, false)] {
+            let mut frame = vec![0];
+            frame.extend(u32::try_from(payload.len()).expect("length").to_be_bytes());
+            frame.extend(payload);
+            let body = tonic::body::Body::new(http_body_util::Full::new(bytes::Bytes::from(frame)));
+            let decoder = ProtobufDecoder::<TestMessage>::default();
+            let mut stream = Streaming::new_request(decoder, body, None, None);
+            match stream.message().await {
+                Ok(message) => {
+                    assert!(valid, "length {len}");
+                    assert_eq!(message.expect("message").optional_bytes(), vec![0x5a; len]);
+                }
+                Err(status) => {
+                    assert!(!valid, "length {len}: {status}");
+                    assert_eq!(status.code(), tonic::Code::Internal);
+                }
+            }
+        }
+    }
+}
+
 struct ObserveEncoder {
     encoder: ProtobufEncoder<TestMessage>,
     payload_address: Option<tokio::sync::oneshot::Sender<usize>>,

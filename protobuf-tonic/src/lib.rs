@@ -7,9 +7,9 @@
 
 extern crate self as protobuf_tonic;
 
-use bytes::Buf;
-use bytes::Bytes;
-use pbrs::{ClearAndParse, Parse, Serialize};
+use bytes::buf::UninitSlice;
+use bytes::{Buf, BufMut, Bytes};
+use pbrs::{ClearAndParse, Parse, Serialize, SerializeError, WireOut};
 use prost::Message as ProstMessage;
 use std::error::Error;
 use std::fmt;
@@ -75,12 +75,75 @@ where
     }
 }
 
-#[inline]
-fn reserve_message_len<T: Serialize>(item: &T, dst: &mut EncodeBuf<'_>) {
-    let len = item.serialized_len();
-    if len <= MAX_PROTOBUF_MESSAGE_BYTES {
-        dst.reserve(len);
+/// Messages below this size are parsed in place. A larger message shares
+/// Tonic's buffer, because pbrs keeps a string or bytes field of this size as
+/// a window instead of copying it. Sharing costs an allocation, so it only
+/// pays when there can be such a field.
+const SHARE_THRESHOLD: usize = 4096;
+
+/// Reserved space for one message. Tonic's own buffer checks its capacity and
+/// updates its length on every write. This writes to a fixed slice instead.
+struct FrameOut<'a> {
+    free: &'a mut UninitSlice,
+    len: usize,
+    overflow: bool,
+}
+
+impl WireOut for FrameOut<'_> {
+    #[inline]
+    fn put_u8(&mut self, byte: u8) {
+        if self.len < self.free.len() {
+            self.free.write_byte(self.len, byte);
+            self.len += 1;
+        } else {
+            self.overflow = true;
+        }
     }
+
+    #[inline]
+    fn put_slice(&mut self, data: &[u8]) {
+        if data.len() <= self.free.len() - self.len {
+            let end = self.len + data.len();
+            self.free[self.len..end].copy_from_slice(data);
+            self.len = end;
+        } else {
+            self.overflow = true;
+        }
+    }
+}
+
+#[inline]
+fn encode_message<T: Serialize>(item: &T, dst: &mut EncodeBuf<'_>) -> Result<(), SerializeError> {
+    // Other serializers build their own buffer and append it once. Asking
+    // them for a length first would walk the message twice.
+    if !T::ENCODE_APPEND_ONLY {
+        return item.encode(dst);
+    }
+    let len = item.serialized_len();
+    if len > MAX_PROTOBUF_MESSAGE_BYTES {
+        // Encoding reports this error before it writes.
+        return item.encode(dst);
+    }
+    dst.reserve(len);
+    let mut out = FrameOut {
+        free: dst.chunk_mut(),
+        len: 0,
+        overflow: false,
+    };
+    item.encode(&mut out)?;
+    let FrameOut { len, overflow, .. } = out;
+    if overflow {
+        // The message is longer than it said. Nothing was committed, so
+        // write it again to the buffer that can grow.
+        return item.encode(dst);
+    }
+    // SAFETY: `FrameOut` advances `len` only past bytes that it has written
+    // from the start of this chunk, and nothing else has used `dst` since.
+    #[allow(unsafe_code, reason = "commit bytes written to reserved space")]
+    unsafe {
+        dst.advance_mut(len);
+    }
+    Ok(())
 }
 
 /// Encoder half of [`ProtobufCodec`].
@@ -100,8 +163,7 @@ impl<T: Serialize> Encoder for ProtobufEncoder<T> {
     type Error = Status;
 
     fn encode(&mut self, item: Self::Item, dst: &mut EncodeBuf<'_>) -> Result<(), Self::Error> {
-        reserve_message_len(&item, dst);
-        Serialize::encode(&item, dst).map_err(|e| Status::internal(e.to_string()))
+        encode_message(&item, dst).map_err(|e| Status::internal(e.to_string()))
     }
 
     fn buffer_settings(&self) -> BufferSettings {
@@ -126,11 +188,20 @@ impl<T: Parse + Default + ClearAndParse> Decoder for ProtobufDecoder<T> {
     type Error = Status;
 
     fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<Self::Item>, Self::Error> {
-        // Tonic's DecodeBuf splits and freezes its backing BytesMut. Generated
-        // messages can retain views of large fields in that allocation.
-        let n = src.remaining();
-        let bytes = src.copy_to_bytes(n);
-        Parse::parse_bytes(bytes)
+        let len = src.remaining();
+        let parsed = match src.chunk() {
+            // The message copies what it keeps, so it does not hold Tonic's
+            // buffer, and Tonic can reuse that buffer for the next message.
+            data if len < SHARE_THRESHOLD && data.len() == len => {
+                let parsed = T::parse(data);
+                src.advance(len);
+                parsed
+            }
+            // Generated messages keep views of large fields in the buffer
+            // that this splits off.
+            _ => T::parse_bytes(src.copy_to_bytes(len)),
+        };
+        parsed
             .map(Some)
             .map_err(|e| Status::internal(e.to_string()))
     }
@@ -203,59 +274,20 @@ where
 )]
 mod tests {
     use super::*;
-    use bytes::BufMut;
     use prost::encoding::{DecodeContext, WireType};
     use std::future::poll_fn;
     use std::pin::Pin;
     use tokio::sync::mpsc::{self, UnboundedSender};
     use tonic::codec::{CompressionEncoding, EncodeBody, Streaming};
 
-    #[derive(Clone, Debug, Default, Eq, PartialEq)]
     struct ReserveObservation {
         initial_chunk_len: usize,
-        reserved_chunk_len: usize,
         written: usize,
-        reallocated_mid_write: bool,
-    }
-
-    struct ObservingWireOut<'a, 'b> {
-        dst: &'a mut EncodeBuf<'b>,
-        reserved_ptr_addr: usize,
-        written: usize,
-        reallocated_mid_write: bool,
-    }
-
-    impl pbrs::WireOut for ObservingWireOut<'_, '_> {
-        fn put_u8(&mut self, b: u8) {
-            let chunk = self.dst.chunk_mut();
-            if chunk.as_mut_ptr().addr() != self.reserved_ptr_addr + self.written
-                || chunk.len() == 0
-            {
-                self.reallocated_mid_write = true;
-            }
-            BufMut::put_u8(self.dst, b);
-            self.written += 1;
-        }
-
-        fn put_slice(&mut self, data: &[u8]) {
-            if data.is_empty() {
-                return;
-            }
-            let chunk = self.dst.chunk_mut();
-            if chunk.as_mut_ptr().addr() != self.reserved_ptr_addr + self.written
-                || chunk.len() < data.len()
-            {
-                self.reallocated_mid_write = true;
-            }
-            BufMut::put_slice(self.dst, data);
-            self.written += data.len();
-        }
     }
 
     struct ObservingEncoder<T> {
-        settings: BufferSettings,
+        inner: ProtobufEncoder<T>,
         observation: UnboundedSender<ReserveObservation>,
-        _pd: PhantomData<fn() -> T>,
     }
 
     impl<T: Serialize> Encoder for ObservingEncoder<T> {
@@ -264,30 +296,73 @@ mod tests {
 
         fn encode(&mut self, item: Self::Item, dst: &mut EncodeBuf<'_>) -> Result<(), Self::Error> {
             let initial_chunk_len = dst.chunk_mut().len();
-            reserve_message_len(&item, dst);
-            let reserved_chunk_len = dst.chunk_mut().len();
-            let reserved_ptr_addr = dst.chunk_mut().as_mut_ptr().addr();
-            let mut sink = ObservingWireOut {
-                dst,
-                reserved_ptr_addr,
-                written: 0,
-                reallocated_mid_write: false,
-            };
-            Serialize::encode(&item, &mut sink).map_err(|e| Status::internal(e.to_string()))?;
+            let remaining = dst.remaining_mut();
+            self.inner.encode(item, dst)?;
             self.observation
                 .send(ReserveObservation {
                     initial_chunk_len,
-                    reserved_chunk_len,
-                    written: sink.written,
-                    reallocated_mid_write: sink.reallocated_mid_write,
+                    written: remaining - dst.remaining_mut(),
                 })
                 .expect("send observation");
             Ok(())
         }
 
         fn buffer_settings(&self) -> BufferSettings {
-            self.settings
+            self.inner.buffer_settings()
         }
+    }
+
+    #[test]
+    fn frame_output_stops_at_the_end_of_its_space() {
+        let mut storage = [0_u8; 4];
+        let mut out = FrameOut {
+            free: UninitSlice::new(&mut storage),
+            len: 0,
+            overflow: false,
+        };
+        out.put_slice(b"ab");
+        out.put_slice(b"");
+        out.put_slice(b"cde");
+        assert_eq!((out.len, out.overflow), (2, true));
+        out.overflow = false;
+        out.put_u8(b'c');
+        out.put_slice(b"d");
+        assert_eq!((out.len, out.overflow), (4, false));
+        out.put_u8(b'e');
+        out.put_slice(b"");
+        assert_eq!((out.len, out.overflow), (4, true));
+        assert_eq!(&storage, b"abcd");
+    }
+
+    /// Writes far more than `serialized_len` says.
+    #[derive(Default)]
+    struct Understated(Vec<u8>);
+    impl pbrs::__internal::SealedInternal for Understated {}
+    impl Serialize for Understated {
+        const ENCODE_APPEND_ONLY: bool = true;
+        fn serialize(&self) -> Result<Vec<u8>, SerializeError> {
+            Ok(self.0.clone())
+        }
+        fn serialized_len(&self) -> usize {
+            1
+        }
+        fn encode(&self, out: &mut impl WireOut) -> Result<(), SerializeError> {
+            let (first, rest) = self.0.split_first().expect("not empty");
+            out.put_u8(*first);
+            rest.chunks(1000).for_each(|part| out.put_slice(part));
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn encoder_writes_a_message_that_understates_its_length() {
+        let bytes: Vec<u8> = (0..=250).cycle().take(20_000).collect();
+        let source =
+            tokio_stream::iter([Ok(Understated(vec![7; 3])), Ok(Understated(bytes.clone()))]);
+        let body = EncodeBody::new_client(ProtobufEncoder::default(), source, None, None);
+        let framed = drain_body_frames(body).await;
+        assert_eq!(framed.get(..8), Some(&[0, 0, 0, 0, 3, 7, 7, 7][..]));
+        assert_eq!(framed.get(13..), Some(&bytes[..]));
     }
 
     async fn drain_body_frames<B>(mut body: B) -> Bytes
@@ -305,7 +380,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn encoder_reserves_full_message_capacity_up_front_without_mid_write_realloc() {
+    async fn encoder_writes_a_message_larger_than_its_initial_buffer() {
         let payload = "x".repeat(256 * 1024);
         let mut msg = hello::HelloRequest::new();
         msg.set_name(payload.clone());
@@ -314,9 +389,8 @@ mod tests {
 
         let (obs_tx, mut obs_rx) = mpsc::unbounded_channel();
         let encoder = ObservingEncoder::<hello::HelloRequest> {
-            settings: BufferSettings::default(),
+            inner: ProtobufEncoder::default(),
             observation: obs_tx,
-            _pd: PhantomData,
         };
         let body = EncodeBody::new_client(encoder, tokio_stream::iter([Ok(msg)]), None, None);
         let framed = drain_body_frames(body).await;
@@ -325,11 +399,7 @@ mod tests {
         let obs = obs_rx.recv().await.expect("recorded observation");
         // Tonic's default per-RPC buffer is 8 KiB minus the 5-byte gRPC prefix.
         assert!(obs.initial_chunk_len < 8 * 1024);
-        // Single upfront reserve guarantees contiguous capacity for the entire message,
-        // and field-by-field serialization never reallocates mid-write.
-        assert!(obs.reserved_chunk_len >= expected_len);
         assert_eq!(obs.written, expected_len);
-        assert!(!obs.reallocated_mid_write);
 
         // Verify full ProtobufEncoder + ProtobufDecoder round-trip (identity and gzip).
         for encoding in [None, Some(CompressionEncoding::Gzip)] {
@@ -367,9 +437,8 @@ mod tests {
             BufferSettings::new(64 * 1024, 128 * 1024),
         );
         let encoder = ObservingEncoder::<hello::HelloRequest> {
-            settings: raw_encoder.buffer_settings(),
+            inner: raw_encoder,
             observation: obs_tx,
-            _pd: PhantomData,
         };
         let body = EncodeBody::new_client(encoder, tokio_stream::iter([Ok(msg)]), None, None);
         let _ = drain_body_frames(body).await;
