@@ -40,26 +40,31 @@ impl Wire {
         Self(MaybeUninit::new(frame))
     }
 
-    /// Keep these bytes. Each frame is written where it will stay.
+    /// Write a new frame where it will stay.
     #[inline(always)]
-    pub(super) fn keep(&mut self, bytes: &[u8], how: Verified) {
+    fn keep(&mut self, frame: Option<Frame>) {
         if self.is_some() {
             **self = None;
         }
         // The previous value was dropped, or owns nothing.
-        match how {
-            Verified::Whole { field, start } => {
-                if let Some(short) = Short::new(bytes, field, start) {
-                    self.0.write(Some(Frame::Inline(short)));
-                } else {
-                    let buf = Arc::from(bytes);
-                    self.0.write(Some(Frame::Shared { field, start, buf }));
-                }
-            }
-            Verified::Run(field, run) => {
-                self.0.write(Some(Frame::Repeated { field, run }));
-            }
+        self.0.write(frame);
+    }
+
+    /// Keep these bytes, of which an only field's value begins at `start`.
+    #[inline(always)]
+    fn keep_bytes(&mut self, bytes: &[u8], field: u16, start: usize) {
+        let start = start as u8;
+        if let Some(short) = Short::new(bytes, field, start) {
+            self.keep(Some(Frame::Inline(short)));
+        } else {
+            let buf = Arc::from(bytes);
+            self.keep(Some(Frame::Shared { field, start, buf }));
         }
+    }
+
+    #[inline(always)]
+    fn keep_run(&mut self, field: u16, run: super::ByteRun) {
+        self.keep(Some(Frame::Repeated { field, run }));
     }
 }
 
@@ -154,26 +159,9 @@ impl Frame {
     }
 }
 
-/// How to keep an input that passed. The caller builds the frame in place.
-pub(super) enum Verified {
-    /// The index of an only field or `u16::MAX`, and where its value starts.
-    Whole {
-        field: u16,
-        start: u8,
-    },
-    Run(u16, super::ByteRun),
-}
-
-impl Verified {
-    #[inline(always)]
-    fn whole(field: u16, start: usize) -> Self {
-        let start = start as u8;
-        Self::Whole { field, start }
-    }
-}
-
+/// Keep `bytes` in `wire` if they pass.
 #[inline]
-pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Verified> {
+pub(super) fn verify(table: MiniTablePtr, bytes: &[u8], wire: &mut Wire) -> Option<()> {
     if bytes.len() > u32::MAX as usize {
         return None;
     }
@@ -181,7 +169,8 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Verified> {
     let table = unsafe { table.0.as_ref() }?;
     if table.required_count()? == 0 {
         let Some(&tag) = bytes.first() else {
-            return Some(Verified::whole(u16::MAX, 0));
+            wire.keep_bytes(&[], u16::MAX, 0);
+            return Some(());
         };
         if tag & 0x87 == 2 {
             let number = u32::from(tag >> 3);
@@ -196,7 +185,8 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Verified> {
                                 return None;
                             }
                             let run = super::ByteRun::fixed(bytes, 2, bytes.len(), 1);
-                            return Some(Verified::Run(field, run));
+                            wire.keep_run(field, run);
+                            return Some(());
                         }
                     }
                     let mut end = 1;
@@ -206,7 +196,8 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Verified> {
                     if end == bytes.len() {
                         let run = run?;
                         run.canonical(number)?;
-                        return Some(Verified::Run(field, run));
+                        wire.keep_run(field, run);
+                        return Some(());
                     }
                     // Other fields follow this list.
                 } else if let Some((value, [])) = length(&bytes[1..]) {
@@ -216,13 +207,15 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Verified> {
                     if text && simdutf8::basic::from_utf8(value).is_err() {
                         return None;
                     }
-                    return Some(Verified::whole(field, bytes.len() - value.len()));
+                    wire.keep_bytes(bytes, field, bytes.len() - value.len());
+                    return Some(());
                 }
             }
         }
     }
     message(table, bytes, 0, crate::RECURSION_LIMIT - 1)?;
-    Some(Verified::whole(u16::MAX, 0))
+    wire.keep_bytes(bytes, u16::MAX, 0);
+    Some(())
 }
 
 #[inline(always)]

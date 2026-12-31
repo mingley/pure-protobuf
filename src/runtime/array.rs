@@ -112,6 +112,17 @@ pub(crate) unsafe fn kernel_repeated_get<'msg, T: crate::proxied::Proxied + 'sta
     if let Some(run) = array.items.untouched() {
         return super::reflect::bytes_to_view::<T>(run.get(index)?);
     }
+    // SAFETY: the caller's contract is the same.
+    unsafe { get_slot(array, index, kernel_codec) }
+}
+
+// Apart, so that a loop over a parsed list stays small.
+#[inline(never)]
+unsafe fn get_slot<'msg, T: crate::proxied::Proxied + 'static>(
+    array: &'msg RawArrayInner,
+    index: usize,
+    kernel_codec: Option<super::KernelCodec<'_, T>>,
+) -> Option<crate::proxied::View<'msg, T>> {
     let items = array.items.borrow();
     let slot = items.get(index)?;
     if let Some(bytes) = slot_bytes(&array.items, slot) {

@@ -64,12 +64,10 @@ impl<T> OwnedMessageInner<T> {
             self.state.root.set(arena);
             return true;
         }
-        let Some(run) = canonical::verify(self.state.table, data) else {
+        if canonical::verify(self.state.table, data, &mut self.state.wire).is_none() {
             return false;
-        };
-
+        }
         self.state.root.clear();
-        self.state.wire.keep(data, run);
         true
     }
     #[doc(hidden)]
