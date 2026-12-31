@@ -1,0 +1,324 @@
+//! Clients that tonic generates, over an xDS channel.
+
+use super::*;
+use http::uri::PathAndQuery;
+use std::marker::PhantomData;
+use tonic::client::Grpc;
+use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
+
+struct Pbrs<T>(PhantomData<fn() -> T>);
+
+impl<T> Default for Pbrs<T> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl Codec for Pbrs<HelloReply> {
+    type Encode = HelloRequest;
+    type Decode = HelloReply;
+    type Encoder = Pbrs<HelloRequest>;
+    type Decoder = Self;
+
+    fn encoder(&mut self) -> Self::Encoder {
+        Pbrs::default()
+    }
+
+    fn decoder(&mut self) -> Self::Decoder {
+        Self::default()
+    }
+}
+
+impl Encoder for Pbrs<HelloRequest> {
+    type Item = HelloRequest;
+    type Error = tonic::Status;
+
+    fn encode(&mut self, item: HelloRequest, dst: &mut EncodeBuf<'_>) -> Result<(), tonic::Status> {
+        pbrs::Serialize::encode(&item, dst).expect("encode");
+        Ok(())
+    }
+}
+
+impl Decoder for Pbrs<HelloReply> {
+    type Item = HelloReply;
+    type Error = tonic::Status;
+
+    fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<HelloReply>, tonic::Status> {
+        let bytes = bytes::Buf::copy_to_bytes(src, bytes::Buf::remaining(src));
+        Ok(Some(pbrs::Parse::parse_bytes(bytes).expect("parse")))
+    }
+}
+
+async fn client(channel: &Channel) -> Grpc<Channel> {
+    let mut client = Grpc::new(channel.clone());
+    client.ready().await.expect("ready");
+    client
+}
+
+async fn call(
+    channel: &Channel,
+    request: tonic::Request<HelloRequest>,
+) -> Result<String, tonic::Status> {
+    let mut client = client(channel).await;
+    let reply = client.unary(
+        request,
+        PathAndQuery::from_static(UNARY),
+        Pbrs::<HelloReply>::default(),
+    );
+    let reply = tokio::time::timeout(Duration::from_secs(10), reply)
+        .await
+        .expect("the call ends")?;
+    Ok(reply.get_ref().message().to_string())
+}
+
+fn request(headers: &[(&'static str, &'static str)]) -> tonic::Request<HelloRequest> {
+    let mut request = tonic::Request::new(HelloRequest::new());
+    for (name, value) in headers {
+        request
+            .metadata_mut()
+            .insert(*name, value.parse().expect("value"));
+    }
+    request
+}
+
+async fn only(mut replies: tonic::Streaming<HelloReply>) -> String {
+    let reply = replies.message().await.expect("message").expect("one");
+    assert!(replies.message().await.expect("end").is_none());
+    reply.message().to_string()
+}
+
+#[tokio::test]
+async fn routes_every_call_type() {
+    let backends = [
+        backend("unary").await,
+        backend("server").await,
+        backend("client").await,
+        backend("bidi").await,
+    ];
+    let plane = ControlPlane::start().await;
+    let names = [
+        (UNARY, "unary"),
+        (SERVER, "server"),
+        (CLIENT, "client"),
+        (BIDI, "bidi"),
+    ];
+    // A retry policy must not stop a client that cannot use it.
+    let mut retry = route_pb::RetryPolicy::new();
+    retry.set_retry_on("unavailable");
+    let list = names.map(|(path, name)| {
+        let mut action = to_cluster(name);
+        action.set_retry_policy(retry.clone());
+        route(path, action)
+    });
+    plane.set([listener("svc", manager()), routes(list)]);
+    for ((_, name), backend) in names.iter().zip(&backends) {
+        plane.set([cluster(name), endpoints(name, &[backend.address])]);
+    }
+    let channel = connect(&plane).await;
+    assert_eq!(call(&channel, request(&[])).await.expect("unary"), "unary");
+    let codec = Pbrs::<HelloReply>::default;
+    let input = || tonic::Request::new(tokio_stream::iter([HelloRequest::new()]));
+    let replies = client(&channel)
+        .await
+        .server_streaming(request(&[]), PathAndQuery::from_static(SERVER), codec())
+        .await
+        .expect("server streaming");
+    assert_eq!(only(replies.into_inner()).await, "server");
+    let reply = client(&channel)
+        .await
+        .client_streaming(input(), PathAndQuery::from_static(CLIENT), codec())
+        .await
+        .expect("client streaming");
+    assert_eq!(reply.get_ref().message().to_string(), "client");
+    let replies = client(&channel)
+        .await
+        .streaming(input(), PathAndQuery::from_static(BIDI), codec())
+        .await
+        .expect("bidi");
+    assert_eq!(only(replies.into_inner()).await, "bidi");
+
+    // Policies that tonic bodies cannot honor are still refused.
+    let hooked = channel.intercept(|_: &mut crate::Outgoing<'_>| Ok(()));
+    let status = call(&hooked, request(&[])).await.expect_err("policy");
+    assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+}
+
+#[tokio::test]
+async fn applies_routes_limits_and_faults() {
+    let slow = backend_with("slow", 0, Duration::from_millis(400)).await;
+    let fast = backend("fast").await;
+    let plane = ControlPlane::start().await;
+    let mut limited = eds_cluster("tonic-limited");
+    let mut limit = cluster_pb::circuit_breakers::Thresholds::new();
+    limit.set_max_requests(u32_value(1));
+    let mut breakers = cluster_pb::CircuitBreakers::new();
+    breakers.thresholds_mut().push(limit);
+    limited.set_circuit_breakers(breakers);
+    let to = |name: &str, header: &str, limit: Option<u64>| {
+        let mut action = to_cluster(name);
+        if let Some(limit) = limit {
+            let mut duration = route_pb::route_action::MaxStreamDuration::new();
+            duration.set_max_stream_duration(proto_duration(Duration::from_millis(limit)));
+            action.set_max_stream_duration(duration);
+        }
+        let mut route = route("/", action);
+        let mut rule = route_pb::HeaderMatcher::new();
+        rule.set_name(header);
+        rule.set_present_match(true);
+        route.match_mut().headers_mut().push(rule);
+        route
+    };
+    let mut abort = fault_pb::FaultAbort::new();
+    abort.set_header_abort(fault_pb::fault_abort::HeaderAbort::new());
+    abort.set_percentage(percent(100));
+    let mut delay = delay_pb::FaultDelay::new();
+    delay.set_header_delay(delay_pb::fault_delay::HeaderDelay::new());
+    delay.set_percentage(percent(100));
+    let mut fault = fault_pb::HTTPFault::new();
+    fault.set_abort(abort);
+    fault.set_delay(delay);
+    let mut hcm = manager();
+    hcm.http_filters_mut().push(filter(
+        "fault",
+        "envoy.extensions.filters.http.fault.v3.HTTPFault",
+        &fault,
+    ));
+    plane.set([
+        listener("svc", hcm),
+        routes([
+            to("tonic-limited", "slow", None),
+            to("tonic-limited", "timed", Some(100)),
+            to("fast", "fast", None),
+        ]),
+        item(Kind::Cluster, "tonic-limited", &limited),
+        cluster("fast"),
+        endpoints("tonic-limited", &[slow.address]),
+        endpoints("fast", &[fast.address]),
+    ]);
+    let channel = connect(&plane).await;
+    let status = call(&channel, request(&[])).await.expect_err("no route");
+    assert_eq!(status.code(), tonic::Code::Unavailable);
+    assert!(status.message().contains("no xDS route"), "{status}");
+
+    // One place in the cluster, which a finished call gives back.
+    let (one, two) = tokio::join!(
+        call(&channel, request(&[("slow", "1")])),
+        call(&channel, request(&[("slow", "1")]))
+    );
+    assert_eq!(one.expect("first"), "slow");
+    let status = two.expect_err("limited");
+    assert_eq!(status.code(), tonic::Code::Unavailable);
+    assert!(status.message().contains("too many"), "{status}");
+    let status = call(&channel, request(&[("timed", "1")]))
+        .await
+        .expect_err("route limit");
+    assert_eq!(status.code(), tonic::Code::DeadlineExceeded);
+    assert_eq!(
+        call(&channel, request(&[("slow", "1")]))
+            .await
+            .expect("free"),
+        "slow"
+    );
+
+    let start = tokio::time::Instant::now();
+    let delay = ("x-envoy-fault-delay-request", "200");
+    let reply = call(&channel, request(&[("fast", "1"), delay])).await;
+    assert_eq!(reply.expect("delayed"), "fast");
+    assert!(start.elapsed() >= Duration::from_millis(200));
+    let mut short = request(&[("fast", "1"), delay]);
+    short.set_timeout(Duration::from_millis(50));
+    let status = call(&channel, short).await.expect_err("too slow");
+    assert_eq!(status.code(), tonic::Code::DeadlineExceeded);
+    let abort = ("x-envoy-fault-abort-grpc-request", "7");
+    let status = call(&channel, request(&[("fast", "1"), abort]))
+        .await
+        .expect_err("aborted");
+    assert_eq!(status.code(), tonic::Code::PermissionDenied);
+    assert_eq!(fast.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn reports_load_with_backend_metrics() {
+    let good = backend("good").await;
+    let bad = backend_with("bad", u32::MAX, Duration::ZERO).await;
+    let plane = ControlPlane::start().await;
+    let mut near = lrs::reporting("near");
+    near.lrs_report_endpoint_metrics_mut()
+        .push("cpu_utilization");
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", to_cluster("near"))]),
+        item(Kind::Cluster, "near", &near),
+        item(
+            Kind::Endpoints,
+            "near",
+            &assignment(
+                "near",
+                &[(0, "a", 1, &[good.address]), (0, "b", 1, &[bad.address])],
+            ),
+        ),
+    ]);
+    let channel = connect(&plane).await;
+    let (mut succeeded, mut failed) = (0, 0);
+    for _ in 0..10 {
+        match call(&channel, request(&[])).await {
+            Ok(_) => succeeded += 1,
+            Err(_) => failed += 1,
+        }
+    }
+    let reports = &plane.control.reports;
+    let mut want = lrs::Totals {
+        issued: succeeded,
+        succeeded,
+        failed: 0,
+        active: 0,
+    };
+    reports.settles("near", "a", want).await;
+    want = lrs::Totals {
+        issued: failed,
+        succeeded: 0,
+        failed,
+        active: 0,
+    };
+    reports.settles("near", "b", want).await;
+    let measured: u64 = reports
+        .stats
+        .lock()
+        .await
+        .iter()
+        .flat_map(|report| report.upstream_locality_stats())
+        .map(|load| load.cpu_utilization().num_requests_finished_with_metric())
+        .sum();
+    assert_eq!(measured, succeeded);
+}
+
+#[tokio::test]
+async fn hashes_a_header() {
+    let backends = [backend("a").await, backend("b").await, backend("c").await];
+    let addresses = backends.each_ref().map(|backend| backend.address);
+    let plane = ControlPlane::start().await;
+    let mut ring = eds_cluster("ring");
+    ring.set_lb_policy(cluster_pb::cluster::LbPolicy::RingHash);
+    let mut header = route_pb::route_action::hash_policy::Header::new();
+    header.set_header_name("user");
+    let mut policy = route_pb::route_action::HashPolicy::new();
+    policy.set_header(header);
+    let mut action = to_cluster("ring");
+    action.hash_policy_mut().push(policy);
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", action)]),
+        item(Kind::Cluster, "ring", &ring),
+        endpoints("ring", &addresses),
+    ]);
+    let channel = connect(&plane).await;
+    for user in ["ann", "bob", "cat", "dan"] {
+        let mut native = Request::new(HelloRequest::new());
+        native.metadata_mut().insert("user", user).expect("header");
+        let want = hello(&channel, native).await.expect("native");
+        for _ in 0..5 {
+            let reply = call(&channel, request(&[("user", user)])).await;
+            assert_eq!(reply.expect("tonic"), want);
+        }
+    }
+}

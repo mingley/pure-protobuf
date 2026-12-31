@@ -130,6 +130,15 @@ The adapters expose `pbrs` types, so they need new versions too.
 - Servers can take TLS settings, routes and RBAC access rules from an xDS
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)
+- Clients that tonic generates work on `xds:` channels with the `tonic` and
+  `xds` features. Routes, timeouts, faults, circuit breakers and load reports
+  apply to them. Retry policies do not.
+- Backend metrics in trailers now reach weighted round robin and custom
+  policies for tonic clients.
+- An endpoint can have several addresses, such as IPv6 and IPv4. Use
+  `ResolvedEndpoint::with_alternate` in a resolver, or
+  `additional_addresses` in xDS endpoints. A new connection tries them in
+  order, and load balancers count the endpoint once.
 - Applications can supply their own load balancing policies. Implement
   `lb::LoadBalancer`, return it from `LbPolicyFactory::build` and name it in
   `loadBalancingConfig`. A policy sees each call's path and metadata and

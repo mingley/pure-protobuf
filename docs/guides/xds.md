@@ -38,6 +38,7 @@ let client = GreeterClient::new(channel);
 To supply the document from code, use `XdsBootstrap::from_json` with
 `ResolverConfig::with_xds_bootstrap`. A complete client is in
 [`examples/xds_client.rs`](../../pbrs-grpc/examples/xds_client.rs).
+Clients that tonic generates also accept the channel, with the `tonic` feature.
 
 `connect_uri` waits for the first configuration. If the control plane is
 unreachable or does not know the service, it still returns a channel. Calls
@@ -158,7 +159,8 @@ Server limits:
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
   or invalid one is rejected, and the last good version stays in use.
-- tonic clients cannot run over an `xds:` channel. Native clients can.
+- Retry policies do not apply to calls from tonic clients. Everything else on
+  this page does.
 - Clusters under one aggregate cluster must have the same TLS settings.
 - `auto_host_sni` works for LOGICAL_DNS clusters. EDS endpoints use `sni`.
 - `spiffe_trust_bundle_map_file` is not supported.

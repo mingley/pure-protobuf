@@ -25,6 +25,10 @@
 //! configurations are rejected before dispatch instead of bypassed. Configure
 //! these policies on the tonic-generated client or its Tower layers. Native
 //! per-call telemetry/retry accounting is not emitted by this HTTP adapter.
+//!
+//! On an `xds:` channel the control plane's routes, timeouts, faults, limits
+//! and load balancing apply to each request. Its retry policies do not,
+//! because tonic owns the request body.
 
 use crate::codec::CodecMessage;
 use crate::{Call, Channel, Request, Response, Status, Streaming};
@@ -287,6 +291,7 @@ where
 #[cfg(feature = "tonic")]
 mod tonic_transport {
     use super::Channel;
+    use crate::client::call::RpcPermit;
     use crate::client::channel::RequestRouting;
     use crate::client::pool::LiveConn;
     use crate::transport::{Reason, RecvStream, SendRequest, SendStream, h2};
@@ -296,7 +301,7 @@ mod tonic_transport {
     use std::future::{Future, poll_fn};
     use std::pin::Pin;
     use std::task::{Context, Poll};
-    use tokio::sync::{OwnedSemaphorePermit, oneshot, watch};
+    use tokio::sync::{oneshot, watch};
     use tokio::time::{Instant, Sleep};
     use tonic::Status;
     use tower::Service;
@@ -322,19 +327,65 @@ mod tonic_transport {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
+            #[cfg(feature = "xds")]
+            if let crate::client::pool::Endpoint::Xds(router) = &self.inner.endpoint {
+                return match check_policies(self, request.uri().path()) {
+                    Ok(()) => call_routed(channel, router, request, timeout),
+                    Err(status) => Box::pin(std::future::ready(Err(status))),
+                };
+            }
             // Start the deadline at dispatch, including time waiting for a pool.
             let deadline = crate::timeout::deadline_from(timeout);
             Box::pin(async move {
-                match deadline {
-                    Some(at) => tokio::select! {
-                        biased;
-                        () = tokio::time::sleep_until(at) => Err(Status::deadline_exceeded("deadline exceeded")),
-                        result = call(channel, request, deadline) => result,
-                    },
-                    None => call(channel, request, deadline).await,
-                }
+                check_policies(&channel, request.uri().path())?;
+                call_until(deadline, channel, request, None).await
             })
         }
+    }
+
+    async fn call_until(
+        deadline: Option<Instant>,
+        channel: Channel,
+        request: Request<tonic::body::Body>,
+        routed: Option<crate::Metadata>,
+    ) -> Result<Response<tonic::body::Body>, Status> {
+        match deadline {
+            Some(at) => tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(at) => Err(Status::deadline_exceeded("deadline exceeded")),
+                result = call(channel, request, deadline, routed) => result,
+            },
+            None => call(channel, request, deadline, routed).await,
+        }
+    }
+
+    /// Send a request where the control plane's routes say.
+    #[cfg(feature = "xds")]
+    fn call_routed(
+        channel: Channel,
+        router: &crate::xds::Router,
+        request: Request<tonic::body::Body>,
+        timeout: Option<std::time::Duration>,
+    ) -> <Channel as Service<Request<tonic::body::Body>>>::Future {
+        let metadata = crate::Metadata::from_headers(request.headers());
+        let plan = router.plan(
+            &channel,
+            request.uri().path(),
+            &metadata,
+            timeout,
+            channel.local.config.waits_for_ready(),
+        );
+        Box::pin(async move {
+            // Keeps the routes current while the request waits for a backend.
+            let _root = channel;
+            if let Some((delay, active)) = plan.pause {
+                tokio::time::sleep(delay).await;
+                drop(active);
+            }
+            let deadline = crate::timeout::deadline_from(plan.timeout);
+            let channel = plan.channel.map_err(status)?;
+            call_until(deadline, channel, request, Some(metadata)).await
+        })
     }
 
     fn default_channel_config() -> &'static crate::ChannelConfig {
@@ -343,15 +394,6 @@ mod tonic_transport {
     }
 
     fn check_policies(channel: &Channel, path: &str) -> Result<(), Status> {
-        #[cfg(feature = "xds")]
-        if matches!(
-            channel.inner.endpoint,
-            crate::client::pool::Endpoint::Xds(_)
-        ) {
-            return Err(Status::unimplemented(
-                "xds: channels do not carry tonic HTTP bodies yet; use the native call methods",
-            ));
-        }
         let defaults = default_channel_config();
         if !channel.local.interceptors.is_empty()
             || !channel.local.response_interceptors.is_empty()
@@ -376,30 +418,33 @@ mod tonic_transport {
         channel: Channel,
         request: Request<tonic::body::Body>,
         deadline: Option<Instant>,
+        routed: Option<crate::Metadata>,
     ) -> Result<Response<tonic::body::Body>, Status> {
         let (mut parts, mut body) = request.into_parts();
-        check_policies(&channel, parts.uri.path())?;
         channel.local.request_scheme().map_err(status)?;
-        let rpc_permit = channel
-            .local
-            .rpc_slots
-            .as_ref()
-            .map(|slots| {
-                slots.clone().try_acquire_owned().map_err(|_| {
-                    Status::resource_exhausted("channel RPC concurrency limit exceeded")
-                })
-            })
-            .transpose()?;
+        let rpc_permit = channel.take_rpc_slot().map_err(status)?;
+        let headers = crate::client::pool::RequestMetadata::Headers {
+            path: parts.uri.path(),
+            headers: &parts.headers,
+        };
+        #[cfg(feature = "xds")]
+        let headers = match (&routed, &channel.local.xds) {
+            (Some(metadata), Some(routed)) => crate::client::pool::RequestMetadata::Routed {
+                path: parts.uri.path(),
+                metadata,
+                routed,
+            },
+            _ => headers,
+        };
+        #[cfg(not(feature = "xds"))]
+        let _ = routed;
         let mut live = channel
             .inner
             .acquire(
                 channel.local.config.waits_for_ready(),
                 channel.local.observer.as_deref(),
                 channel.health_directive(),
-                Some(crate::client::pool::RequestMetadata::Headers {
-                    path: parts.uri.path(),
-                    headers: &parts.headers,
-                }),
+                Some(headers),
             )
             .await
             .map_err(status)?;
@@ -860,7 +905,7 @@ mod tonic_transport {
         initial_status: Option<crate::Status>,
         reported: bool,
         live: Option<LiveConn>,
-        rpc_permit: Option<OwnedSemaphorePermit>,
+        rpc_permit: Option<RpcPermit>,
     }
 
     impl ResponseBody {
@@ -880,9 +925,13 @@ mod tonic_transport {
         }
 
         fn report(&mut self, status: &crate::Status) {
+            self.report_end(status, None);
+        }
+
+        fn report_end(&mut self, status: &crate::Status, trailers: Option<&http::HeaderMap>) {
             if !self.reported {
                 if let Some(live) = &mut self.live {
-                    live.load.note_status(status.code());
+                    live.load.note_status(status.code(), trailers);
                 }
                 self.reported = true;
             }
@@ -990,7 +1039,8 @@ mod tonic_transport {
                         // that failed before its declared end of stream.
                         return self.upload_failure();
                     }
-                    self.report(&terminal_status);
+                    let metadata = trailers.as_ref().ok().and_then(Option::as_ref);
+                    self.report_end(&terminal_status, metadata);
                     if trailers.is_ok() {
                         self.finish_complete();
                     } else {

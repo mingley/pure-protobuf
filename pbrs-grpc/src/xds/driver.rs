@@ -11,8 +11,8 @@ use super::bootstrap::{Target, XdsBootstrap};
 use super::cache::{Cache, Change, Lookup};
 use super::lrs::{ClusterLoad, Loads, LocalityId, Lock, Reporter};
 use super::resource::{
-    self, Action, Cluster, Discovery, Kind, Listener, Locality, Resource, RouteConfig, RouteSource,
-    VirtualHost,
+    self, Action, Cluster, Discovery, Endpoint, Kind, Listener, Locality, Resource, RouteConfig,
+    RouteSource, VirtualHost,
 };
 use super::router::{ClusterView, Routes, Table, TableWatch};
 use super::security::Security;
@@ -327,7 +327,7 @@ impl Driver {
             };
             for locality in leaf.priorities.iter().flatten() {
                 let endpoint = cluster.endpoint(&locality.id, &leaf.cluster.load_metrics);
-                for (address, _) in &locality.endpoints {
+                for Endpoint { address, .. } in &locality.endpoints {
                     // An address in two clusters counts for the first, which
                     // is also the one that gets its traffic.
                     counted
@@ -509,7 +509,14 @@ impl Driver {
                         name: "dns".into(),
                         id: LocalityId::default(),
                         weight: 1,
-                        endpoints: addresses.into_iter().map(|address| (address, 1)).collect(),
+                        endpoints: addresses
+                            .into_iter()
+                            .map(|address| Endpoint {
+                                address,
+                                alternates: Vec::new(),
+                                weight: 1,
+                            })
+                            .collect(),
                     }]];
                     // The name stands for one endpoint, whatever the policy
                     // is, so its addresses are alternatives (A61).
@@ -686,7 +693,12 @@ fn lay_out(
             .assign(&leaf.name, &leaf.priorities);
         for (level, child) in leaf.priorities.iter().zip(assigned) {
             for locality in level {
-                for (address, weight) in &locality.endpoints {
+                for Endpoint {
+                    address,
+                    alternates,
+                    weight,
+                } in &locality.endpoints
+                {
                     // A policy that does not split by locality sees one
                     // list, so each endpoint carries its locality's share.
                     let weight = if by_locality {
@@ -694,9 +706,11 @@ fn lay_out(
                     } else {
                         weight.saturating_mul(locality.weight)
                     };
-                    let endpoint = ResolvedEndpoint::new(ResolvedAddress::Tcp(*address))
+                    let mut endpoint = ResolvedEndpoint::new(ResolvedAddress::Tcp(*address))
                         .with_weight(weight)
                         .in_group(child.as_str(), 1);
+                    let others = alternates.iter().copied().map(ResolvedAddress::Tcp);
+                    endpoint.alternates = others.collect();
                     endpoints.push(if by_locality {
                         endpoint.in_group(Arc::clone(&locality.name), locality.weight)
                     } else {

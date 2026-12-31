@@ -452,3 +452,73 @@ async fn a_custom_policy_can_refuse_calls_and_options() {
         .unwrap();
     assert!(say(&client, "a").await.is_ok());
 }
+
+/// Serves whatever endpoints the test last put in the channel.
+struct Endpoints(watch::Receiver<Resolution>);
+
+impl ResolverFactory for Endpoints {
+    fn scheme(&self) -> &str {
+        "endpoints"
+    }
+
+    fn build(&self, _: &ParsedTarget, _: &ResolverConfig) -> Building<'_> {
+        let mut answers = self.0.clone();
+        Box::pin(async move {
+            let initial = answers.borrow_and_update().clone();
+            Ok(BuiltResolver::spawn(initial, move |updates| async move {
+                while answers.changed().await.is_ok() {
+                    updates.publish(answers.borrow_and_update().clone());
+                }
+            }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_endpoint_has_several_addresses() {
+    for policy in ["round_robin", "pick_first", "least_request_experimental"] {
+        let dead = reserve_loopback();
+        let (one, one_guard) = backend("one").await;
+        let (two, _two) = backend("two").await;
+        let (other, _other) = backend("other").await;
+        let resolution = |alternates: &[SocketAddr], extra: Option<SocketAddr>| {
+            let mut first = ResolvedEndpoint::new(ResolvedAddress::Tcp(dead.addr()));
+            for address in alternates {
+                first = first.with_alternate(ResolvedAddress::Tcp(*address));
+            }
+            let extra = extra.map(|address| ResolvedEndpoint::new(ResolvedAddress::Tcp(address)));
+            let config = format!(r#"{{"loadBalancingConfig": [{{"{policy}": {{}}}}]}}"#);
+            Resolution::from_endpoints([first].into_iter().chain(extra).collect(), 0)
+                .with_service_config(Some(config))
+        };
+        let (answers, receiver) = watch::channel(resolution(&[one, two], None));
+        let config = ResolverConfig::static_only().with_resolver(Arc::new(Endpoints(receiver)));
+        let channel = Channel::connect_uri("endpoints:x", config)
+            .await
+            .expect("connect");
+        let client = GreeterClient::new(channel);
+        for _ in 0..4 {
+            assert_eq!(say(&client, "a").await.expect(policy), "one@x", "{policy}");
+        }
+        // Losing an address that is not in use changes nothing.
+        answers.send_replace(resolution(&[one], None));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(say(&client, "a").await.expect(policy), "one@x", "{policy}");
+        // Losing the one in use moves the connection.
+        answers.send_replace(resolution(&[two], None));
+        eventually(async || say(&client, "a").await.is_ok_and(|tag| tag == "two@x")).await;
+        assert_eq!(say(&client, "a").await.expect(policy), "two@x", "{policy}");
+
+        // Endpoints share the calls, whatever their number of addresses.
+        if policy == "round_robin" {
+            answers.send_replace(resolution(&[two, one], Some(other)));
+            eventually(async || say(&client, "a").await.is_ok_and(|tag| tag == "other@x")).await;
+            let mut others = 0;
+            for _ in 0..8 {
+                others += usize::from(say(&client, "a").await.expect("call") == "other@x");
+            }
+            assert_eq!(others, 4);
+        }
+        drop(one_guard);
+    }
+}
