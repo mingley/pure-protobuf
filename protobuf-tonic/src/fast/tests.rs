@@ -927,7 +927,7 @@ fn repeated_map_keys_do_not_reserve_room() {
     assert!(agree::<Everything>(&input, true));
     let message = decode_only::<Everything>(&input).unwrap();
     assert_eq!(message.map.len(), 1);
-    assert!(message.map.capacity() < 256, "{}", message.map.capacity());
+    assert!(message.map.capacity() < 4096, "{}", message.map.capacity());
     // Distinct keys still all fit.
     for key in 0..200_u8 {
         input.extend([

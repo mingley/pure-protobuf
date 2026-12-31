@@ -901,8 +901,8 @@ fn entry<'a, K: Ty<T: Default>, V: Ty>(
     }
 }
 
-/// Entries that a map can reserve before it holds as many keys.
-const MAP_RESERVE: usize = 64;
+/// Bytes that a map can reserve before it holds as many.
+const MAP_RESERVE: usize = 1 << 16;
 
 /// Merge this and any directly following entries of a `HashMap` field.
 #[inline]
@@ -918,8 +918,9 @@ pub fn hash_map<'a, K: Ty<T: Default + Eq + Hash>, V: Ty, S: BuildHasher>(
     loop {
         if map.len() == map.capacity() {
             // Entries can repeat one key, and then prost needs room for one
-            // value. Let the distinct keys so far bound the new capacity.
-            map.reserve(count_run(tag, cur, map.len().max(MAP_RESERVE)));
+            // value. Past a fixed size, distinct keys have to come first.
+            let limit = MAP_RESERVE / size_of::<(K::T, V::T)>().max(1);
+            map.reserve(count_run(tag, cur, map.len().max(limit).max(8)));
         }
         let (key, value, rest) = entry(types, default(), cur, depth, cx)?;
         map.insert(key, value);
