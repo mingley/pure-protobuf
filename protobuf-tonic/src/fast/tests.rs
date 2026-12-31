@@ -456,12 +456,13 @@ fn nested(levels: usize, inner: &[u8], group: bool) -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "a hundred levels take minutes")]
 fn recursion_limit_matches_prost() {
     let unknown: &[u8] = &[0xc0, 0x02, 0x00];
     let outside: &[u8] = &[0x8a, 0x01, 0x04, 0x1a, 0x02, 0x1a, 0x00];
     let entry: &[u8] = &[0xf2, 0x01, 0x02, 0x12, 0x00];
     let mut accepted = 0;
-    let first = if cfg!(miri) { 99 } else { 90 };
+    let first = 90;
     for levels in first..102 {
         for inner in [&[8, 1][..], unknown, outside, entry] {
             for group in [false, true] {
