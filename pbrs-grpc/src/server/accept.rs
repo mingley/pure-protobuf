@@ -8,8 +8,10 @@ use crate::status::Status;
 use crate::tls::ServerTls;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
-use std::task::Poll;
+use std::task::{Context, Poll};
+use std::time::Duration;
 use tokio::net::TcpListener;
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
@@ -506,6 +508,75 @@ pub(crate) fn take_connection_slot(
     }
 }
 
+/// How long to wait after `accept` fails for want of a resource.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
+/// What a failed `accept` says about the listener.
+enum AcceptFailure {
+    /// One queued connection died. The next may be fine.
+    Connection,
+    /// Descriptors, memory or the network are short. The connection can stay
+    /// queued and the listener stays ready, so an immediate retry would spin.
+    Shortage,
+    /// The listener itself is unusable.
+    Listener,
+}
+
+fn accept_failure(error: &std::io::Error) -> AcceptFailure {
+    use std::io::ErrorKind;
+    // `EBADF` has no portable kind.
+    const BAD_DESCRIPTOR: i32 = 9;
+    match error.kind() {
+        ErrorKind::ConnectionAborted
+        | ErrorKind::ConnectionReset
+        | ErrorKind::ConnectionRefused
+        | ErrorKind::Interrupted => AcceptFailure::Connection,
+        ErrorKind::InvalidInput => AcceptFailure::Listener,
+        _ if error.raw_os_error() == Some(BAD_DESCRIPTOR) => AcceptFailure::Listener,
+        // Tokio reports a runtime that is shutting down without an OS error.
+        _ if error.raw_os_error().is_none() => AcceptFailure::Listener,
+        _ => AcceptFailure::Shortage,
+    }
+}
+
+/// The next connection, a fatal listener error, or `None` once `shutdown`
+/// resolves. A peer must not be able to stop the server, so failures that
+/// leave the listener usable are retried here.
+async fn next_connection<T>(
+    mut shutdown: Pin<&mut impl Future<Output = ()>>,
+    mut poll_accept: impl FnMut(&mut Context<'_>) -> Poll<std::io::Result<T>>,
+) -> Option<std::io::Result<T>> {
+    let mut pause: Option<Pin<Box<tokio::time::Sleep>>> = None;
+    let mut reported = false;
+    std::future::poll_fn(|cx| {
+        if shutdown.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(None);
+        }
+        loop {
+            if let Some(sleep) = &mut pause {
+                std::task::ready!(sleep.as_mut().poll(cx));
+                pause = None;
+            }
+            let error = match std::task::ready!(poll_accept(cx)) {
+                Ok(connection) => return Poll::Ready(Some(Ok(connection))),
+                Err(error) => error,
+            };
+            match accept_failure(&error) {
+                AcceptFailure::Connection => {}
+                AcceptFailure::Shortage => {
+                    if !reported {
+                        tracing::warn!(%error, "cannot accept connections, retrying");
+                        reported = true;
+                    }
+                    pause = Some(Box::pin(tokio::time::sleep(ACCEPT_PAUSE)));
+                }
+                AcceptFailure::Listener => return Poll::Ready(Some(Err(error))),
+            }
+        }
+    })
+    .await
+}
+
 /// Accept connections until `shutdown` resolves, then drain in-flight work.
 pub(crate) async fn accept_loop<D: Dispatch>(
     dispatch: Arc<D>,
@@ -556,28 +627,10 @@ pub(crate) async fn accept_loop_with_slots<D: Dispatch>(
     // task has finished.
     let (drain_tx, mut drain_rx) = mpsc::channel::<()>(1);
     let (goaway_tx, goaway_rx) = watch::channel(false);
-    let shutdown = std::pin::pin!(shutdown);
-    let mut shutdown = Some(shutdown);
+    let mut shutdown = std::pin::pin!(shutdown);
     let mut result = Ok(());
     loop {
-        let accepted = {
-            let accept = std::pin::pin!(listener.accept());
-            let mut accept = Some(accept);
-            std::future::poll_fn(|cx| {
-                if let Some(fut) = shutdown.as_mut() {
-                    if fut.as_mut().poll(cx).is_ready() {
-                        return Poll::Ready(None);
-                    }
-                }
-                if let Some(fut) = accept.as_mut() {
-                    if let Poll::Ready(res) = fut.as_mut().poll(cx) {
-                        return Poll::Ready(Some(res));
-                    }
-                }
-                Poll::Pending
-            })
-            .await
-        };
+        let accepted = next_connection(shutdown.as_mut(), |cx| listener.poll_accept(cx)).await;
         let Some(accepted) = accepted else {
             break;
         };
@@ -682,28 +735,10 @@ pub(crate) async fn accept_unix_loop<D: Dispatch>(
     let (goaway_tx, goaway_rx) = watch::channel(false);
     let slots = connection_slots(config);
     let rpcs = rpc_slots(config);
-    let shutdown = std::pin::pin!(shutdown);
-    let mut shutdown = Some(shutdown);
+    let mut shutdown = std::pin::pin!(shutdown);
     let mut result = Ok(());
     loop {
-        let accepted = {
-            let accept = std::pin::pin!(listener.accept());
-            let mut accept = Some(accept);
-            std::future::poll_fn(|cx| {
-                if let Some(fut) = shutdown.as_mut() {
-                    if fut.as_mut().poll(cx).is_ready() {
-                        return Poll::Ready(None);
-                    }
-                }
-                if let Some(fut) = accept.as_mut() {
-                    if let Poll::Ready(res) = fut.as_mut().poll(cx) {
-                        return Poll::Ready(Some(res));
-                    }
-                }
-                Poll::Pending
-            })
-            .await
-        };
+        let accepted = next_connection(shutdown.as_mut(), |cx| listener.poll_accept(cx)).await;
         let Some(accepted) = accepted else {
             break;
         };
@@ -815,4 +850,46 @@ pub(crate) async fn accept_incoming<D: Dispatch, I: Incoming>(
     drop(drain_tx);
     while drain_rx.recv().await.is_some() {}
     result
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "bounded accept loop controls")]
+    use super::{ACCEPT_PAUSE, next_connection};
+    use std::io::{Error, ErrorKind};
+    use std::task::Poll;
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_broken_listener_ends_accepting() {
+        let started = tokio::time::Instant::now();
+        // Newest last: two dead connections, ENOBUFS, then a live one.
+        let mut results = vec![
+            Err(Error::from(ErrorKind::InvalidInput)),
+            Ok(7),
+            Err(Error::from_raw_os_error(105)),
+            Err(Error::from(ErrorKind::ConnectionReset)),
+            Err(Error::from(ErrorKind::ConnectionAborted)),
+        ];
+        let mut never = std::pin::pin!(std::future::pending());
+        let mut accept =
+            |_: &mut std::task::Context<'_>| results.pop().map_or(Poll::Pending, Poll::Ready);
+        let live = next_connection(never.as_mut(), &mut accept).await;
+        assert_eq!(live.expect("running").expect("connection"), 7);
+        assert_eq!(started.elapsed(), ACCEPT_PAUSE);
+        let broken = next_connection(never.as_mut(), &mut accept).await;
+        assert!(broken.expect("running").is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_interrupts_a_shortage() {
+        let shutdown = std::pin::pin!(tokio::time::sleep(ACCEPT_PAUSE * 5 / 2));
+        let mut attempts = 0;
+        let result = next_connection(shutdown, |_| {
+            attempts += 1;
+            Poll::<Result<(), _>>::Ready(Err(Error::from_raw_os_error(105)))
+        })
+        .await;
+        assert!(result.is_none());
+        assert_eq!(attempts, 3);
+    }
 }

@@ -73,6 +73,9 @@
   Later calls no longer take a freed slot first, which cuts tail latency
   and raises the median. A call that is not polled gives up its turn
   within 20 ms.
+- TCP and Unix servers keep listening when `accept` fails for one
+  connection or for lack of file descriptors. They used to stop serving
+  and return the error. A custom `Incoming` still decides for itself.
 - The default small-DATA budget now follows the connection window and
   stream limit instead of a fixed 25,600 units. Default servers no longer
   close connections from clients with about 105 or more small unread

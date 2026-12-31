@@ -296,7 +296,7 @@ server_methods! {
         self.serve_listener(bind(addr).await?).await
     }
 
-    /// Serve on an existing listener until it fails.
+    /// Serve on an existing listener until the listener itself fails.
     pub async fn serve_listener(self, listener: TcpListener) -> Result<(), Status> {
         self.serve_with_shutdown(listener, std::future::pending())
             .await
@@ -360,7 +360,7 @@ server_methods! {
             .await
     }
 
-    /// Serve h2c on an existing Unix listener until it fails.
+    /// Serve h2c on an existing Unix listener until the listener itself fails.
     #[cfg(unix)]
     pub async fn serve_unix_listener(self, listener: UnixListener) -> Result<(), Status> {
         self.serve_unix_with_shutdown(listener, std::future::pending())
