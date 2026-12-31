@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "v4_parity_rust_out"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The same application code on protoc --rust_out bindings, linked to the pbrs kernel"
+
+[lib]
+name = "v4_parity"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+protobuf = { package = "pbrs", path = "../.." }
+
+[dev-dependencies]
+googletest = "0.14.2"
+paste = "1.0"
+
+[build-dependencies]
+protobuf = { package = "pbrs", path = "../.." }
+
+[profile.dev]
+debug = false

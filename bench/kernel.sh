@@ -102,4 +102,6 @@ if [[ -n ${2:-} ]]; then
     cp -R bench/kernel "$out/baseline/bench/"
     build base "$out/baseline"
 fi
+# PEERS names a recent clang, to compare with newer C upb releases too.
+if [[ -n ${PEERS:-} ]]; then read -ra words <<< "$PEERS"; bash bench/kernel/peers.sh "$out" "${words[@]}"; fi
 if [[ ${BUILD_ONLY:-0} != 1 ]]; then python3 bench/kernel/compare.py "$out"; fi

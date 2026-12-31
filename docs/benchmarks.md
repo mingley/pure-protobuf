@@ -23,7 +23,8 @@ yet, because they come from shared machines.
 | --- | --- |
 | Is the pbrs kernel faster than C upb? | [Summary](benchmarks/README.md#google-kernel-vs-c-upb) and [full tables](benchmarks/google-kernel.md) |
 | What does editing a parsed message cost? | [Edits of parsed messages](benchmarks/google-kernel.md#edits-of-parsed-messages) |
-| Where does C upb still win, and why? | [Cause of each loss](evidence/kernel-short-20261231/#what-c-upb-still-wins) |
+| What about many different messages, and memory? | [Different messages, replies and memory](evidence/kernel-newer-upb-20261231/) |
+| Where does C upb still win, and why? | [Cause of each loss](evidence/kernel-peers-20261231/#what-c-upb-still-wins) |
 | What if I both forward and change messages? | [Mixed use](evidence/kernel-mixed-20261231/) |
 
 ## gRPC

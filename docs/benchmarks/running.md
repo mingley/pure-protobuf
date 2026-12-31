@@ -33,7 +33,8 @@ for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed-windows-20261231/$suite.csv" --blocks 8 --cases
 done
 # Google kernel against C upb
-python3 bench/tables.py kernel "$data/kernel-short-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel "$data/kernel-peers-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel-corpus "$data/kernel-newer-upb-20261231/corpus.csv.gz" --cases
 # gRPC against Tonic
 for codec in prost pbrs; do
   python3 bench/tables.py rpc "$data/scheduling-20261219/readers/$codec.csv" --blocks 6
@@ -41,7 +42,7 @@ done
 python3 -B "$data/slot-order-20261231/run.py" "$data/slot-order-20261231/ahead.jsonl.gz"
 ```
 
-In the packed and kernel tables, `before` or `base` is the previous pbrs
+In the packed and older kernel tables, `before` or `base` is the previous pbrs
 revision.
 
 ### Print older studies
@@ -116,6 +117,8 @@ The [driver](../../bench/kernel.sh) uses the same schema and benchmark
 source for both Rust kernels, adapting each with its own proxy hooks.
 It also builds Google Rust upb, C upb from that crate and the pinned
 v35.1 C upb FASTTABLE decoder. Both C builds use `-O3 -DNDEBUG`.
+Set `PEERS` to a clang 22 command to add
+[newer C upb releases](../evidence/kernel-peers-20261231/#replay).
 
 ```sh
 git worktree add --detach "$run/wire" 3d7b081a2875b8d0c5a945ed710df6961032a6d3
@@ -148,6 +151,16 @@ changes one field and serializes. `edit_child` does the same inside a child,
 or appends to the repeated group of GoogleMessage2. `edit_all` sets up to
 nine fields and changes every child and list except the maps of the gRPC
 request, so little of the message can stay in its original bytes.
+
+`compare.py` also writes `corpus.csv` and `held.csv`. Add `all` or `corpus`
+after the directory to run one part. The `corpus` cases use 1,000 different
+messages, made from each fixture by dropping fields and changing numbers and
+lengths. `varied` parses and drops each message, and `varied_edit` also makes
+the changes of `edit_all` and serializes. `live` parses all of them before it
+drops the first. `build` makes a gRPC response from values held elsewhere and
+serializes it. `held.csv` has the bytes that malloc gave out for each live
+message, after parsing and after the same changes. Print the times with
+`python3 bench/tables.py kernel-corpus "$run/kernel/corpus.csv"`.
 
 For [repeated byte edits](experiments.md#repeated-byte-edits), use the
 [promotion](../evidence/kernel-short-owners/sparse/promotion/) and
