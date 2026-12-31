@@ -133,6 +133,28 @@ pub(super) fn materialize_field(
     parent.slots.get(index).copied()
 }
 
+/// Check and build a message in one pass. `None` means that the ordinary
+/// reader has to look at it.
+#[inline(never)]
+pub(super) fn build_checked(table: MiniTablePtr, bytes: &[u8]) -> Option<Arena> {
+    if bytes.len() > u32::MAX as usize {
+        return None;
+    }
+    let (arena, data) = Arena::with_message(table);
+    let frame: Option<std::sync::Arc<[u8]>> = (bytes.len() > 26).then(|| bytes.into());
+    {
+        let mut context = DecodeContext::new(&arena, false);
+        context.frame = frame.as_ref();
+        context.budget = super::encode::ROOT_BUDGET;
+        if bytes.len() > super::layout::EAGER_CHILD {
+            arena.expect(bytes.len().saturating_mul(4));
+        }
+        let bytes = frame.as_deref().unwrap_or(bytes);
+        verified::check(data, Input::from(bytes), &mut context)?;
+    }
+    Some(arena)
+}
+
 fn build_verified(
     data: *mut MsgData,
     bytes: &[u8],

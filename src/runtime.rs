@@ -17,6 +17,7 @@ mod mini_table;
 mod reflect;
 mod short;
 mod slots;
+mod usage;
 
 pub use crate::message_eq;
 pub use arena::Arena;

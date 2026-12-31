@@ -573,3 +573,47 @@ fn a_deep_frame_still_exceeds_the_limit_as_a_child() {
         assert_eq!(message_len(message.raw, ROOT_BUDGET).is_ok(), fits);
     }
 }
+
+/// Building slots during the check has to accept what the check alone does,
+/// and to agree with the ordinary reader on all that it accepts.
+#[test]
+fn a_checked_build_matches_verification_and_the_reader() {
+    let schema = Schema::new();
+    let table = MiniTablePtr(schema.table);
+    let rounds = if cfg!(miri) { 40 } else { 10_000 };
+    let mut changed = 0;
+    for seed in 1..=rounds {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(seed));
+        // Children keep their own guess, so cover both of its answers.
+        if rng.below(2) == 0 {
+            (0..5).for_each(|_| usage::needed_slots(table));
+        }
+        let wire = random_wire(&schema, &mut rng);
+        for round in 0..8 {
+            let mut wire = wire.clone();
+            for _ in 0..rng.below(3).min(round) {
+                let at = rng.below(wire.len() as u32 + 1) as usize;
+                match rng.below(4) {
+                    0 => wire.truncate(at),
+                    1 => wire.insert(at, [0, 1, 0x80, 0xff][rng.below(4) as usize]),
+                    _ if at == wire.len() => {}
+                    2 => drop(wire.remove(at)),
+                    _ => wire[at] ^= 1 << rng.below(8),
+                }
+            }
+            let verified = canonical::verify(table, &wire).is_some();
+            let Some(arena) = decode::build_checked(table, &wire) else {
+                assert!(!verified, "{wire:?}");
+                continue;
+            };
+            let mut root = Root::default();
+            root.set(arena);
+            let built = at(root.get().unwrap().0);
+            let other = Arena::new();
+            let read = tree(&schema, &other, &wire);
+            assert_eq!(encoded(built), encoded(read), "{wire:?}");
+            changed += usize::from(!verified);
+        }
+    }
+    assert!(changed > 0 || cfg!(miri));
+}

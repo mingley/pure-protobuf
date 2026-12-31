@@ -17,9 +17,9 @@ use super::super::mini_table::{Kind, MiniTable, Slot};
 use super::strings::parse_byte_run;
 use super::{
     DecodeContext, FieldKind, FieldType, MiniTablePtr, MsgData, WIRE_EGROUP, decode_field,
-    decode_tag, decode_varint, decode_zigzag32, decode_zigzag64, read_len_bytes,
+    decode_varint, decode_zigzag32, decode_zigzag64,
 };
-use crate::runtime::{ByteRun, RawArrayInner, byte_run::ArrayItems};
+use crate::runtime::{ByteRun, RawArrayInner, byte_run::ArrayItems, canonical, usage};
 use std::sync::Arc;
 
 pub(super) fn build(
@@ -27,12 +27,24 @@ pub(super) fn build(
     input: Input<'_>,
     context: &mut DecodeContext<'_>,
 ) -> Option<()> {
-    let end = message(data, input, 0, context, 0)?;
+    let end = message::<false>(data, input, 0, context, 0)?;
+    input.is_end(end).then_some(())
+}
+
+/// As above, for input that nothing has checked yet. Anything unusual ends
+/// the build, so this accepts what `canonical::verify` does.
+pub(super) fn check(
+    data: *mut MsgData,
+    input: Input<'_>,
+    context: &mut DecodeContext<'_>,
+) -> Option<()> {
+    let end = message::<true>(data, input, 0, context, 0)?;
     input.is_end(end).then_some(())
 }
 
 /// Build one message and return the position after it, as for verification.
-fn message<'a>(
+/// With `CHECK`, also do what verification does.
+fn message<'a, const CHECK: bool>(
     data: *mut MsgData,
     input: Input<'a>,
     group: u32,
@@ -50,9 +62,11 @@ fn message<'a>(
     // SAFETY: as above. This borrow ends before the message is used again.
     let mut slots = unsafe { (*data).slots.as_mut_ptr_range() };
     let mut at = input.start();
+    let mut minimum = 1;
+    let mut required = if CHECK { table.required_count()? } else { 0 };
     let end = loop {
         if !input.is_before_end(at) {
-            break (group == 0).then_some(at)?;
+            break (group == 0 && required == 0).then_some(at)?;
         }
         let start = at;
         // SAFETY: tags are only read inside a window here.
@@ -64,10 +78,19 @@ fn message<'a>(
         let slot = match plan.get((tag >> 3) as usize) {
             Some(&slot) if slot.accepts(tag) => slot,
             _ if tag & 7 == WIRE_EGROUP => {
-                break (group != 0 && tag >> 3 == group).then_some(value)?;
+                break (group != 0 && tag >> 3 == group && required == 0).then_some(value)?;
             }
             _ => table.check(tag >> 3, tag & 7)?,
         };
+        if CHECK {
+            let number = tag >> 3;
+            // Absent fields accept wire type seven, and have no slot.
+            if number < minimum || tag & 7 == 7 {
+                return None;
+            }
+            minimum = number + u32::from(!slot.repeats());
+            required = required.checked_sub(slot.required_unit())?;
+        }
         let index = slot.index();
         // SAFETY: both pointers delimit this message's slots.
         if index as isize >= unsafe { slots.end.offset_from(slots.start) } {
@@ -81,24 +104,49 @@ fn message<'a>(
         at = match slot.kind() {
             Kind::Bool | Kind::I32 | Kind::U32 | Kind::Wide | Kind::Fixed32 | Kind::Fixed64 => {
                 if slot.repeats() {
-                    let (items, next) = scalars(slot.ty(), start, value, input)?;
+                    let (items, next) = scalars::<CHECK>(slot.ty(), start, value, input)?;
                     let array = context.arena.place_array(|| items.into());
                     // SAFETY: the target slot is writable.
                     unsafe { target.write(FieldKind::Repeated(array)) };
                     next
                 } else {
                     // SAFETY: the target slot is writable.
-                    unsafe { scalar(slot.ty(), value, input, target)? }
+                    let next = unsafe { scalar::<CHECK>(slot.ty(), value, input, target)? };
+                    if CHECK && slot.implicit() {
+                        let (bytes, _) = input.split(value, next.addr() - value.addr())?;
+                        let zero = match slot.kind() {
+                            // A varint that ends in zero is zero or padded.
+                            Kind::Fixed32 | Kind::Fixed64 => bytes.iter().all(|&b| b == 0),
+                            _ => bytes.last() == Some(&0),
+                        };
+                        if zero {
+                            return None;
+                        }
+                    }
+                    next
                 }
             }
             Kind::Data | Kind::Text => {
                 if slot.repeats() {
-                    let (array, next) = strings(tag >> 3, start, value, input, context)?;
+                    let (array, next) = strings(
+                        tag >> 3,
+                        start,
+                        value,
+                        input,
+                        context,
+                        CHECK && matches!(slot.kind(), Kind::Text),
+                    )?;
                     // SAFETY: the target slot is writable.
                     unsafe { target.write(FieldKind::Repeated(array)) };
                     next
                 } else {
                     let (bytes, next) = payload(input, value)?;
+                    if CHECK
+                        && (slot.implicit() && bytes.is_empty()
+                            || matches!(slot.kind(), Kind::Text) && !is_text(bytes))
+                    {
+                        return None;
+                    }
                     if bytes.len() <= INLINE_BYTES {
                         let inline = if input.has_window(value) {
                             // SAFETY: a window follows the length's start.
@@ -130,13 +178,14 @@ fn message<'a>(
             Kind::Child | Kind::Group if !table.fields[index].is_map => {
                 let sub = table.fields[index].sub;
                 let depth = super::descend(depth).ok()?;
-                let (first, mut next) = child(sub, slot, tag >> 3, input, value, context, depth)?;
+                let (first, mut next) =
+                    child::<CHECK>(sub, slot, tag >> 3, input, value, context, depth)?;
                 let value = if slot.repeats() {
                     let mut items = Vec::with_capacity(4);
                     items.push(FieldKind::Msg(first));
                     while let Some(value) = same_tag(input, start, value, next) {
                         let (item, after) =
-                            child(sub, slot, tag >> 3, input, value, context, depth)?;
+                            child::<CHECK>(sub, slot, tag >> 3, input, value, context, depth)?;
                         items.push(FieldKind::Msg(item));
                         next = after;
                     }
@@ -155,6 +204,17 @@ fn message<'a>(
                 let field = &table.fields[index];
                 let bytes = input.rest(value);
                 let mut pos = 0;
+                if CHECK {
+                    if field.is_map {
+                        // SAFETY: linked tables outlive every message.
+                        let entry = unsafe { field.sub.0.as_ref() }?;
+                        let depth = super::descend(depth).ok()?;
+                        let budget = context.budget.checked_sub(depth)?;
+                        canonical::check_maps(entry, tag >> 3, bytes, budget)?;
+                    } else {
+                        canonical::check_packed(field, canonical::length(bytes)?.0)?;
+                    }
+                }
                 decode_field(data, index, field, bytes, &mut pos, tag & 7, context, depth).ok()?;
                 // SAFETY: the reader is done with the message.
                 slots = unsafe { (*data).slots.as_mut_ptr_range() };
@@ -170,6 +230,11 @@ fn message<'a>(
     Some(end)
 }
 
+#[inline(always)]
+fn is_text(bytes: &[u8]) -> bool {
+    bytes.is_ascii() || simdutf8::basic::from_utf8(bytes).is_ok()
+}
+
 #[inline(never)]
 fn strings<'a>(
     number: u32,
@@ -177,6 +242,7 @@ fn strings<'a>(
     value: Cursor<'a>,
     input: Input<'a>,
     context: &mut DecodeContext<'_>,
+    text: bool,
 ) -> Option<(*const RawArrayInner, Cursor<'a>)> {
     // Most runs hold one to three short values.
     if context.frame.is_some() {
@@ -184,6 +250,9 @@ fn strings<'a>(
         let mut at = value;
         for n in 0..=ranges.len() {
             let (bytes, next) = payload(input, at)?;
+            if text && !is_text(bytes) {
+                return None;
+            }
             let end = next.addr() - start.addr();
             if n == ranges.len() || end > usize::from(u8::MAX) {
                 break;
@@ -208,7 +277,7 @@ fn strings<'a>(
     }
     let bytes = input.rest(start);
     let mut pos = value.addr() - start.addr();
-    let (result, run) = parse_byte_run(number, bytes, &mut pos, false);
+    let (result, run) = parse_byte_run(number, bytes, &mut pos, text);
     result.ok()?;
     let items = run.map_or_else(|| Vec::new().into(), ArrayItems::parsed);
     let array = context.arena.alloc_array_storage(items);
@@ -238,9 +307,10 @@ unsafe fn grow(
 #[cold]
 #[inline(never)]
 fn long_tag<'a>(input: Input<'a>, at: Cursor<'a>) -> Option<(u32, Cursor<'a>)> {
-    let mut pos = 0;
-    let (number, wire) = decode_tag(input.rest(at), &mut pos).ok()?;
-    Some((number << 3 | wire, input.split(at, pos)?.1))
+    let rest = input.rest(at);
+    let (number, wire, value) = canonical::next(rest)?;
+    let width = rest.len() - value.len();
+    Some((number << 3 | wire, input.split(at, width)?.1))
 }
 
 // The position after another copy of the tag between `start` and `value`.
@@ -268,12 +338,12 @@ fn payload<'a>(input: Input<'a>, at: Cursor<'a>) -> Option<(&'a [u8], Cursor<'a>
 
 #[inline(never)]
 fn long_payload<'a>(input: Input<'a>, at: Cursor<'a>) -> Option<(&'a [u8], Cursor<'a>)> {
-    let mut pos = 0;
-    let bytes = read_len_bytes(input.rest(at), &mut pos).ok()?;
-    Some((bytes, input.split(at, pos)?.1))
+    let rest = input.rest(at);
+    let (bytes, after) = canonical::length(rest)?;
+    Some((bytes, input.split(at, rest.len() - after.len())?.1))
 }
 
-fn child<'a>(
+fn child<'a, const CHECK: bool>(
     table: MiniTablePtr,
     slot: Slot,
     number: u32,
@@ -284,13 +354,20 @@ fn child<'a>(
 ) -> Option<(*mut MsgData, Cursor<'a>)> {
     if matches!(slot.kind(), Kind::Group) {
         let data = context.arena.alloc_msg_with_slots(table);
-        let end = message(data, input.starting(at), number, context, depth)?;
+        let end = message::<CHECK>(data, input.starting(at), number, context, depth)?;
         return Some((data, end));
     }
     let (bytes, next) = payload(input, at)?;
-    if let Some(frame) = context.frame.filter(|_| bytes.len() > EAGER_CHILD) {
+    if let Some(frame) = context
+        .frame
+        .filter(|_| bytes.len() > EAGER_CHILD && !(CHECK && usage::wants_slots(table)))
+    {
         let start = bytes.as_ptr().addr() - frame.as_ptr().addr();
         let budget = context.budget.checked_sub(depth)?;
+        if CHECK {
+            // SAFETY: linked tables outlive every message.
+            canonical::message(unsafe { table.0.as_ref() }?, bytes, 0, budget)?;
+        }
         let part = || Deferred::part(table, frame, start..start + bytes.len(), budget);
         return Some((context.arena.alloc_deferred(table, part), next));
     }
@@ -299,12 +376,12 @@ fn child<'a>(
     let prefix = next.addr() - at.addr() - bytes.len();
     let (_, start) = input.split(at, prefix)?;
     let (value, _) = input.child(start, bytes.len())?;
-    let end = message(data, value, 0, context, depth)?;
+    let end = message::<CHECK>(data, value, 0, context, depth)?;
     value.is_end(end).then_some((data, next))
 }
 
 #[inline(always)]
-fn varint<'a>(input: Input<'a>, at: Cursor<'a>) -> Option<(u64, Cursor<'a>)> {
+fn varint<'a, const CHECK: bool>(input: Input<'a>, at: Cursor<'a>) -> Option<(u64, Cursor<'a>)> {
     if input.has_window(at) {
         // SAFETY: a varint has at most ten bytes, all inside the window.
         unsafe {
@@ -320,6 +397,9 @@ fn varint<'a>(input: Input<'a>, at: Cursor<'a>) -> Option<(u64, Cursor<'a>)> {
             let low = cursor::varint_value(word, 8);
             let tail = u64::from(at.add(8).pair());
             let more = tail >> 7 & 1;
+            if CHECK && more != 0 && tail >> 8 != 1 {
+                return None;
+            }
             let high = (tail & 127) | ((tail >> 8 & more) << 7);
             return Some((low | high << 56, at.add(9 + more as usize)));
         }
@@ -339,7 +419,7 @@ fn long_varint<'a>(input: Input<'a>, at: Cursor<'a>) -> Option<(u64, Cursor<'a>)
 /// # Safety
 /// `slot` must be valid for writes. Its previous value is not dropped.
 #[inline(always)]
-unsafe fn scalar<'a>(
+unsafe fn scalar<'a, const CHECK: bool>(
     ty: FieldType,
     at: Cursor<'a>,
     input: Input<'a>,
@@ -382,7 +462,7 @@ unsafe fn scalar<'a>(
         }
         return Some(next);
     }
-    let (value, next) = varint(input, at)?;
+    let (value, next) = varint::<CHECK>(input, at)?;
     match ty {
         FieldType::Int32 | FieldType::Enum => put!(I32, value as i32),
         FieldType::Int64 => put!(I64, value as i64),
@@ -397,7 +477,7 @@ unsafe fn scalar<'a>(
 }
 
 #[inline(never)]
-fn scalars<'a>(
+fn scalars<'a, const CHECK: bool>(
     ty: FieldType,
     start: Cursor<'a>,
     value: Cursor<'a>,
@@ -411,7 +491,7 @@ fn scalars<'a>(
         // SAFETY: there is room for one more item. It is initialized
         // before it becomes part of the vector.
         unsafe {
-            at = scalar(ty, at, input, items.as_mut_ptr().add(n))?;
+            at = scalar::<CHECK>(ty, at, input, items.as_mut_ptr().add(n))?;
             items.set_len(n + 1);
         }
         match same_tag(input, start, value, at) {

@@ -12,7 +12,7 @@ use super::{
 use crate::runtime::{
     FieldType,
     canonical::{self, Frame, Wire},
-    decode,
+    decode, usage,
 };
 use crate::wire::UnknownFields;
 use std::{marker::PhantomData, sync::OnceLock};
@@ -55,6 +55,15 @@ impl<T> OwnedMessageInner<T> {
     #[doc(hidden)]
     #[inline]
     pub fn try_load_fresh(&mut self, data: &[u8]) -> bool {
+        if usage::wants_slots(self.state.table) {
+            let Some(arena) = decode::build_checked(self.state.table, data) else {
+                usage::keep_deferring(self.state.table);
+                return false;
+            };
+            *self.state.wire = None;
+            self.state.root.set(arena);
+            return true;
+        }
         let Some(run) = canonical::verify(self.state.table, data) else {
             return false;
         };

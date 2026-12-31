@@ -380,6 +380,7 @@ impl fmt::Debug for ProtoString {
 }
 
 impl From<&str> for ProtoString {
+    #[inline]
     fn from(s: &str) -> Self {
         Self::from_bytes(s.as_bytes())
     }
@@ -392,6 +393,7 @@ impl From<String> for ProtoString {
 }
 
 impl From<&ProtoStr> for ProtoString {
+    #[inline]
     fn from(s: &ProtoStr) -> Self {
         Self::from_bytes(s.as_bytes())
     }
@@ -531,6 +533,7 @@ impl From<bytes::Bytes> for ProtoBytes {
     }
 }
 impl<const N: usize> From<&[u8; N]> for ProtoBytes {
+    #[inline]
     fn from(v: &[u8; N]) -> Self {
         Self::from_bytes(v)
     }

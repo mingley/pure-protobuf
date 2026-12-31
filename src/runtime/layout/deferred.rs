@@ -25,6 +25,7 @@ use crate::runtime::{
     canonical::{self, Frame, Wire},
     decode,
     short::Short,
+    usage,
 };
 use crate::wire::read_len_bytes;
 use std::ops::Range;
@@ -32,6 +33,8 @@ use std::sync::Arc;
 
 // Every access searches the list, so keep it short.
 const MAX_EDITS: usize = 8;
+// From this many on, slots would have been cheaper. Count it once.
+const SEVERAL: usize = 4;
 // A few fields are cheaper to build with their parent than on their own.
 pub(in crate::runtime) const EAGER_CHILD: usize = 32;
 
@@ -79,7 +82,7 @@ impl Edits {
 
     /// Add an edit that clears the field, for the caller to replace.
     #[inline]
-    fn push(&mut self, index: u32) -> &mut Edit {
+    fn push(&mut self, index: u32, table: MiniTablePtr) -> &mut Edit {
         const EMPTY: Edit = Edit::Slot(FieldKind::Empty);
         if matches!(self, Self::None) {
             *self = Self::One((index, EMPTY));
@@ -93,6 +96,9 @@ impl Edits {
             }
             if let Self::More(edits) = self {
                 edits.push((index, EMPTY));
+                if edits.len() == SEVERAL {
+                    usage::needed_slots(table);
+                }
             }
         }
         match self {
@@ -428,7 +434,7 @@ impl Deferred {
                 *edit = Edit::Slot(FieldKind::Empty);
                 edit
             }
-            None if edits.len() < self.max_edits() => self.edits.push(index),
+            None if edits.len() < self.max_edits() => self.edits.push(index, self.table),
             None => return None,
         };
         Some((edit, implicit))
@@ -449,7 +455,7 @@ impl Deferred {
             (at, true) => self.build_field(index, at, arena)?,
             _ => FieldKind::Empty,
         };
-        *self.edits.push(index) = Edit::Slot(value);
+        *self.edits.push(index, self.table) = Edit::Slot(value);
         Some(())
     }
 
@@ -571,6 +577,9 @@ impl Deferred {
 
     // The fresh message must have the frame's table and belong to `arena`.
     fn build(&self, to: MessagePtr<()>, arena: &Arena) {
+        if self.edits.as_slice().len() < SEVERAL {
+            usage::needed_slots(self.table);
+        }
         #[allow(clippy::expect_used, reason = "the frame was verified for this table")]
         decode::materialize(to.raw, self.wire(), self.shared(), self.budget, arena)
             .expect("verified message");

@@ -84,6 +84,20 @@ impl Short {
     }
 }
 
+/// Up to 16 bytes as the low end of a block, read into registers. A longer
+/// slice gives an undefined value.
+#[inline(always)]
+pub(super) fn block(bytes: &[u8]) -> u128 {
+    match (bytes.first_chunk(), bytes.last_chunk()) {
+        (Some(low), Some(high)) => {
+            // As in `tail`, the two halves agree where they overlap.
+            let high = u128::from(u64::from_le_bytes(*high));
+            u128::from(u64::from_le_bytes(*low)) | high << (8 * (bytes.len() - 8) & 127)
+        }
+        _ => u128::from(tail(bytes)),
+    }
+}
+
 /// Up to seven bytes as the low end of a word.
 #[inline(always)]
 fn tail(bytes: &[u8]) -> u64 {

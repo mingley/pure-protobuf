@@ -186,7 +186,7 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
 }
 
 #[inline(always)]
-fn length(input: &[u8]) -> Option<(&[u8], &[u8])> {
+pub(super) fn length(input: &[u8]) -> Option<(&[u8], &[u8])> {
     if let Some((&len @ 0..=127, rest)) = input.split_first() {
         return rest.split_at_checked(usize::from(len));
     }
@@ -259,6 +259,19 @@ fn integer(input: &[u8], kind: Kind) -> Option<usize> {
     fits.then_some(index + 1)
 }
 
+/// [`packed`] and [`maps`] for the slot builder. They are separate so that
+/// verification alone keeps its inlined copies.
+#[inline(never)]
+pub(super) fn check_packed(f: &MiniField, bytes: &[u8]) -> Option<()> {
+    packed(f, bytes)
+}
+
+#[inline(never)]
+pub(super) fn check_maps(table: &MiniTable, number: u32, input: &[u8], budget: u32) -> Option<()> {
+    maps(table, number, input, budget).map(|_| ())
+}
+
+#[inline(always)]
 fn packed(f: &MiniField, mut bytes: &[u8]) -> Option<()> {
     use FieldType::*;
     if bytes.is_empty() {
@@ -285,6 +298,7 @@ fn packed(f: &MiniField, mut bytes: &[u8]) -> Option<()> {
 
 // A strictly monotone set of canonical string keys has no duplicates.
 // The normal map reader retains the last value for a non-unique key.
+#[inline(always)]
 fn maps<'a>(table: &MiniTable, number: u32, mut input: &'a [u8], budget: u32) -> Option<&'a [u8]> {
     use std::cmp::Ordering;
     if !table.is_map
@@ -324,7 +338,12 @@ fn maps<'a>(table: &MiniTable, number: u32, mut input: &'a [u8], budget: u32) ->
     }
 }
 
-fn message<'a>(table: &MiniTable, mut buf: &'a [u8], group: u32, budget: u32) -> Option<&'a [u8]> {
+pub(super) fn message<'a>(
+    table: &MiniTable,
+    mut buf: &'a [u8],
+    group: u32,
+    budget: u32,
+) -> Option<&'a [u8]> {
     let mut minimum = 1;
     let mut required = table.required_count()?;
     while !buf.is_empty() {

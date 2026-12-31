@@ -96,13 +96,10 @@ pub struct InlineBytes {
 }
 
 impl InlineBytes {
+    #[inline(always)]
     pub(super) fn new(value: &[u8]) -> Self {
-        let mut bytes = [0; INLINE_BYTES];
-        bytes[..value.len()].copy_from_slice(value);
-        Self {
-            len: value.len() as u8,
-            bytes,
-        }
+        assert!(value.len() <= INLINE_BYTES);
+        Self::from_block(super::short::block(value), value.len())
     }
     /// The first `len` bytes of a block, at most [`INLINE_BYTES`].
     #[inline(always)]
@@ -854,23 +851,25 @@ impl<T> MessagePtr<T> {
             .map_or(default_value, StringView::from)
     }
     pub unsafe fn set_base_field_string_at_index(self, index: u32, value: StringView) {
-        let value = StringValue::from(unsafe { value.as_ref() });
+        let bytes = unsafe { value.as_ref() };
+        if bytes.len() <= INLINE_BYTES {
+            // These are read before the destination changes, as above.
+            let short = InlineBytes::new(bytes);
+            return if short.len == 0 {
+                self.set_with(index, true, || FieldKind::Bytes(&EMPTY_BYTES));
+            } else {
+                self.set_with(index, false, || FieldKind::Inline(short));
+            };
+        }
+        let value: Arc<[u8]> = Arc::from(bytes);
         if let FieldSlots::Deferred(frame) = &mut self.local_mut().slots {
-            if let Some((edit, implicit)) = frame.entry(index) {
-                match value {
-                    StringValue::Short(bytes) if bytes.len == 0 => {
-                        if !implicit {
-                            edit.fill(Edit::Slot(FieldKind::Bytes(&EMPTY_BYTES)));
-                        }
-                    }
-                    StringValue::Short(bytes) => edit.fill(Edit::Slot(FieldKind::Inline(bytes))),
-                    StringValue::Long(bytes) => edit.fill(Edit::Long(bytes)),
-                }
+            if let Some((edit, _)) = frame.entry(index) {
+                edit.fill(Edit::Long(value));
                 return;
             }
         }
         self.settle_flat();
-        self.store_slot(index, self.store_string(index, value));
+        self.store_slot(index, self.store_string(index, StringValue::Long(value)));
     }
 
     pub(super) fn store_string(self, index: u32, value: StringValue) -> FieldKind {
