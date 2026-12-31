@@ -804,7 +804,7 @@ fn grow_slow<T>(out: &mut impl Sink<T>, count: usize, spare: Spare) {
 }
 
 /// A complete varint ends at every clear continuation bit.
-fn count_varints(buf: &[u8]) -> usize {
+pub(crate) fn count_varints(buf: &[u8]) -> usize {
     // Eight independent byte counters can safely sum 255 words at once.
     let mut count = 0usize;
     for block in buf.chunks(8 * 255) {
@@ -1376,8 +1376,16 @@ pub(crate) unsafe fn decode_varints_to<const NARROW: bool, T>(
         capacity: count,
     };
     let mut i = 0;
-    if buf.len() >= 8 {
-        i = bulk_decode_varints::<NARROW, _, _>(buf, &mut out, Spare::Bounded, conv);
+    // `bulk_decode_varints` is faster where most values take one byte, and where
+    // all take the same number.
+    let long = buf.len() >= WINDOW + LOOKAHEAD && buf.len() - count >= buf.len() / 8;
+    let width = buf.len() / count.max(1);
+    let uniform = width * count == buf.len() && width <= 10 && UNIFORM_WIDTHS >> width & 1 != 0;
+    if long && !uniform {
+        i = decode_windows::<NARROW, _>(buf, &mut out, conv);
+    }
+    if buf.len() - i >= 8 {
+        i += bulk_decode_varints::<NARROW, _, _>(&buf[i..], &mut out, Spare::Bounded, conv);
     }
     while i < buf.len() {
         let Ok(value) = decode_varint(buf, &mut i) else {
@@ -1386,6 +1394,94 @@ pub(crate) unsafe fn decode_varints_to<const NARROW: bool, T>(
         Sink::push(&mut out, conv(value));
     }
     out.len == count
+}
+
+/// Decode values of any width from all windows but the last. Stops before a
+/// value that is too long. Returns the bytes consumed.
+#[cfg(feature = "fixed-kernel")]
+#[inline(never)]
+fn decode_windows<const NARROW: bool, T>(
+    buf: &[u8],
+    out: &mut Space<T>,
+    conv: impl Fn(u64) -> T,
+) -> usize {
+    #[cfg(all(pbrs_std, target_arch = "x86_64"))]
+    if let Some(pext) = Pext::detect() {
+        /// # Safety
+        /// As for [`bulk_decode_pext`].
+        #[target_feature(enable = "bmi1,bmi2,lzcnt,popcnt")]
+        unsafe fn fast<const NARROW: bool, T>(
+            buf: &[u8],
+            out: &mut Space<T>,
+            conv: impl Fn(u64) -> T,
+            pext: Pext,
+        ) -> usize {
+            windows::<NARROW, _>(buf, out, conv, pext)
+        }
+        // SAFETY: `detect` checked for every feature the function enables.
+        return unsafe { fast::<NARROW, _>(buf, out, conv, pext) };
+    }
+    windows::<NARROW, _>(buf, out, conv, Portable)
+}
+/// Finds the end of each value in the mask of a window, so no value has to wait
+/// for the bytes of the one before it.
+#[cfg(feature = "fixed-kernel")]
+#[inline(always)]
+fn windows<const NARROW: bool, T>(
+    buf: &[u8],
+    out: &mut Space<T>,
+    conv: impl Fn(u64) -> T,
+    compact: impl Compact,
+) -> usize {
+    let mut i = 0;
+    while let Some(chunk) = buf[i..].first_chunk::<{ WINDOW + LOOKAHEAD }>() {
+        let mask = match chunk.first_chunk() {
+            Some(window) => cont_mask64(window),
+            None => break,
+        };
+        let mut ends = !mask;
+        // A window has at most this many values, so the loop needs no checks.
+        if out.capacity - out.len < ends.count_ones() as usize {
+            break;
+        }
+        let (to, mut len, mut start) = (out.to, out.len, 0);
+        while ends != 0 {
+            let end = ends.trailing_zeros() as usize;
+            ends &= ends - 1;
+            let width = end - start + 1;
+            if width > 10 {
+                out.len = len;
+                return i + start;
+            }
+            // SAFETY: a value starts in the window, and ten more bytes follow.
+            let at = unsafe { chunk.as_ptr().add(start) };
+            // SAFETY: as above.
+            let word = u64::from_le(unsafe { at.cast::<u64>().read_unaligned() });
+            let mut value = if width <= 8 {
+                compact.compact::<NARROW>(word & u64::MAX >> (64 - 8 * width))
+            } else {
+                compact.compact::<NARROW>(word)
+            };
+            if width > 8 && !NARROW {
+                // SAFETY: as above.
+                let high = u16::from_le(unsafe { at.add(8).cast::<u16>().read_unaligned() });
+                value |= (u64::from(high) & 0x7f) << 56;
+                if width == 10 {
+                    value |= u64::from(high >> 8) << 63;
+                }
+            }
+            // SAFETY: the space was checked for all values of the window.
+            unsafe { to.add(len).write(conv(value)) };
+            len += 1;
+            start = end + 1;
+        }
+        out.len = len;
+        if start == 0 {
+            break;
+        }
+        i += start;
+    }
+    i
 }
 
 /// Decode a validated run into a new vector. `spare` is not `Unchecked`.

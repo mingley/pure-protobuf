@@ -67,6 +67,7 @@ pub(super) unsafe fn entries(
         let list = open_list(msg, f.offset as usize, index_of(t, f));
         let shape = Shape::of(f);
         let depth = cx.depth;
+        let mut seen = ((*list).len == 0).then(Seen::default);
         loop {
             let (len, body) = length(q);
             if body.is_null() || len as isize > cx.left(body) || !cx.may_nest(0) {
@@ -79,7 +80,7 @@ pub(super) unsafe fn entries(
                 }
                 p
             } else {
-                plain_entry(cx, body, len, msg, f, list, shape)
+                plain_entry(cx, body, len, msg, f, list, shape, &mut seen)
             };
             if p.is_null() {
                 return p;
@@ -127,6 +128,45 @@ unsafe fn write_default(kind: Kind, to: *mut u8) {
         } else {
             to.write_bytes(0, kind.width());
         }
+    }
+}
+
+/// A set of keys that can only be wrong in one way: it may know a new one. It
+/// spares most small maps the search for each key.
+#[derive(Default)]
+struct Seen([u64; 4]);
+impl Seen {
+    /// Adds a key. True when it is certainly new.
+    #[inline(always)]
+    unsafe fn adds(&mut self, kind: Kind, key: *const u8) -> bool {
+        // SAFETY: `key` is of this kind. A string is read inside its bounds.
+        let word = unsafe {
+            if matches!(kind, Kind::Str | Kind::Bytes) {
+                let s = *key.cast::<Str>();
+                let n = s.len as usize;
+                let read = |i: usize| s.ptr.add(i).cast::<u64>().read_unaligned();
+                match n {
+                    8.. => read(0).rotate_left(29) ^ read(n - 8),
+                    4..8 => {
+                        let read = |i: usize| s.ptr.add(i).cast::<u32>().read_unaligned() as u64;
+                        read(0) << 32 | read(n - 4)
+                    }
+                    1..4 => (*s.ptr as u64) << 8 | *s.ptr.add(n - 1) as u64,
+                    0 => 0,
+                }
+            } else {
+                match kind.width() {
+                    1 => *key as u64,
+                    4 => *key.cast::<u32>() as u64,
+                    _ => *key.cast::<u64>(),
+                }
+            }
+        };
+        let hash = (word ^ word >> 32).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56;
+        let (word, bit) = (&mut self.0[hash as usize / 64], 1 << (hash % 64));
+        let new = *word & bit == 0;
+        *word |= bit;
+        new
     }
 }
 
@@ -187,6 +227,7 @@ unsafe fn plain_entry(
     f: &'static Field,
     list: *mut List,
     shape: Shape,
+    seen: &mut Option<Seen>,
 ) -> *const u8 {
     // SAFETY: see the module.
     unsafe {
@@ -221,7 +262,12 @@ unsafe fn plain_entry(
                 Unusual::Entry => {}
             }
         }
-        let to = place(cx, list, shape, kp, after);
+        let new = |seen: &mut Seen| seen.adds(key.kind, kp);
+        let to = if (*list).len as usize > SMALL || seen.as_mut().is_some_and(new) {
+            append(cx, list, shape, after)
+        } else {
+            place(cx, list, shape, kp, after)
+        };
         if to.is_null() {
             return null();
         }

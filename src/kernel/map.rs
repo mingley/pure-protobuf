@@ -197,6 +197,20 @@ pub unsafe trait Key: Copy {
     /// # Safety
     /// A stored string is live.
     unsafe fn is(self, q: Self::Query<'_>) -> bool;
+    /// The first of `len` keys that is `q`. They are `width` bytes apart.
+    ///
+    /// # Safety
+    /// All of them are live.
+    #[inline(always)]
+    unsafe fn search(
+        first: *const u8,
+        width: usize,
+        len: usize,
+        q: Self::Query<'_>,
+    ) -> Option<usize> {
+        // SAFETY: by the contract.
+        unsafe { (0..len).find(|i| (*first.add(i * width).cast::<Self>()).is(q)) }
+    }
     #[doc(hidden)]
     #[expect(private_interfaces, reason = "sealed by its unsafe contract")]
     fn hash(q: Self::Query<'_>, seed: Seed) -> u64;
@@ -249,6 +263,33 @@ unsafe impl Key for Str {
         // SAFETY: by the contract.
         self.len as usize == q.len() && unsafe { same(self.ptr, q) }
     }
+    /// Compares the ends of all keys first, without unpredictable branches.
+    #[inline(always)]
+    unsafe fn search(first: *const u8, width: usize, len: usize, q: &[u8]) -> Option<usize> {
+        let n = q.len();
+        // SAFETY: by the contract. The reads lie inside strings of `n` bytes.
+        unsafe {
+            let is = |i: usize| (*first.add(i * width).cast::<Str>()).is(q);
+            if n < 8 || len > SMALL {
+                return (0..len).find(|&i| is(i));
+            }
+            let end = |p: *const u8| p.add(n - 8).cast::<u64>().read_unaligned();
+            let last = end(q.as_ptr());
+            let mut maybe = 0u32;
+            for i in 0..len {
+                let s = first.add(i * width).cast::<Str>();
+                maybe |= u32::from((*s).len as usize == n && end((*s).ptr) == last) << i;
+            }
+            while maybe != 0 {
+                let i = maybe.trailing_zeros() as usize;
+                if is(i) {
+                    return Some(i);
+                }
+                maybe &= maybe - 1;
+            }
+            None
+        }
+    }
     #[inline(always)]
     #[expect(private_interfaces, reason = "as in the trait")]
     fn hash(q: &[u8], seed: Seed) -> u64 {
@@ -299,7 +340,7 @@ unsafe fn key_at<K: Key>(list: List, width: usize, i: usize) -> *mut K {
 #[inline(always)]
 unsafe fn find_small<K: Key>(list: List, width: usize, q: K::Query<'_>) -> Option<usize> {
     // SAFETY: the first `len` keys are initialized.
-    unsafe { (0..list.len as usize).find(|&i| (*key_at::<K>(list, width, i)).is(q)) }
+    unsafe { K::search(list.ptr, width, list.len as usize, q) }
 }
 /// The entry with this key.
 #[inline(always)]
@@ -365,8 +406,6 @@ unsafe fn ready<K: Key>(list: List, width: usize) -> *mut Index {
 /// The entries of a map.
 pub struct Iter<'a, K, V> {
     at: *const Entry<K, V>,
-    /// Entries from `at` on, with hidden ones.
-    rest: usize,
     /// Entries still to come.
     left: usize,
     /// Position of `at`, where some are hidden.
@@ -389,7 +428,6 @@ impl<K, V> Clone for Iter<'_, K, V> {
 pub unsafe fn iter<'a, K: Key, V>(list: List) -> Iter<'a, K, V> {
     let mut iter = Iter {
         at: list.ptr.cast(),
-        rest: list.len as usize,
         left: list.len as usize,
         i: 0,
         hidden: ptr::null(),
@@ -417,14 +455,12 @@ impl<'a, K, V> Iterator for Iter<'a, K, V> {
             if !self.hidden.is_null() {
                 while *self.hidden.add(self.i / 64) >> (self.i % 64) & 1 != 0 {
                     self.i += 1;
-                    self.rest -= 1;
                     self.at = self.at.add(1);
                 }
                 self.i += 1;
             }
             let entry = &*self.at;
             self.at = self.at.add(1);
-            self.rest -= 1;
             self.left -= 1;
             Some(entry)
         }
@@ -432,6 +468,21 @@ impl<'a, K, V> Iterator for Iter<'a, K, V> {
     #[inline(always)]
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.left, Some(self.left))
+    }
+    // One test for hidden entries, if there are none.
+    #[inline(always)]
+    fn fold<A, F: FnMut(A, &'a Entry<K, V>) -> A>(mut self, mut acc: A, mut f: F) -> A {
+        if !self.hidden.is_null() {
+            for entry in self.by_ref() {
+                acc = f(acc, entry);
+            }
+            return acc;
+        }
+        for i in 0..self.left {
+            // SAFETY: `left` entries follow.
+            acc = f(acc, unsafe { &*self.at.add(i) });
+        }
+        acc
     }
 }
 impl<K, V> ExactSizeIterator for Iter<'_, K, V> {}
@@ -499,14 +550,19 @@ unsafe fn fill<K: Key>(index: *mut Index, list: List, width: usize) -> Result<(V
         for i in 0..list.len as usize {
             let q = (*key_at::<K>(list, width, i)).query();
             let hash = K::hash(q, Index::seed(index));
-            let old = Index::find(index, hash, |i| (*key_at::<K>(list, width, i)).is(q));
-            if let Some((old, place)) = old {
-                hidden.0.resize((list.len as usize).div_ceil(64), 0);
-                hidden.0[old / 64] |= 1 << (old % 64);
-                hidden.1 += 1;
-                place.set(i);
-            } else if !Index::add(index, hash, i) {
-                return Err(());
+            let is = |i| (*key_at::<K>(list, width, i)).is(q);
+            match Index::find_or_free(index, hash, is) {
+                Ok((old, place)) => {
+                    hidden.0.resize((list.len as usize).div_ceil(64), 0);
+                    hidden.0[old / 64] |= 1 << (old % 64);
+                    hidden.1 += 1;
+                    place.set(i);
+                }
+                Err(free) => {
+                    if !Index::add(index, free, hash, i) {
+                        return Err(());
+                    }
+                }
             }
         }
     }

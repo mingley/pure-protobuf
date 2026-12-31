@@ -413,6 +413,53 @@ fn packed_numbers_are_exact() {
     }
 }
 
+/// Wide numbers, packed and one by one, and values that are too long.
+#[test]
+fn wide_numbers_are_exact() {
+    let set = tables();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    let mut rng = Rng(17);
+    for _ in 0..if cfg!(miri) { 12 } else { 3000 } {
+        let n = rng.pick(&[1, 8, 9, 17, 40, 100, 300]);
+        let mostly_short = rng.one_in(2);
+        let nums: Vec<u64> = (0..n)
+            .map(|_| {
+                let short = mostly_short && !rng.one_in(12);
+                rng.next() >> if short { 58 } else { rng.below(64) }
+            })
+            .collect();
+        let packed = rng.one_in(2);
+        let bad = rng.one_in(5).then(|| rng.below(n));
+        let mut body = Vec::new();
+        for (i, &v) in nums.iter().enumerate() {
+            if !packed {
+                body.push(LONGS as u8 * 8);
+            }
+            super::schema::varint(&mut body, v << 1 ^ ((v as i64) >> 63) as u64);
+            if bad == Some(i) {
+                *body.last_mut().unwrap() |= 0x80;
+                body.extend([0x80; 10]);
+                body.push(0);
+            }
+        }
+        let mut wire = body;
+        if packed {
+            let body = std::mem::take(&mut wire);
+            wire.push(LONGS as u8 * 8 + 2);
+            super::schema::varint(&mut wire, body.len() as u64);
+            wire.extend(body);
+        }
+        let result = parse_all(&mut rng, t, &wire, |m| {
+            // SAFETY: the message is live.
+            let list = unsafe { node::list(m.root(), field(t, LONGS).0) };
+            // SAFETY: as above.
+            assert_eq!(unsafe { list.as_slice::<u64>() }, nums);
+        });
+        assert_eq!(result.is_err(), bad.is_some(), "{wire:02x?}");
+    }
+}
+
 /// A list that lives long and changes often does not grow.
 #[test]
 fn memory_of_a_changing_list_is_bounded() {
