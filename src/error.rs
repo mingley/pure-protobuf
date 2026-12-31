@@ -9,7 +9,7 @@ use core::fmt;
 pub struct ParseError;
 
 impl ParseError {
-    pub fn new(_message: &'static str) -> Self {
+    pub const fn new(_message: &'static str) -> Self {
         Self
     }
 

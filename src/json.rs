@@ -78,7 +78,7 @@ pub fn as_bool(v: &Json) -> Result<bool, ParseError> {
 
 /// Encode a `float` as proto3 JSON (NaN / Infinity strings, else a number).
 pub fn float(n: f32) -> Json {
-    json_f64(n as f64)
+    json_f32(n)
 }
 
 /// Decode a `float` from a JSON number or NaN / Infinity string.
@@ -144,7 +144,7 @@ pub fn as_enum(
         }
         return Err(ParseError::owned(format!("unknown enum {s}")));
     }
-    Ok(Some(json_as_i64(v)? as i32))
+    json_as_i32(v).map(Some)
 }
 
 /// Parse a JSON object key as a proto3 `int32` / `sint32` / `sfixed32` map key.
@@ -222,8 +222,7 @@ pub fn duration(seconds: i64, nanos: i32) -> Result<Json, SerializeError> {
 pub fn as_duration(v: &Json) -> Result<(i64, i32), ParseError> {
     let s = v
         .as_str()
-        .ok_or_else(|| ParseError::new("duration must be string"))?
-        .trim();
+        .ok_or_else(|| ParseError::new("duration must be string"))?;
     parse_duration(s)
 }
 
@@ -638,7 +637,7 @@ fn encode_field(field: &FieldDescriptor, fv: &FieldValue) -> Result<Option<Json>
 fn encode_leaf(field: &FieldDescriptor, v: &Value) -> Result<Json, SerializeError> {
     Ok(match v {
         Value::Double(n) => json_f64(*n),
-        Value::Float(n) => json_f64(*n as f64),
+        Value::Float(n) => json_f32(*n),
         Value::Int32(n) => Json::Number((*n).into()),
         Value::Int64(n) => Json::String(n.to_string()),
         Value::Uint32(n) => Json::Number((*n).into()),
@@ -671,6 +670,16 @@ fn encode_leaf(field: &FieldDescriptor, v: &Value) -> Result<Json, SerializeErro
         }
         Value::Message(m) => encode_value(m)?,
     })
+}
+
+/// Shortest decimal that reads back as the same `float`, as Google prints it.
+/// Widening first would print the digits of a different number.
+fn json_f32(n: f32) -> Json {
+    if n.is_finite() {
+        Json::from(n)
+    } else {
+        json_f64(f64::from(n))
+    }
 }
 
 fn json_f64(n: f64) -> Json {
@@ -723,12 +732,15 @@ fn decode_message(
         | "google.protobuf.DoubleValue"
         | "google.protobuf.StringValue"
         | "google.protobuf.BytesValue" => return decode_wrapper(desc, v),
-        "google.protobuf.Empty" => return Ok(DynamicMessage::new(desc)),
+        "google.protobuf.Empty" => {
+            as_empty(v, ignore_unknown)?;
+            return Ok(DynamicMessage::new(desc));
+        }
         "google.protobuf.Struct" => return decode_struct(desc, v, pool),
         "google.protobuf.Value" => return decode_proto_value(desc, v, pool),
         "google.protobuf.ListValue" => return decode_list_value(desc, v, pool),
         "google.protobuf.FieldMask" => return decode_field_mask(desc, v),
-        "google.protobuf.Any" => return decode_any(desc, v, pool),
+        "google.protobuf.Any" => return decode_any(desc, v, ignore_unknown, pool),
         _ => {}
     }
     let obj = v
@@ -891,14 +903,23 @@ fn parse_enum(
     ignore_unknown: bool,
     pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<Option<i32>, ParseError> {
-    let Some(name) = val.as_str() else {
-        return Ok(Some(json_as_i64(val)? as i32));
-    };
-    let number = field
+    let enum_ty = field
         .enum_ty
         .as_ref()
-        .or_else(|| pool?.enum_ref(field.type_name.as_deref()?))
-        .and_then(|en| en.names.get(name).copied());
+        .or_else(|| pool?.enum_ref(field.type_name.as_deref()?));
+    let Some(name) = val.as_str() else {
+        let number = json_as_i32(val)?;
+        // A closed enum cannot hold a number outside its definition.
+        if enum_ty.is_none_or(|en| !en.closed || en.values.contains_key(&number)) {
+            return Ok(Some(number));
+        }
+        return if ignore_unknown {
+            Ok(None)
+        } else {
+            Err(ParseError::new("unknown closed enum number"))
+        };
+    };
+    let number = enum_ty.and_then(|en| en.names.get(name).copied());
     if number.is_none() && !ignore_unknown {
         return Err(ParseError::new("unknown enum"));
     }
@@ -943,10 +964,13 @@ fn parse_json_f64(s: &str) -> Result<f64, ParseError> {
 
 fn json_as_f32(v: &Json) -> Result<f32, ParseError> {
     let f = json_as_f64(v)?;
-    if f.is_finite() && f.abs() > f32::MAX as f64 {
+    let narrow = f as f32;
+    // Decimals just above `f32::MAX` still round to it, including the
+    // shortest spelling of `f32::MAX` itself.
+    if f.is_finite() && !narrow.is_finite() {
         return Err(ParseError::new("float out of range"));
     }
-    Ok(f as f32)
+    Ok(narrow)
 }
 
 fn json_as_f64(v: &Json) -> Result<f64, ParseError> {
@@ -962,46 +986,75 @@ fn json_as_f64(v: &Json) -> Result<f64, ParseError> {
     }
 }
 
-fn json_as_i64(v: &Json) -> Result<i64, ParseError> {
+/// Exact value of a decimal with an integral value, such as `1.50e2`.
+/// Going through `f64` would corrupt or reject integers above 2^53.
+fn decimal_as_int(text: &str) -> Result<i128, ParseError> {
+    const BAD: ParseError = ParseError::new("expected an integer");
+    let (negative, body) = match text.strip_prefix('-') {
+        Some(body) => (true, body),
+        None => (false, text),
+    };
+    let (mantissa, exponent) = match body.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => {
+            let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(BAD);
+            }
+            // An exponent beyond i64 decides the outcome by its sign alone.
+            let limit = if exponent.starts_with('-') {
+                i64::MIN / 2
+            } else {
+                i64::MAX / 2
+            };
+            (mantissa, exponent.parse::<i64>().unwrap_or(limit))
+        }
+        None => (body, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.is_empty() && fraction.is_empty()
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return Err(BAD);
+    }
+    let digits = [whole, fraction].concat();
+    let significant = digits.trim_end_matches('0');
+    let trailing = digits.len() - significant.len();
+    let significant = significant.trim_start_matches('0');
+    if significant.is_empty() {
+        return Ok(0);
+    }
+    let scale = exponent
+        .saturating_sub(i64::try_from(fraction.len()).map_err(|_| BAD)?)
+        .saturating_add(i64::try_from(trailing).map_err(|_| BAD)?);
+    let scale = u32::try_from(scale).map_err(|_| BAD)?;
+    let magnitude = significant
+        .parse::<i128>()
+        .ok()
+        .zip(10_i128.checked_pow(scale))
+        .and_then(|(digits, power)| digits.checked_mul(power))
+        .ok_or(BAD)?;
+    Ok(if negative { -magnitude } else { magnitude })
+}
+
+fn json_as_int(v: &Json) -> Result<i128, ParseError> {
     match v {
-        Json::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                return Ok(i);
-            }
-            if let Some(u) = n.as_u64() {
-                return i64::try_from(u).map_err(|_| ParseError::new("int out of range"));
-            }
-            let f = n.as_f64().ok_or_else(|| ParseError::new("bad int"))?;
-            if f.is_finite() && f.abs() > ((1u64 << 53) as f64) {
-                return Err(ParseError::new("int out of range"));
-            }
-            float_as_int(f)
-        }
-        Json::String(s) => {
-            if let Ok(i) = s.parse::<i64>() {
-                return Ok(i);
-            }
-            if !(s.contains('e') || s.contains('E') || s.contains('.')) {
-                return Err(ParseError::new("bad int string"));
-            }
-            let f: f64 = s.parse().map_err(|_| ParseError::new("bad int string"))?;
-            if f.is_finite() && f.abs() > ((1u64 << 53) as f64) {
-                return Err(ParseError::new("int out of range"));
-            }
-            float_as_int(f)
-        }
-        _ => Err(ParseError::new("expected int")),
+        Json::Number(n) => match n.as_i64() {
+            Some(n) => Ok(n.into()),
+            None => decimal_as_int(&n.to_string()),
+        },
+        Json::String(s) => match s.parse::<i128>() {
+            Ok(n) => Ok(n),
+            Err(_) => decimal_as_int(s),
+        },
+        _ => Err(ParseError::new("expected an integer")),
     }
 }
 
-fn float_as_int(f: f64) -> Result<i64, ParseError> {
-    if !f.is_finite() || f.fract() != 0.0 {
-        return Err(ParseError::new("non-integer"));
-    }
-    if f < i64::MIN as f64 || f > i64::MAX as f64 {
-        return Err(ParseError::new("int out of range"));
-    }
-    Ok(f as i64)
+fn json_as_i64(v: &Json) -> Result<i64, ParseError> {
+    i64::try_from(json_as_int(v)?).map_err(|_| ParseError::new("int64 out of range"))
 }
 
 fn json_as_i32(v: &Json) -> Result<i32, ParseError> {
@@ -1009,27 +1062,7 @@ fn json_as_i32(v: &Json) -> Result<i32, ParseError> {
 }
 
 fn json_as_u64(v: &Json) -> Result<u64, ParseError> {
-    match v {
-        Json::Number(n) => {
-            if let Some(u) = n.as_u64() {
-                return Ok(u);
-            }
-            if let Some(i) = n.as_i64() {
-                return u64::try_from(i).map_err(|_| ParseError::new("uint out of range"));
-            }
-            let f = n.as_f64().ok_or_else(|| ParseError::new("bad uint"))?;
-            let i = float_as_int(f)?;
-            u64::try_from(i).map_err(|_| ParseError::new("uint out of range"))
-        }
-        Json::String(s) => {
-            if let Ok(u) = s.parse::<u64>() {
-                return Ok(u);
-            }
-            let i = float_as_int(s.parse().map_err(|_| ParseError::new("bad uint string"))?)?;
-            u64::try_from(i).map_err(|_| ParseError::new("uint out of range"))
-        }
-        _ => Err(ParseError::new("expected uint")),
-    }
+    u64::try_from(json_as_int(v)?).map_err(|_| ParseError::new("uint64 out of range"))
 }
 
 fn json_as_u32(v: &Json) -> Result<u32, ParseError> {
@@ -1153,81 +1186,89 @@ fn civil_from_days(z: i64) -> (i32, u32, u32) {
     (y as i32, m as u32, d as u32)
 }
 
+/// Exactly `width` ASCII digits, so signs, spaces and short fields fail.
+fn fixed_digits(s: &str, width: usize) -> Result<u32, ParseError> {
+    if s.len() != width || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::new("bad digits in time"));
+    }
+    s.parse().map_err(|_| ParseError::new("bad digits in time"))
+}
+
+/// Digits after the decimal point, scaled to nanoseconds.
+fn parse_nanos(fraction: &str) -> Result<i32, ParseError> {
+    if !(1..=9).contains(&fraction.len()) || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::new("bad fractional seconds"));
+    }
+    format!("{fraction:0<9}")
+        .parse()
+        .map_err(|_| ParseError::new("bad fractional seconds"))
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
 fn parse_timestamp(s: &str) -> Result<(i64, i32), ParseError> {
-    let s = s.trim();
-    let (core, offset_secs) = if let Some(body) = s.strip_suffix('Z') {
-        (body, 0i64)
-    } else if let Some(i) = s.rfind(['+', '-']) {
-        if i < 10 {
-            return Err(ParseError::new("timestamp must be RFC3339"));
-        }
-        let (body, off) = s.split_at(i);
-        let sign = if off.starts_with('-') { -1i64 } else { 1 };
-        let off = off.trim_start_matches(['+', '-']);
-        let (oh, om) = off
-            .split_once(':')
-            .ok_or_else(|| ParseError::new("bad timestamp offset"))?;
-        let oh: i64 = oh.parse().map_err(|_| ParseError::new("bad offset"))?;
-        let om: i64 = om.parse().map_err(|_| ParseError::new("bad offset"))?;
-        let offset_secs = oh
-            .checked_mul(3600)
-            .and_then(|h| h.checked_add(om.checked_mul(60)?))
-            .and_then(|o| o.checked_mul(sign))
-            .ok_or_else(|| ParseError::new("bad offset"))?;
-        (body, offset_secs)
+    const BAD: ParseError = ParseError::new("timestamp must be RFC 3339");
+    const RANGE: ParseError = ParseError::new("timestamp out of range");
+    let (date, rest) = s.split_once('T').ok_or(BAD)?;
+    let (clock, offset) = if let Some(clock) = rest.strip_suffix('Z') {
+        (clock, 0)
     } else {
-        return Err(ParseError::new("timestamp must be RFC3339"));
-    };
-    let (main, frac) = match core.split_once('.') {
-        Some((a, b)) => (a, Some(b)),
-        None => (core, None),
-    };
-    let parts: Vec<&str> = main.split('T').collect();
-    if parts.len() != 2 {
-        return Err(ParseError::new("bad timestamp"));
-    }
-    let date: Vec<&str> = parts[0].split('-').collect();
-    let time: Vec<&str> = parts[1].split(':').collect();
-    if date.len() != 3 || time.len() != 3 {
-        return Err(ParseError::new("bad timestamp"));
-    }
-    let y: i32 = date[0].parse().map_err(|_| ParseError::new("bad year"))?;
-    let m: u32 = date[1].parse().map_err(|_| ParseError::new("bad month"))?;
-    let d: u32 = date[2].parse().map_err(|_| ParseError::new("bad day"))?;
-    let hh: u32 = time[0].parse().map_err(|_| ParseError::new("bad hour"))?;
-    let mm: u32 = time[1].parse().map_err(|_| ParseError::new("bad minute"))?;
-    let ss: u32 = time[2].parse().map_err(|_| ParseError::new("bad second"))?;
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
-        return Err(ParseError::new("timestamp field out of range"));
-    }
-    let mut nanos = 0i32;
-    if let Some(f) = frac {
-        let digits: String = f.chars().take_while(|c| c.is_ascii_digit()).collect();
-        let mut buf = digits;
-        buf.truncate(9);
-        while buf.len() < 9 {
-            buf.push('0');
+        let at = rest.rfind(['+', '-']).ok_or(BAD)?;
+        let (clock, offset) = rest.split_at(at);
+        let (hours, minutes) = offset[1..].split_once(':').ok_or(BAD)?;
+        let (hours, minutes) = (fixed_digits(hours, 2)?, fixed_digits(minutes, 2)?);
+        if hours > 23 || minutes > 59 {
+            return Err(RANGE);
         }
-        nanos = buf.parse().map_err(|_| ParseError::new("bad nanos"))?;
+        let seconds = i64::from(hours * 3600 + minutes * 60);
+        (
+            clock,
+            if offset.starts_with('-') {
+                -seconds
+            } else {
+                seconds
+            },
+        )
+    };
+    let (clock, nanos) = match clock.split_once('.') {
+        Some((clock, fraction)) => (clock, parse_nanos(fraction)?),
+        None => (clock, 0),
+    };
+    let mut date = date.split('-');
+    let mut clock = clock.split(':');
+    let year = fixed_digits(date.next().ok_or(BAD)?, 4)?;
+    let month = fixed_digits(date.next().ok_or(BAD)?, 2)?;
+    let day = fixed_digits(date.next().ok_or(BAD)?, 2)?;
+    let hour = fixed_digits(clock.next().ok_or(BAD)?, 2)?;
+    let minute = fixed_digits(clock.next().ok_or(BAD)?, 2)?;
+    let second = fixed_digits(clock.next().ok_or(BAD)?, 2)?;
+    if date.next().is_some() || clock.next().is_some() {
+        return Err(BAD);
     }
-    let days = days_from_civil(y, m, d) - 719468;
-    let seconds = days
-        .checked_mul(86400)
-        .and_then(|s| s.checked_add((hh as i64) * 3600 + (mm as i64) * 60 + ss as i64))
-        .and_then(|s| s.checked_sub(offset_secs))
-        .ok_or_else(|| ParseError::new("timestamp out of range"))?;
+    if !(1..=12).contains(&month)
+        || !(1..=days_in_month(year, month)).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return Err(RANGE);
+    }
+    let days = days_from_civil(i64::from(year), month, day) - 719468;
+    let seconds = days * 86400 + i64::from(hour * 3600 + minute * 60 + second) - offset;
     if !(-62_135_596_800..=253_402_300_799).contains(&seconds) {
-        return Err(ParseError::new("timestamp out of range"));
-    }
-    if !(0..1_000_000_000).contains(&nanos) {
-        return Err(ParseError::new("timestamp nanos out of range"));
+        return Err(RANGE);
     }
     Ok((seconds, nanos))
 }
 
-fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    // Widen before decrementing: `y - 1` overflows i32 at `i32::MIN`.
-    let y = y as i64;
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = (y - era * 400) as u64;
@@ -1261,33 +1302,26 @@ fn frac_digits(nanos: u32) -> String {
 }
 
 fn parse_duration(s: &str) -> Result<(i64, i32), ParseError> {
+    const BAD: ParseError = ParseError::new("bad duration");
     let s = s
         .strip_suffix('s')
         .ok_or_else(|| ParseError::new("duration must end with s"))?;
-    let neg = s.starts_with('-');
-    let (sec, nanos) = if let Some((a, b)) = s.split_once('.') {
-        let sec: i64 = a.parse().map_err(|_| ParseError::new("bad duration"))?;
-        // Truncate by chars, not bytes: attacker-controlled fractions may
-        // contain multibyte code points and `String::truncate` panics when
-        // the cut is not a char boundary.
-        let mut frac: String = b.chars().take(9).collect();
-        while frac.len() < 9 {
-            frac.push('0');
-        }
-        let mut nanos: i32 = frac.parse().map_err(|_| ParseError::new("bad duration"))?;
-        if neg {
-            nanos = -nanos;
-        }
-        (sec, nanos)
-    } else {
-        (s.parse().map_err(|_| ParseError::new("bad duration"))?, 0)
+    let (sign, s) = match s.strip_prefix('-') {
+        Some(s) => (-1, s),
+        None => (1, s),
     };
-    if !(-315_576_000_000..=315_576_000_000).contains(&sec)
-        || !(-999_999_999..=999_999_999).contains(&nanos)
-    {
+    let (seconds, nanos) = match s.split_once('.') {
+        Some((seconds, fraction)) => (seconds, parse_nanos(fraction)?),
+        None => (s, 0),
+    };
+    if seconds.is_empty() || !seconds.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(BAD);
+    }
+    let seconds: i64 = seconds.parse().map_err(|_| BAD)?;
+    if seconds > 315_576_000_000 {
         return Err(ParseError::new("duration out of range"));
     }
-    Ok((sec, nanos))
+    Ok((i64::from(sign) * seconds, sign * nanos))
 }
 
 fn decode_duration(desc: Arc<MessageDescriptor>, v: &Json) -> Result<DynamicMessage, ParseError> {
@@ -1383,7 +1417,7 @@ fn decode_proto_value(
             msg.set(1, Value::Enum(0));
         }
         Json::Number(n) => {
-            msg.set(2, Value::Double(n.as_f64().unwrap_or(0.0)));
+            msg.set(2, Value::Double(parse_json_f64(&n.to_string())?));
         }
         Json::String(s) => msg.set(3, Value::String(ProtoString::from(s.as_str()))),
         Json::Bool(b) => msg.set(4, Value::Bool(*b)),
@@ -1528,28 +1562,28 @@ fn encode_any(msg: &DynamicMessage) -> Result<Json, SerializeError> {
     };
     let type_name = type_url.rsplit('/').next().unwrap_or(type_url.as_str());
     if type_url.is_empty() {
-        return Ok(Json::Object(JsonMap::new()));
+        return if value_bytes.is_empty() {
+            Ok(Json::Object(JsonMap::new()))
+        } else {
+            Err(SerializeError::new("Any has a payload but no type"))
+        };
     }
-    if let Some(pool) = msg.pool() {
-        if let Some(desc) = pool.get_message(type_name) {
-            if let Ok(inner) =
-                DynamicMessage::parse_with_pool(desc, Some(pool.clone()), &value_bytes)
-            {
-                let encoded = encode_value(&inner)?;
-                if is_wkt(type_name) {
-                    let mut obj = JsonMap::new();
-                    obj.insert("@type".into(), Json::String(type_url));
-                    obj.insert("value".into(), encoded);
-                    return Ok(Json::Object(obj));
-                }
-                if let Json::Object(mut obj) = encoded {
-                    obj.insert("@type".into(), Json::String(type_url));
-                    return Ok(Json::Object(obj));
-                }
-            }
+    // Omitting a payload that cannot be expanded would silently lose data.
+    let pool = msg
+        .pool()
+        .ok_or_else(|| SerializeError::new("Any needs a descriptor pool"))?;
+    let desc = pool
+        .get_message(type_name)
+        .ok_or_else(|| SerializeError::new("Any holds an unknown type"))?;
+    let inner = DynamicMessage::parse_with_pool(desc, Some(pool.clone()), &value_bytes)
+        .map_err(|_| SerializeError::new("Any payload does not match its type"))?;
+    let mut obj = JsonMap::new();
+    match encode_value(&inner)? {
+        Json::Object(fields) if !is_wkt(type_name) => obj = fields,
+        value => {
+            obj.insert("value".into(), value);
         }
     }
-    let mut obj = JsonMap::new();
     obj.insert("@type".into(), Json::String(type_url));
     Ok(Json::Object(obj))
 }
@@ -1579,6 +1613,7 @@ fn is_wkt(name: &str) -> bool {
 fn decode_any(
     desc: Arc<MessageDescriptor>,
     v: &Json,
+    ignore_unknown: bool,
     pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<DynamicMessage, ParseError> {
     let mut msg = DynamicMessage::new(desc);
@@ -1588,20 +1623,20 @@ fn decode_any(
     let Some(obj) = v.as_object() else {
         return Err(ParseError::new("any must be object"));
     };
-    let type_url = match obj.get("@type") {
-        Some(Json::String(t)) => t.clone(),
-        _ => String::new(),
-    };
-    if type_url.is_empty() {
-        if obj.keys().any(|k| k != "@type") {
-            return Err(ParseError::new("any missing @type"));
-        }
+    if obj.is_empty() {
         return Ok(msg);
     }
+    let type_url = match obj.get("@type") {
+        Some(Json::String(t)) if !t.is_empty() => t.clone(),
+        _ => return Err(ParseError::new("Any needs a type URL in @type")),
+    };
     msg.set(1, Value::String(ProtoString::from(type_url.as_str())));
     let type_name = type_url.rsplit('/').next().unwrap_or(type_url.as_str());
     if type_name.is_empty() {
         return Err(ParseError::new("any empty type"));
+    }
+    if pool.is_none() && obj.len() > 1 {
+        return Err(ParseError::new("Any needs a descriptor pool"));
     }
     if let Some(pool) = pool {
         if let Some(inner_desc) = pool.get_message(type_name) {
@@ -1612,7 +1647,7 @@ fn decode_any(
                 rest.remove("@type");
                 Json::Object(rest)
             };
-            let inner = decode_message(inner_desc, &inner_json, true, Some(pool))?;
+            let inner = decode_message(inner_desc, &inner_json, ignore_unknown, Some(pool))?;
             let bytes = crate::message::Serialize::serialize(&inner)
                 .map_err(|e| ParseError::owned(e.to_string()))?;
             if !bytes.is_empty() {
@@ -1661,13 +1696,19 @@ fn b64_decode(s: &str) -> Result<Vec<u8>, ParseError> {
         }
     }
     let mut bytes: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
-    while !bytes.is_empty() && bytes.len() % 4 != 0 {
-        bytes.push(b'=');
-    }
-    if bytes.len() % 4 != 0 {
+    // Padding is optional, but may only complete the final group.
+    let digits = bytes.iter().position(|b| *b == b'=').unwrap_or(bytes.len());
+    let padding = bytes.len() - digits;
+    if digits % 4 == 1
+        || padding > 0 && (padding > 2 || bytes.len() % 4 != 0)
+        || bytes[digits..].iter().any(|b| *b != b'=')
+    {
         return Err(ParseError::new("bad base64 length"));
     }
-    let mut out = Vec::new();
+    while bytes.len() % 4 != 0 {
+        bytes.push(b'=');
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
     for chunk in bytes.chunks(4) {
         let n = ((val(chunk[0])? as u32) << 18)
             | ((val(chunk[1])? as u32) << 12)

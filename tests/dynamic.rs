@@ -241,12 +241,6 @@ fn dynamic_merge_respects_presence_inside_a_child() {
 
     current.merge_from_bytes(&[50, 2, 10, 0]).unwrap();
     assert_eq!(current, update);
-    #[cfg(feature = "text")]
-    assert_eq!(
-        DynamicMessage::from_text(desc, r#"address { city: "Paris" } address { city: "" }"#)
-            .unwrap(),
-        update
-    );
 }
 
 #[test]

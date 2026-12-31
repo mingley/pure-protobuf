@@ -6,7 +6,7 @@
 
 use crate::dynamic::{
     Cardinality, DescriptorPool, DynamicMessage, FieldDescriptor, FieldType, FieldValue,
-    MapKeyValue, MessageDescriptor, Presence, RECURSION_LIMIT, Value,
+    MapKeyValue, MessageDescriptor, Presence, RECURSION_LIMIT, Value, field_message_desc,
 };
 
 use crate::error::{ParseError, SerializeError};
@@ -956,7 +956,7 @@ pub fn write_map_string_i32(out: &mut String, indent: usize, name: &str, key: &[
 /// Write unknown fields (same printer as [`DynamicMessage::to_text_with_unknown`]).
 pub fn write_unknown_fields(unknown: &crate::wire::UnknownFields, out: &mut String, indent: usize) {
     for uf in &unknown.fields {
-        write_unknown(uf, out, indent);
+        write_unknown(uf, out, indent, UNKNOWN_NESTING);
     }
 }
 
@@ -1009,7 +1009,7 @@ fn write_msg(
     }
     if print_unknown {
         for uf in &msg.unknown_fields().fields {
-            write_unknown(uf, out, indent);
+            write_unknown(uf, out, indent, UNKNOWN_NESTING);
         }
     }
     Ok(())
@@ -1030,7 +1030,12 @@ fn parse_unknown_message(data: &[u8]) -> Option<crate::wire::UnknownFields> {
     Some(fields)
 }
 
-fn write_unknown(uf: &UnknownField, out: &mut String, indent: usize) {
+/// How deeply to guess that unknown length-delimited bytes hold a message.
+/// Google's printers use the same limit. Without one, a short hostile payload
+/// can nest deeply enough to overflow the stack.
+const UNKNOWN_NESTING: u32 = 10;
+
+fn write_unknown(uf: &UnknownField, out: &mut String, indent: usize, nesting: u32) {
     pad(out, indent);
     match uf {
         UnknownField::Varint { number, value } => {
@@ -1043,10 +1048,13 @@ fn write_unknown(uf: &UnknownField, out: &mut String, indent: usize) {
             let _ = writeln!(out, "{number}: 0x{value:016x}");
         }
         UnknownField::LengthDelimited { number, value } => {
-            if let Some(inner) = parse_unknown_message(value) {
+            let inner = (nesting > 0)
+                .then(|| parse_unknown_message(value))
+                .flatten();
+            if let Some(inner) = inner {
                 let _ = writeln!(out, "{number} {{");
                 for uf in &inner.fields {
-                    write_unknown(uf, out, indent + 2);
+                    write_unknown(uf, out, indent + 2, nesting - 1);
                 }
                 pad(out, indent);
                 out.push_str("}\n");
@@ -1059,7 +1067,7 @@ fn write_unknown(uf: &UnknownField, out: &mut String, indent: usize) {
         UnknownField::Group { number, fields } => {
             let _ = writeln!(out, "{number} {{");
             for inner in &fields.fields {
-                write_unknown(inner, out, indent + 2);
+                write_unknown(inner, out, indent + 2, nesting);
             }
             pad(out, indent);
             out.push_str("}\n");
@@ -1173,6 +1181,27 @@ fn write_float64(n: f64, out: &mut String) {
     } else {
         write_int_lit(out, n);
     }
+}
+
+/// Text format states each singular field and each oneof at most once. A value
+/// that has no presence, such as a proto3 zero, does not count.
+fn reject_repeat(msg: &DynamicMessage, field: &FieldDescriptor) -> Result<(), ParseError> {
+    let present = |number: u32| {
+        msg.get_singular(number).is_some_and(|value| {
+            !value.is_implicit_default()
+                || msg
+                    .descriptor()
+                    .field(number)
+                    .is_none_or(|field| field.presence != Presence::Implicit)
+        })
+    };
+    let oneof = field
+        .oneof_index
+        .and_then(|index| msg.descriptor().oneofs.get(index as usize));
+    if present(field.number) || oneof.is_some_and(|members| members.iter().any(|n| present(*n))) {
+        return Err(ParseError::new("field is specified more than once"));
+    }
+    Ok(())
 }
 
 struct Parser<'a> {
@@ -1295,6 +1324,7 @@ impl<'a> Parser<'a> {
             msg.push(field.number, v);
             return Ok(());
         }
+        reject_repeat(msg, field)?;
         if let Value::Enum(n) = &v {
             if field
                 .enum_ty
@@ -1303,16 +1333,6 @@ impl<'a> Parser<'a> {
             {
                 return Err(ParseError::new("unknown closed enum"));
             }
-        }
-        if let Value::Message(incoming) = v {
-            if let Some(Value::Message(existing)) = msg.get_singular(field.number).cloned() {
-                let mut merged = existing;
-                merged.merge_from_dyn(&incoming);
-                msg.set(field.number, Value::Message(merged));
-            } else {
-                msg.set(field.number, Value::Message(incoming));
-            }
-            return Ok(());
         }
         msg.set(field.number, v);
         Ok(())
@@ -1420,14 +1440,10 @@ impl<'a> Parser<'a> {
             {
                 return Err(ParseError::new("unexpected message value"));
             }
-            let desc = field
-                .message
-                .clone()
-                .or_else(|| {
-                    let tn = field.type_name.as_deref()?;
-                    self.pool.as_ref()?.get_message(tn.trim_start_matches('.'))
-                })
-                .ok_or_else(|| ParseError::new("text message missing descriptor"))?;
+            // Pool descriptors contain the resolved map and enum metadata;
+            // embedded descriptors can still be first-pass snapshots, which
+            // would store a nested map as an ordinary repeated message.
+            let desc = field_message_desc(field, self.pool.as_ref())?;
             self.depth += 1;
             let inner = self.parse_delimited(desc)?;
             self.depth -= 1;
@@ -1786,10 +1802,8 @@ fn parse_f64(s: &str) -> Result<f64, ParseError> {
     if let Some(v) = parse_special_float(t) {
         return Ok(v);
     }
-    match t.parse::<f64>() {
-        Ok(v) => Ok(v),
-        Err(_) => huge_float(t),
-    }
+    t.parse()
+        .map_err(|_| ParseError::owned(format!("bad float {s}")))
 }
 
 fn parse_f32(s: &str) -> Result<f32, ParseError> {
@@ -1800,26 +1814,6 @@ fn parse_f32(s: &str) -> Result<f32, ParseError> {
     if let Some(v) = parse_special_float(t) {
         return Ok(v as f32);
     }
-    match t.parse::<f32>() {
-        Ok(v) => Ok(v),
-        Err(_) => Ok(huge_float(t)? as f32),
-    }
-}
-
-fn huge_float(s: &str) -> Result<f64, ParseError> {
-    let (neg, rest) = split_sign(s);
-    let lower = rest.to_ascii_lowercase();
-    if let Some(idx) = lower.find('e') {
-        let exp = &lower[idx + 1..];
-        let exp_neg = exp.starts_with('-');
-        if exp_neg {
-            return Ok(if neg { -0.0 } else { 0.0 });
-        }
-        return Ok(if neg {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        });
-    }
-    Err(ParseError::owned(format!("bad float {s}")))
+    t.parse()
+        .map_err(|_| ParseError::owned(format!("bad float {s}")))
 }

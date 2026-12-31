@@ -13,10 +13,15 @@ use pbrs::gencode::{
     TestAllRequiredTypesProto2, TestAllTypesEdition2023, TestAllTypesEditionUnstable,
     TestAllTypesProto2, TestAllTypesProto3,
 };
-use pbrs::{Parse, ParseError, Serialize};
+use pbrs::{DynamicMessage, Parse, ParseError, Serialize, SerializeError};
 use std::io::{Read, Write};
 
+/// Select reflective messages instead of the generated types. The fuzzing
+/// driver in `fuzz/differential` compares both against Google's runtime.
+static DYNAMIC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 fn main() {
+    DYNAMIC.get_or_init(|| std::env::args().any(|arg| arg == "--dynamic"));
     let stdin = std::io::stdin();
     let mut stdin = stdin.lock();
     let stdout = std::io::stdout();
@@ -97,25 +102,65 @@ fn run<T: Conf>(parsed: &Request) -> Result<Vec<u8>, ParseError> {
         Payload::Jspb => return Ok(encode_response_skipped("jspb")),
         Payload::None => return Ok(encode_response_parse_error("empty payload")),
     };
-    Ok(match parsed.output {
-        1 => encode_response_protobuf(
-            &Serialize::serialize(&msg).map_err(|e| ParseError::owned(e.to_string()))?,
-        ),
-        2 => match msg.to_json() {
-            Ok(s) => encode_response_json(&s),
-            Err(e) => encode_response_serialize_error(&e.to_string()),
-        },
-        4 => {
-            let r = if parsed.print_unknown {
+    respond(
+        parsed,
+        || Serialize::serialize(&msg),
+        || msg.to_json(),
+        |unknown| {
+            if unknown {
                 msg.to_text_with_unknown()
             } else {
                 msg.to_text()
-            };
-            match r {
-                Ok(s) => encode_response_text(&s),
-                Err(e) => encode_response_serialize_error(&e.to_string()),
             }
+        },
+    )
+}
+
+fn run_dynamic(parsed: &Request) -> Result<Vec<u8>, ParseError> {
+    let pool = pbrs::gencode::conformance_pool();
+    let Some(desc) = pool.get_message(&parsed.message_type) else {
+        return Ok(encode_response_parse_error("unknown type"));
+    };
+    let pool = Some(pool);
+    let msg = match &parsed.payload {
+        Payload::Protobuf(b) => DynamicMessage::parse_with_pool(desc, pool, b)?,
+        Payload::Json(s) => {
+            DynamicMessage::from_json_with_pool(desc, pool, s, parsed.category == 3)?
         }
+        Payload::Text(s) => DynamicMessage::from_text_with_pool(desc, pool, s)?,
+        Payload::Jspb => return Ok(encode_response_skipped("jspb")),
+        Payload::None => return Ok(encode_response_parse_error("empty payload")),
+    };
+    respond(
+        parsed,
+        || msg.serialize(),
+        || msg.to_json(),
+        |unknown| {
+            if unknown {
+                msg.to_text_with_unknown()
+            } else {
+                msg.to_text()
+            }
+        },
+    )
+}
+
+fn respond(
+    parsed: &Request,
+    binary: impl FnOnce() -> Result<Vec<u8>, SerializeError>,
+    json: impl FnOnce() -> Result<String, SerializeError>,
+    text: impl FnOnce(bool) -> Result<String, SerializeError>,
+) -> Result<Vec<u8>, ParseError> {
+    Ok(match parsed.output {
+        1 => encode_response_protobuf(&binary().map_err(|e| ParseError::owned(e.to_string()))?),
+        2 => match json() {
+            Ok(s) => encode_response_json(&s),
+            Err(e) => encode_response_serialize_error(&e.to_string()),
+        },
+        4 => match text(parsed.print_unknown) {
+            Ok(s) => encode_response_text(&s),
+            Err(e) => encode_response_serialize_error(&e.to_string()),
+        },
         3 => encode_response_skipped("jspb"),
         _ => encode_response_skipped("unspecified output"),
     })
@@ -128,6 +173,9 @@ fn handle_inner(req: &[u8]) -> Result<Vec<u8>, ParseError> {
     }
     if parsed.category == 4 {
         return Ok(encode_response_skipped("jspb"));
+    }
+    if DYNAMIC.get() == Some(&true) {
+        return run_dynamic(&parsed);
     }
     Ok(match parsed.message_type.as_str() {
         "protobuf_test_messages.proto3.TestAllTypesProto3" => run::<TestAllTypesProto3>(&parsed)?,
