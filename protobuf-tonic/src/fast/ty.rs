@@ -97,6 +97,25 @@ pub trait Packed: Ty {
 /// Whether a varint of ten bytes ends in a byte above 1. Prost rejects
 /// it. The run decoder in pbrs drops the extra bits, as Google's does.
 fn overflows(bytes: &[u8]) -> bool {
+    const LANES: usize = 32;
+    let mut rest = bytes;
+    // Skip blocks where no nine continuation bytes start.
+    while let Some(block) = rest.first_chunk::<{ LANES + 8 }>() {
+        let mut nine = [0x80; LANES];
+        for shift in 0..9 {
+            for (lane, byte) in nine.iter_mut().zip(block.iter().skip(shift)) {
+                *lane &= byte;
+            }
+        }
+        if nine.iter().fold(0, |bits, lane| bits | lane) != 0 {
+            break;
+        }
+        rest = rest.get(LANES..).unwrap_or_default();
+    }
+    overflows_from(rest)
+}
+
+fn overflows_from(bytes: &[u8]) -> bool {
     // Bit `i` of `continued` is the continuation bit of byte `i - 9` of
     // the current word, so the low nine bits belong to earlier bytes.
     let mut continued = 0_u64;

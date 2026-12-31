@@ -112,10 +112,7 @@ pub mod __private {
 
     #[inline]
     pub fn decode<M: Wire + prost::Message + Default>(input: Bytes) -> Result<M, DecodeError> {
-        let backing = Backing::Lazy {
-            base: input.as_ptr(),
-            promote: &mut || input.clone(),
-        };
+        let backing = Backing::Input(&input);
         match read(&input, &mut Cx { backing }) {
             Some(message) => Ok(message),
             None => explain(input),
@@ -148,7 +145,7 @@ pub mod __private {
         let (bytes, aliased) = match cx.backing {
             Backing::Shared(bytes) => (Some(bytes), true),
             Backing::Moved(bytes) => (Some(bytes), false),
-            Backing::Lazy { .. } | Backing::Copy => (None, false),
+            Backing::Lazy { .. } | Backing::Input(_) | Backing::Copy => (None, false),
         };
         match (message, bytes) {
             (Some(message), bytes) => {
