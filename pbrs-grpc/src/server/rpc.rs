@@ -629,7 +629,7 @@ impl Rpc {
         self.reject_with_reason(status, RejectionReason::ServerInterceptor);
     }
 
-    fn reject_with_reason(mut self, status: Status, reason: RejectionReason) {
+    pub(super) fn reject_with_reason(mut self, status: Status, reason: RejectionReason) {
         let _deadline = self.deadline();
         let uri = self.request.uri().clone();
         let labels = CallLabels::new(

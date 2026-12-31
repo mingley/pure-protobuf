@@ -136,6 +136,35 @@ The adapters expose `pbrs` types, so they need new versions too.
 
 - **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
   wildcard arm where you match on them.
+- **Every `Stream` of connections is now an `Incoming`.** Pass a
+  `TcpListenerStream` to `serve_with_incoming` as it is, and handlers see the
+  peer address, Unix credentials and client certificate. A type that is a
+  `Stream` of IO results and also implements `Incoming` itself no longer
+  compiles; remove one of the two.
+- `Channel::connect`, `Endpoint` and generated clients take `http://`,
+  `https://` and `unix://` URIs as well as `host:port`. An `https://` target
+  trusts the public web roots unless you pass a `ClientTls`.
+- One service on a `Router` can have its own interceptors, message limits,
+  timeout, RPC cap and compression: mount
+  `Server::new(GreeterServer::new(g)).max_decoding_message_size(n)`, or the
+  result of `GreeterServer::new(g).intercept(f)`, which did not compile there.
+- `Endpoint` has builder methods for timeouts, TLS, user agent, windows,
+  keepalive and TCP options. `connect_with_redial` and
+  `connect_with_connector_lazy` call your connector again after a disconnect.
+- `Endpoint::balance_keyed` returns a channel whose endpoints you insert and
+  remove by key. It can start empty, and so can `Endpoint::balance_channel`.
+- `trace_fn` on `Router`, `Server` or one service runs each call in a
+  `tracing` span of your choice.
+- `StreamSender::send_all` uploads a whole stream, and
+  `Streaming::from_messages` makes one from an iterator. `HealthReporter` can
+  name a service by its generated type with `set_service_serving`. Messages
+  convert into `Request` and `Response` with `into()`.
+- `Status` gained `with_metadata`, `from_header_map`, `add_header` and
+  `into_http` for use in Tower layers and HTTP handlers.
+- `Server` and `Router` gained setters for the response codec, adaptive
+  windows and gRPC-Web origins. Before, these needed a `ServerConfig`.
+- TCP connections from an `Incoming` get the server's TCP options, including
+  `TCP_NODELAY`.
 - Servers can take TLS settings, routes and RBAC access rules from an xDS
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)

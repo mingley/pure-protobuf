@@ -31,18 +31,34 @@ use tokio::sync::watch;
 
 /// A direct dial target for [`Channel::connect`].
 ///
-/// Pass a [`SocketAddr`] or a `host:port` string. URI schemes return
-/// [`Code::InvalidArgument`] even on a lazy channel. Use [`Endpoint`] for
-/// HTTP URIs, [`Channel::connect_uri`] for resolver targets, and
-/// [`Channel::connect_unix`] for a Unix socket path.
+/// Pass a [`SocketAddr`], a `host:port` string or a URI:
+///
+/// | Target | Dials |
+/// | --- | --- |
+/// | `host:port` | TCP, with TLS only from the `connect_tls` constructors |
+/// | `http://host[:port]` | cleartext HTTP/2, port 80 by default |
+/// | `https://host[:port]` | TLS, port 443 by default |
+/// | `unix:///path` | a Unix socket |
+///
+/// An `https` target passed to [`Channel::connect`] trusts the public web
+/// roots and verifies the host, like [`ClientTls::webpki`]. To choose the
+/// roots, pass your own [`ClientTls`] to [`Channel::connect_tls`]. Paths and
+/// queries in an HTTP URI are ignored. Other schemes return
+/// [`Code::InvalidArgument`], even on a lazy channel. Use
+/// [`Channel::connect_uri`] for resolver targets such as `dns:///`.
 ///
 /// ```
 /// use pbrs_grpc::{Channel, Code, Target};
 ///
 /// let target: Target = "greeter.internal:50051".into();
 /// assert_eq!(target.authority(), "greeter.internal:50051");
-/// let error = Channel::connect_lazy("https://example.org:443").expect_err("URI");
+/// # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+/// let channel = Channel::connect_lazy("https://example.org").expect("lazy");
+/// assert_eq!(channel.authority(), "example.org:443");
+/// assert_eq!(channel.scheme(), "https");
+/// let error = Channel::connect_lazy("dns:///example.org").expect_err("resolver URI");
 /// assert_eq!(error.code(), Code::InvalidArgument);
+/// # });
 /// ```
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -50,22 +66,27 @@ pub struct Target {
 }
 
 impl Target {
-    /// The `host:port` string used both for DNS and for `:authority`.
+    /// The target as given: `host:port`, or the whole URI.
     #[must_use]
     pub fn authority(&self) -> &str {
         &self.authority
     }
 
+    /// The request authority of this target.
     pub(crate) fn parse(&self) -> Result<Authority, Status> {
         let authority = self.authority.as_str();
-        if tonic_style_channel_uri(authority) {
-            return Err(Status::invalid_argument(format!(
-                "Target {authority:?} is host:port, not a tonic http://, https://, or unix:// URI; Channel::connect_tls dials TLS, Channel::connect_unix takes a filesystem path, Channel::origin overlays :authority"
-            )));
+        #[cfg(unix)]
+        if unix_path(authority).is_some() {
+            return Ok(pool::unix_authority());
+        }
+        if let Some((_, uri)) = http_uri(authority)? {
+            return uri_host_port(&uri)?
+                .parse()
+                .map_err(|e| Status::invalid_argument(format!("invalid URI {authority:?}: {e}")));
         }
         if grpc_go_resolver_uri(authority) {
             return Err(Status::invalid_argument(format!(
-                "Target {authority:?} is host:port, not a grpc-go dns:///, passthrough:///, or xds:/// URI; Channel::connect dials host:port, ChannelConfig::connections pools to one authority, Channel::connect_unix takes a filesystem path"
+                "Target {authority:?} is host:port, not a grpc-go dns:///, passthrough:///, or xds:/// URI; Channel::connect_uri takes resolver targets, Channel::connect dials host:port"
             )));
         }
         if grpc_go_unix_abstract_uri(authority) {
@@ -82,20 +103,115 @@ impl Target {
             Status::unavailable(format!("invalid authority {:?}: {e}", self.authority))
         })
     }
+
+    /// Where and how to connect. `tls` is what the caller configured.
+    pub(crate) fn dial(&self, tls: Option<ClientTls>) -> Result<Dial, Status> {
+        let authority = self.parse()?;
+        #[cfg(unix)]
+        if let Some(path) = unix_path(&self.authority) {
+            if tls.is_some() {
+                return Err(Status::invalid_argument(
+                    "TLS over a Unix socket is not supported",
+                ));
+            }
+            return Ok(Dial {
+                endpoint: PoolEndpoint::Unix(path.into()),
+                authority,
+                tls,
+            });
+        }
+        let Some((secure, uri)) = http_uri(&self.authority)? else {
+            return Ok(Dial {
+                endpoint: PoolEndpoint::Tcp(self.authority.clone()),
+                authority,
+                tls,
+            });
+        };
+        let tls = match (secure, tls) {
+            (true, None) => Some(webpki_for(&uri)?),
+            (false, Some(_)) => {
+                return Err(Status::invalid_argument(format!(
+                    "{:?} is a cleartext target; use https:// or host:port with TLS",
+                    self.authority
+                )));
+            }
+            (_, tls) => tls,
+        };
+        Ok(Dial {
+            endpoint: PoolEndpoint::Tcp(authority.as_str().to_owned()),
+            authority,
+            tls,
+        })
+    }
+}
+
+/// A validated direct target.
+pub(crate) struct Dial {
+    pub(crate) endpoint: PoolEndpoint,
+    pub(crate) authority: Authority,
+    pub(crate) tls: Option<ClientTls>,
+}
+
+/// The URI and whether it is `https`, or `None` without an HTTP scheme.
+fn http_uri(target: &str) -> Result<Option<(bool, Uri)>, Status> {
+    let secure = match uri_scheme(target) {
+        Some(scheme) if scheme.eq_ignore_ascii_case("https") => true,
+        Some(scheme) if scheme.eq_ignore_ascii_case("http") => false,
+        _ => return Ok(None),
+    };
+    let uri = target
+        .parse()
+        .map_err(|e| Status::invalid_argument(format!("invalid URI {target:?}: {e}")))?;
+    Ok(Some((secure, uri)))
+}
+
+/// `host:port` of an HTTP URI, with the default port of its scheme.
+fn uri_host_port(uri: &Uri) -> Result<String, Status> {
+    let host = uri
+        .host()
+        .ok_or_else(|| Status::invalid_argument("endpoint URI needs a host authority"))?;
+    let port = uri
+        .port_u16()
+        .unwrap_or(if uri.scheme() == Some(&http::uri::Scheme::HTTPS) {
+            443
+        } else {
+            80
+        });
+    if host.contains(':') && !host.starts_with('[') {
+        Ok(format!("[{host}]:{port}"))
+    } else {
+        Ok(format!("{host}:{port}"))
+    }
+}
+
+fn webpki_for(uri: &Uri) -> Result<ClientTls, Status> {
+    let host = uri
+        .host()
+        .ok_or_else(|| Status::invalid_argument("https endpoint URI needs a host"))?;
+    // Certificates name an IPv6 address without the URI brackets.
+    let name = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(host);
+    ClientTls::webpki(name.to_owned())
+}
+
+/// The path of `unix:///path`, `unix://path` or `unix:/path`.
+#[cfg(unix)]
+fn unix_path(target: &str) -> Option<&str> {
+    let (scheme, rest) = target.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("unix") {
+        return None;
+    }
+    // `unix:50051` is a host called unix.
+    let path = rest
+        .strip_prefix("//")
+        .or_else(|| rest.starts_with('/').then_some(rest))?;
+    (!path.is_empty()).then_some(path)
 }
 
 fn uri_scheme(s: &str) -> Option<&str> {
     s.split_once("://").map(|(scheme, _)| scheme)
-}
-
-// tonic Endpoint::from_static takes http:// / https://; grpc-go also uses
-// unix://. None of those are a Target.
-fn tonic_style_channel_uri(s: &str) -> bool {
-    uri_scheme(s).is_some_and(|scheme| {
-        scheme.eq_ignore_ascii_case("http")
-            || scheme.eq_ignore_ascii_case("https")
-            || scheme.eq_ignore_ascii_case("unix")
-    })
 }
 
 // grpc-go NewClient takes dns:/// / passthrough:/// / xds:/// resolver URIs.
@@ -151,34 +267,62 @@ impl From<&String> for Target {
     }
 }
 
-/// Tonic-style endpoint facade over [`Channel`].
+/// A URI with connection settings, for building one or more channels.
 ///
-/// This is an additive migration helper for code that starts from
-/// `http://` or `https://` endpoint URIs. The default native constructors
-/// remain [`Channel::connect`] / [`Channel::connect_tls`].
+/// [`Channel::connect`] also takes a URI. Use an endpoint to set options in a
+/// chain, supply a connector, or list the members of a balanced channel.
+///
+/// ```no_run
+/// # async fn demo() -> Result<(), pbrs_grpc::Status> {
+/// use pbrs_grpc::{ClientTls, Endpoint};
+/// use std::time::Duration;
+///
+/// let ca = std::fs::read("ca.pem")?;
+/// let channel = Endpoint::from_static("https://greeter.internal:50051")?
+///     .tls_config(ClientTls::ca("greeter.internal", ca)?)?
+///     .connect_timeout(Duration::from_secs(2))
+///     .timeout(Duration::from_secs(5))
+///     .user_agent("shop/1.4")?
+///     .connect()
+///     .await?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Debug)]
 pub struct Endpoint {
     uri: Uri,
+    /// Socket path of a `unix:` endpoint, whose `uri` is a stand-in.
+    #[cfg(unix)]
+    unix: Option<std::path::PathBuf>,
+    tls: Option<ClientTls>,
+    user_agent: Option<HeaderValue>,
     config: ChannelConfig,
     executor: crate::executor::TaskExecutor,
     origin: Option<Arc<Uri>>,
 }
 
 impl Endpoint {
-    /// Parse a shared `http://` or `https://` endpoint URI.
+    /// Parse an `http://`, `https://` or `unix://` endpoint URI.
     ///
-    /// `http` maps to plaintext [`Channel::connect_with`]; `https` maps to
-    /// [`Channel::connect_tls_with`] with [`ClientTls::webpki`] using the URI
-    /// host as the server name. Missing ports default to 80/443.
+    /// `http` connects in cleartext. `https` connects with TLS, trusting the
+    /// public web roots unless [`Self::tls_config`] supplies others, and
+    /// verifies the URI host. Missing ports default to 80/443. A Unix endpoint
+    /// reports `http://localhost` from [`Self::uri`].
     pub fn from_shared(uri: impl Into<String>) -> Result<Self, Status> {
         let raw = uri.into();
+        #[cfg(unix)]
+        if let Some(path) = unix_path(&raw) {
+            let mut endpoint = Self::from_uri(Uri::from_static("http://localhost"))?;
+            endpoint.unix = Some(path.into());
+            return Ok(endpoint);
+        }
         let uri: Uri = raw
             .parse()
             .map_err(|e| Status::invalid_argument(format!("invalid endpoint URI {raw:?}: {e}")))?;
         Self::from_uri(uri)
     }
 
-    /// Parse a static `http://` or `https://` endpoint URI.
+    /// [`Self::from_shared`] for a string literal.
     pub fn from_static(uri: &'static str) -> Result<Self, Status> {
         Self::from_shared(uri)
     }
@@ -200,6 +344,10 @@ impl Endpoint {
         }
         Ok(Self {
             uri,
+            #[cfg(unix)]
+            unix: None,
+            tls: None,
+            user_agent: None,
             config: ChannelConfig::default(),
             executor: crate::executor::TaskExecutor::default(),
             origin: None,
@@ -211,6 +359,30 @@ impl Endpoint {
     pub fn with_config(mut self, config: ChannelConfig) -> Self {
         self.config = config;
         self
+    }
+
+    /// Use `tls` for this `https` endpoint in place of the public web roots.
+    ///
+    /// The server name comes from `tls`, not from the URI. An `http` or Unix
+    /// endpoint returns [`Code::InvalidArgument`], so TLS settings are never
+    /// dropped silently. Connectors and balanced endpoints handle security
+    /// themselves and do not use this.
+    pub fn tls_config(mut self, tls: ClientTls) -> Result<Self, Status> {
+        if !self.is_https() {
+            return Err(Status::invalid_argument(
+                "TLS settings need an https:// endpoint",
+            ));
+        }
+        self.tls = Some(tls);
+        Ok(self)
+    }
+
+    /// Put `prefix` before the library version in the `user-agent` header.
+    /// See [`Channel::user_agent`]. Balanced channels use one channel-wide
+    /// value instead.
+    pub fn user_agent(mut self, prefix: impl AsRef<str>) -> Result<Self, Status> {
+        self.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
+        Ok(self)
     }
 
     /// Select the source IP for [`Self::connect`] and [`Self::connect_lazy`].
@@ -265,28 +437,103 @@ impl Endpoint {
 
     /// Connect using the endpoint's scheme.
     pub async fn connect(&self) -> Result<Channel, Status> {
-        let target = self.target()?;
-        let tls = self.is_https().then(|| self.client_tls()).transpose()?;
-        let channel =
-            pool::connect_inner_with_executor(target, self.config, tls, self.executor.clone())
-                .await?;
-        Ok(self.apply_origin(channel))
+        let channel = pool::connect_direct(self.dial()?, self.config, self.executor.clone());
+        Ok(self.finish(channel.await?))
     }
 
     /// Build a lazy channel using the endpoint's scheme.
     pub fn connect_lazy(&self) -> Result<Channel, Status> {
-        let target = self.target()?;
-        let tls = self.is_https().then(|| self.client_tls()).transpose()?;
-        let channel = pool::connect_lazy_inner_with_executor(
-            target,
-            self.config,
-            tls,
-            self.executor.clone(),
-        )?;
-        Ok(self.apply_origin(channel))
+        let channel = pool::connect_direct_lazy(self.dial()?, self.config, self.executor.clone());
+        Ok(self.finish(channel))
     }
 
-    /// Connect through a custom connector that returns an already-open IO.
+    /// Connect through `connector`, and call it again for every reconnect.
+    ///
+    /// The connector gets the endpoint URI and returns connected IO, so it can
+    /// use a proxy, a tunnel, vsock or its own TLS stack. Each of the
+    /// configured [connections](ChannelConfig::connections) calls it once
+    /// before this returns. [`ChannelConfig::connect_timeout`] covers the
+    /// connector and the HTTP/2 handshake. A [`Status`] error is returned as
+    /// it is; any other error becomes [`Code::Unavailable`].
+    ///
+    /// ```no_run
+    /// # async fn demo() -> Result<(), pbrs_grpc::Status> {
+    /// use pbrs_grpc::Endpoint;
+    ///
+    /// let channel = Endpoint::from_static("http://greeter.internal")?
+    ///     .connect_with_redial(|_uri| tokio::net::TcpStream::connect("127.0.0.1:50051"))
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn connect_with_redial<IO, E, F, Fut>(&self, connector: F) -> Result<Channel, Status>
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+        F: Fn(Uri) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<IO, E>> + Send + 'static,
+    {
+        let dial = self.custom_dial(connector)?;
+        let channel = pool::connect_direct(dial, self.config, self.executor.clone()).await?;
+        Ok(self.finish_custom(channel))
+    }
+
+    /// [`Self::connect_with_redial`], but call the connector on the first RPC.
+    ///
+    /// ```
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), pbrs_grpc::Status> {
+    /// use pbrs_grpc::Endpoint;
+    ///
+    /// let channel = Endpoint::from_static("http://greeter.internal")?
+    ///     .connect_with_connector_lazy(|_uri| tokio::net::TcpStream::connect("127.0.0.1:50051"))?;
+    /// assert_eq!(channel.authority(), "greeter.internal:80");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn connect_with_connector_lazy<IO, E, F, Fut>(
+        &self,
+        connector: F,
+    ) -> Result<Channel, Status>
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+        F: Fn(Uri) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<IO, E>> + Send + 'static,
+    {
+        let dial = self.custom_dial(connector)?;
+        let channel = pool::connect_direct_lazy(dial, self.config, self.executor.clone());
+        Ok(self.finish_custom(channel))
+    }
+
+    fn custom_dial<IO, E, F, Fut>(&self, connector: F) -> Result<Dial, Status>
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+        F: Fn(Uri) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<IO, E>> + Send + 'static,
+    {
+        let uri = self.uri.clone();
+        Ok(Dial {
+            endpoint: PoolEndpoint::custom(self.uri.to_string(), move || connector(uri.clone())),
+            authority: self.target()?.parse()?,
+            tls: None,
+        })
+    }
+
+    fn finish_custom(&self, channel: Channel) -> Channel {
+        let channel = self.finish(channel);
+        if self.is_https() {
+            channel.with_local(|local| local.https = true)
+        } else {
+            channel
+        }
+    }
+
+    /// Connect once through a custom connector that returns an already-open IO.
+    ///
+    /// The channel cannot reconnect. Use [`Self::connect_with_redial`] when the
+    /// connector can be called again.
     ///
     /// The connector receives the endpoint URI and owns dialing. The returned
     /// stream is handed to [`Channel::from_io_with`]; `https` only stamps
@@ -310,7 +557,7 @@ impl Endpoint {
         } else {
             channel
         };
-        Ok(self.apply_origin(channel))
+        Ok(self.finish(channel))
     }
 
     /// Static round-robin balance over endpoint URIs.
@@ -347,7 +594,8 @@ impl Endpoint {
     /// Invalid later lists retain the last valid list and emit a channelz
     /// warning; an empty later list removes all peers.
     ///
-    /// This is a full-snapshot API, not tonic's keyed `Change` sender. It stops
+    /// This is a full-snapshot API. [`Self::balance_keyed`] adds and removes
+    /// single endpoints instead. It stops
     /// picking a replaced entry when the new snapshot is processed; tonic can
     /// use a prior ready entry once while its replacement becomes ready.
     pub async fn balance_channel(
@@ -359,11 +607,60 @@ impl Endpoint {
         pool::connect_balanced(initial, Some(endpoints), config).await
     }
 
+    /// A round-robin channel whose endpoints are added and removed by key.
+    ///
+    /// The channel starts empty. RPCs fail with [`Code::Unavailable`] until an
+    /// endpoint is added, or wait for one with [`Channel::wait_for_ready`].
+    /// See [`Self::balance_channel`] for which endpoint settings apply.
+    ///
+    /// ```
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), pbrs_grpc::Status> {
+    /// use pbrs_grpc::{ChannelConfig, Endpoint};
+    ///
+    /// let (channel, mut endpoints) = Endpoint::balance_keyed(ChannelConfig::new()).await?;
+    /// endpoints.insert("a", Endpoint::from_static("http://10.0.0.1:50051")?)?;
+    /// endpoints.insert("b", Endpoint::from_static("http://10.0.0.2:50051")?)?;
+    /// endpoints.remove(&"a");
+    /// assert_eq!(endpoints.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn balance_keyed<K: Eq + std::hash::Hash>(
+        config: ChannelConfig,
+    ) -> Result<(Channel, EndpointSet<K>), Status> {
+        let (publish, updates) = watch::channel(Vec::new());
+        let channel = Self::balance_channel(updates, config).await?;
+        let endpoints = indexmap::IndexMap::new();
+        Ok((channel, EndpointSet { endpoints, publish }))
+    }
+
     fn is_https(&self) -> bool {
         self.uri.scheme_str() == Some("https")
     }
 
-    fn apply_origin(&self, channel: Channel) -> Channel {
+    fn dial(&self) -> Result<Dial, Status> {
+        #[cfg(unix)]
+        if let Some(path) = &self.unix {
+            return Ok(Dial {
+                endpoint: PoolEndpoint::Unix(path.clone()),
+                authority: pool::unix_authority(),
+                tls: None,
+            });
+        }
+        let tls = match &self.tls {
+            None if self.is_https() => Some(webpki_for(&self.uri)?),
+            tls => tls.clone(),
+        };
+        self.target()?.dial(tls)
+    }
+
+    /// Apply the request settings of this endpoint to a new channel.
+    fn finish(&self, channel: Channel) -> Channel {
+        let channel = match &self.user_agent {
+            Some(agent) => channel.with_local(|local| local.user_agent = agent.clone()),
+            None => channel,
+        };
         match &self.origin {
             Some(origin) => channel.with_local(|local| {
                 if let Some(authority) = origin.authority() {
@@ -376,33 +673,118 @@ impl Endpoint {
     }
 
     fn target(&self) -> Result<Target, Status> {
-        Ok(Target::from(self.authority_with_default_port()?))
+        Ok(Target::from(uri_host_port(&self.uri)?))
+    }
+}
+
+/// The members of a [balanced channel](Endpoint::balance_keyed).
+///
+/// Each change is applied in the background. Calls on a removed endpoint may
+/// finish within [`ChannelConfig::max_connection_age_grace`]. Dropping the set
+/// keeps the last members. Two keys with the same endpoint URI share one
+/// connection.
+#[derive(Debug)]
+pub struct EndpointSet<K> {
+    endpoints: indexmap::IndexMap<K, Endpoint>,
+    publish: watch::Sender<Vec<Endpoint>>,
+}
+
+impl<K: Eq + std::hash::Hash> EndpointSet<K> {
+    /// Add `endpoint`, or replace the one that `key` had.
+    ///
+    /// # Errors
+    ///
+    /// [`Code::InvalidArgument`] for an endpoint that a balanced channel
+    /// cannot use. The set is then unchanged.
+    pub fn insert(&mut self, key: K, endpoint: Endpoint) -> Result<(), Status> {
+        balance_inputs(std::slice::from_ref(&endpoint))?;
+        self.endpoints.insert(key, endpoint);
+        self.publish();
+        Ok(())
     }
 
-    fn client_tls(&self) -> Result<ClientTls, Status> {
-        ClientTls::webpki(
-            self.uri
-                .host()
-                .ok_or_else(|| Status::invalid_argument("https endpoint URI needs a host"))?
-                .to_owned(),
-        )
-    }
-
-    fn authority_with_default_port(&self) -> Result<String, Status> {
-        let host = self
-            .uri
-            .host()
-            .ok_or_else(|| Status::invalid_argument("endpoint URI needs a host authority"))?;
-        let port = self
-            .uri
-            .port_u16()
-            .unwrap_or(if self.is_https() { 443 } else { 80 });
-        if host.contains(':') && !host.starts_with('[') {
-            Ok(format!("[{host}]:{port}"))
-        } else {
-            Ok(format!("{host}:{port}"))
+    /// Remove the endpoint of `key`. Returns whether there was one.
+    pub fn remove<Q>(&mut self, key: &Q) -> bool
+    where
+        Q: ?Sized + std::hash::Hash + indexmap::Equivalent<K>,
+    {
+        let removed = self.endpoints.shift_remove(key).is_some();
+        if removed {
+            self.publish();
         }
+        removed
     }
+
+    /// The number of keys.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.endpoints.len()
+    }
+
+    /// Whether there are no endpoints.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.endpoints.is_empty()
+    }
+
+    fn publish(&self) {
+        self.publish
+            .send_replace(self.endpoints.values().cloned().collect());
+    }
+}
+
+// The canonical defaults, validation and documentation live on ChannelConfig.
+macro_rules! endpoint_setters {
+    ($( $(#[$doc:meta])* $name:ident($arg:ident: $ty:ty); )*) => {
+        impl Endpoint {
+            $(
+                $(#[$doc])*
+                #[doc = concat!(" See [`ChannelConfig::", stringify!($name), "`].")]
+                #[must_use]
+                pub fn $name(mut self, $arg: $ty) -> Self {
+                    self.config = self.config.$name($arg);
+                    self
+                }
+            )*
+        }
+    };
+}
+
+endpoint_setters! {
+    /// Set the default deadline of each RPC.
+    timeout(timeout: Duration);
+    /// Limit how long one connection attempt may take.
+    connect_timeout(timeout: Duration);
+    /// Open a pool of this many connections.
+    connections(n: usize);
+    /// Limit RPCs in flight on the channel.
+    max_concurrent_rpcs(n: usize);
+    /// Limit each incoming message after decompression.
+    max_decoding_message_size(limit: usize);
+    /// Limit each outgoing message before compression.
+    max_encoding_message_size(limit: usize);
+    /// Set the initial receive window per HTTP/2 stream.
+    initial_stream_window_size(bytes: u32);
+    /// Set the initial receive window for an entire connection.
+    initial_connection_window_size(bytes: u32);
+    /// Size the receive windows from the measured bandwidth-delay product.
+    adaptive_window(enable: bool);
+    /// Limit uncompressed HTTP/2 header lists.
+    max_header_list_size(bytes: u32);
+    /// Set the interval between HTTP/2 keepalive PINGs.
+    keep_alive_interval(interval: Duration);
+    /// Set the wait for a keepalive acknowledgement.
+    keep_alive_timeout(timeout: Duration);
+    /// Send keepalive PINGs even without an RPC in flight.
+    keep_alive_while_idle(enabled: bool);
+    /// Set `TCP_NODELAY` on the connection.
+    tcp_nodelay(enabled: bool);
+    /// Configure idle time before the first TCP keepalive probe.
+    tcp_keepalive(time: Duration);
+    /// Set the interval between TCP keepalive probes.
+    tcp_keepalive_interval(interval: Duration);
+    /// Set the number of unanswered TCP probes before disconnecting.
+    tcp_keepalive_retries(retries: u32);
 }
 
 /// Normalize the dial port separately from the request authority carried on the wire.
@@ -440,6 +822,12 @@ pub(super) fn balance_inputs(endpoints: &[Endpoint]) -> Result<Vec<pool::Balance
     for endpoint in endpoints {
         if let Some(origin) = &endpoint.origin {
             origin_scheme(origin)?;
+        }
+        #[cfg(unix)]
+        if endpoint.unix.is_some() {
+            return Err(Status::invalid_argument(
+                "balance_list/balance_channel do not support unix:// endpoints",
+            ));
         }
         if endpoint.is_https() {
             return Err(Status::invalid_argument(
@@ -675,16 +1063,17 @@ impl fmt::Debug for Channel {
 }
 
 impl super::Channel {
-    /// Open a cleartext HTTP/2 connection to `target` with default settings.
+    /// Open an HTTP/2 connection to `target` with default settings.
     ///
-    /// TCP dials honor `HTTPS_PROXY` and `NO_PROXY`. Use [`Self::connect_tls`]
+    /// A `host:port` target is cleartext. An `https://` URI uses TLS with the
+    /// public web roots. See [`Target`]. TCP dials honor `HTTPS_PROXY` and `NO_PROXY`. Use [`Self::connect_tls`]
     /// for TLS, [`Self::connect_lazy`] to delay dialing, or [`Self::from_io`]
     /// to supply an established stream.
     pub async fn connect(target: impl Into<Target>) -> Result<Self, Status> {
         Self::connect_with(target, ChannelConfig::default()).await
     }
 
-    /// Dial `target` over cleartext HTTP/2 using `config`.
+    /// [`Self::connect`] using `config`.
     ///
     /// [`ChannelConfig::connect_timeout`] bounds the dial. A failed connection
     /// is replaced on demand. [`Self::wait_for_ready`] can retry a handshake
@@ -759,8 +1148,8 @@ impl super::Channel {
     }
 
     /// Dial a Unix domain socket over cleartext HTTP/2 with `:authority`
-    /// set to `localhost`. Pass a filesystem path. TLS and `unix://` URIs
-    /// are unsupported by this constructor.
+    /// set to `localhost`. Pass a filesystem path, not a `unix://` URI.
+    /// TLS over a Unix socket is unsupported.
     #[cfg(unix)]
     pub async fn connect_unix(path: impl AsRef<Path>) -> Result<Self, Status> {
         Self::connect_unix_with(path, ChannelConfig::default()).await
@@ -874,7 +1263,10 @@ impl super::Channel {
     /// [`Self::scheme`]. Applies to every call shape on this clone.
     #[must_use]
     pub fn https_scheme(self) -> Self {
-        if matches!(self.inner.endpoint, PoolEndpoint::Once) {
+        if matches!(
+            self.inner.endpoint,
+            PoolEndpoint::Once | PoolEndpoint::Custom { .. }
+        ) {
             self.with_local(|local| local.https = true)
         } else {
             self
@@ -1438,195 +1830,57 @@ mod tests {
         assert_eq!(err.code(), crate::status::Code::Unavailable);
     }
 
-    #[test]
-    fn tonic_style_channel_uri_is_invalid_argument() {
-        for uri in [
-            "https://example.com:443",
-            "http://127.0.0.1:50051",
-            "unix:///tmp/grpc.sock",
-            "HTTPS://example.com:443",
+    #[tokio::test]
+    async fn uris_choose_the_transport() {
+        for (target, authority, scheme) in [
+            ("host:1", "host:1", "http"),
+            ("unix:1", "unix:1", "http"),
+            ("http://host", "host:80", "http"),
+            ("HTTP://host:8080/ignored?x=1", "host:8080", "http"),
+            ("https://host", "host:443", "https"),
+            ("HTTPS://host:8443", "host:8443", "https"),
+            ("https://[::1]:8443", "[::1]:8443", "https"),
+            #[cfg(unix)]
+            ("unix:///tmp/grpc.sock", "localhost", "http"),
+            #[cfg(unix)]
+            ("unix:/tmp/grpc.sock", "localhost", "http"),
         ] {
-            let err = Target::from(uri).parse().expect_err(uri);
-            assert_eq!(err.code(), crate::status::Code::InvalidArgument);
-            assert!(
-                err.message().contains("not a tonic http://"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc-go unix-abstract://"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc://"),
-                "{}",
-                err.message()
-            );
+            let channel = super::Channel::connect_lazy(target).expect(target);
+            assert_eq!(channel.authority(), authority, "{target}");
+            assert_eq!(channel.scheme(), scheme, "{target}");
         }
-        let err = Target::from("not a host").parse().expect_err("malformed");
-        assert_eq!(err.code(), crate::status::Code::Unavailable);
-        assert_eq!(
-            Target::from("https://example.com:443").authority(),
-            "https://example.com:443"
-        );
+    }
+
+    #[tokio::test]
+    async fn tls_settings_never_go_unused() {
+        let tls = || crate::ClientTls::webpki("host").expect("tls");
+        for target in ["http://host", "unix:///tmp/grpc.sock"] {
+            let error = super::Channel::connect_tls_lazy(target, tls()).expect_err(target);
+            assert_eq!(error.code(), crate::Code::InvalidArgument, "{target}");
+            let endpoint = super::Endpoint::from_static(target).expect(target);
+            let error = endpoint.tls_config(tls()).expect_err(target);
+            assert_eq!(error.code(), crate::Code::InvalidArgument, "{target}");
+        }
+        for target in ["host:1", "https://host"] {
+            let channel = super::Channel::connect_tls_lazy(target, tls()).expect(target);
+            assert_eq!(channel.scheme(), "https", "{target}");
+        }
     }
 
     #[test]
-    fn grpc_go_resolver_uri_is_invalid_argument() {
-        for uri in [
-            "dns:///localhost:50051",
-            "passthrough:///127.0.0.1:50051",
-            "xds:///backend",
-            "DNS:///example.com:443",
+    fn other_schemes_are_invalid_and_name_the_alternative() {
+        for (uri, alternative) in [
+            ("dns:///localhost:50051", "Channel::connect_uri"),
+            ("passthrough:///127.0.0.1:50051", "Channel::connect_uri"),
+            ("XDS:///backend", "Channel::connect_uri"),
+            ("unix-abstract:///grpc.sock", "Channel::connect_unix"),
+            ("grpc://127.0.0.1:50051", "Channel::connect dials"),
+            ("grpcs://example.com:443", "Channel::connect_tls"),
         ] {
-            let err = Target::from(uri).parse().expect_err(uri);
-            assert_eq!(err.code(), crate::status::Code::InvalidArgument);
-            assert!(
-                err.message().contains("not a grpc-go dns:///"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a tonic http://"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc-go unix-abstract://"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc://"),
-                "{}",
-                err.message()
-            );
+            let error = Target::from(uri).parse().expect_err(uri);
+            assert_eq!(error.code(), crate::Code::InvalidArgument, "{uri}");
+            assert!(error.message().contains(alternative), "{error}");
         }
-        let err = Target::from("https://example.com:443")
-            .parse()
-            .expect_err("tonic");
-        assert!(
-            err.message().contains("not a tonic http://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc-go dns:///"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc-go unix-abstract://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc://"),
-            "{}",
-            err.message()
-        );
-    }
-
-    #[test]
-    fn grpc_go_unix_abstract_uri_is_invalid_argument() {
-        for uri in [
-            "unix-abstract:///grpc.sock",
-            "unix-abstract://localhost/grpc.sock",
-            "UNIX-ABSTRACT:///grpc.sock",
-        ] {
-            let err = Target::from(uri).parse().expect_err(uri);
-            assert_eq!(err.code(), crate::status::Code::InvalidArgument);
-            assert!(
-                err.message().contains("not a grpc-go unix-abstract://"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a tonic http://"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc-go dns:///"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc://"),
-                "{}",
-                err.message()
-            );
-        }
-        let err = Target::from("unix:///tmp/grpc.sock")
-            .parse()
-            .expect_err("tonic unix");
-        assert!(
-            err.message().contains("not a tonic http://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc-go unix-abstract://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc://"),
-            "{}",
-            err.message()
-        );
-        let err = Target::from("not a host").parse().expect_err("malformed");
-        assert_eq!(err.code(), crate::status::Code::Unavailable);
-    }
-
-    #[test]
-    fn grpc_scheme_uri_is_invalid_argument() {
-        for uri in [
-            "grpc://127.0.0.1:50051",
-            "grpcs://example.com:443",
-            "GRPC://localhost:50051",
-            "GRPCS://example.com:443",
-        ] {
-            let err = Target::from(uri).parse().expect_err(uri);
-            assert_eq!(err.code(), crate::status::Code::InvalidArgument);
-            assert!(err.message().contains("not a grpc://"), "{}", err.message());
-            assert!(
-                !err.message().contains("not a tonic http://"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc-go dns:///"),
-                "{}",
-                err.message()
-            );
-            assert!(
-                !err.message().contains("not a grpc-go unix-abstract://"),
-                "{}",
-                err.message()
-            );
-        }
-        let err = Target::from("https://example.com:443")
-            .parse()
-            .expect_err("tonic https");
-        assert!(
-            err.message().contains("not a tonic http://"),
-            "{}",
-            err.message()
-        );
-        assert!(
-            !err.message().contains("not a grpc://"),
-            "{}",
-            err.message()
-        );
-        let err = Target::from("not a host").parse().expect_err("malformed");
-        assert_eq!(err.code(), crate::status::Code::Unavailable);
-        assert!(
-            !err.message().contains("not a grpc://"),
-            "{}",
-            err.message()
-        );
     }
 
     #[test]

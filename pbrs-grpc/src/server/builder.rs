@@ -9,6 +9,7 @@ use super::accept::{accept_unix_loop, bind_unix, bind_unix_unlink};
 use super::connection::serve_one;
 use super::dispatch::Service;
 use super::router::Router;
+use crate::compression::{Codec, CompressionAlgorithm};
 use crate::config::ServerConfig;
 use crate::limits::{ByteBudgetTracker, MessageLimits};
 use crate::status::Status;
@@ -89,6 +90,16 @@ config_setters! {
     gzip_compression_level(level: u32);
     /// Control whether compressed requests are accepted.
     accept_compressed(accept: bool);
+    /// Choose the codec for compressed responses.
+    compression_codec(codec: Codec);
+    /// Choose any compression algorithm for responses, including deflate.
+    compression_algorithm(algorithm: CompressionAlgorithm);
+    /// Size receive windows from the measured bandwidth-delay product.
+    adaptive_window(enable: bool);
+    /// Set the first window that adaptive sizing advertises.
+    adaptive_window_initial_size(bytes: u32);
+    /// Limit how far adaptive sizing can grow a window.
+    adaptive_window_max_size(bytes: u32);
     /// Set the interval between HTTP/2 keepalive PINGs.
     keep_alive_interval(interval: Duration);
     /// Set the wait for a keepalive acknowledgement.
@@ -109,6 +120,25 @@ config_setters! {
     max_connection_age_grace(grace: Duration);
     /// Limit time spent waiting for TLS and the HTTP/2 preface.
     handshake_timeout(timeout: Duration);
+}
+
+#[cfg(feature = "grpc-web")]
+server_methods! {
+    /// Let browser pages from any origin call this server over gRPC-Web.
+    /// See [`ServerConfig::grpc_web_allow_any_origin`].
+    #[must_use]
+    pub fn grpc_web_allow_any_origin(mut self) -> Self {
+        self.config = self.config.grpc_web_allow_any_origin();
+        self
+    }
+
+    /// Let browser pages from `origin` call this server over gRPC-Web.
+    /// See [`ServerConfig::grpc_web_allow_origin`].
+    #[must_use]
+    pub fn grpc_web_allow_origin(mut self, origin: &'static str) -> Self {
+        self.config = self.config.grpc_web_allow_origin(origin);
+        self
+    }
 }
 
 server_methods! {
@@ -595,7 +625,20 @@ server_methods! {
 
     /// Serve connections from `incoming` until it is exhausted or the
     /// listener-side work fails.
-    /// See [`Incoming`].
+    /// Pass a stream of accepted connections, such as
+    /// `tokio_stream::wrappers::TcpListenerStream`, or your own [`Incoming`].
+    ///
+    /// ```no_run
+    /// # async fn run(greeter: impl pbrs_grpc::Service) -> Result<(), pbrs_grpc::Status> {
+    /// use tokio_stream::wrappers::TcpListenerStream;
+    ///
+    /// let listener = tokio::net::TcpListener::bind("127.0.0.1:50051").await?;
+    /// pbrs_grpc::Server::new(greeter)
+    ///     .serve_with_incoming(TcpListenerStream::new(listener))
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// Override [`crate::Incoming::peer`] to fill [`crate::Rpc::local_addr`],
     /// [`crate::Rpc::peer_identity`], [`crate::Rpc::peer_cred`], or a transport

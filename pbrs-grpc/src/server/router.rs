@@ -1,13 +1,15 @@
 //! Path routing and service registration.
 
-use super::dispatch::{Dispatch, DynService, Handler, Hooks, Service};
+use super::dispatch::{Dispatch, DynService, Handler, Hooks, Scoped, Service, scope};
 use super::rpc::Rpc;
 use crate::config::ServerConfig;
 use crate::limits::ByteBudgetTracker;
 use crate::telemetry::LifecycleObserver;
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use tracing::Instrument as _;
 
 /// Split `/service/method` without allocating. Unparseable paths yield empty
 /// halves, which route to `UNIMPLEMENTED`.
@@ -47,10 +49,16 @@ pub(crate) fn split_path(path: &str) -> (&str, &str) {
 /// ```
 pub struct Router {
     routes: Arc<HashMap<&'static str, Arc<dyn DynService>>>,
+    /// Routes with settings of their own. Serving merges them with `config`.
+    scoped: HashMap<&'static str, Scoped>,
     pub(super) config: ServerConfig,
     pub(super) hooks: Hooks,
+    /// Wraps each route when serving starts, so an unused hook costs nothing.
+    trace: Option<Arc<TraceFn>>,
     channelz: Option<crate::channelz::ServerHandle>,
 }
+
+type TraceFn = dyn Fn(&Rpc) -> tracing::Span + Send + Sync;
 
 impl std::fmt::Debug for Router {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -74,8 +82,10 @@ impl Clone for Router {
     fn clone(&self) -> Self {
         Self {
             routes: Arc::clone(&self.routes),
+            scoped: self.scoped.clone(),
             config: self.config,
             hooks: self.hooks.clone(),
+            trace: self.trace.clone(),
             // A clone registers its own serving lifetime on startup.
             channelz: None,
         }
@@ -93,6 +103,23 @@ fn path_matches_service_or_alias<S: Service>(path: &str) -> bool {
         || S::ALIASES
             .iter()
             .any(|alias| Router::path_matches_service(path, alias))
+}
+
+/// Continue a call to one member of a tuple under its own settings. A tuple
+/// has no place to keep a permit count, so `max_concurrent_rpcs` on a member
+/// needs a [`Router`].
+#[inline]
+fn member_scope<S: Service>(service: &S, rpc: Rpc) -> Option<Rpc> {
+    match service
+        .mount_config()
+        .filter(ServerConfig::has_rpc_settings)
+    {
+        None => Some(rpc),
+        Some(own) => {
+            let config = Arc::new(rpc.config.for_mounted(own));
+            scope(rpc, config)
+        }
+    }
 }
 
 macro_rules! impl_tuple_service {
@@ -119,7 +146,11 @@ macro_rules! impl_tuple_service {
 
                 async move {
                     match route {
-                        $(Route::$variant => self.$idx.call(rpc).await,)+
+                        $(Route::$variant => {
+                            if let Some(rpc) = member_scope(&self.$idx, rpc) {
+                                self.$idx.call(rpc).await;
+                            }
+                        })+
                         Route::Unknown => rpc.unimplemented(),
                     }
                 }
@@ -148,8 +179,10 @@ impl Router {
     pub fn new() -> Self {
         Self {
             routes: Arc::default(),
+            scoped: HashMap::new(),
             config: ServerConfig::default(),
             hooks: Hooks::default(),
+            trace: None,
             channelz: None,
         }
     }
@@ -182,11 +215,49 @@ impl Router {
             services.join(",")
         };
         self.channelz = Some(crate::channelz::Registry::global_shared().register_server(name));
+        if !self.scoped.is_empty() {
+            let routes = Arc::make_mut(&mut self.routes);
+            for (name, scoped) in &self.scoped {
+                routes.insert(name, Arc::new(scoped.on(config)));
+            }
+        }
+        if let Some(trace) = &self.trace {
+            for route in Arc::make_mut(&mut self.routes).values_mut() {
+                *route = Arc::new(TracedRoute {
+                    service: Arc::clone(route),
+                    trace: Arc::clone(trace),
+                });
+            }
+        }
         (self, config)
     }
 
     /// Mount [`Service::NAME`] and [`Service::ALIASES`]. The last
     /// registration for each name wins.
+    ///
+    /// A [`crate::Server`] can be mounted too. Its interceptors, observers and
+    /// per-RPC settings then apply to that service only:
+    ///
+    /// ```
+    /// use pbrs_grpc::{Greeter, GreeterServer, Router, Rpc, Server, Status};
+    ///
+    /// struct Hello;
+    /// impl Greeter for Hello {}
+    ///
+    /// fn admit(_: &mut Rpc) -> Result<(), Status> {
+    ///     Ok(())
+    /// }
+    ///
+    /// let greeter = Server::new(GreeterServer::new(Hello))
+    ///     .intercept(admit)
+    ///     .max_decoding_message_size(64 * 1024);
+    /// let (health, _) = pbrs_grpc::health::service();
+    /// let router = Router::new().add_service(greeter).add_service(health);
+    /// ```
+    ///
+    /// Settings that nobody chose for the service come from the router. A
+    /// timeout applies on both levels and the earlier one wins. Refusing
+    /// compressed requests on the router refuses them for every service.
     #[must_use]
     pub fn add_service<S: Service>(self, service: S) -> Self {
         self.add_arc(Arc::new(service))
@@ -216,18 +287,59 @@ impl Router {
     }
 
     pub(crate) fn add_arc<S: Service>(mut self, service: Arc<S>) -> Self {
+        let own = service
+            .mount_config()
+            .filter(ServerConfig::has_rpc_settings);
         let service: Arc<dyn DynService> = service;
+        let scoped = own.map(|own| Scoped::new(Arc::clone(&service), own));
         let routes = Arc::make_mut(&mut self.routes);
-        for &alias in S::ALIASES {
-            routes.insert(alias, Arc::clone(&service));
+        for &name in S::ALIASES.iter().chain([&S::NAME]) {
+            routes.insert(name, Arc::clone(&service));
+            match &scoped {
+                Some(scoped) => self.scoped.insert(name, scoped.clone()),
+                None => self.scoped.remove(name),
+            };
         }
-        routes.insert(S::NAME, service);
+        self
+    }
+
+    /// Replace the settings of every route that has some.
+    pub(super) fn rescope(&mut self, own: ServerConfig) {
+        for scoped in self.scoped.values_mut() {
+            scoped.set_own(own);
+        }
+    }
+
+    /// Run every RPC inside the [`tracing::Span`] that `trace` returns.
+    ///
+    /// This applies to all services of the router, in whichever order they
+    /// are mounted. Interceptors of the router run before the span opens. See
+    /// [`crate::ServiceExt::trace_fn`].
+    #[must_use]
+    pub fn trace_fn<F>(mut self, trace: F) -> Self
+    where
+        F: Fn(&Rpc) -> tracing::Span + Send + Sync + 'static,
+    {
+        self.trace = Some(Arc::new(trace));
         self
     }
 
     /// Registered service names and aliases, in unspecified order.
     pub fn service_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.routes.keys().copied()
+    }
+}
+
+struct TracedRoute {
+    service: Arc<dyn DynService>,
+    trace: Arc<TraceFn>,
+}
+
+impl DynService for TracedRoute {
+    fn dispatch<'a>(&'a self, rpc: Rpc) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        let span = (self.trace)(&rpc);
+        let call = span.in_scope(|| self.service.dispatch(rpc));
+        Box::pin(call.instrument(span))
     }
 }
 

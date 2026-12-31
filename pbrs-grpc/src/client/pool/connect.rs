@@ -76,6 +76,7 @@ async fn handshake_io(
             })?;
             finish_h2_with_executor(config, io, executor).await
         }
+        Endpoint::Custom { connect, .. } => connect(config.clone(), executor.clone()).await,
         Endpoint::Once => Err(Status::unavailable("channel has no address to redial")),
         Endpoint::Balanced(_) => Err(Status::unavailable(
             "balanced endpoints require an endpoint identity to dial",

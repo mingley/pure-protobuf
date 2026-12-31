@@ -59,6 +59,14 @@ pub struct Response<T> {
     diagnostic_payload: bool,
 }
 
+/// A response with empty metadata, as from [`Response::new`]. A handler can
+/// return `Ok(reply.into())`.
+impl<T> From<T> for Response<T> {
+    fn from(message: T) -> Self {
+        Self::new(message)
+    }
+}
+
 impl<T> Response<T> {
     /// Wrap a message with empty metadata and trailers.
     #[must_use]
