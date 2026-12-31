@@ -77,7 +77,9 @@ pub(super) fn materialize_frame(
     arena: &Arena,
 ) -> Result<(), ParseError> {
     match frame {
-        super::canonical::Frame::Shared { buf, .. } => materialize(data, buf, 0..buf.len(), arena),
+        super::canonical::Frame::Shared { buf, .. } => {
+            materialize(data, buf, Some(buf), super::encode::ROOT_BUDGET, arena)
+        }
         other => {
             let mut context = DecodeContext::new(arena, false);
             build_verified(data, other.bytes(), &mut context)
@@ -85,18 +87,24 @@ pub(super) fn materialize_frame(
     }
 }
 
+/// Build the slots of a verified message. `bytes` is a part of `frame`, if
+/// there is one. Its larger children stay deferred in that frame, which was
+/// verified for `budget` levels below this message.
 pub(super) fn materialize(
     data: *mut MsgData,
-    buf: &std::sync::Arc<[u8]>,
-    part: std::ops::Range<usize>,
+    bytes: &[u8],
+    frame: Option<&std::sync::Arc<[u8]>>,
+    budget: u32,
     arena: &Arena,
 ) -> Result<(), ParseError> {
     let mut context = DecodeContext::new(arena, false);
-    context.frame = Some(buf);
-    let bytes = &buf[part];
+    context.frame = frame;
+    context.budget = budget;
     // Slots and nodes usually need about four times the wire size.
     // Reserve them together instead of growing through small chunks.
-    arena.expect(bytes.len().saturating_mul(4));
+    if bytes.len() > super::layout::EAGER_CHILD {
+        arena.expect(bytes.len().saturating_mul(4));
+    }
     build_verified(data, bytes, &mut context)
 }
 
@@ -104,13 +112,14 @@ pub(super) fn materialize(
 pub(super) fn materialize_field(
     table: MiniTablePtr,
     index: usize,
-    frame: &std::sync::Arc<[u8]>,
-    records: std::ops::Range<usize>,
+    bytes: &[u8],
+    frame: Option<&std::sync::Arc<[u8]>>,
+    budget: u32,
     arena: &Arena,
 ) -> Option<FieldKind> {
     let mut context = DecodeContext::new(arena, false);
-    context.frame = Some(frame);
-    let bytes = frame.get(records)?;
+    context.frame = frame;
+    context.budget = budget;
     arena.expect(bytes.len().saturating_mul(4));
     // Only this slot is written. Children and collections own everything
     // they refer to, so nothing depends on this temporary parent.
@@ -177,7 +186,10 @@ pub(super) fn parse_into(
 }
 
 struct DecodeContext<'a> {
+    // A verified input that contains these bytes. Its children can stay
+    // deferred with this many more levels below the outermost message.
     frame: Option<&'a std::sync::Arc<[u8]>>,
+    budget: u32,
     // The same frame behind one pointer, once a repeated field needs it.
     shared: Option<super::byte_run::SharedFrame>,
     enforce_required: bool,
@@ -190,6 +202,7 @@ impl<'a> DecodeContext<'a> {
     fn new(arena: &'a Arena, enforce_required: bool) -> Self {
         Self {
             frame: None,
+            budget: 0,
             shared: None,
             arena,
             enforce_required,
@@ -649,7 +662,7 @@ impl<T> ClearAndParse for T
 where
     Self: SealedInternal + UpbGetMessagePtrMut + UpbGetArena,
 {
-    #[inline]
+    #[inline(always)]
     fn __parse_fresh(data: &[u8]) -> Result<Self, ParseError>
     where
         Self: Default,

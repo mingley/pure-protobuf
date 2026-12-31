@@ -234,6 +234,12 @@ impl Slot {
     pub(super) fn repeats(self) -> bool {
         self.0 & u64::from(Self::REPEATED) != 0
     }
+    /// Whether one value needs no storage outside its message.
+    #[inline(always)]
+    pub(super) fn is_plain(self) -> bool {
+        use Kind::*;
+        !matches!(self.kind(), Invalid | Child | Group | Packed)
+    }
     #[inline(always)]
     pub(super) fn index(self) -> usize {
         usize::from(self.position()) - 1

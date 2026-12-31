@@ -1,19 +1,19 @@
 //! Check that decoding and re-encoding this frame will preserve its bytes.
 //! A miss always falls back to the ordinary reader.
 use super::mini_table::Kind;
+use super::short::Short;
 use super::{FieldType, MiniField, MiniTable, MiniTablePtr};
 use crate::wire::{WIRE_EGROUP, WIRE_LEN, decode_tag, read_len_bytes};
 
+use std::mem::MaybeUninit;
 use std::sync::Arc;
 
+// A tag of one byte would leave the rest of the value to be copied from the
+// next byte on. See `Short`.
 #[derive(Debug)]
+#[repr(u64)]
 pub(super) enum Frame {
-    Inline {
-        field: u16,
-        start: u8,
-        len: u8,
-        buf: [u8; 26],
-    },
+    Inline(Short),
     Shared {
         field: u16,
         start: u8,
@@ -25,23 +25,61 @@ pub(super) enum Frame {
     },
 }
 
+/// The parsed frame of a message.
+///
+/// The unused tags of a visible `Option` would be used for the variants of
+/// any type around it, such as the `Err` of a parse result. Taking the
+/// message out of that result copies everything after the tag, one byte off
+/// from the way it was written, and has to wait for all of it.
+#[repr(transparent)]
+pub(super) struct Wire(MaybeUninit<Option<Frame>>);
+
+impl Wire {
+    #[inline(always)]
+    pub(super) fn new(frame: Option<Frame>) -> Self {
+        Self(MaybeUninit::new(frame))
+    }
+}
+
+impl std::ops::Deref for Wire {
+    type Target = Option<Frame>;
+
+    #[inline(always)]
+    fn deref(&self) -> &Option<Frame> {
+        // SAFETY: always initialized.
+        unsafe { self.0.assume_init_ref() }
+    }
+}
+
+impl std::ops::DerefMut for Wire {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut Option<Frame> {
+        // SAFETY: always initialized.
+        unsafe { self.0.assume_init_mut() }
+    }
+}
+
+impl Drop for Wire {
+    #[inline(always)]
+    fn drop(&mut self) {
+        // SAFETY: initialized, and dropped only here.
+        unsafe { self.0.assume_init_drop() }
+    }
+}
+
+impl std::fmt::Debug for Wire {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+
 impl Clone for Frame {
     // Out of line, the result is written to the stack in pieces and then
     // copied with wide loads that have to wait for them.
     #[inline(always)]
     fn clone(&self) -> Self {
         match self {
-            Self::Inline {
-                field,
-                start,
-                len,
-                buf,
-            } => Self::Inline {
-                field: *field,
-                start: *start,
-                len: *len,
-                buf: *buf,
-            },
+            Self::Inline(short) => Self::Inline(short.clone()),
             Self::Shared { field, start, buf } => Self::Shared {
                 field: *field,
                 start: *start,
@@ -57,37 +95,38 @@ impl Clone for Frame {
 
 impl Frame {
     #[inline]
-    fn new(bytes: &[u8], field: u16, start: u8) -> Self {
-        if bytes.len() <= 26 {
-            Self::Inline {
-                field,
-                start,
-                len: bytes.len() as u8,
-                buf: crate::string::copy_inline(bytes),
-            }
-        } else {
-            Self::Shared {
-                field,
-                start,
-                buf: Arc::from(bytes),
-            }
+    pub(super) fn new(bytes: &[u8], field: u16, start: u8) -> Self {
+        if let Some(short) = Short::new(bytes, field, start) {
+            return Self::Inline(short);
+        }
+        Self::Shared {
+            field,
+            start,
+            buf: Arc::from(bytes),
         }
     }
     #[inline]
     pub(super) fn bytes(&self) -> &[u8] {
         match self {
-            Self::Inline { len, buf, .. } => &buf[..*len as usize],
+            Self::Inline(short) => short.bytes(),
             Self::Shared { buf, .. } => buf,
             // Only a run of canonical records for this field enters a frame.
             Self::Repeated { run, .. } => run.storage(),
         }
     }
+    /// The allocation behind a longer frame.
+    #[inline]
+    pub(super) fn shared(&self) -> Option<&Arc<[u8]>> {
+        match self {
+            Self::Shared { buf, .. } => Some(buf),
+            _ => None,
+        }
+    }
     #[inline]
     pub(super) fn is_only(&self, index: u32) -> Option<bool> {
         let field = match self {
-            Self::Inline { field, .. }
-            | Self::Shared { field, .. }
-            | Self::Repeated { field, .. } => *field,
+            Self::Inline(short) => short.field(),
+            Self::Shared { field, .. } | Self::Repeated { field, .. } => *field,
         };
         (field != u16::MAX).then_some(u32::from(field) == index)
     }
@@ -124,15 +163,13 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
                     let (ok, run) =
                         super::decode::strings::parse_byte_run(number, bytes, &mut end, text);
                     ok.ok()?;
-                    if end != bytes.len() {
-                        return None;
+                    if end == bytes.len() {
+                        let run = run?;
+                        run.canonical(number)?;
+                        return Some(Frame::Repeated { field, run });
                     }
-                    let run = run?;
-                    run.canonical(number)?;
-                    return Some(Frame::Repeated { field, run });
-                }
-                let (value, tail) = length(&bytes[1..])?;
-                if tail.is_empty() {
+                    // Other fields follow this list.
+                } else if let Some((value, [])) = length(&bytes[1..]) {
                     if slot.implicit() && value.is_empty() {
                         return None;
                     }
@@ -365,25 +402,83 @@ fn message<'a>(table: &MiniTable, mut buf: &'a [u8], group: u32, budget: u32) ->
 // Stop after a short prefix to bound the cost of successive getters. The
 // persistent representation takes over for later fields or a group.
 pub(super) fn lookup(table: MiniTablePtr, index: u32, buf: &[u8]) -> Option<Option<&[u8]>> {
+    find(table, index, buf, 8)
+}
+
+/// As above, for a child. Walking further costs less than building slots.
+pub(super) fn lookup_child(table: MiniTablePtr, index: u32, buf: &[u8]) -> Option<Option<&[u8]>> {
+    find(table, index, buf, 32)
+}
+
+fn find(table: MiniTablePtr, index: u32, buf: &[u8], limit: usize) -> Option<Option<&[u8]>> {
     // SAFETY: only an owner with a validated frame calls this routine.
     let table = unsafe { table.0.as_ref() }?;
     let wanted = table.fields.get(index as usize)?.number;
-    let mut position = 0;
-    for _ in 0..8 {
-        if position == buf.len() {
+    let mut rest = buf;
+    for _ in 0..limit {
+        if rest.is_empty() {
             return Some(None);
         }
-        let (number, wire) = decode_tag(buf, &mut position).ok()?;
+        let (number, wire, value) = tag(rest)?;
         if number > wanted {
             return Some(None);
         }
         if number == wanted {
-            return Some(Some(&buf[position..]));
+            return Some(Some(value));
         }
         if wire == crate::wire::WIRE_SGROUP {
             return None;
         }
-        crate::wire::skip_field_with_number_and_depth(buf, &mut position, number, wire, 0).ok()?;
+        rest = skip(value, wire)?;
     }
     None
+}
+
+/// The rest of a verified frame after one tag.
+#[inline(always)]
+pub(super) fn next(input: &[u8]) -> Option<(u32, u32, &[u8])> {
+    tag(input)
+}
+
+/// The rest of a verified frame after the value that follows a tag. Groups
+/// are balanced and their depth was checked.
+#[inline]
+pub(super) fn skip(input: &[u8], wire: u32) -> Option<&[u8]> {
+    match wire {
+        crate::wire::WIRE_SGROUP => skip_group(input),
+        _ => skip_value(input, wire),
+    }
+}
+
+#[inline(always)]
+fn skip_value(input: &[u8], wire: u32) -> Option<&[u8]> {
+    use crate::wire::{WIRE_I32, WIRE_I64, WIRE_VARINT};
+    match wire {
+        WIRE_VARINT => input.get(integer(input, Kind::Wide)?..),
+        WIRE_LEN => Some(length(input)?.1),
+        WIRE_I32 => input.get(4..),
+        WIRE_I64 => input.get(8..),
+        _ => None,
+    }
+}
+
+fn skip_group(mut rest: &[u8]) -> Option<&[u8]> {
+    let mut depth = 1u32;
+    loop {
+        let (_, wire, value) = tag(rest)?;
+        rest = match wire {
+            crate::wire::WIRE_SGROUP => {
+                depth += 1;
+                value
+            }
+            WIRE_EGROUP => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(value);
+                }
+                value
+            }
+            _ => skip_value(value, wire)?,
+        };
+    }
 }

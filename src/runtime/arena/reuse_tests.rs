@@ -32,7 +32,7 @@ fn spare_drops_payloads_before_reusing_an_empty_root() {
     let (arena, other) = Arena::with_message(MiniTablePtr::dangling());
     assert_eq!(other.addr(), address);
     assert!(ptr(other).data().strs.is_empty());
-    assert!(arena.storage().child.get().is_none());
+    assert!(!arena.storage().has_children());
     let _ = arena.alloc_array();
     drop(arena);
     let (arena, third) = Arena::with_message(MiniTablePtr::dangling());
@@ -80,6 +80,6 @@ fn spare_releases_overflow_before_reusing_the_root() {
     let (arena, fresh) = Arena::with_message(MiniTablePtr::dangling());
     assert_eq!(fresh.addr(), address);
     assert!(arena.storage().overflow.borrow().is_none());
-    assert!(arena.storage().child.get().is_none());
+    assert!(!arena.storage().has_children());
     assert!(ptr(fresh).data().strs.is_empty());
 }

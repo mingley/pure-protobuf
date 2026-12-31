@@ -5,27 +5,103 @@
 //! short list of replaced fields. Encoding copies the frame around them.
 //!
 //! A child or collection opened for edits is built on its own and joins the
-//! list. Its own children stay deferred as parts of the same frame. The whole tree is built once a reader needs a child or collection
-//! of the frame, an edit sets a oneof or the list is full. An accessor that holds the
-//! message's arena builds it in place. Others, including shared readers,
-//! publish a separate tree through `OnceLock`. From then on that tree is
-//! authoritative, and every access through [`resolve`] goes to its root.
+//! list. The slots of the message are built once a reader needs a child or
+//! collection of the frame, an edit sets a oneof or the list is full. Either
+//! way, larger children stay deferred as parts of the same frame.
+//!
+//! An accessor that holds the message's arena builds the slots in place.
+//! Others, including shared readers, publish a separate root through
+//! [`Root`]. From then on that root is authoritative, and every access
+//! through [`resolve`] goes to it.
 
 use super::{
-    Arena, EMPTY_BYTES, FieldKind, FieldSlots, MessagePtr, MiniField, MiniTable, MiniTablePtr,
-    MsgData, StringOwners, StringValue, clone_field_kind, retains_frame,
+    Arena, FieldKind, FieldSlots, MessagePtr, MiniField, MiniTable, MiniTablePtr, MsgData, Root,
+    StringOwners, clone_field_kind, retains_frame,
 };
-use crate::error::{ParseError, SerializeError};
+use crate::error::SerializeError;
 use crate::runtime::encode::ROOT_BUDGET;
-use crate::runtime::{FieldType, canonical, decode};
-use crate::wire::{decode_tag, read_len_bytes, skip_field_with_number_and_depth};
+use crate::runtime::{
+    FieldType,
+    canonical::{self, Frame, Wire},
+    decode,
+    short::Short,
+};
+use crate::wire::read_len_bytes;
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 // Every access searches the list, so keep it short.
 const MAX_EDITS: usize = 8;
 // A few fields are cheaper to build with their parent than on their own.
-const EAGER_CHILD: usize = 32;
+pub(in crate::runtime) const EAGER_CHILD: usize = 32;
+
+impl Edit {
+    /// Replace a value that owns nothing.
+    #[inline(always)]
+    pub(super) fn fill(&mut self, value: Self) {
+        debug_assert!(matches!(self, Self::Slot(_)));
+        std::mem::forget(std::mem::replace(self, value));
+    }
+}
+
+/// Most messages get one edit, which needs no allocation.
+#[derive(Clone, Debug, Default)]
+enum Edits {
+    #[default]
+    None,
+    One((u32, Edit)),
+    More(Vec<(u32, Edit)>),
+}
+
+#[allow(
+    clippy::expect_used,
+    clippy::unreachable,
+    reason = "the edit was just added"
+)]
+impl Edits {
+    #[inline(always)]
+    fn as_slice(&self) -> &[(u32, Edit)] {
+        match self {
+            Self::None => &[],
+            Self::One(edit) => std::slice::from_ref(edit),
+            Self::More(edits) => edits,
+        }
+    }
+
+    #[inline(always)]
+    fn as_mut_slice(&mut self) -> &mut [(u32, Edit)] {
+        match self {
+            Self::None => &mut [],
+            Self::One(edit) => std::slice::from_mut(edit),
+            Self::More(edits) => edits,
+        }
+    }
+
+    /// Add an edit that clears the field, for the caller to replace.
+    #[inline]
+    fn push(&mut self, index: u32) -> &mut Edit {
+        const EMPTY: Edit = Edit::Slot(FieldKind::Empty);
+        if matches!(self, Self::None) {
+            *self = Self::One((index, EMPTY));
+        } else {
+            if let Self::One(_) = self {
+                let mut edits = Vec::with_capacity(4);
+                if let Self::One(first) = std::mem::take(self) {
+                    edits.push(first);
+                }
+                *self = Self::More(edits);
+            }
+            if let Self::More(edits) = self {
+                edits.push((index, EMPTY));
+            }
+        }
+        match self {
+            Self::One((_, edit)) => edit,
+            Self::More(edits) => &mut edits.last_mut().expect("just added").1,
+            Self::None => unreachable!("just added"),
+        }
+    }
+}
 
 /// The new value of one field. `Slot(Empty)` clears it.
 #[derive(Clone, Debug)]
@@ -34,24 +110,11 @@ pub(in crate::runtime) enum Edit {
     Long(Arc<[u8]>),
 }
 
-impl From<Edit> for StringValue {
-    fn from(edit: Edit) -> Self {
-        match edit {
-            Edit::Slot(value) => Self::from(value.string_bytes().unwrap_or_default()),
-            Edit::Long(bytes) => Self::Long(bytes),
-        }
-    }
-}
-
-impl From<StringValue> for Edit {
-    fn from(value: StringValue) -> Self {
-        match value {
-            StringValue::Short(bytes) if bytes.len == 0 => {
-                Self::Slot(FieldKind::Bytes(&EMPTY_BYTES))
-            }
-            StringValue::Short(bytes) => Self::Slot(FieldKind::Inline(bytes)),
-            StringValue::Long(bytes) => Self::Long(bytes),
-        }
+fn shared(buf: Arc<[u8]>) -> Frame {
+    Frame::Shared {
+        field: u16::MAX,
+        start: 0,
+        buf,
     }
 }
 
@@ -59,53 +122,126 @@ impl From<StringValue> for Edit {
 pub struct Deferred {
     table: MiniTablePtr,
     // The verified input and the part of it that belongs to this message.
-    frame: Arc<[u8]>,
+    frame: Wire,
     start: u32,
     end: u32,
     // How many levels of children verification allowed.
     budget: u32,
-    edits: Vec<(u32, Edit)>,
-    tree: OnceLock<(MessagePtr<()>, Arena)>,
+    edits: Edits,
+    tree: Root,
+    // A message with nothing but the first child or collection of the frame
+    // that a reader asked for. The frame does not change, so neither does
+    // this. Edits and the tree come first.
+    first: Root,
 }
 
 impl Deferred {
     /// The whole frame must have been verified with this table. Verified
     /// frames have at most `u32::MAX` bytes.
+    #[inline]
     pub(super) fn new(table: MiniTablePtr, frame: Arc<[u8]>) -> Self {
         let end = frame.len();
-        Self::part(table, frame, 0..end, ROOT_BUDGET)
+        Self::over(table, shared(frame), 0..end, ROOT_BUDGET)
+    }
+
+    /// As above, for a short frame.
+    #[inline(always)]
+    pub(super) fn short(table: MiniTablePtr, frame: &Short) -> Self {
+        let source = Frame::Inline(frame.clone());
+        Self::over(table, source, 0..frame.len(), ROOT_BUDGET)
     }
 
     /// One message inside a frame that was verified around it.
-    fn part(table: MiniTablePtr, frame: Arc<[u8]>, part: Range<usize>, budget: u32) -> Self {
+    #[inline]
+    pub(in crate::runtime) fn part(
+        table: MiniTablePtr,
+        frame: &Arc<[u8]>,
+        part: Range<usize>,
+        budget: u32,
+    ) -> Self {
+        Self::over(table, shared(Arc::clone(frame)), part, budget)
+    }
+
+    #[inline(always)]
+    fn over(table: MiniTablePtr, frame: Frame, part: Range<usize>, budget: u32) -> Self {
         Self {
             table,
-            frame,
+            frame: Wire::new(Some(frame)),
             start: part.start as u32,
             end: part.end as u32,
             budget,
-            edits: Vec::new(),
-            tree: OnceLock::new(),
+            edits: Edits::None,
+            tree: Root::default(),
+            first: Root::default(),
         }
     }
 
+    #[inline(always)]
     pub(super) fn is_open(&self) -> bool {
-        self.tree.get().is_none()
+        !self.tree.is_set()
     }
 
+    #[inline(always)]
+    fn source(&self) -> &[u8] {
+        match self.frame.as_ref() {
+            Some(frame) => frame.bytes(),
+            None => &[],
+        }
+    }
+
+    fn shared(&self) -> Option<&Arc<[u8]>> {
+        self.frame.as_ref()?.shared()
+    }
+
+    #[inline(always)]
     fn wire(&self) -> &[u8] {
-        &self.frame[self.start as usize..self.end as usize]
+        &self.source()[self.start as usize..self.end as usize]
+    }
+
+    /// Whether the frame is short and has only singular scalars and strings.
+    fn is_flat(&self) -> bool {
+        // SAFETY: the linked table outlives its messages.
+        let table: Option<&MiniTable> = unsafe { self.table.0.as_ref() };
+        let mut rest = self.wire();
+        if rest.len() > EAGER_CHILD {
+            return false;
+        }
+        while !rest.is_empty() {
+            let after = canonical::next(rest).and_then(|(number, wire, value)| {
+                let slot = table?.check(number, wire)?;
+                (!slot.repeats() && slot.is_plain()).then_some(())?;
+                canonical::skip(value, wire)
+            });
+            match after {
+                Some(after) => rest = after,
+                None => return false,
+            }
+        }
+        true
+    }
+
+    // Slots for a few fields cost less than a long list of edits.
+    #[inline(always)]
+    fn max_edits(&self) -> usize {
+        // SAFETY: the linked table outlives its messages.
+        let fields = unsafe { self.table.0.as_ref() }.map_or(0, |t| t.fields.len());
+        if fields > MAX_EDITS && self.end - self.start <= EAGER_CHILD as u32 {
+            3
+        } else {
+            MAX_EDITS
+        }
     }
 
     /// The message's bytes, if they still describe all of it.
     pub(super) fn unedited(&self) -> Option<(MiniTablePtr, &[u8])> {
-        (self.edits.is_empty() && self.is_open()).then(|| (self.table, self.wire()))
+        (matches!(self.edits, Edits::None) && self.is_open()).then(|| (self.table, self.wire()))
     }
 
     /// As above, for a message that occupies its whole frame.
-    pub(super) fn whole_frame(&self) -> Option<&Arc<[u8]>> {
+    #[inline(always)]
+    pub(super) fn whole_frame(&self) -> Option<&Frame> {
         let (_, wire) = self.unedited()?;
-        (wire.len() == self.frame.len()).then_some(&self.frame)
+        (wire.len() == self.source().len()).then_some(self.frame.as_ref()?)
     }
 
     /// Whether this message can be encoded from its frame with this many
@@ -129,7 +265,7 @@ impl Deferred {
     }
 
     fn edit(&self, index: u32) -> Option<&Edit> {
-        let (_, edit) = self.edits.iter().find(|(i, _)| *i == index)?;
+        let (_, edit) = self.edits.as_slice().iter().find(|(i, _)| *i == index)?;
         Some(edit)
     }
 
@@ -153,6 +289,94 @@ impl Deferred {
         }
         // Anything but a scalar is an error here.
         decode::decode_scalar(field.ty, value, &mut 0).ok()
+    }
+
+    /// A child or collection of the frame for a reader. The first one that is
+    /// asked for is built on its own, and any other builds the tree.
+    #[inline(never)]
+    pub(super) fn first(&self, index: u32) -> Option<FieldKind> {
+        if !self.is_open() || self.edit(index).is_some() {
+            return None;
+        }
+        if self.first.is_set() {
+            return self.first_value(index);
+        }
+        let field = self.field(index)?;
+        let scalar = !matches!(field.ty, FieldType::Message | FieldType::Group);
+        if scalar && !field.repeated && !field.is_map {
+            return None;
+        }
+        let (at, found) = self.seek(0, field.number)?;
+        if !found {
+            return None;
+        }
+        self.publish_first(index, |arena| self.build_field(index, at, arena))
+    }
+
+    /// As above, for the bytes that [`Self::child`] found.
+    #[inline(never)]
+    pub(super) fn first_child(&self, index: u32, bytes: &[u8]) -> Option<*mut MsgData> {
+        if !self.is_open() || self.edit(index).is_some() {
+            return None;
+        }
+        let value = if self.first.is_set() {
+            self.first_value(index)
+        } else {
+            let source = self.source();
+            let start = bytes.as_ptr().addr().checked_sub(source.as_ptr().addr())?;
+            let part = start..start + bytes.len();
+            let field = self.field(index)?;
+            self.publish_first(index, |arena| {
+                Some(FieldKind::Msg(self.build_child(field.sub, part, arena)?))
+            })
+        };
+        match value? {
+            FieldKind::Msg(child) => Some(child),
+            _ => None,
+        }
+    }
+
+    fn first_value(&self, index: u32) -> Option<FieldKind> {
+        let (raw, _) = self.first.get()?;
+        // SAFETY: the published message is pinned in an arena that this
+        // value owns, and nobody changes it.
+        let value = unsafe { &*raw }.slots.get(index as usize).copied();
+        value.filter(FieldKind::is_present)
+    }
+
+    fn publish_first(
+        &self,
+        index: u32,
+        build: impl FnOnce(&Arena) -> Option<FieldKind>,
+    ) -> Option<FieldKind> {
+        // SAFETY: this writes all of the slots.
+        let (arena, raw) = unsafe {
+            let room = index as usize + 1;
+            Arena::with_root(self.table, |to| to.write(FieldSlots::new(room)))
+        };
+        let value = build(&arena)?;
+        MessagePtr::<()>::at(raw).set_slot(index, value);
+        self.first.get_or_init(|| arena);
+        self.first_value(index)
+    }
+
+    /// The bytes of a child that was not opened for edits. `None` leaves
+    /// the field to the slots.
+    pub(super) fn child(&self, index: u32) -> Option<Option<(MiniTablePtr, &[u8])>> {
+        if !self.is_open() || self.edit(index).is_some() {
+            return None;
+        }
+        let field = self.field(index)?;
+        if field.repeated || field.is_map || field.ty != FieldType::Message {
+            return None;
+        }
+        match canonical::lookup_child(self.table, index, self.wire())? {
+            Some(value) => {
+                let bytes = read_len_bytes(value, &mut 0).ok()?;
+                Some(Some((field.sub, bytes)))
+            }
+            None => Some(None),
+        }
     }
 
     pub(super) fn has(&self, index: u32) -> Option<bool> {
@@ -186,25 +410,28 @@ impl Deferred {
         }
     }
 
-    /// Record an edit, or return it if it has to go to the tree.
-    pub(super) fn record(&mut self, index: u32, mut edit: Edit) -> Result<(), Edit> {
+    /// Clear a field and return the place for its new value, and whether a
+    /// default value has to leave it clear. `None` leaves the edit to the
+    /// slots. Fill in the value right there. See [`Short`] on why.
+    #[inline]
+    pub(super) fn entry(&mut self, index: u32) -> Option<(&mut Edit, bool)> {
         if !self.is_open() {
-            return Err(edit);
+            return None;
         }
-        let Some(field) = self.field(index).filter(|f| f.oneof_group == 0) else {
-            return Err(edit);
+        let field = self.field(index).filter(|f| f.oneof_group == 0)?;
+        let implicit = field.proto3_singular;
+        let edits = self.edits.as_slice();
+        let at = edits.iter().position(|(i, _)| *i == index);
+        let edit = match at {
+            Some(at) => {
+                let edit = &mut self.edits.as_mut_slice().get_mut(at)?.1;
+                *edit = Edit::Slot(FieldKind::Empty);
+                edit
+            }
+            None if edits.len() < self.max_edits() => self.edits.push(index),
+            None => return None,
         };
-        if let Edit::Slot(value) = &mut edit {
-            *value = value.singular(field);
-        }
-        if let Some((_, old)) = self.edits.iter_mut().find(|(i, _)| *i == index) {
-            *old = edit;
-        } else if self.edits.len() < MAX_EDITS {
-            self.edits.push((index, edit));
-        } else {
-            return Err(edit);
-        }
-        Ok(())
+        Some((edit, implicit))
     }
 
     /// Record the current value of one child or collection, so that it can
@@ -215,123 +442,139 @@ impl Deferred {
             return Some(());
         }
         let field = self.field(index).filter(|f| f.oneof_group == 0)?;
-        if self.edits.len() == MAX_EDITS {
+        if self.edits.as_slice().len() >= self.max_edits() {
             return None;
         }
-        let records = self.records(0, field.number).ok()?;
-        let value = if records.is_empty() {
-            FieldKind::Empty
-        } else {
-            self.build_field(index, records, arena)?
+        let value = match self.seek(0, field.number)? {
+            (at, true) => self.build_field(index, at, arena)?,
+            _ => FieldKind::Empty,
         };
-        self.edits.push((index, Edit::Slot(value)));
+        *self.edits.push(index) = Edit::Slot(value);
         Some(())
     }
 
-    fn build_field(&self, index: u32, records: Range<usize>, arena: &Arena) -> Option<FieldKind> {
+    /// The value of the field whose first record is at `at`.
+    fn build_field(&self, index: u32, at: usize, arena: &Arena) -> Option<FieldKind> {
         let field = self.field(index)?;
         let start = self.start as usize;
         if field.is_map || !matches!(field.ty, FieldType::Message | FieldType::Group) {
-            let records = start + records.start..start + records.end;
+            let end = self.run_end(at, field.number)?;
             return decode::materialize_field(
                 self.table,
                 index as usize,
-                &self.frame,
-                records,
+                &self.source()[start + at..start + end],
+                self.shared(),
+                self.budget,
                 arena,
             );
         }
         // Each child is a part of the same frame and can stay deferred.
         let wire = self.wire();
-        let budget = self.budget.checked_sub(1)?;
         let mut children = Vec::new();
-        let mut pos = records.start;
-        while pos < records.end {
-            let tag = pos;
-            let (number, kind) = decode_tag(wire, &mut pos).ok()?;
-            let width = pos - tag;
-            let body = if field.ty == FieldType::Group {
-                let body = pos;
-                skip_field_with_number_and_depth(wire, &mut pos, number, kind, 0).ok()?;
-                // The end tag has the same width as this canonical one.
-                body..pos.checked_sub(width)?
-            } else {
-                let len = read_len_bytes(wire, &mut pos).ok()?.len();
-                pos - len..pos
-            };
-            let child = arena.alloc_msg(field.sub);
-            let part = start + body.start..start + body.end;
-            if part.len() <= EAGER_CHILD {
-                decode::materialize(child, &self.frame, part, arena).ok()?;
-            } else {
-                let part = Self::part(field.sub, Arc::clone(&self.frame), part, budget);
-                // SAFETY: this fresh message has no other user.
-                unsafe { (*child).slots = FieldSlots::Deferred(part) };
+        let mut rest = &wire[at..];
+        while !rest.is_empty() {
+            let (number, kind, value) = canonical::next(rest)?;
+            if number != field.number {
+                break;
             }
+            let width = rest.len() - value.len();
+            let after = canonical::skip(value, kind)?;
+            let end = wire.len() - after.len();
+            let body = if field.ty == FieldType::Group {
+                // The end tag has the same width as this canonical one.
+                wire.len() - value.len()..end.checked_sub(width)?
+            } else {
+                end - read_len_bytes(value, &mut 0).ok()?.len()..end
+            };
+            let part = start + body.start..start + body.end;
+            let child = self.build_child(field.sub, part, arena)?;
             if !field.repeated {
                 return Some(FieldKind::Msg(child));
             }
+            if children.is_empty() {
+                children.reserve(4);
+            }
             children.push(FieldKind::Msg(child));
+            rest = after;
         }
         Some(FieldKind::Repeated(arena.alloc_array_with_items(children)))
     }
 
-    /// Where the records of a field are, or belong if there are none.
-    /// `start` must be the position of an earlier record.
-    fn records(&self, start: usize, number: u32) -> Result<Range<usize>, ParseError> {
-        let wire = self.wire();
-        let mut pos = start;
-        let mut first = None;
-        while pos < wire.len() {
-            // Verification checked every tag and length and their order.
-            let mut next = pos;
-            let (found, kind) = decode_tag(wire, &mut next)?;
-            if found > number {
-                break;
-            }
-            if found == number {
-                first.get_or_insert(pos);
-            }
-            skip_field_with_number_and_depth(wire, &mut next, found, kind, 0)?;
-            pos = next;
+    /// Build the child in this part of the source.
+    fn build_child(
+        &self,
+        table: MiniTablePtr,
+        part: Range<usize>,
+        arena: &Arena,
+    ) -> Option<*mut MsgData> {
+        let budget = self.budget.checked_sub(1)?;
+        if let Some(frame) = self.shared().filter(|_| part.len() > EAGER_CHILD) {
+            return Some(arena.alloc_deferred(table, || Self::part(table, frame, part, budget)));
         }
-        Ok(first.unwrap_or(pos)..pos)
+        let child = arena.alloc_msg(table);
+        let bytes = self.source().get(part)?;
+        decode::materialize(child, bytes, self.shared(), budget, arena).ok()?;
+        Some(child)
     }
 
-    fn tree(&self) -> &(MessagePtr<()>, Arena) {
-        self.tree.get_or_init(|| {
+    /// Where the first record of a field is, or belongs if there is none.
+    /// `start` must be the position of an earlier record.
+    #[inline]
+    fn seek(&self, start: usize, number: u32) -> Option<(usize, bool)> {
+        let wire = self.wire();
+        let mut rest = wire.get(start..)?;
+        // Verification checked every tag and length and their order.
+        while !rest.is_empty() {
+            let (found, kind, value) = canonical::next(rest)?;
+            if found >= number {
+                return Some((wire.len() - rest.len(), found == number));
+            }
+            rest = canonical::skip(value, kind)?;
+        }
+        Some((wire.len(), false))
+    }
+
+    /// The end of the records of a field, which are contiguous.
+    #[inline]
+    fn run_end(&self, start: usize, number: u32) -> Option<usize> {
+        let wire = self.wire();
+        let mut rest = wire.get(start..)?;
+        while !rest.is_empty() {
+            let (found, kind, value) = canonical::next(rest)?;
+            if found != number {
+                break;
+            }
+            rest = canonical::skip(value, kind)?;
+        }
+        Some(wire.len() - rest.len())
+    }
+
+    fn tree(&self) -> *mut MsgData {
+        let build = || {
             let (arena, raw) = Arena::with_message(self.table);
-            let root = MessagePtr {
-                raw,
-                _phantom: std::marker::PhantomData,
-            };
-            self.build(root, &arena);
-            (root, arena)
-        })
+            self.build(MessagePtr::at(raw), &arena);
+            arena
+        };
+        self.tree.get_or_init(build).0
     }
 
     pub(super) fn tree_root(&self) -> &MsgData {
         // SAFETY: the published root is pinned in an arena that this value
         // owns. A shared borrow of the message covers its tree.
-        unsafe { &*self.tree().0.raw }
+        unsafe { &*self.tree() }
     }
 
     pub(super) fn tree_root_mut(&mut self) -> &mut MsgData {
         // SAFETY: as above, for an exclusive borrow.
-        unsafe { &mut *self.tree().0.raw }
+        unsafe { &mut *self.tree() }
     }
 
     // The fresh message must have the frame's table and belong to `arena`.
     fn build(&self, to: MessagePtr<()>, arena: &Arena) {
         #[allow(clippy::expect_used, reason = "the frame was verified for this table")]
-        decode::materialize(
-            to.raw,
-            &self.frame,
-            self.start as usize..self.end as usize,
-            arena,
-        )
-        .expect("verified message");
-        for (index, edit) in &self.edits {
+        decode::materialize(to.raw, self.wire(), self.shared(), self.budget, arena)
+            .expect("verified message");
+        for (index, edit) in self.edits.as_slice() {
             let value = match edit {
                 Edit::Slot(value) => *value,
                 Edit::Long(bytes) => to.local_mut().strs.insert(*index, Arc::clone(bytes)),
@@ -343,14 +586,23 @@ impl Deferred {
     /// Copy an open message. Children of the edits are copied to `arena`.
     pub(super) fn copy(&self, arena: &Arena) -> Self {
         let wire = self.wire();
-        let mut copy = if retains_frame(self.frame.len(), wire.len()) {
-            let part = self.start as usize..self.end as usize;
-            Self::part(self.table, Arc::clone(&self.frame), part, self.budget)
-        } else {
-            Self::part(self.table, wire.into(), 0..wire.len(), self.budget)
+        let mut copy = match self.shared() {
+            Some(frame) if wire.len() > 26 && retains_frame(frame.len(), wire.len()) => {
+                let part = self.start as usize..self.end as usize;
+                Self::part(self.table, frame, part, self.budget)
+            }
+            _ => Self::over(
+                self.table,
+                Frame::new(wire, u16::MAX, 0),
+                0..wire.len(),
+                self.budget,
+            ),
         };
-        copy.edits.clone_from(&self.edits);
-        for (_, edit) in &mut copy.edits {
+        if matches!(self.edits, Edits::None) {
+            return copy;
+        }
+        copy.edits = self.edits.clone();
+        for (_, edit) in copy.edits.as_mut_slice() {
             if let Edit::Slot(value) = edit {
                 *value = clone_field_kind(*value, arena);
             }
@@ -360,11 +612,14 @@ impl Deferred {
 
     /// Room for the frame, the edits and their tags.
     pub(in crate::runtime) fn len_hint(&self) -> usize {
-        let edits = self.edits.iter().map(|(_, edit)| match edit {
-            Edit::Slot(_) => 16,
-            Edit::Long(bytes) => bytes.len() + 8,
-        });
-        self.wire().len() + edits.sum::<usize>()
+        let mut len = self.wire().len();
+        for (_, edit) in self.edits.as_slice() {
+            len += match edit {
+                Edit::Slot(_) => 24,
+                Edit::Long(bytes) => bytes.len() + 8,
+            };
+        }
+        len
     }
 
     /// Visit the parts of an open message in field order: spans of the
@@ -375,29 +630,35 @@ impl Deferred {
         mut copy: impl FnMut(&mut S, &[u8]),
         mut put: impl FnMut(&mut S, &MiniField, &Edit) -> Result<(), SerializeError>,
     ) -> Result<(), SerializeError> {
-        let mut order = [(0, 0); MAX_EDITS];
-        let mut count = 0;
-        for (i, (index, _)) in self.edits.iter().enumerate() {
-            let number = self.field(*index).map_or(0, |f| f.number);
-            order[i] = (number, i);
-            count += 1;
-        }
-        let order = &mut order[..count];
-        order.sort_unstable();
-        let wire = self.wire();
         let mut start = 0;
-        for &(number, i) in &*order {
+        let mut step = |state: &mut S, number: u32, index: u32, edit: &Edit| {
             let records = self
-                .records(start, number)
-                .map_err(|_| SerializeError::new("invalid verified frame"))?;
-            copy(state, &wire[start..records.start]);
+                .seek(start, number)
+                .and_then(|(at, _)| Some(at..self.run_end(at, number)?))
+                .ok_or_else(|| SerializeError::new("invalid verified frame"))?;
+            copy(state, &self.wire()[start..records.start]);
             start = records.end;
-            let (index, edit) = &self.edits[i];
-            if let Some(field) = self.field(*index) {
-                put(state, field, edit)?;
+            self.field(index)
+                .map_or(Ok(()), |field| put(state, field, edit))
+        };
+        let number = |index| self.field(index).map_or(0, |f| f.number);
+        match &self.edits {
+            Edits::None => {}
+            Edits::One((index, edit)) => step(state, number(*index), *index, edit)?,
+            Edits::More(edits) => {
+                let mut order = [(0, 0); MAX_EDITS];
+                let order = &mut order[..edits.len()];
+                for (i, (index, _)) in edits.iter().enumerate() {
+                    order[i] = (number(*index), i);
+                }
+                order.sort_unstable();
+                for &(number, i) in &*order {
+                    let (index, edit) = &edits[i];
+                    step(state, number, *index, edit)?;
+                }
             }
         }
-        copy(state, &wire[start..]);
+        copy(state, &self.wire()[start..]);
         Ok(())
     }
 }
@@ -431,7 +692,7 @@ pub(in crate::runtime) unsafe fn resolve(raw: *mut MsgData) -> *mut MsgData {
     // SAFETY: guaranteed by the caller. The tree's root was allocated
     // through its own pointer, which this borrow does not restrict.
     match unsafe { &(*raw).slots } {
-        FieldSlots::Deferred(value) => value.tree().0.raw,
+        FieldSlots::Deferred(value) => value.tree(),
         _ => raw,
     }
 }
@@ -459,17 +720,40 @@ impl<T> MessagePtr<T> {
 
     #[inline(never)]
     fn settle_frame(self, arena: &Arena) {
-        let data = self.local_mut();
         // SAFETY: the linked table outlives its messages.
-        let fields = unsafe { data.mt.0.as_ref() }.map_or(0, |t| t.fields.len());
-        let slots = std::mem::replace(&mut data.slots, FieldSlots::new(fields));
+        let fields = unsafe { self.local().mt.0.as_ref() }.map_or(0, |t| t.fields.len());
+        self.settle_into(FieldSlots::new(fields), arena);
+    }
+
+    /// Build a small open message in place for an exclusive user without its
+    /// arena. This works if nothing in the frame needs one. Others keep
+    /// their separate tree.
+    pub(super) fn settle_flat(self) {
+        const MOST: usize = 64;
+        let Some(frame) = self.local().deferred() else {
+            return;
+        };
+        // SAFETY: the linked table outlives its messages.
+        let fields = unsafe { frame.table.0.as_ref() }.map_or(usize::MAX, |t| t.fields.len());
+        if fields > MOST || !frame.is_flat() {
+            return;
+        }
+        let mut slots = FieldSlots::new(fields);
+        if fields > slots.len() {
+            // Room for every field, which the reader would take from its arena.
+            slots.grow(fields - 1, fields);
+        }
+        let arena = Arena::new();
+        self.settle_into(slots, &arena);
+        assert!(arena.is_unused(), "a flat message has no children");
+    }
+
+    fn settle_into(self, slots: FieldSlots, arena: &Arena) {
+        let data = self.local_mut();
+        let slots = std::mem::replace(&mut data.slots, slots);
         data.strs = StringOwners::Empty;
         if let FieldSlots::Deferred(frame) = slots {
-            let to = MessagePtr {
-                raw: self.raw,
-                _phantom: std::marker::PhantomData,
-            };
-            frame.build(to, arena);
+            frame.build(MessagePtr::at(self.raw), arena);
         }
     }
 }

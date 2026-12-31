@@ -6,16 +6,20 @@
 )]
 
 use super::byte_run::ArrayItems;
-use super::layout::FieldSlots;
+use super::layout::{Deferred, FieldSlots};
 use crate::wire::UnknownFields;
-use std::cell::{Cell, OnceCell, RefCell, RefMut, UnsafeCell};
+use std::cell::{Cell, RefCell, RefMut};
 use std::fmt::Debug;
 use std::ops::Deref;
 use std::ptr::{NonNull, addr_of_mut};
 use std::rc::Rc;
 
 mod bump;
+mod place;
+mod root;
 use bump::Bump;
+use place::Place;
+pub(super) use root::Root;
 
 use super::{FieldKind, MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
 
@@ -183,21 +187,15 @@ struct Overflow {
     bytes: Vec<Box<Vec<u8>>>,
 }
 
-// One in-place child handles a common message or collection field without
-// allocating the overflow list. Its address is stable even after fusion.
-#[derive(Debug)]
-enum Child {
-    Message(UnsafeCell<MsgData>),
-    Array(RawArrayInner),
-    Map(RawMapInner),
-}
-
-// The Rc pins the root and its first child. The message pointer must stay
-// writable while another field or the overflow list is being initialized.
+// The Rc pins the root and its first child of each sort, which handles a
+// common message without allocating the overflow list. Their addresses are
+// stable even after fusion.
 #[derive(Debug, Default)]
 pub struct ArenaInner {
-    message: OnceCell<UnsafeCell<MsgData>>,
-    child: OnceCell<Child>,
+    message: Place<MsgData>,
+    child: Place<MsgData>,
+    array: Place<RawArrayInner>,
+    map: Place<RawMapInner>,
     overflow: RefCell<Option<Box<Overflow>>>,
     // Declared last. Every list above drops its nodes before their chunks.
     bump: Bump,
@@ -205,24 +203,30 @@ pub struct ArenaInner {
 
 impl ArenaInner {
     fn first_array(&self) -> Option<&RawArrayInner> {
-        match self.child.get() {
-            Some(Child::Array(array)) => Some(array),
-            _ => None,
-        }
+        // SAFETY: a full place holds an array, of which only shared borrows
+        // are handed out.
+        self.array.get().map(|p| unsafe { &*p })
     }
 
     fn first_map(&self) -> Option<&RawMapInner> {
-        match self.child.get() {
-            Some(Child::Map(map)) => Some(map),
-            _ => None,
-        }
+        // SAFETY: as for an array.
+        self.map.get().map(|p| unsafe { &*p })
     }
 
-    fn child_owner(&self) -> Option<&Cell<std::rc::Weak<ArenaInner>>> {
-        match self.child.get()? {
-            Child::Array(array) => Some(&array.owner),
-            Child::Map(map) => Some(&map.owner),
-            Child::Message(_) => None,
+    fn has_children(&self) -> bool {
+        self.child.is_full()
+            || self.array.is_full()
+            || self.map.is_full()
+            || self.overflow.borrow().is_some()
+    }
+
+    /// Point the collections stored here at the arena that now owns them.
+    fn bind(&self, owner: &std::rc::Weak<Self>) {
+        if let Some(array) = self.first_array() {
+            array.owner.set(owner.clone());
+        }
+        if let Some(map) = self.first_map() {
+            map.owner.set(owner.clone());
         }
     }
 
@@ -236,6 +240,7 @@ impl ArenaInner {
 // Rc operations stay on the thread exclusively allocating or transferring
 // this arena. Shared generated views read only published message data.
 #[derive(Default)]
+#[repr(transparent)]
 pub struct Arena {
     inner: Cell<Option<Rc<ArenaInner>>>,
 }
@@ -252,11 +257,9 @@ impl Drop for Arena {
             return;
         };
         if Rc::strong_count(&owner) == 1 {
-            if let Some(link) = owner.child_owner() {
-                // Discard the arena's own weak link before testing
-                // exclusivity. Never cache a still-observable arena.
-                drop(link.take());
-            }
+            // Discard the arena's own weak links before testing
+            // exclusivity. Never cache a still-observable arena.
+            owner.bind(&std::rc::Weak::new());
             // Retire transferred roots and their private weak links before
             // checking whether anyone can still observe the empty arena.
             drop(owner.overflow.borrow_mut().take());
@@ -264,10 +267,10 @@ impl Drop for Arena {
         let Some(spare) = Rc::get_mut(&mut owner) else {
             return;
         };
-        // Replacing each cell drops its contents in place. Taking the old
-        // values would first move both arena payloads onto the stack.
-        spare.message = OnceCell::new();
-        spare.child = OnceCell::new();
+        spare.message.empty();
+        spare.child.empty();
+        spare.array.empty();
+        spare.map.empty();
         spare.bump.reset();
         let _ = SPARE.try_with(|slot| slot.set(Some(owner)));
     }
@@ -284,37 +287,64 @@ impl Arena {
         Self::default()
     }
 
-    // Only the generated owner can retire the whole arena. Keep its root
-    // for scalar, string and unknown fields, which clear their own storage.
-    pub(super) fn has_child_allocations(&mut self) -> bool {
-        self.inner
-            .get_mut()
-            .as_ref()
-            .is_some_and(|root| root.child.get().is_some() || root.overflow.borrow().is_some())
+    /// Whether nothing was ever allocated here.
+    pub(super) fn is_unused(&self) -> bool {
+        let inner = self.inner.take();
+        let unused = inner.is_none();
+        self.inner.set(inner);
+        unused
     }
 
-    fn empty_message(mt: MiniTablePtr) -> MsgData {
-        // SAFETY: the associated table outlives this message.
-        let n = unsafe { mt.0.as_ref() }.map_or(0, |t| t.fields.len());
-        MsgData {
-            slots: FieldSlots::new(n),
-            strs: Default::default(),
-            unknown: UnknownFields::default(),
-            mt,
+    /// Whether anything but the root message was allocated here. It clears
+    /// its own scalars, strings and unknown fields.
+    pub(super) fn has_children(&self) -> bool {
+        self.with(|owner| owner.has_children())
+    }
+
+    /// Write a message whose slots are built where they will stay.
+    ///
+    /// # Safety
+    /// `to` must have room for a message, and `slots` must write its whole
+    /// argument or unwind.
+    #[inline(always)]
+    unsafe fn write_message(
+        to: *mut MsgData,
+        mt: MiniTablePtr,
+        slots: impl FnOnce(*mut FieldSlots),
+    ) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            slots(addr_of_mut!((*to).slots));
+            addr_of_mut!((*to).strs).write(Default::default());
+            addr_of_mut!((*to).unknown).write(UnknownFields::default());
+            addr_of_mut!((*to).mt).write(mt);
         }
     }
 
     pub(super) fn with_message(mt: MiniTablePtr) -> (Self, *mut MsgData) {
+        // SAFETY: the associated table outlives this message.
+        let n = unsafe { mt.0.as_ref() }.map_or(0, |t| t.fields.len());
+        // SAFETY: this writes all of the slots.
+        unsafe { Self::with_root(mt, |to| to.write(FieldSlots::new(n))) }
+    }
+
+    /// A new arena with a root message.
+    ///
+    /// # Safety
+    /// `slots` must write its whole argument or unwind.
+    #[inline(always)]
+    pub(super) unsafe fn with_root(
+        mt: MiniTablePtr,
+        slots: impl FnOnce(*mut FieldSlots),
+    ) -> (Self, *mut MsgData) {
         let owner = SPARE
             .try_with(Cell::take)
             .ok()
             .flatten()
             .unwrap_or_default();
-        owner
-            .message
-            .set(UnsafeCell::new(Self::empty_message(mt)))
-            .expect("empty spare");
-        let raw = owner.message.get().expect("new root").get();
+        // SAFETY: the place has room for a message, and `slots` writes the
+        // slots of it.
+        let raw = unsafe { owner.message.fill(|to| Self::write_message(to, mt, slots)) };
         (Self::from_owner(owner), raw)
     }
 
@@ -382,9 +412,7 @@ impl Arena {
                 map.owner.set(Rc::downgrade(&target));
             });
             for root in &source.roots {
-                if let Some(link) = root.child_owner() {
-                    link.set(Rc::downgrade(&target));
-                }
+                root.bind(&Rc::downgrade(&target));
             }
             if dest.roots.is_empty() {
                 dest.roots = source.roots;
@@ -395,10 +423,8 @@ impl Arena {
         // The nodes above and any field slots of the donor's root live in
         // these chunks. Move them even if the donor's root stays behind.
         target.bump.adopt(&donor.bump);
-        if let Some(link) = donor.child_owner() {
-            link.set(Rc::downgrade(&target));
-        }
-        if donor.message.get().is_some() || donor.child.get().is_some() {
+        donor.bind(&Rc::downgrade(&target));
+        if donor.message.is_full() || donor.has_children() {
             dest.roots.push(donor)
         }
     }
@@ -415,18 +441,34 @@ impl Arena {
     }
 
     pub(crate) fn alloc_msg(&self, mt: MiniTablePtr) -> *mut MsgData {
-        self.place_msg(mt, |_, n| FieldSlots::new(n))
+        self.place_msg(mt, |_, n, to| {
+            // SAFETY: there is room for the slots.
+            unsafe { to.write(FieldSlots::new(n)) }
+        })
     }
 
     /// A fresh message whose slots are already in place, unless its schema
     /// is large enough that most of them could stay unused.
     pub(super) fn alloc_msg_with_slots(&self, mt: MiniTablePtr) -> *mut MsgData {
-        self.place_msg(mt, |bump, n| {
-            if n <= 64 {
+        self.place_msg(mt, |bump, n, to| {
+            let slots = if n <= 64 {
                 FieldSlots::in_arena(n, |n| bump.array(n))
             } else {
                 FieldSlots::new(n)
-            }
+            };
+            // SAFETY: there is room for the slots.
+            unsafe { to.write(slots) }
+        })
+    }
+
+    pub(super) fn alloc_deferred(
+        &self,
+        mt: MiniTablePtr,
+        part: impl FnOnce() -> Deferred,
+    ) -> *mut MsgData {
+        self.place_msg(mt, |_, _, to| {
+            // SAFETY: there is room for the slots.
+            unsafe { to.write(FieldSlots::Deferred(part())) }
         })
     }
 
@@ -434,40 +476,26 @@ impl Arena {
     fn place_msg(
         &self,
         mt: MiniTablePtr,
-        slots: impl FnOnce(&Bump, usize) -> FieldSlots,
+        slots: impl FnOnce(&Bump, usize, *mut FieldSlots),
     ) -> *mut MsgData {
         self.with(|owner| {
             // SAFETY: the associated table outlives this message.
             let n = unsafe { mt.0.as_ref() }.map_or(0, |t| t.fields.len());
-            let slots = slots(&owner.bump, n);
-            if owner.message.get().is_some() && owner.child.get().is_some() {
-                return owner.overflow_mut().msgs.push(&owner.bump, |to| {
-                    // SAFETY: the list supplies storage for one message.
-                    unsafe {
-                        addr_of_mut!((*to).slots).write(slots);
-                        addr_of_mut!((*to).strs).write(Default::default());
-                        addr_of_mut!((*to).unknown).write(UnknownFields::default());
-                        addr_of_mut!((*to).mt).write(mt);
-                    }
-                });
-            }
-            let data = MsgData {
-                slots,
-                strs: Default::default(),
-                unknown: UnknownFields::default(),
-                mt,
+            let init = |to: *mut MsgData| {
+                // SAFETY: the callers below supply room for one message, and
+                // every `slots` above writes all of its argument.
+                unsafe { Self::write_message(to, mt, |to| slots(&owner.bump, n, to)) }
             };
-            if owner.message.get().is_none() {
-                return owner.message.get_or_init(|| UnsafeCell::new(data)).get();
+            // SAFETY: `init` writes a whole message.
+            unsafe {
+                if !owner.message.is_full() {
+                    return owner.message.fill(init);
+                }
+                if !owner.child.is_full() {
+                    return owner.child.fill(init);
+                }
             }
-            let child = owner
-                .child
-                .get_or_init(|| Child::Message(UnsafeCell::new(data)));
-            let value = match child {
-                Child::Message(value) => Some(value),
-                Child::Array(_) | Child::Map(_) => None,
-            };
-            value.expect("the child was just installed").get()
+            owner.overflow_mut().msgs.push(&owner.bump, init)
         })
     }
 
@@ -497,18 +525,11 @@ impl Arena {
                     addr_of_mut!((*to).owner).write(Rc::downgrade(owner).into());
                 }
             };
-            if owner.child.get().is_some() {
+            if owner.array.is_full() {
                 return owner.overflow_mut().arrays.insert(&owner.bump, init);
             }
-            let mut data = std::mem::MaybeUninit::uninit();
-            init(data.as_mut_ptr());
-            // SAFETY: just initialized.
-            let data = unsafe { data.assume_init() };
-            // Derive published pointers from a fresh shared borrow. A
-            // pointer from the insertion borrow would be invalidated by a
-            // later weak owner update on fusion.
-            owner.child.set(Child::Array(data)).expect("fresh array");
-            std::ptr::from_ref(owner.first_array().expect("installed array"))
+            // SAFETY: `init` writes a whole array.
+            unsafe { owner.array.fill(init) }.cast_const()
         })
     }
 
@@ -523,9 +544,9 @@ impl Arena {
             strs: RefCell::new(Vec::new()),
             owner: Rc::downgrade(&owner).into(),
         };
-        if owner.child.get().is_none() {
-            owner.child.set(Child::Map(data)).expect("fresh map");
-            return owner.first_map().expect("installed map");
+        if !owner.map.is_full() {
+            // SAFETY: this writes a whole map.
+            return unsafe { owner.map.fill(|to| to.write(data)) }.cast_const();
         }
         owner
             .overflow_mut()

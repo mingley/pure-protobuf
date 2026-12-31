@@ -66,6 +66,10 @@ static const upb_MiniTableField* fields[3];
 // child and one or two of that child's fields.
 static const upb_MiniTableField* edits[4];
 static const upb_MiniTable* child_table;
+// The fields that `edit_all` changes in order: a value of the message, of a
+// child or of each message in a list, or of a child of those. A list of
+// other values gets one more.
+static const int (*all)[3];
 static char wire[65536];
 static size_t wire_len;
 static const upb_Message* source;
@@ -120,19 +124,54 @@ static void clear_first(upb_Message* msg) {
 }
 
 // Any type can take its value from this union.
-static void set(upb_Message* msg, const upb_MiniTableField* field) {
+static upb_MessageValue changed(const upb_MiniTableField* field) {
   upb_MessageValue value;
   memset(&value, 0, sizeof value);
   switch (upb_MiniTableField_CType(field)) {
     case kUpb_CType_Bytes:
     case kUpb_CType_String: value.str_val = upb_StringView_FromString("edited"); break;
     case kUpb_CType_Float: value.float_val = 7; break;
+    case kUpb_CType_Double: value.double_val = 7; break;
+    case kUpb_CType_Bool: value.bool_val = true; break;
     case kUpb_CType_Int64: value.int64_val = 7; break;
     case kUpb_CType_UInt64: value.uint64_val = 7; break;
     case kUpb_CType_Int32: value.int32_val = 7; break;
     default: abort();
   }
+  return value;
+}
+
+static void set(upb_Message* msg, const upb_MiniTableField* field) {
+  upb_MessageValue value = changed(field);
   upb_Message_SetBaseField(msg, field, &value);
+}
+
+static void change(upb_Message* msg, const upb_MiniTable* type, const int* path,
+                   upb_Arena* arena) {
+  const upb_MiniTableField* field = upb_MiniTable_FindFieldByNumber(type, path[0]);
+  if (!field) abort();
+  const int list = upb_MiniTableField_IsArray(field);
+  if (!path[1]) {
+    if (!list) {
+      set(msg, field);
+      return;
+    }
+    upb_Array* values = upb_Message_GetOrCreateMutableArray(msg, field, arena);
+    if (!values || !upb_Array_Append(values, changed(field), arena)) abort();
+    return;
+  }
+  type = upb_MiniTable_SubMessage(field);
+  if (list) {
+    upb_Array* values = upb_Message_GetMutableArray(msg, field);
+    size_t count = values ? upb_Array_Size(values) : 0;
+    for (size_t i = 0; i < count; ++i) {
+      change(upb_Array_GetMutable(values, i), type, path + 1, arena);
+    }
+  } else {
+    upb_Message* child = upb_Message_GetOrCreateMutableMessage(msg, field, arena);
+    if (!child) abort();
+    change(child, type, path + 1, arena);
+  }
 }
 
 static void edit_record(upb_Message* msg, int child, upb_Arena* arena) {
@@ -155,10 +194,10 @@ static void edit_record(upb_Message* msg, int child, upb_Arena* arena) {
 
 enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, PARSE_EDIT, PARSE_READ,
                  CLONE_READ, PARSE_EQ, CLONE_EQ,
-                 ENCODE, FORWARD, EDIT, EDIT_CHILD };
+                 ENCODE, FORWARD, EDIT, EDIT_CHILD, EDIT_ALL };
 static const char* names[] = {"parse", "clone", "scan", "parse_scan",
                               "clone_scan", "parse_edit", "parse_read", "clone_read", "parse_eq",
-                              "clone_eq", "encode", "forward", "edit", "edit_child"};
+                              "clone_eq", "encode", "forward", "edit", "edit_child", "edit_all"};
 
 // An optimization barrier keeps the result observable before its arena dies.
 #define observe(x) __asm__ __volatile__("" : : "r"(x) : "memory")
@@ -175,9 +214,13 @@ static void batch(enum operation op, size_t n) {
       upb_Message* msg = parse(arena);
       clear_first(msg);
       observe(msg);
-    } else if (op == EDIT || op == EDIT_CHILD) {
+    } else if (op >= EDIT) {
       upb_Message* msg = parse(arena);
-      edit_record(msg, op == EDIT_CHILD, arena);
+      if (op == EDIT_ALL) {
+        for (const int(*path)[3] = all; (*path)[0]; ++path) change(msg, table, *path, arena);
+      } else {
+        edit_record(msg, op == EDIT_CHILD, arena);
+      }
       upb_StringView out = encode(msg, arena);
       observe(out.data);
       observe(out.size);
@@ -283,6 +326,15 @@ static void init_records(char** argv, upb_DefPool* pool, upb_Arena* owner) {
       if (!edits[j]) abort();
     }
   }
+  static const int gm1[][3] = {{2}, {3}, {6}, {16}, {29}, {60}, {67}, {100}, {130},
+                               {5}, {15, 1}, {0}};
+  static const int gm2[][3] = {{3}, {4}, {30}, {21}, {71}, {109}, {210}, {211}, {212},
+                               {127}, {128}, {130}, {10, 11}, {10, 31, 11}, {0}};
+  static const int request[][3] = {{2}, {4}, {5}, {9}, {10}, {3, 2}, {6, 1},
+                                   {7, 1}, {8, 1}, {11, 1}, {0}};
+  static const int response[][3] = {{1, 2}, {2}, {3}, {4}, {6}, {0}};
+  all = !strcmp(argv[1], "gm2") ? gm2 : !strcmp(argv[1], "request") ? request
+      : !strcmp(argv[1], "response") ? response : gm1;
   wire_len = read_file(argv[3], wire, sizeof wire);
   const upb_Message* msg = parse(owner);
   for (int i = 0; i < 2; ++i) {
@@ -316,8 +368,8 @@ int main(int argc, char** argv) {
     if (!strcmp(name, "parse_view")) name = "parse_eq";
     if (!strcmp(name, "clone_view")) name = "clone_eq";
   }
-  while (op <= EDIT_CHILD && strcmp(names[op], name)) ++op;
-  if (op > EDIT_CHILD || (!records && op >= EDIT) || (records && op >= SCAN && op <= PARSE_EDIT) ||
+  while (op <= EDIT_ALL && strcmp(names[op], name)) ++op;
+  if (op > EDIT_ALL || (!records && op >= EDIT) || (records && op >= SCAN && op <= PARSE_EDIT) ||
       (argc == 7) != (op == PARSE_EDIT)) return 2;
   size_t n = strtoull(argv[4], NULL, 10);
   upb_Arena* owner = upb_Arena_New();

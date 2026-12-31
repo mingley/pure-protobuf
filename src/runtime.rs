@@ -15,6 +15,7 @@ mod layout;
 mod map;
 mod mini_table;
 mod reflect;
+mod short;
 mod slots;
 
 pub use crate::message_eq;

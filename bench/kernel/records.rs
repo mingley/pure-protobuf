@@ -50,7 +50,7 @@ fn bench<T: Parse + Clone + Serialize>(
     n: usize,
     equal: fn(&T, &T) -> bool,
     take_mut: fn(&mut T),
-    edits: [fn(&mut T); 2],
+    edits: [fn(&mut T); 3],
     read: fn(&T) -> &[u8],
     has_maps: bool,
 ) {
@@ -110,6 +110,9 @@ fn bench<T: Parse + Clone + Serialize>(
         "edit_child" => measure(n, || {
             black_box(edited(edits[1]));
         }),
+        "edit_all" => measure(n, || {
+            black_box(edited(edits[2]));
+        }),
         "parse" => measure(n, || {
             black_box(&parse());
         }),
@@ -159,20 +162,20 @@ fn main() {
     let wire = std::fs::read(&args[3]).unwrap();
     let n = args[4].parse().unwrap();
     macro_rules! run {
-        ($msg:ty, $child:expr, $edit:expr, $edit_child:expr, $read:expr) => {
+        ($msg:ty, $child:expr, $edit:expr, $edit_child:expr, $edit_all:expr, $read:expr) => {
             bench::<$msg>(
                 &args[2],
                 &wire,
                 n,
                 |a, b| protobuf::message_eq(&a.as_view(), &b.as_view()),
-                // Reading a nested field after mutable access needs every
-                // field in memory. Read-only equality and small edits may
-                // reuse verified bytes. All of them are timed separately.
+                // Read a nested field after mutable access. A kernel may
+                // still read it from verified bytes, so `edit_all` changes
+                // every message and list. All of them are timed separately.
                 |message| {
                     black_box(message.as_mut());
                     black_box($child(message));
                 },
-                [$edit, $edit_child],
+                [$edit, $edit_child, $edit_all],
                 $read,
                 args[1] == "request",
             )
@@ -184,6 +187,19 @@ fn main() {
             |m: &mut gm1_proto2::GoogleMessage1| m.field15().field1(),
             |m| m.set_field2(7),
             |m| m.field15_mut().set_field1(7),
+            |m| {
+                m.set_field2(7);
+                m.set_field3(7);
+                m.set_field6(7);
+                m.set_field16(7);
+                m.set_field29(7);
+                m.set_field60(7);
+                m.set_field67(7);
+                m.set_field100(7);
+                m.set_field130(7);
+                m.field5_mut().push(7);
+                m.field15_mut().set_field1(7);
+            },
             |m| m.field1().as_bytes()
         ),
         "gm1_proto3" => run!(
@@ -191,6 +207,19 @@ fn main() {
             |m: &mut gm1_proto3::GoogleMessage1| m.field15().field1(),
             |m| m.set_field2(7),
             |m| m.field15_mut().set_field1(7),
+            |m| {
+                m.set_field2(7);
+                m.set_field3(7);
+                m.set_field6(7);
+                m.set_field16(7);
+                m.set_field29(7);
+                m.set_field60(7);
+                m.set_field67(7);
+                m.set_field100(7);
+                m.set_field130(7);
+                m.field5_mut().push(7);
+                m.field15_mut().set_field1(7);
+            },
             |m| m.field1().as_bytes()
         ),
         "gm2" => run!(
@@ -203,6 +232,26 @@ fn main() {
                 group.set_field15(7);
                 m.group1_mut().push(group);
             },
+            |m| {
+                m.set_field3(7);
+                m.set_field4(7);
+                m.set_field30(7);
+                m.set_field21(7);
+                m.set_field71(7);
+                m.set_field109(7);
+                m.set_field210(7);
+                m.set_field211(7);
+                m.set_field212(7);
+                m.field127_mut().push("edited");
+                m.field128_mut().push("edited");
+                m.field130_mut().push(7);
+                let mut groups = m.group1_mut();
+                for i in 0..groups.len() {
+                    let mut group = groups.get_mut(i).unwrap();
+                    group.set_field11(7.0);
+                    group.field31_mut().set_field11(7);
+                }
+            },
             |m| m.field1().as_bytes()
         ),
         "request" => run!(
@@ -210,6 +259,18 @@ fn main() {
             |m: &mut grpc::SimpleRequest| m.payload().body().len(),
             |m| m.set_response_size(7),
             |m| m.payload_mut().set_body(b"edited"),
+            |m| {
+                m.set_response_size(7);
+                m.set_fill_username(true);
+                m.set_fill_oauth_scope(true);
+                m.set_fill_server_id(true);
+                m.set_fill_grpclb_route_type(true);
+                m.payload_mut().set_body(b"edited");
+                m.response_compressed_mut().set_value(true);
+                m.response_status_mut().set_code(7);
+                m.expect_compressed_mut().set_value(true);
+                m.orca_per_query_report_mut().set_cpu_utilization(7.0);
+            },
             |m| m.payload().body()
         ),
         "response" => run!(
@@ -217,6 +278,13 @@ fn main() {
             |m: &mut grpc::SimpleResponse| m.payload().body().len(),
             |m| m.set_username("edited"),
             |m| m.payload_mut().set_body(b"edited"),
+            |m| {
+                m.payload_mut().set_body(b"edited");
+                m.set_username("edited");
+                m.set_oauth_scope("edited");
+                m.set_server_id("edited");
+                m.set_hostname("edited");
+            },
             |m| m.payload().body()
         ),
         _ => panic!("unknown schema"),

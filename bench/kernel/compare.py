@@ -73,7 +73,7 @@ def record_inputs():
                 for op in ("parse", "clone", "parse_read", "clone_read", "parse_eq",
                            "clone_eq", "parse_tree", "clone_tree", "encode_tree",
                            "parse_view", "clone_view", "encode", "forward",
-                           "edit", "edit_child"):
+                           "edit", "edit_child", "edit_all"):
                     yield f"{schema}_{tier}", op, n, [schema, op, str(path), str(n)]
 
 

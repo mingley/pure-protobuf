@@ -3,7 +3,6 @@ use super::*;
 use crate::runtime::encode::{ROOT_BUDGET, encode_msg, message_len};
 use crate::runtime::{StringView, compare, kernel_array_push, map::kernel_map_insert};
 use FieldType::*;
-use std::marker::PhantomData;
 
 const CHILD: u32 = 4;
 const TEXTS: u32 = 3;
@@ -105,10 +104,7 @@ impl Drop for Schema {
 }
 
 fn at(raw: *mut MsgData) -> MessagePtr<()> {
-    MessagePtr {
-        raw,
-        _phantom: PhantomData,
-    }
+    MessagePtr::at(raw)
 }
 
 struct Rng(u64);
@@ -229,7 +225,18 @@ impl Op {
     }
 }
 
-fn check_getters(left: MessagePtr<()>, right: MessagePtr<()>, index: u32, ty: FieldType) {
+fn check_getters(left: MessagePtr<()>, right: MessagePtr<()>, index: u32, field: &MiniField) {
+    if field.repeated || field.is_map {
+        // The encoded field covers its order, length and values.
+        let only = |message: MessagePtr<()>| {
+            let mut out = Vec::new();
+            crate::runtime::encode::encode_slot(field, message.slot(index), &mut out);
+            out
+        };
+        assert_eq!(only(left), only(right));
+        return;
+    }
+    let ty = field.ty;
     let missing = StringView::from(b"default");
     // SAFETY: both messages are live and share a schema.
     unsafe {
@@ -261,10 +268,10 @@ fn check_getters(left: MessagePtr<()>, right: MessagePtr<()>, index: u32, ty: Fi
                 left.get_u32_at_index(index, 9),
                 right.get_u32_at_index(index, 9)
             ),
-            _ => assert_eq!(
-                left.get_message_at_index::<()>(index).is_some(),
-                right.get_message_at_index::<()>(index).is_some()
-            ),
+            _ => {
+                let a = left.get_message_at_index::<()>(index).map(encoded);
+                assert_eq!(a, right.get_message_at_index::<()>(index).map(encoded));
+            }
         }
     }
 }
@@ -299,7 +306,11 @@ fn open(schema: &Schema, arena: &Arena, wire: &[u8]) -> MessagePtr<()> {
     let table = MiniTablePtr(schema.table);
     assert!(canonical::verify(table, wire).is_some());
     let message = schema.message(arena);
-    message.local_mut().slots = FieldSlots::Deferred(Deferred::new(table, wire.into()));
+    let frame = match Short::new(wire, u16::MAX, 0) {
+        Some(short) if wire.len() % 2 == 0 => Deferred::short(table, &short),
+        _ => Deferred::new(table, wire.into()),
+    };
+    message.local_mut().slots = FieldSlots::Deferred(frame);
     message
 }
 
@@ -330,7 +341,7 @@ fn edits_of_a_frame_match_edits_of_its_tree() {
                 }
                 9 | 10 => {
                     let index = rng.below(fields.len() as u32);
-                    check_getters(left, right, index, fields[index as usize].ty);
+                    check_getters(left, right, index, &fields[index as usize]);
                 }
                 11 => {
                     let op = Op::Merge(frame(&schema, &mut rng));
@@ -374,11 +385,17 @@ fn edits_of_a_frame_match_edits_of_its_tree() {
                     }
                 }
                 _ => {
-                    assert!(compare::messages::<true>(
+                    assert!(
+                        compare::messages::<true>(
+                            left.local(),
+                            right.local(),
+                            crate::RECURSION_LIMIT
+                        ),
+                        "seed {seed} {wire:?}\n{:?}\n{:?}\n{:?}",
+                        encoded(left),
                         left.local(),
-                        right.local(),
-                        crate::RECURSION_LIMIT
-                    ));
+                        right.local()
+                    );
                 }
             }
             if rng.below(3) == 0 {
@@ -388,7 +405,7 @@ fn edits_of_a_frame_match_edits_of_its_tree() {
         open_at_end += u32::from(left.local().deferred().is_some());
         assert_eq!(encoded(left), encoded(right), "seed {seed}");
         for (i, field) in fields.iter().enumerate() {
-            check_getters(left, right, i as u32, field.ty);
+            check_getters(left, right, i as u32, field);
         }
         assert_eq!(encoded(left), encoded(right), "seed {seed}");
         assert!(compare::messages::<true>(
@@ -430,6 +447,104 @@ fn concurrent_readers_agree_on_one_tree() {
         encoded(message),
         [b"\x12\x1ba value too long for a slot", &*texts].concat()
     );
+}
+
+#[test]
+fn readers_of_one_child_share_it_and_edits_replace_it() {
+    let schema = Schema::new();
+    let arena = Arena::new();
+    let child = [b"\x12\x24", [b'x'; 36].as_slice()].concat();
+    let wire = [&[8, 1, 42, child.len() as u8], child.as_slice(), &[80, 2]].concat();
+    let message = open(&schema, &arena, &wire);
+    // SAFETY: the test owns this live message and its arena.
+    unsafe {
+        let read = || message.get_message_at_index::<()>(CHILD).unwrap();
+        let first = read();
+        assert_eq!(first.raw, read().raw);
+        assert_eq!(encoded(first), child);
+        // Neither the message nor its larger child has slots yet.
+        assert!(message.local().deferred().is_some());
+        assert!(first.local().deferred().is_some());
+        message.settle_for(CHILD, &arena);
+        let edited = read();
+        edited.set_base_field_i32_at_index(0, 7);
+        assert_eq!(read().get_i32_at_index(0, 0), 7);
+        // The tree that another reader builds has the same child.
+        assert!(message.get_array_at_index(TEXTS).is_none());
+        assert_eq!(message.data().slots.len(), schema.fields().len());
+        assert_eq!(read().raw, edited.raw);
+    }
+    let expected = [
+        &[8, 1, 42, child.len() as u8 + 2, 8, 7],
+        child.as_slice(),
+        &[80, 2],
+    ]
+    .concat();
+    assert_eq!(encoded(message), expected);
+}
+
+#[test]
+fn many_edits_of_a_flat_frame_settle_in_place() {
+    let schema = Schema::new();
+    for (wire, flat) in [
+        (b"\x08\x01\x12\x01a".as_slice(), true),
+        (b"\x22\x01a", false),
+    ] {
+        let arena = Arena::new();
+        let message = open(&schema, &arena, wire);
+        for index in 13..19 {
+            // SAFETY: the test owns this live message.
+            unsafe { message.set_base_field_u32_at_index(index, 7) };
+        }
+        assert_eq!(
+            !matches!(message.local().slots, FieldSlots::Deferred(_)),
+            flat
+        );
+        let edits: Vec<u8> = (20..26u32)
+            .flat_map(|n| [(n * 8 + 5) as u8 | 128, (n / 16) as u8, 7, 0, 0, 0])
+            .collect();
+        assert_eq!(encoded(message), [wire, &edits].concat());
+    }
+}
+
+#[test]
+fn concurrent_readers_of_two_fields_agree() {
+    struct Shared(MessagePtr<()>);
+    // SAFETY: the threads below only read, as for a generated view.
+    unsafe impl Sync for Shared {}
+    let schema = Schema::new();
+    let rounds = if cfg!(miri) { 4 } else { 200 };
+    for _ in 0..rounds {
+        let arena = Arena::new();
+        // A repeated string, a child and a group.
+        let wire = b"\x22\x01a\x22\x01b\x2a\x02\x08\x05\x4b\x08\x06\x4c";
+        let shared = &Shared(open(&schema, &arena, wire));
+        std::thread::scope(|scope| {
+            for reader in 0..6 {
+                scope.spawn(move || {
+                    let message = shared.0;
+                    // SAFETY: shared reads of a live message.
+                    unsafe {
+                        match reader % 3 {
+                            0 => {
+                                let array = message.get_array_at_index(TEXTS).unwrap();
+                                assert_eq!((*array).items.borrow().len(), 2);
+                            }
+                            1 => {
+                                let child = message.get_message_at_index::<()>(CHILD).unwrap();
+                                assert_eq!(child.get_i32_at_index(0, 0), 5);
+                            }
+                            _ => {
+                                let group = message.get_message_at_index::<()>(GROUP).unwrap();
+                                assert_eq!(group.get_i32_at_index(0, 0), 6);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        assert_eq!(encoded(shared.0), wire);
+    }
 }
 
 #[test]

@@ -8,7 +8,7 @@
 mod deferred;
 mod owned;
 pub use deferred::Deferred;
-pub(super) use deferred::{Edit, resolve};
+pub(super) use deferred::{EAGER_CHILD, Edit, resolve};
 pub use owned::{ChildMutPtr, MessageMutInner, MessageViewInner, OwnedMessageInner};
 
 use super::byte_run::ArrayItems;
@@ -27,9 +27,9 @@ use std::rc::{Rc, Weak};
 use std::slice;
 use std::sync::Arc;
 
-use super::arena::EMPTY_BYTES;
 #[cfg(test)]
 use super::arena::{BYTE_BLOCK, MIN_BYTE_RUN};
+use super::arena::{EMPTY_BYTES, Root};
 use super::map::MapStorage;
 use super::{
     Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTable, MiniTablePtr, UpbGetArena,
@@ -186,7 +186,7 @@ impl FieldKind {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn is_implicit_default(self) -> bool {
         match self {
             Self::Empty
@@ -630,16 +630,18 @@ impl MsgData {
 
     #[inline]
     fn assign(&mut self, index: usize, value: FieldKind) {
+        self.release(index, matches!(value, FieldKind::ByteIndex { .. }));
+        self.slots[index] = value;
+    }
+
+    /// Prepare a slot for its next value, which may be another window.
+    #[inline]
+    fn release(&mut self, index: usize, window: bool) {
         // insert() already replaced an ordinary long value. A window
         // still needs to release its reference to the original frame.
         if let FieldKind::ByteIndex { owner, .. } = self.slots[index] {
-            self.strs.remove(
-                index as u32,
-                owner,
-                matches!(value, FieldKind::ByteIndex { .. }),
-            );
+            self.strs.remove(index as u32, owner, window);
         }
-        self.slots[index] = value;
     }
 
     #[inline]
@@ -655,7 +657,9 @@ impl MsgData {
     }
 }
 
-#[repr(C)]
+// Unlike `repr(C)`, this also lets a pair of pointers be returned in
+// registers, as every generated `as_mut` does.
+#[repr(transparent)]
 #[derive(Debug)]
 pub struct MessagePtr<T> {
     pub(crate) raw: *mut MsgData,
@@ -670,6 +674,14 @@ impl<T> Clone for MessagePtr<T> {
 }
 
 impl<T> MessagePtr<T> {
+    #[inline(always)]
+    fn at(raw: *mut MsgData) -> Self {
+        Self {
+            raw,
+            _phantom: PhantomData,
+        }
+    }
+
     pub fn raw(&self) -> RawMessage {
         NonNull::new(self.raw).expect("message ptr")
     }
@@ -767,7 +779,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_i32_at_index(self, index: u32, value: i32) {
-        self.set_slot(index, FieldKind::I32(value));
+        self.set_with(index, value == 0, || FieldKind::I32(value));
     }
     pub unsafe fn get_i64_at_index(self, index: u32, default_value: i64) -> i64 {
         match self.slot(index) {
@@ -777,7 +789,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_i64_at_index(self, index: u32, value: i64) {
-        self.set_slot(index, FieldKind::I64(value));
+        self.set_with(index, value == 0, || FieldKind::I64(value));
     }
     pub unsafe fn get_u32_at_index(self, index: u32, default_value: u32) -> u32 {
         match self.slot(index) {
@@ -786,7 +798,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_u32_at_index(self, index: u32, value: u32) {
-        self.set_slot(index, FieldKind::U32(value));
+        self.set_with(index, value == 0, || FieldKind::U32(value));
     }
     pub unsafe fn get_u64_at_index(self, index: u32, default_value: u64) -> u64 {
         match self.slot(index) {
@@ -795,7 +807,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_u64_at_index(self, index: u32, value: u64) {
-        self.set_slot(index, FieldKind::U64(value));
+        self.set_with(index, value == 0, || FieldKind::U64(value));
     }
     pub unsafe fn get_bool_at_index(self, index: u32, default_value: bool) -> bool {
         match self.slot(index) {
@@ -804,7 +816,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_bool_at_index(self, index: u32, value: bool) {
-        self.set_slot(index, FieldKind::Bool(value));
+        self.set_with(index, !value, || FieldKind::Bool(value));
     }
     pub unsafe fn get_f32_at_index(self, index: u32, default_value: f32) -> f32 {
         match self.slot(index) {
@@ -814,7 +826,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_f32_at_index(self, index: u32, value: f32) {
-        self.set_slot(index, FieldKind::F32(value));
+        self.set_with(index, value.to_bits() == 0, || FieldKind::F32(value));
     }
     pub unsafe fn get_f64_at_index(self, index: u32, default_value: f64) -> f64 {
         match self.slot(index) {
@@ -824,7 +836,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_f64_at_index(self, index: u32, value: f64) {
-        self.set_slot(index, FieldKind::F64(value));
+        self.set_with(index, value.to_bits() == 0, || FieldKind::F64(value));
     }
     #[inline(always)]
     pub unsafe fn get_string_at_index(self, index: u32, default_value: StringView) -> StringView {
@@ -842,14 +854,23 @@ impl<T> MessagePtr<T> {
             .map_or(default_value, StringView::from)
     }
     pub unsafe fn set_base_field_string_at_index(self, index: u32, value: StringView) {
-        let mut value = StringValue::from(unsafe { value.as_ref() });
+        let value = StringValue::from(unsafe { value.as_ref() });
         if let FieldSlots::Deferred(frame) = &mut self.local_mut().slots {
-            match frame.record(index, value.into()) {
-                Ok(()) => return,
-                Err(edit) => value = edit.into(),
+            if let Some((edit, implicit)) = frame.entry(index) {
+                match value {
+                    StringValue::Short(bytes) if bytes.len == 0 => {
+                        if !implicit {
+                            edit.fill(Edit::Slot(FieldKind::Bytes(&EMPTY_BYTES)));
+                        }
+                    }
+                    StringValue::Short(bytes) => edit.fill(Edit::Slot(FieldKind::Inline(bytes))),
+                    StringValue::Long(bytes) => edit.fill(Edit::Long(bytes)),
+                }
+                return;
             }
         }
-        self.set_slot(index, self.store_string(index, value));
+        self.settle_flat();
+        self.store_slot(index, self.store_string(index, value));
     }
 
     pub(super) fn store_string(self, index: u32, value: StringValue) -> FieldKind {
@@ -971,7 +992,7 @@ impl<T> MessagePtr<T> {
 
     pub(crate) fn slot(self, index: u32) -> FieldKind {
         if let Some(frame) = self.local().deferred() {
-            if let Some(value) = frame.peek(index) {
+            if let Some(value) = frame.peek(index).or_else(|| frame.first(index)) {
                 return value;
             }
         }
@@ -1012,12 +1033,67 @@ impl<T> MessagePtr<T> {
         self.set_slot(index as u32, value);
     }
 
-    fn set_slot(self, index: u32, mut value: FieldKind) {
+    #[inline]
+    fn set_slot(self, index: u32, value: FieldKind) {
         if let FieldSlots::Deferred(frame) = &mut self.local_mut().slots {
-            if frame.record(index, Edit::Slot(value)).is_ok() {
+            if let Some((edit, implicit)) = frame.entry(index) {
+                if !(implicit && value.is_implicit_default()) {
+                    edit.fill(Edit::Slot(value));
+                }
                 return;
             }
         }
+        self.settle_flat();
+        self.store_slot(index, value);
+    }
+
+    /// Set a scalar. Create the value where it will stay. Its parts would otherwise be
+    /// written to the stack first and then copied together.
+    #[inline(always)]
+    fn set_with(self, index: u32, default: bool, value: impl Fn() -> FieldKind) {
+        if let FieldSlots::Deferred(frame) = &mut self.local_mut().slots {
+            if let Some((edit, implicit)) = frame.entry(index) {
+                if !(implicit && default) {
+                    edit.fill(Edit::Slot(value()));
+                }
+                return;
+            }
+        }
+        let place = MessagePtr::<()>::at(self.raw).slot_place(index, default);
+        if let Some(slot) = place {
+            // SAFETY: this exclusive user just got the live, empty slot.
+            unsafe { slot.write(value()) };
+        }
+    }
+
+    fn store_slot(self, index: u32, value: FieldKind) {
+        if !value.is_present() {
+            // Clearing one member of a oneof leaves the others alone.
+            let data = self.data_mut();
+            if (index as usize) < data.slots.len() {
+                data.assign(index as usize, FieldKind::Empty);
+            }
+            return;
+        }
+        let window = matches!(value, FieldKind::ByteIndex { .. });
+        let default = value.is_implicit_default();
+        let place = MessagePtr::<()>::at(self.raw).clear_slot(index, default, window);
+        if let Some(slot) = place {
+            // SAFETY: as in `set_with`.
+            unsafe { slot.write(value) };
+        }
+    }
+
+    #[inline(never)]
+    fn slot_place(self, index: u32, default: bool) -> Option<*mut FieldKind> {
+        self.settle_flat();
+        self.clear_slot(index, default, false)
+    }
+
+    /// Clear a slot, and the other members of its oneof if it gets a value.
+    /// Return the place for that value, unless the field stores no default.
+    #[inline(always)]
+    fn clear_slot(self, index: u32, default: bool, window: bool) -> Option<*mut FieldKind> {
         let data = self.data_mut();
         let i = index as usize;
         // SAFETY: the associated table lives at least as long as the message.
@@ -1025,10 +1101,11 @@ impl<T> MessagePtr<T> {
         if i >= data.slots.len() {
             data.slots.grow(i, fields.len());
         }
+        let mut skip = false;
         if let Some(field) = fields.get(i) {
             if field.oneof_group == 0 {
-                value = value.singular(field);
-            } else if value.is_present() {
+                skip = default && field.proto3_singular;
+            } else {
                 for (j, other) in fields.iter().take(data.slots.len()).enumerate() {
                     if j != i && other.oneof_group == field.oneof_group {
                         data.assign(j, FieldKind::Empty);
@@ -1036,7 +1113,10 @@ impl<T> MessagePtr<T> {
                 }
             }
         }
-        data.assign(i, value);
+        data.release(i, window && !skip);
+        let slot = &mut data.slots[i];
+        *slot = FieldKind::Empty;
+        (!skip).then_some(slot)
     }
 }
 

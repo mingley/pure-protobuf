@@ -12,7 +12,7 @@
 //! load. That load cannot use either pending store, so it waits for both.
 
 use super::super::cursor::{self, Cursor, Input};
-use super::super::layout::{INLINE_BYTES, InlineBytes, retains_frame};
+use super::super::layout::{Deferred, EAGER_CHILD, INLINE_BYTES, InlineBytes, retains_frame};
 use super::super::mini_table::{Kind, MiniTable, Slot};
 use super::strings::parse_byte_run;
 use super::{
@@ -282,12 +282,19 @@ fn child<'a>(
     context: &mut DecodeContext<'_>,
     depth: u32,
 ) -> Option<(*mut MsgData, Cursor<'a>)> {
-    let data = context.arena.alloc_msg_with_slots(table);
     if matches!(slot.kind(), Kind::Group) {
+        let data = context.arena.alloc_msg_with_slots(table);
         let end = message(data, input.starting(at), number, context, depth)?;
         return Some((data, end));
     }
     let (bytes, next) = payload(input, at)?;
+    if let Some(frame) = context.frame.filter(|_| bytes.len() > EAGER_CHILD) {
+        let start = bytes.as_ptr().addr() - frame.as_ptr().addr();
+        let budget = context.budget.checked_sub(depth)?;
+        let part = || Deferred::part(table, frame, start..start + bytes.len(), budget);
+        return Some((context.arena.alloc_deferred(table, part), next));
+    }
+    let data = context.arena.alloc_msg_with_slots(table);
     // A cursor made from the payload could not read ahead past its end.
     let prefix = next.addr() - at.addr() - bytes.len();
     let (_, start) = input.split(at, prefix)?;

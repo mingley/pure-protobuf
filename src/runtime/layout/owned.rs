@@ -7,11 +7,11 @@
 
 use super::{
     Arena, ArrayItems, AssociatedMiniTable, Deferred, FieldKind, FieldSlots, MessagePtr,
-    MiniTablePtr, MsgData, RawMessage, StringView,
+    MiniTablePtr, MsgData, RawMessage, Root, StringView,
 };
 use crate::runtime::{
     FieldType,
-    canonical::{self, Frame},
+    canonical::{self, Frame, Wire},
     decode,
 };
 use crate::wire::UnknownFields;
@@ -23,11 +23,13 @@ pub struct OwnedMessageInner<T> {
     _phantom: PhantomData<T>,
 }
 
+// In this order, a short frame is 16 bytes from the start. See `Short`.
 #[derive(Debug)]
+#[repr(C)]
 struct State {
     table: MiniTablePtr,
-    wire: Option<Frame>,
-    root: OnceLock<(MessagePtr<()>, Arena)>,
+    wire: Wire,
+    root: Root,
 }
 
 impl<T: AssociatedMiniTable> Default for OwnedMessageInner<T> {
@@ -41,8 +43,8 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
         Self {
             state: State {
                 table: T::mini_table(),
-                wire: None,
-                root: OnceLock::new(),
+                wire: Wire::new(None),
+                root: Root::default(),
             },
             _phantom: PhantomData,
         }
@@ -57,8 +59,8 @@ impl<T> OwnedMessageInner<T> {
             return false;
         };
 
-        self.state.root.take();
-        self.state.wire = Some(run);
+        self.state.root.clear();
+        *self.state.wire = Some(run);
         true
     }
     #[doc(hidden)]
@@ -68,34 +70,17 @@ impl<T> OwnedMessageInner<T> {
     #[doc(hidden)]
     #[inline]
     pub fn clone_wire(&self) -> Option<Self> {
-        if self.state.root.get().is_some() {
-            return self.clone_opened();
-        }
+        let frame = match self.state.root.get() {
+            // SAFETY: the root lives as long as this shared borrow. It was
+            // opened for edits, but may still be what was parsed.
+            Some((raw, _)) => unsafe { &*raw }.deferred()?.whole_frame()?,
+            None => self.state.wire.as_ref()?,
+        };
         Some(Self {
             state: State {
                 table: self.state.table,
-                wire: Some(self.state.wire.as_ref()?.clone()),
-                root: OnceLock::new(),
-            },
-            _phantom: PhantomData,
-        })
-    }
-
-    // An edit is possible, but none was made. Keep this case out of line:
-    // choosing between two sources of a frame copies it through memory.
-    #[inline(never)]
-    fn clone_opened(&self) -> Option<Self> {
-        let (ptr, _) = self.state.root.get()?;
-        let buf = ptr.local().deferred()?.whole_frame()?.clone();
-        Some(Self {
-            state: State {
-                table: self.state.table,
-                wire: Some(Frame::Shared {
-                    field: u16::MAX,
-                    start: 0,
-                    buf,
-                }),
-                root: OnceLock::new(),
+                wire: Wire::new(Some(frame.clone())),
+                root: Root::default(),
             },
             _phantom: PhantomData,
         })
@@ -103,14 +88,14 @@ impl<T> OwnedMessageInner<T> {
 
     #[doc(hidden)]
     pub fn reset_for_parse(&mut self) {
-        self.state.wire = None;
-        if let Some((ptr, arena)) = self.state.root.get_mut() {
-            if arena.has_child_allocations() {
+        *self.state.wire = None;
+        if let Some((raw, arena)) = self.state.root.get() {
+            if arena.has_children() {
                 // Allocate before releasing the old root. The incoming tree
                 // must be independent even when the arena cache is empty.
-                (*ptr, *arena) = State::empty_root(self.state.table);
+                self.state.root.set(Arena::with_message(self.state.table).0);
             } else {
-                ptr.local_mut().clear();
+                MessagePtr::<()>::at(raw).local_mut().clear();
             }
         }
     }
@@ -118,7 +103,7 @@ impl<T> OwnedMessageInner<T> {
     #[inline]
     pub fn repeated_bytes<U: 'static>(&self, index: u32) -> Option<crate::RepeatedView<'_, U>> {
         use std::any::TypeId;
-        if self.state.root.get().is_some() {
+        if self.state.root.is_set() {
             return None;
         }
         let ty = TypeId::of::<U>();
@@ -145,14 +130,22 @@ impl<T> OwnedMessageInner<T> {
     }
     #[inline]
     fn lookup(&self, index: u32) -> Option<Option<&[u8]>> {
-        if self.state.root.get().is_some() {
+        self.lookup_with(index, canonical::lookup)
+    }
+    #[inline(always)]
+    fn lookup_with(
+        &self,
+        index: u32,
+        lookup: impl for<'a> Fn(MiniTablePtr, u32, &'a [u8]) -> Option<Option<&'a [u8]>>,
+    ) -> Option<Option<&[u8]>> {
+        if self.state.root.is_set() {
             return None;
         }
         let frame = self.state.wire.as_ref()?;
         if frame.is_only(index) == Some(false) {
             return Some(None);
         }
-        canonical::lookup(self.state.table, index, frame.bytes())
+        lookup(self.state.table, index, frame.bytes())
     }
     /// # Safety
     /// The index must designate the corresponding generated field.
@@ -170,16 +163,16 @@ impl<T> OwnedMessageInner<T> {
     #[doc(hidden)]
     #[inline]
     pub unsafe fn get_string_at_index(&self, index: u32, default: StringView) -> StringView {
-        if self.state.root.get().is_none() {
+        if !self.state.root.is_set() {
             if let Some(frame) = self.state.wire.as_ref() {
                 if let Some(only) = frame.is_only(index) {
                     if !only {
                         return default;
                     }
                     match frame {
-                        Frame::Inline {
-                            len, start, buf, ..
-                        } => return StringView::from(&buf[*start as usize..*len as usize]),
+                        Frame::Inline(short) => {
+                            return StringView::from(&short.bytes()[short.start()..]);
+                        }
                         Frame::Shared { start, buf, .. } => {
                             return StringView::from(&buf[*start as usize..]);
                         }
@@ -202,7 +195,21 @@ impl<T> OwnedMessageInner<T> {
     #[doc(hidden)]
     #[inline]
     pub unsafe fn child_view<U>(&self, index: u32) -> Option<MessageViewInner<'_, U>> {
-        if let Some(value) = self.lookup(index) {
+        if let Some((raw, _)) = self.state.root.get() {
+            // The message may be open for edits with this child untouched.
+            // SAFETY: the root lives as long as this shared borrow.
+            let root = unsafe { &*raw };
+            if let Some(child) = root.deferred().and_then(|d| d.child(index)) {
+                let (table, bytes) = child?;
+                return Some(MessageViewInner(ViewSource::Child {
+                    state: &self.state,
+                    table,
+                    index,
+                    bytes,
+                }));
+            }
+        }
+        if let Some(value) = self.lookup_with(index, canonical::lookup_child) {
             let input = value?;
             // SAFETY: the owner retains the linked type for its fields.
             let field = unsafe { self.state.table.0.as_ref() }?
@@ -227,27 +234,20 @@ impl<T> OwnedMessageInner<T> {
     #[inline]
     fn unique(&mut self) -> (MessagePtr<T>, &Arena) {
         // Exclusive access cannot race a shared reader publishing a root.
-        // Install an initialized lock directly instead of running the
-        // synchronization protocol needed by shared getters.
-        if self.state.root.get().is_none() {
-            self.state.root = OnceLock::from(self.state.open_root());
+        if !self.state.root.is_set() {
+            let arena = self.state.open_root();
+            self.state.root.set(arena);
         }
-        self.state.wire = None;
-        let (ptr, arena) = self.state.root.get().expect("materialized");
-        (
-            MessagePtr {
-                raw: ptr.raw,
-                _phantom: PhantomData,
-            },
-            arena,
-        )
+        *self.state.wire = None;
+        let (raw, arena) = self.state.root.get().expect("materialized");
+        (MessagePtr::at(raw), arena)
     }
     pub fn ptr_mut(&mut self) -> MessagePtr<T> {
         self.unique().0
     }
     pub fn ptr(&self) -> MessagePtr<T> {
         MessagePtr {
-            raw: self.state.root().0.raw,
+            raw: self.state.root(),
             _phantom: PhantomData,
         }
     }
@@ -273,58 +273,53 @@ impl<T> MessagePtr<T> {
 }
 
 impl State {
-    fn empty_root(table: MiniTablePtr) -> (MessagePtr<()>, Arena) {
-        let (arena, raw) = Arena::with_message(table);
-        (
-            MessagePtr {
-                raw,
-                _phantom: PhantomData,
-            },
-            arena,
-        )
-    }
-
+    #[inline]
     fn verified(&self) -> Option<(MiniTablePtr, &[u8])> {
         match self.root.get() {
-            Some((ptr, _)) => ptr.verified(),
+            Some((raw, _)) => MessagePtr::<()>::at(raw).verified(),
             None => Some((self.table, self.wire.as_ref()?.bytes())),
         }
     }
     #[inline]
-    fn root(&self) -> &(MessagePtr<()>, Arena) {
-        self.root.get_or_init(|| self.build_root())
+    fn root(&self) -> *mut MsgData {
+        self.root.get_or_init(|| self.build_root()).0
     }
 
     // The root for an exclusive user, who may edit only a few fields.
-    fn open_root(&self) -> (MessagePtr<()>, Arena) {
-        if let Some(Frame::Shared {
-            field: u16::MAX,
-            buf,
-            ..
-        }) = &self.wire
-        {
-            let (ptr, arena) = Self::empty_root(self.table);
-            let frame = Deferred::new(self.table, buf.clone());
-            ptr.local_mut().slots = FieldSlots::Deferred(frame);
-            return (ptr, arena);
+    fn open_root(&self) -> Arena {
+        match &*self.wire {
+            Some(Frame::Shared {
+                field: u16::MAX,
+                buf,
+                ..
+            // SAFETY: this writes all of the slots, as it does below.
+            }) => unsafe {
+                Arena::with_root(self.table, |to| {
+                    to.write(FieldSlots::Deferred(Deferred::new(self.table, buf.clone())));
+                })
+                .0
+            },
+            // SAFETY: as above.
+            Some(Frame::Inline(short)) => unsafe {
+                Arena::with_root(self.table, |to| {
+                    to.write(FieldSlots::Deferred(Deferred::short(self.table, short)));
+                })
+                .0
+            },
+            _ => self.build_root(),
         }
-        self.build_root()
     }
 
-    fn build_root(&self) -> (MessagePtr<()>, Arena) {
-        let (ptr, arena) = Self::empty_root(self.table);
-        match &self.wire {
+    fn build_root(&self) -> Arena {
+        let (arena, raw) = Arena::with_message(self.table);
+        let ptr = MessagePtr::<()>::at(raw);
+        match &*self.wire {
             None => {}
-            Some(Frame::Inline {
-                field,
-                start,
-                len,
-                buf,
-            }) if *field != u16::MAX => {
+            Some(Frame::Inline(short)) if short.field() != u16::MAX => {
                 // Verification already located the only string or byte
                 // field. The inline frame will move on the first edit.
-                let payload = &buf[usize::from(*start)..usize::from(*len)];
-                let index = u32::from(*field);
+                let payload = &short.bytes()[short.start()..];
+                let index = u32::from(short.field());
                 ptr.set_slot(index, ptr.store_string(index, payload.into()));
             }
             Some(Frame::Shared { field, start, buf }) if *field != u16::MAX => {
@@ -352,7 +347,7 @@ impl State {
                 decode::materialize_frame(ptr.raw, frame, &arena).expect("verified message");
             }
         }
-        (ptr, arena)
+        arena
     }
 }
 
@@ -463,13 +458,26 @@ impl<'msg, T> MessageViewInner<'msg, T> {
         match self.0 {
             ViewSource::Tree(ptr) => ptr,
             ViewSource::Owner(state) => MessagePtr {
-                raw: state.root().0.raw,
+                raw: state.root(),
                 _phantom: PhantomData,
             },
-            ViewSource::Child { state, index, .. } => {
+            ViewSource::Child {
+                state,
+                index,
+                bytes,
+                ..
+            } => {
+                if let Some((raw, _)) = state.root.get() {
+                    // SAFETY: the root lives as long as this shared borrow.
+                    let root = unsafe { &*raw };
+                    if let Some(raw) = root.deferred().and_then(|d| d.first_child(index, bytes)) {
+                        return MessagePtr::at(raw);
+                    }
+                }
                 // SAFETY: child_view established that the field has type T
                 // and is present in the immutable owner for this lifetime.
-                unsafe { state.root().0.get_message_at_index(index) }.expect("verified child")
+                unsafe { MessagePtr::<()>::at(state.root()).get_message_at_index(index) }
+                    .expect("verified child")
             }
         }
     }

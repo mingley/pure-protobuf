@@ -507,21 +507,21 @@ fn encode_packed_varints(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) 
     }
 }
 
-fn encode_scalar_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
+fn encode_scalar_slot(f: &MiniField, slot: &FieldKind, out: &mut Vec<u8>) {
     let value = match f.ty {
-        FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(slot)),
-        FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(slot)),
+        FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(*slot)),
+        FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(*slot)),
         FieldType::Fixed32 | FieldType::SFixed32 | FieldType::Float => {
-            return encode_i32_bits(out, f.number, slot_u32(slot));
+            return encode_i32_bits(out, f.number, slot_u32(*slot));
         }
         FieldType::Fixed64 | FieldType::SFixed64 | FieldType::Double => {
-            return encode_i64_bits(out, f.number, slot_u64(slot));
+            return encode_i64_bits(out, f.number, slot_u64(*slot));
         }
-        FieldType::Int32 | FieldType::Enum => slot_i32(slot) as i64 as u64,
-        FieldType::UInt32 => u64::from(slot_u32(slot)),
-        FieldType::Int64 => slot_i64(slot) as u64,
-        FieldType::UInt64 => slot_u64(slot),
-        FieldType::Bool => u64::from(matches!(slot, FieldKind::Bool(true)) || slot_u32(slot) != 0),
+        FieldType::Int32 | FieldType::Enum => slot_i32(*slot) as i64 as u64,
+        FieldType::UInt32 => u64::from(slot_u32(*slot)),
+        FieldType::Int64 => slot_i64(*slot) as u64,
+        FieldType::UInt64 => slot_u64(*slot),
+        FieldType::Bool => u64::from(matches!(slot, FieldKind::Bool(true)) || slot_u32(*slot) != 0),
         _ => return,
     };
     encode_tag(out, f.number, WIRE_VARINT);
@@ -563,7 +563,7 @@ fn map_fields(f: &MiniField) -> (FieldType, MiniField) {
 pub(crate) fn encode_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
     let mut encoder = Encoder::new(out);
     encoder
-        .slot(f, slot, ROOT_BUDGET)
+        .slot(f, &slot, ROOT_BUDGET)
         .expect("test slot fits the encoding depth");
     encoder.finish();
 }
@@ -612,7 +612,7 @@ impl<'a> Encoder<'a> {
                             .ok_or_else(|| SerializeError::new("missing byte payload"))?;
                         encode_bytes(self.out, field.number, bytes);
                     }
-                    other => self.slot(field, *other, remaining)?,
+                    other => self.slot(field, other, remaining)?,
                 }
             }
             d.unknown.encode(self.out);
@@ -628,7 +628,7 @@ impl<'a> Encoder<'a> {
             |encoder, bytes| encoder.out.extend_from_slice(bytes),
             |encoder, field, edit| {
                 match edit {
-                    Edit::Slot(value) => encoder.slot(field, *value, remaining)?,
+                    Edit::Slot(value) => encoder.slot(field, value, remaining)?,
                     Edit::Long(bytes) => encode_bytes(encoder.out, field.number, bytes),
                 }
                 Ok(())
@@ -639,13 +639,15 @@ impl<'a> Encoder<'a> {
     fn slot(
         &mut self,
         f: &MiniField,
-        slot: FieldKind,
+        slot: &FieldKind,
         remaining: u32,
     ) -> Result<(), SerializeError> {
-        match slot {
+        // Pass slots by reference. Copying one that was just written waits
+        // for its tag and its value.
+        match *slot {
             FieldKind::Empty => {}
             FieldKind::ByteIndex { .. } => return Err(SerializeError::new("missing byte array")),
-            FieldKind::Inline(value) => encode_bytes(self.out, f.number, value.as_slice()),
+            FieldKind::Inline(ref value) => encode_bytes(self.out, f.number, value.as_slice()),
             FieldKind::Bytes(p) if !p.is_null() => unsafe {
                 encode_bytes(self.out, f.number, &*p);
             },
@@ -683,7 +685,7 @@ impl<'a> Encoder<'a> {
                             encode_len_field(self.out, f.number, bytes);
                             continue;
                         }
-                        self.slot(&element, *item, remaining)?;
+                        self.slot(&element, item, remaining)?;
                     }
                 }
             },
@@ -697,7 +699,7 @@ impl<'a> Encoder<'a> {
                 for (k, v) in entries.iter() {
                     self.delimited(f.number, |encoder| {
                         encode_map_key(key_ty, k, encoder.out);
-                        encoder.slot(&val_f, *v, remaining)
+                        encoder.slot(&val_f, v, remaining)
                     })?;
                 }
             },
@@ -836,8 +838,11 @@ where
         if let Some(wire) = self.canonical_wire(Private) {
             return Ok(wire.to_vec());
         }
-        let mut out = Vec::new();
-        encode_msg(self.get_ptr(Private).raw, &mut out, ROOT_BUDGET)?;
+        let raw = self.get_ptr(Private).raw;
+        // SAFETY: this borrow keeps the message alive.
+        let hint = unsafe { &*raw }.deferred().map_or(0, Deferred::len_hint);
+        let mut out = Vec::with_capacity(hint);
+        encode_msg(raw, &mut out, ROOT_BUDGET)?;
         Ok(out)
     }
     fn encode(&self, out: &mut impl crate::wire::WireOut) -> Result<(), SerializeError> {
