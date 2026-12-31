@@ -12,6 +12,7 @@ const KID: u8 = 0x1a;
 const NUMS: u8 = 0x22;
 const NAME: u8 = 0x2a;
 const GROUP: u8 = 0x33;
+const MAP: u8 = 0x3a;
 const UNKNOWN: u8 = 0x7a;
 
 fn tables() -> TableSet {
@@ -23,8 +24,13 @@ fn tables() -> TableSet {
         f(4, Type::Uint64, Label::Packed),
         f(5, Type::String, Label::Repeated),
         f(6, Type::Group(0), Label::Optional),
+        f(7, Type::Message(1), Label::Map),
     ];
-    TableSet::new(&[MessageSpec { fields }]).unwrap()
+    let entry = vec![
+        f(1, Type::Uint32, Label::Optional),
+        f(2, Type::Message(0), Label::Optional),
+    ];
+    TableSet::new(&[fields, entry].map(|fields| MessageSpec { fields })).unwrap()
 }
 fn field(tag: u8, body: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
@@ -41,11 +47,21 @@ fn field(tag: u8, body: &[u8]) -> Vec<u8> {
 fn nested(depth: usize, body: Vec<u8>) -> Vec<u8> {
     (0..depth).fold(body, |body, _| field(CHILD, &body))
 }
+/// Maps in maps, and each entry has an unknown field.
+fn deep_entries(depth: usize, n: usize) -> Vec<u8> {
+    let entry = |body: &[u8]| field(MAP, &[field(CHILD, body), vec![0x18, 1]].concat());
+    (0..depth).fold(field(TEXT, b"abc").repeat(n / 5), |body, _| entry(&body))
+}
 /// Inputs of about `n` bytes that a parser might handle badly.
 fn shapes(n: usize) -> Vec<(&'static str, Vec<u8>)> {
     let mut group = vec![0x7b];
     group.extend(field(TEXT, b"abc").repeat(n / 5));
     group.push(0x7c);
+    let map = |n: usize, body: &dyn Fn(u32) -> Vec<u8>| -> Vec<u8> {
+        (0..n as u32).flat_map(|i| field(MAP, &body(i))).collect()
+    };
+    let key = |i: u32| vec![8, i as u8 | 128, (i >> 7) as u8 | 128, (i >> 14) as u8];
+    let odd = |i: u32| [&key(i)[..], &[0x18, 1]].concat();
     vec![
         ("one string", field(TEXT, &vec![b'x'; n])),
         ("one name", field(NAME, &vec![b'x'; n])),
@@ -57,6 +73,10 @@ fn shapes(n: usize) -> Vec<(&'static str, Vec<u8>)> {
         ("unknown fields", field(UNKNOWN, b"abc").repeat(n / 5)),
         ("far apart", [UNKNOWN, 0, TEXT, 0].repeat(n / 4)),
         ("unknown group", group),
+        ("map", map(n / 6, &key)),
+        ("map with one key", map(n / 6, &|_| key(1))),
+        ("unknown entries", map(n / 8, &odd)),
+        ("deep unknown entries", deep_entries(20, n)),
         ("deep string", nested(99, field(TEXT, &vec![b'x'; n]))),
         ("deep names", nested(99, field(NAME, b"abc").repeat(n / 5))),
     ]

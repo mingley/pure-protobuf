@@ -121,8 +121,8 @@ pub(super) unsafe fn item(
             // Another item of this type goes on with the same message.
             (**place).src = null();
         } else {
-            let child = cx.alloc(table.size as usize).cast();
-            if (child as *mut Node).is_null() {
+            let child: *mut Node = cx.alloc(table.size as usize).cast();
+            if child.is_null() {
                 return Some(Slow::Bad);
             }
             clear_node(child, table.words);

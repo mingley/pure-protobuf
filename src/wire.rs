@@ -748,8 +748,9 @@ impl<T> Sink<T> for Space<T> {
     fn capacity(&self) -> usize {
         self.capacity
     }
-    fn grow(&mut self, _: usize) {
-        unreachable!("the space holds all values");
+    fn grow(&mut self, capacity: usize) {
+        // `push` and `append` check the space that there is.
+        debug_assert!(capacity <= self.capacity, "the space holds all values");
     }
     #[inline(always)]
     fn push(&mut self, value: T) {

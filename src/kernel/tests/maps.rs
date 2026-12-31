@@ -467,7 +467,8 @@ fn colliding_keys_change_the_hash() {
 }
 
 /// What the map field of `wire` gives: the entries, sorted, and unknown fields.
-fn numbers(t: &'static Table, wire: &[u8]) -> Result<(Vec<(u32, u32)>, Vec<u8>), Failure> {
+type Content = (Vec<(u32, u32)>, Vec<u8>);
+fn numbers(t: &'static Table, wire: &[u8]) -> Result<Content, Failure> {
     let mut all = None;
     parse_all(&mut Rng(1), t, wire, |m| {
         // SAFETY: the message is live.

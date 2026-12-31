@@ -2,6 +2,7 @@
 //! and random input for both.
 use super::Rng;
 use crate::dynamic::{EnumDescriptor, FieldDescriptor};
+use crate::kernel::extension::Registry;
 use crate::kernel::spec::{FieldSpec, Label, MessageSpec, TableSet, Type};
 use crate::{Cardinality, DescriptorPool, DynamicMessage, FieldType, MessageDescriptor, Presence};
 use std::sync::Arc;
@@ -9,6 +10,9 @@ use std::sync::Arc;
 pub(super) struct Schema {
     pub(super) specs: Vec<MessageSpec>,
     pub(super) tables: TableSet,
+    /// The same types with some fields as extensions, and which ones.
+    pub(super) extended: TableSet,
+    pub(super) registry: Registry,
     pool: Arc<DescriptorPool>,
 }
 
@@ -145,11 +149,7 @@ fn field_type(ty: Type) -> FieldType {
 }
 fn descriptor(specs: &[MessageSpec], me: usize) -> MessageDescriptor {
     let mut out = MessageDescriptor::builder(format!("t.M{me}"));
-    let is_entry = |i: usize| {
-        let refers = |f: &FieldSpec| f.label == Label::Map && f.ty == Type::Message(i);
-        specs.iter().flat_map(|m| &m.fields).any(refers)
-    };
-    out = out.map_entry(is_entry(me));
+    out = out.map_entry(is_entry(specs, me));
     for f in &specs[me].fields {
         let cardinality = match f.label {
             Label::Optional | Label::Implicit => Cardinality::Optional,
@@ -190,6 +190,40 @@ fn descriptor(specs: &[MessageSpec], me: usize) -> MessageDescriptor {
     desc
 }
 
+fn is_entry(specs: &[MessageSpec], me: usize) -> bool {
+    let refers = |f: &FieldSpec| f.label == Label::Map && f.ty == Type::Message(me);
+    specs.iter().flat_map(|m| &m.fields).any(refers)
+}
+/// Makes extensions of every other field that can be one.
+fn extended(specs: &[MessageSpec]) -> (TableSet, Registry) {
+    let mut all = specs.to_vec();
+    let mut holders = Vec::new();
+    for (me, message) in all.iter_mut().enumerate() {
+        if is_entry(specs, me) {
+            continue;
+        }
+        message.fields.retain(|f| {
+            let list = matches!(f.label, Label::Repeated | Label::Packed);
+            let fits = list || f.label == Label::Optional && f.oneof.is_none();
+            let moves = fits && f.number % 2 == 0;
+            if moves {
+                holders.push((me, f.clone()));
+            }
+            !moves
+        });
+    }
+    let fields = holders.iter().map(|(_, f)| vec![f.clone()]);
+    all.extend(fields.map(|fields| MessageSpec { fields }));
+    let set = TableSet::new(&all).unwrap();
+    let mut registry = Registry::new();
+    for (i, (me, _)) in holders.iter().enumerate() {
+        // SAFETY: the registry goes with the schema.
+        let (t, holder) = unsafe { (set.get(*me), set.get(specs.len() + i)) };
+        assert!(registry.add(t, holder));
+    }
+    (set, registry)
+}
+
 impl Schema {
     pub(super) fn new(specs: Vec<MessageSpec>) -> Schema {
         let mut pool = DescriptorPool::new();
@@ -197,9 +231,12 @@ impl Schema {
             pool.register_message(descriptor(&specs, me));
         }
         let tables = TableSet::new(&specs).unwrap();
+        let (extended, registry) = extended(&specs);
         Schema {
             specs,
             tables,
+            extended,
+            registry,
             pool: Arc::new(pool),
         }
     }

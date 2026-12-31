@@ -7,7 +7,9 @@ use bytes::Bytes;
 
 mod differential;
 mod edits;
+mod extensions;
 mod limits;
+mod lists;
 mod maps;
 mod schema;
 mod statics;
@@ -58,6 +60,15 @@ pub(super) fn parse_all(
     rng: &mut Rng,
     t: &'static Table,
     wire: &[u8],
+    check: impl FnMut(Message),
+) -> Result<(), Failure> {
+    parse_all_with(Options::default(), rng, t, wire, check)
+}
+pub(super) fn parse_all_with(
+    options: Options,
+    rng: &mut Rng,
+    t: &'static Table,
+    wire: &[u8],
     mut check: impl FnMut(Message),
 ) -> Result<(), Failure> {
     let mut first: Option<Result<(), Failure>> = None;
@@ -67,19 +78,10 @@ pub(super) fn parse_all(
         let slices: Vec<&[u8]> = parts.iter().map(|b| &b[..]).collect();
         let whole = Bytes::from(wire.to_vec().into_boxed_slice());
         let all = [
-            ("copied", Message::parse(t, wire, Options::default())),
-            (
-                "joined",
-                Message::parse_parts(t, &slices, Options::default()),
-            ),
-            (
-                "pinned",
-                Message::parse_pinned(t, whole, Options::default()),
-            ),
-            (
-                "split",
-                Message::parse_pinned(t, parts.clone(), Options::default()),
-            ),
+            ("copied", Message::parse(t, wire, options)),
+            ("joined", Message::parse_parts(t, &slices, options)),
+            ("pinned", Message::parse_pinned(t, whole, options)),
+            ("split", Message::parse_pinned(t, parts.clone(), options)),
         ];
         for (how, result) in all {
             let outcome = result.as_ref().map(|_| ()).map_err(|&e| e);
