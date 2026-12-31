@@ -20,6 +20,8 @@
 mod builtin;
 mod codec;
 mod read;
+#[cfg(test)]
+mod tests;
 mod ty;
 mod write;
 
