@@ -653,3 +653,25 @@ code. Bit `i` always records byte `i`'s continuation flag.
   without `std`, takes the portable path. Tests run both on the same input.
 - Compare with scalar decoding across continuation masks, alignments,
   widths, truncations and overflow boundaries.
+
+## 12. Codec for Prost structs
+
+[protobuf-tonic/src/fast](../protobuf-tonic/src/fast) reads and writes the
+structs that Prost generates. The code that `FastMessage` derives has no
+`unsafe`. It calls hidden safe functions, which must stay sound for any
+argument.
+
+- **Reading.** A `Cur` holds `p <= end`, both inside one live, initialized
+  slice. Only a caller that has checked the remaining length may move `p`.
+- **Reading in place from Tonic's buffer.** Only taking a `Bytes` value may
+  touch the buffer during a decode. The result must start at the address
+  being read, or the decode ends without another read.
+- **Writing back to front.** The writer fills scratch memory downwards, so
+  `p..end` is always initialized. `ensure` makes room for the largest key and
+  value before each store, including stores that touch free bytes below them.
+- **Writing in place.** Reserve the full computed length first, and advance
+  the buffer only over bytes that were written. A Prost type may write fewer
+  bytes than it announced.
+- **BMI2.** Call the `pdep` writer only after the CPU check.
+- Run `cargo +nightly miri test -p protobuf-tonic --lib fast::` and the
+  [differential tests](../tests/prost-swap) after a change.
