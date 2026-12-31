@@ -98,6 +98,10 @@ impl Seed {
         }
         fold(key ^ self.a, self.b)
     }
+    #[cfg(test)]
+    pub(super) fn is_strong(self) -> bool {
+        self.strong
+    }
     /// The words before the last 16 bytes are mixed one pair at a time.
     #[inline(always)]
     pub(super) fn bytes(self, key: &[u8]) -> u64 {
