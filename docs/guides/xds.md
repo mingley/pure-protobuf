@@ -174,8 +174,8 @@ Serve them on an address that only operators can reach.
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
   or invalid one is rejected, and the last good version stays in use.
-- Retry policies do not apply to calls from tonic clients. Everything else on
-  this page does.
+- A call from a tonic client is retried only while its request so far is at
+  most 4 MiB.
 - Clusters under one aggregate cluster must have the same TLS settings.
 - `auto_host_sni` works for LOGICAL_DNS clusters. EDS endpoints use `sni`.
 - `spiffe_trust_bundle_map_file` is not supported.

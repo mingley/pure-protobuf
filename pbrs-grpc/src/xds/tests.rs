@@ -69,19 +69,25 @@ fn reply(text: &str) -> HelloReply {
     reply
 }
 
-impl Greeter for Backend {
-    async fn say_hello(&self, _: Request<HelloRequest>) -> Result<Response<HelloReply>, Status> {
+impl Backend {
+    async fn begin(&self) -> Result<(), Status> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(self.delay).await;
-        if self
+        let fails = self
             .fail
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                 left.checked_sub(1)
-            })
-            .is_ok()
-        {
-            return Err(Status::unavailable("try again"));
+            });
+        match fails {
+            Ok(_) => Err(Status::unavailable("try again")),
+            Err(_) => Ok(()),
         }
+    }
+}
+
+impl Greeter for Backend {
+    async fn say_hello(&self, _: Request<HelloRequest>) -> Result<Response<HelloReply>, Status> {
+        self.begin().await?;
         let mut load = crate::orca::OrcaLoadReport::new();
         load.set_cpu_utilization(0.5);
         load.named_metrics_mut().insert("queue", 2.0);
@@ -106,8 +112,12 @@ impl Greeter for Backend {
         &self,
         mut request: Request<Streaming<HelloRequest>>,
     ) -> Result<Response<HelloReply>, Status> {
-        while request.get_mut().message().await?.is_some() {}
-        Ok(Response::new(reply(self.tag)))
+        self.begin().await?;
+        let mut text = self.tag.to_string();
+        while let Some(message) = request.get_mut().message().await? {
+            text.push_str(&message.name().to_string());
+        }
+        Ok(Response::new(reply(&text)))
     }
 
     async fn stream_hello(

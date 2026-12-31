@@ -21,7 +21,7 @@ use tokio::task::JoinSet;
 /// the deadline in a logging callback. Account for the completed attempt
 /// separately from permission to start another one.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum RetryWindow {
+pub(crate) enum RetryWindow {
     Open,
     Expired,
     Cancelled,
@@ -255,7 +255,7 @@ impl<'a> PolicyRetryDispatch<'a> {
 
 /// Policy replay's existing service-config §6.3 fallback. This does not
 /// change the unlimited outbound message-size default.
-pub(super) const POLICY_REPLAY_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const POLICY_REPLAY_BYTES: usize = 4 * 1024 * 1024;
 
 /// One encoded request, retained only while replay is authorized. Oversized
 /// policy requests move into their first attempt and commit against any
@@ -349,7 +349,7 @@ pub(super) fn attempt_timed_out(
 }
 
 /// A request can reach the peer even if it could not be retained for retry.
-pub(super) enum PolicyAttempt {
+pub(crate) enum PolicyAttempt {
     Retained(u32),
     ReplayOverflow,
     /// Initial response headers prohibit replay. A final peer error still counts.
@@ -357,7 +357,7 @@ pub(super) enum PolicyAttempt {
 }
 
 /// Decide whether `status` earns another attempt under `policy`.
-pub(super) fn policy_retry_delay(
+pub(crate) fn policy_retry_delay(
     throttler: Option<&crate::service_config::RetryThrottler>,
     policy: Option<&RetryPolicy>,
     status: &Status,
