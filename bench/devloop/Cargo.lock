@@ -618,6 +618,7 @@ dependencies = [
  "rustls",
  "rustls-graviola",
  "rustls-pemfile",
+ "rustls-webpki",
  "serde_json",
  "slab",
  "socket2",

@@ -388,9 +388,17 @@ impl Driver {
             let (tls, unusable) = match &security {
                 None => (self.settings.tls.clone(), None),
                 Some(security) => match security.client_tls(&self.settings.bootstrap) {
-                    Ok(tls) => (Some(tls.observed_like(self.settings.tls.as_ref())), None),
+                    Ok(tls) => {
+                        let tls = tls.observed_like(self.settings.tls.as_ref());
+                        (Some(tls), None)
+                    }
                     Err(status) => (self.settings.tls.clone(), Some(status)),
                 },
+            };
+            // An aggregate serves several, and each has a name of its own.
+            let tls = match single {
+                Some(leaf) => tls.map(|tls| tls.for_backend_service(&leaf.name)),
+                None => tls,
             };
             if unusable.is_some() {
                 // Without its TLS the cluster must not be contacted at all.

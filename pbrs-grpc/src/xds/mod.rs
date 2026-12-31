@@ -49,7 +49,6 @@ pub(crate) use bootstrap::Target;
 pub use bootstrap::XdsBootstrap;
 pub(crate) use lrs::CallLoad;
 pub(crate) use router::{Decision, InFlight, Routed, Router};
-pub(crate) use security::TlsSource;
 pub(crate) use server::serve;
 pub use server::{ServingMode, XdsServerConfig};
 pub(crate) use session::Affinity;

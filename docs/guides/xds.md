@@ -72,8 +72,10 @@ configuration in place.
 
 The bootstrap `channel_creds` protect the connection to the control plane.
 `insecure` and `tls` are supported. `tls` reads `ca_certificate_file`,
-`certificate_file` and `private_key_file`, and uses the bundled public roots
-when no CA file is set. Files are read again for every new connection. A server
+`spiffe_trust_bundle_map_file`, `certificate_file` and `private_key_file`, and
+uses the bundled public roots when it names no trusted certificates. Files are
+read again for every new connection. The control plane's certificate must be
+valid for its host name, also with a SPIFFE bundle map. A server
 with `tls` can also list `call_creds` of type `jwt_token_file`.
 
 ### To backends
@@ -100,9 +102,16 @@ Certificates come from `file_watcher` providers in the bootstrap document:
 ```
 
 A new connection reads the files again once they are older than
-`refresh_interval`. If they cannot be read then, the previous certificates
-stay in use. `system_root_certs` uses the operating system's roots with the
+`refresh_interval`. If one cannot be read then, its last good version stays in
+use. `system_root_certs` uses the operating system's roots with the
 `native-roots` feature, and the bundled public roots without it.
+
+`spiffe_trust_bundle_map_file` replaces `ca_certificate_file` with a
+[SPIFFE bundle map](tls.md#spiffe-trust-domains). A peer then needs exactly one
+SPIFFE ID, and is checked against the certificates of that ID's trust domain.
+If both files are named, the CA file is ignored, even when the map cannot be
+read. The `GRPC_EXPERIMENTAL_XDS_MTLS_SPIFFE` variable of other
+implementations has no effect here.
 
 A backend is accepted when its certificate chains to the CA and matches
 `match_subject_alt_names`, or matches the SNI with
@@ -218,6 +227,10 @@ whether each control plane is connected, how often one failed, and how many
 resources were accepted, refused or are in use. Call it once per meter
 provider. It covers every `xds:` channel and xDS server in the process.
 
+[Handshake reports](tls.md#watch-handshakes) set on the `ClientTls` given to
+`connect_tls_uri`, or on `XdsServerConfig::fallback_tls`, also cover the
+connections whose TLS settings come from the control plane.
+
 ## Limits
 
 - A regular expression may compile to at most 1 MiB. A resource with a larger
@@ -226,7 +239,6 @@ provider. It covers every `xds:` channel and xDS server in the process.
   most 4 MiB.
 - Clusters under one aggregate cluster must have the same TLS settings.
 - `auto_host_sni` works for LOGICAL_DNS clusters. EDS endpoints use `sni`.
-- `spiffe_trust_bundle_map_file` is not supported.
 - Stateful session affinity and ring hash keys for endpoints are not
   supported. See [known xDS gaps](../grfc.md#known-xds-gaps).
 - Circuit breaking and drops do not apply to aggregate clusters.

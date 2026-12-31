@@ -21,10 +21,9 @@ connects these feature rows to SDK parity and production tests.
 
 ### Known xDS gaps
 
-One part of xDS that grpc-go has is missing here:
-
-- **SPIFFE bundle maps** (A87): choosing the trusted certificates by the
-  peer's SPIFFE trust domain.
+The three gaps once listed here, session affinity (A55, A60), SPIFFE bundle
+maps (A87) and ring hash endpoint keys (A76), are closed. Rows marked
+**partial** or **planned** below name what is left in each proposal.
 
 ## Core RPC behavior
 
@@ -96,7 +95,7 @@ One part of xDS that grpc-go has is missing here:
 | A94 | Subchannel OTel metrics | partial | Connection-attempt counters ride `on_reconnect`, which fires for redials only; initial dials stay invisible until the pool gains dial hooks (GF-01b). |
 | A96 | Retry OTel stats | shipped | `otel::Metrics` records `grpc.client.call.retries`, `transparent_retries`, `hedges` and `retry_delay`. Calls without another attempt record nothing. A resend inside one hedged attempt appears only in `Channel::retry_stats`. |
 | A108 | OTel custom per-call labels | partial | Static channel-level attributes via `with_custom_attributes`; dynamic per-RPC values need a tags channel (GF-01b). |
-| A118 | TLS telemetry | partial | `ServerTls`/`ClientTls::with_handshake_observer` delivers `TlsHandshakeInfo` (version, suite, resumed, ALPN, peer cert count, duration) after every successful handshake; failures are not reported (GF-06, in-`tls.rs` tests). Failure outcomes, the two named handshake counters and their labels remain open. [TLS integration](../pbrs-grpc/src/tls.rs) · [A118 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A118-tls-telemetry.md) |
+| A118 | TLS telemetry | shipped | `ServerTls`/`ClientTls::observe_handshakes` report every handshake with one of the A118 results, including failures and timeouts. `otel::Metrics::count_client_handshakes` and `count_server_handshakes` record `grpc.client.tls.handshakes` and `grpc.server.tls.handshakes`, with `resumed` and `backend_service` as optional labels. `grpc.lb.locality` is not recorded, and the offload histograms do not apply because private key offload (A107) is not implemented. [Guide](guides/tls.md#watch-handshakes) · [Reports](../pbrs-grpc/src/tls/telemetry.rs) · [A118 proposal](https://github.com/grpc/proposal/blob/master/A118-tls-telemetry.md) |
 
 ## Security
 
@@ -106,10 +105,10 @@ One part of xDS that grpc-go has is missing here:
 | A41 | xDS RBAC | partial | The RBAC HTTP filter on servers, with overrides per route and virtual host and audit loggers (A59). CEL conditions and `matcher` reject the listener, as do rules on `-bin` headers. [Rules](../pbrs-grpc/src/xds/rbac.rs) · [Tests](../pbrs-grpc/src/xds/tests/server.rs) |
 | A43 | gRPC authorization API | shipped | `authz::{Policy, StaticDataProvider, FileWatcherProvider, AuthzInterceptor}`; `Server`/`Router::authorization_policy`; deny-first/default-deny, SAN/subject principals, header matching; denied calls are `PERMISSION_DENIED` without handler execution. |
 | A65 | xDS mTLS creds in bootstrap | shipped | `tls` channel credentials for the control plane, with its own CA and client certificate files. |
-| A69 | CRL enhancements | partial | Fail-closed CRL checking on pinned-CA constructors (`mtls_with_crl`, `ca_with_crl`, `ca_mtls_with_crl`): full-chain status required, unknown status and expired CRLs reject; fixtures cross-checked with `openssl verify -crl_check` (GF-06, in-`tls.rs` tests). The provider abstraction and asynchronous directory refresh remain open. [Native TLS APIs](../pbrs-grpc/src/tls.rs) · [A69 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A69-crl-enhancements.md) |
+| A69 | CRL enhancements | shipped | `CrlProvider` with `StaticCrlProvider` and `DirectoryCrlProvider`, which reads its directory on a thread of its own and keeps lists it cannot read again. `RevocationPolicy` chooses between failing closed (default) and open. Every certificate below the trust anchor is checked. Unlike other implementations, lists past their `nextUpdate` are refused unless `allow_expired_crls` is set, and a list with a bad signature is refused even when failing open. [Guide](guides/tls.md#revocation) · [Providers](../pbrs-grpc/src/tls/crl.rs) · [A69 proposal](https://github.com/grpc/proposal/blob/master/A69-crl-enhancements.md) |
 | A82 | xDS system root certs | shipped | `system_root_certs`, which must come with a certificate name rule. |
 | A83 | xDS GCP authn filter | boundary | GCP-only; not in the portable kernel. |
-| A87 | mTLS SPIFFE support | partial | Exact-match SPIFFE ID constraint on the leaf URI SAN, checked after WebPKI verification (`mtls_spiffe`, `ca_spiffe`, `ca_mtls_spiffe`); can only reject more, never a skip-verify path (GF-06, in-`tls.rs` tests). Selecting a trust bundle by SPIFFE trust domain and receiving the xDS configuration remain open. [Native TLS APIs](../pbrs-grpc/src/tls.rs) · [A87 proposal](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A87-mtls-spiffe-support.md) |
+| A87 | mTLS SPIFFE support | shipped | `SpiffeBundleMap` on both `ClientTls::builder` and `ServerTls::builder`, and `spiffe_trust_bundle_map_file` in xDS `file_watcher` providers and `tls` channel credentials. Peers need exactly one URI name with a valid SPIFFE ID, and only the certificates of its trust domain can vouch for it. One invalid entry rejects a map, and the last good one stays. The xDS field is read without `GRPC_EXPERIMENTAL_XDS_MTLS_SPIFFE`. [Guide](guides/tls.md#spiffe-trust-domains) · [Bundles](../pbrs-grpc/src/tls/spiffe.rs) · [A87 proposal](https://github.com/grpc/proposal/blob/master/A87-mtls-spiffe-support.md) |
 | A97 | xDS JWT call creds | shipped | `BearerCredentials::jwt_file` for any channel, and `jwt_token_file` call credentials for the control plane. The token is renewed before its `exp` claim and is only sent with TLS. [Credentials](../pbrs-grpc/src/call_credentials.rs) · [Tests](../pbrs-grpc/tests/call_credentials.rs) |
 | A107 | TLS private-key offloading | boundary | Requires HSM/key-provider integration; not portable. |
 | A120 | Post-quantum cryptography | boundary | Pinned `rustls-graviola` 0.2.1 negotiates classical KX only (X25519/P-256/P-384); tracked in code by `post_quantum_key_exchange_available` with a provider-change tripwire test. Re-evaluate at `rustls-graviola` 0.4 (`X25519MLKEM768`, needs rustc 1.89 > MSRV 1.85). |

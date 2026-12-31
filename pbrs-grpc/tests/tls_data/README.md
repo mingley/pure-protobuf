@@ -10,3 +10,7 @@ The Certificate Authority (CA) private key is not in the tree.
 | `server.crt` / `server.key` | Server identity; Subject Alternative Name (SAN) `DNS:localhost`, `IP:127.0.0.1` |
 | `client.crt` / `client.key` | Client identity for mTLS |
 | `other.crt` | Unrelated CA, used to prove a wrong trust store is refused |
+
+`workload/` has two CAs with SPIFFE certificates, faulty certificates and
+revocation lists for `tests/tls_trust.rs`. `workload/generate.sh` makes them
+again.

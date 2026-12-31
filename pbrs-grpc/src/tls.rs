@@ -14,6 +14,32 @@
 //! TCP telemetry (A118, A80), and
 //! [`post_quantum_key_exchange_available`] tracks post-quantum key exchange
 //! in the shipping provider (A120).
+//!
+//! [`ClientTls::builder`] and [`ServerTls::builder`] cover the rest: SPIFFE
+//! trust bundles (A87), CRL providers (A69) and files that are read again.
+//! They live in the submodules, as do handshake reports (A118).
+
+mod builder;
+mod crl;
+mod reload;
+mod spiffe;
+mod telemetry;
+mod verify;
+
+#[cfg(feature = "xds")]
+pub(crate) use builder::{ClientChecks, client_config, server_source};
+pub use builder::{ClientTlsBuilder, ServerTlsBuilder};
+pub use crl::{
+    Crl, CrlProvider, CrlQuery, DirectoryCrlProvider, DirectoryCrlProviderBuilder,
+    RevocationPolicy, StaticCrlProvider,
+};
+pub(crate) use reload::ConfigSource;
+#[cfg(feature = "xds")]
+pub(crate) use reload::{KeySource, REFRESH_INTERVAL, TrustSource};
+pub use spiffe::SpiffeBundleMap;
+pub use telemetry::{TlsHandshakeEvent, TlsHandshakeResult};
+#[cfg(feature = "xds")]
+pub(crate) use verify::ChainVerifier;
 
 use crate::status::Status;
 use rustls::client::WebPkiServerVerifier;
@@ -118,8 +144,7 @@ fn native_roots() -> Result<RootCertStore, Status> {
     roots_from_certs(loaded.certs)
 }
 
-#[cfg(feature = "xds")]
-pub(crate) fn roots_from_pem(pem: &[u8]) -> Result<RootCertStore, Status> {
+fn roots_from_pem(pem: &[u8]) -> Result<RootCertStore, Status> {
     roots_from_certs(certs_from_pem(pem)?)
 }
 
@@ -133,35 +158,6 @@ pub(crate) fn system_roots() -> Result<RootCertStore, Status> {
     Ok(webpki_roots())
 }
 
-/// An `h2` client configuration whose verifier the caller builds. Sessions
-/// are not resumed, because resuming would skip that verifier.
-#[cfg(feature = "xds")]
-pub(crate) fn client_config(
-    identity: Option<Identity>,
-    enable_sni: bool,
-    verifier: impl FnOnce(
-        rustls::crypto::WebPkiSupportedAlgorithms,
-    ) -> Arc<dyn RustlsServerCertVerifier>,
-) -> Result<Arc<RustlsClientConfig>, Status> {
-    let provider = provider()?;
-    let verifier = verifier(provider.signature_verification_algorithms);
-    let builder = RustlsClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| Status::internal(format!("tls versions: {e}")))?
-        .dangerous()
-        .with_custom_certificate_verifier(verifier);
-    let mut config = match identity {
-        None => builder.with_no_client_auth(),
-        Some(id) => builder
-            .with_client_auth_cert(id.certs, id.key)
-            .map_err(|e| Status::invalid_argument(format!("client certificate: {e}")))?,
-    };
-    config.alpn_protocols = vec![ALPN_H2.to_vec()];
-    config.enable_sni = enable_sni;
-    config.resumption = rustls::client::Resumption::disabled();
-    Ok(Arc::new(config))
-}
-
 fn server_name(name: &str) -> Result<ServerName<'static>, Status> {
     ServerName::try_from(name)
         .map_err(|_| Status::invalid_argument(format!("invalid TLS server name {name:?}")))
@@ -172,9 +168,10 @@ fn require_h2(alpn: Option<&[u8]>) -> Result<(), Status> {
     if alpn == Some(ALPN_H2) {
         Ok(())
     } else {
-        Err(Status::unauthenticated(
-            "tls: peer did not negotiate ALPN h2",
-        ))
+        Err(
+            Status::unauthenticated("tls: peer did not negotiate ALPN h2")
+                .with_cause(RustlsError::NoApplicationProtocol),
+        )
     }
 }
 
@@ -637,8 +634,8 @@ pub struct TcpStats {
 /// Delivered to the observer installed via
 /// [`ServerTls::with_handshake_observer`] or
 /// [`ClientTls::with_handshake_observer`] after every successful handshake.
-/// Failed handshakes are not reported; the handshake error itself carries
-/// the failure. Contains no key material and no certificate bytes, only
+/// Failed handshakes are reported by [`ServerTls::observe_handshakes`] and
+/// [`ClientTls::observe_handshakes`] instead. Contains no key material and no certificate bytes, only
 /// counts and negotiated parameters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TlsHandshakeInfo {
@@ -755,6 +752,9 @@ pub struct ServerTls {
     config: Arc<RustlsServerConfig>,
     acceptor: TlsAcceptor,
     observer: Option<HandshakeObserver>,
+    reports: telemetry::Reports,
+    /// Supplies the configuration of each connection in place of `config`.
+    source: Option<Arc<ConfigSource<RustlsServerConfig>>>,
 }
 
 impl fmt::Debug for ServerTls {
@@ -789,7 +789,28 @@ impl ServerTls {
             acceptor: TlsAcceptor::from(Arc::clone(&config)),
             config,
             observer: None,
+            reports: telemetry::Reports::default(),
+            source: None,
         })
+    }
+
+    /// Ask `source` for the configuration of every new connection.
+    pub(crate) fn from_source(
+        source: Arc<ConfigSource<RustlsServerConfig>>,
+    ) -> Result<Self, Status> {
+        let mut tls = Self::from_rustls(Arc::new(builder::unusable_server()?))?;
+        tls.source = Some(source);
+        Ok(tls)
+    }
+
+    /// Report handshakes to the observers of `other`.
+    #[cfg(feature = "xds")]
+    pub(crate) fn observed_like(mut self, other: Option<&Self>) -> Self {
+        if let Some(other) = other {
+            self.observer.clone_from(&other.observer);
+            self.reports.clone_from(&other.reports);
+        }
+        self
     }
 
     /// Serve with `identity` without requesting a client certificate.
@@ -814,8 +835,8 @@ impl ServerTls {
     /// Every certificate in the presented chain except the trust anchor must
     /// have a determinable, non-revoked status in the CRLs. Unknown status
     /// (no covering CRL) and expired CRLs fail the handshake: revocation
-    /// checking fails closed. CRL freshness is the operator's job; reload by
-    /// rebuilding this value.
+    /// checking fails closed. The CRLs never change; [`Self::builder`] takes
+    /// ones that are reloaded.
     pub fn mtls_with_crl(
         identity: Identity,
         client_ca_pem: impl AsRef<[u8]>,
@@ -869,8 +890,8 @@ impl ServerTls {
     ///
     /// The observer runs on the accepting task after ALPN negotiation, so it
     /// must be cheap and must not block. Without an observer nothing is
-    /// recorded. Failed handshakes are never reported. Clones share the
-    /// observer.
+    /// recorded. [`Self::observe_handshakes`] also reports failures. Clones
+    /// share the observer.
     #[must_use]
     pub fn with_handshake_observer(
         mut self,
@@ -892,12 +913,30 @@ impl ServerTls {
         self
     }
 
+    /// Apply [`Self::key_log_file`] to a configuration from a source.
+    fn with_key_log(&self, mut config: Arc<RustlsServerConfig>) -> Arc<RustlsServerConfig> {
+        if self.config.key_log.will_log("") {
+            Arc::make_mut(&mut config).key_log = Arc::clone(&self.config.key_log);
+        }
+        config
+    }
+
     pub(crate) async fn accept(
         &self,
         tcp: TcpStream,
     ) -> Result<tokio_rustls::server::TlsStream<TcpStream>, std::io::Error> {
         let started = Instant::now();
-        let mut stream = self.acceptor.accept(tcp).await?;
+        let supplied = match &self.source {
+            Some(source) => {
+                let config = Box::pin(source.config())
+                    .await
+                    .map_err(std::io::Error::other)?;
+                Some(TlsAcceptor::from(self.with_key_log(config)))
+            }
+            None => None,
+        };
+        let acceptor = supplied.as_ref().unwrap_or(&self.acceptor);
+        let mut stream = acceptor.accept(tcp).await?;
         stream
             .get_mut()
             .1
@@ -996,6 +1035,8 @@ fn build_server(
         acceptor: TlsAcceptor::from(Arc::clone(&config)),
         config,
         observer: None,
+        reports: telemetry::Reports::default(),
+        source: None,
     })
 }
 
@@ -1033,9 +1074,9 @@ pub struct ClientTls {
     connector: TlsConnector,
     server_name: ServerName<'static>,
     observer: Option<HandshakeObserver>,
+    reports: telemetry::Reports,
     /// Supplies the configuration of each connection in place of `config`.
-    #[cfg(feature = "xds")]
-    source: Option<Arc<crate::xds::TlsSource>>,
+    source: Option<Arc<ConfigSource<RustlsClientConfig>>>,
 }
 
 impl fmt::Debug for ClientTls {
@@ -1087,16 +1128,15 @@ impl ClientTls {
             config,
             server_name,
             observer: None,
-            #[cfg(feature = "xds")]
+            reports: telemetry::Reports::default(),
             source: None,
         })
     }
 
     /// Ask `source` for the configuration of every new connection.
-    #[cfg(feature = "xds")]
     pub(crate) fn from_source(
         server_name: &str,
-        source: Arc<crate::xds::TlsSource>,
+        source: Arc<ConfigSource<RustlsClientConfig>>,
     ) -> Result<Self, Status> {
         // Trusts nobody, so using it by mistake would only fail.
         let mut tls = build_client(
@@ -1113,7 +1153,10 @@ impl ClientTls {
     /// Report handshakes to the observer of `other`.
     #[cfg(feature = "xds")]
     pub(crate) fn observed_like(mut self, other: Option<&Self>) -> Self {
-        self.observer = other.and_then(|other| other.observer.clone());
+        if let Some(other) = other {
+            self.observer.clone_from(&other.observer);
+            self.reports.clone_from(&other.reports);
+        }
         self
     }
 
@@ -1183,8 +1226,8 @@ impl ClientTls {
     /// Every certificate in the presented chain except the trust anchor must
     /// have a determinable, non-revoked status in the CRLs. Unknown status
     /// (no covering CRL) and expired CRLs fail the handshake: revocation
-    /// checking fails closed. CRL freshness is the operator's job; reload by
-    /// rebuilding this value.
+    /// checking fails closed. The CRLs never change; [`Self::builder`] takes
+    /// ones that are reloaded.
     pub fn ca_with_crl(
         server_name: impl Into<String>,
         ca_pem: impl AsRef<[u8]>,
@@ -1261,8 +1304,8 @@ impl ClientTls {
     ///
     /// The observer runs on the connecting task after the post-handshake
     /// alert drain, so it must be cheap and must not block. Without an
-    /// observer nothing is recorded. Failed handshakes are never reported.
-    /// Clones share the observer.
+    /// observer nothing is recorded. [`Self::observe_handshakes`] also reports
+    /// failures. Clones share the observer.
     #[must_use]
     pub fn with_handshake_observer(
         mut self,
@@ -1284,20 +1327,27 @@ impl ClientTls {
         self
     }
 
+    /// Apply [`Self::key_log_file`] to a configuration from a source.
+    fn with_key_log(&self, mut config: Arc<RustlsClientConfig>) -> Arc<RustlsClientConfig> {
+        if self.config.key_log.will_log("") {
+            Arc::make_mut(&mut config).key_log = Arc::clone(&self.config.key_log);
+        }
+        config
+    }
+
     pub(crate) async fn connect(
         &self,
         tcp: TcpStream,
     ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, Status> {
         let started = Instant::now();
-        #[cfg(feature = "xds")]
         let supplied = match &self.source {
-            Some(source) => Some(TlsConnector::from(Box::pin(source.config()).await?)),
+            Some(source) => {
+                let config = Box::pin(source.config()).await?;
+                Some(TlsConnector::from(self.with_key_log(config)))
+            }
             None => None,
         };
-        #[cfg(feature = "xds")]
         let connector = supplied.as_ref().unwrap_or(&self.connector);
-        #[cfg(not(feature = "xds"))]
-        let connector = &self.connector;
         let mut stream = connector
             .connect(self.server_name.clone(), tcp)
             .await
@@ -1344,20 +1394,21 @@ fn check_post_handshake_alert(
     let (io, conn) = stream.get_mut();
     let mut buf = [0u8; 4096];
     match io.try_read(&mut buf) {
-        Ok(0) => Err(Status::unauthenticated("tls: peer closed after handshake")),
+        Ok(0) => Err(Status::unauthenticated("tls: peer closed after handshake")
+            .with_cause(std::io::Error::from(std::io::ErrorKind::UnexpectedEof))),
         Ok(n) => {
             let slice = buf
                 .get(..n)
                 .ok_or_else(|| Status::internal("tls: short buffer"))?;
             let mut cursor = std::io::Cursor::new(slice);
             conn.read_tls(&mut cursor)
-                .map_err(|e| Status::unauthenticated(format!("tls: {e}")))?;
+                .map_err(|e| Status::unauthenticated(format!("tls: {e}")).with_cause(e))?;
             conn.process_new_packets()
-                .map_err(|e| Status::unauthenticated(format!("tls: {e}")))?;
+                .map_err(|e| Status::unauthenticated(format!("tls: {e}")).with_cause(e))?;
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
-        Err(e) => Err(Status::unauthenticated(format!("tls: {e}"))),
+        Err(e) => Err(Status::unauthenticated(format!("tls: {e}")).with_cause(e)),
     }
 }
 
@@ -1416,7 +1467,7 @@ fn build_client(
         config,
         server_name,
         observer: None,
-        #[cfg(feature = "xds")]
+        reports: telemetry::Reports::default(),
         source: None,
     })
 }

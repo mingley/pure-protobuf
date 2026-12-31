@@ -12,7 +12,6 @@ use super::inbound::{Chain, Inbound};
 use super::rbac::header_of;
 use super::resource::{Action, Filter, Kind, Resource, RouteConfig, RouteSource};
 use super::router::route_matches;
-use super::security::ServerTlsSource;
 use crate::authz::{PeerPrincipals, peer_of};
 use crate::config::ServerConfig;
 use crate::executor::TaskExecutor;
@@ -161,7 +160,7 @@ struct ChainState {
     listener: Arc<Inbound>,
     index: usize,
     routes: watch::Receiver<RouteState>,
-    tls: Option<ServerTlsSource>,
+    tls: Option<ServerTls>,
 }
 
 impl ChainState {
@@ -279,8 +278,8 @@ impl Follower {
             };
             let tls = match &chain.security {
                 None => None,
-                Some(security) => match security.source(&self.bootstrap) {
-                    Ok(source) => Some(source),
+                Some(security) => match security.server_tls(&self.bootstrap) {
+                    Ok(tls) => Some(tls),
                     Err(status) => return self.stop(status),
                 },
             };
@@ -433,18 +432,7 @@ pub(crate) async fn serve<D: Dispatch>(
             let connection = async {
                 let tls = match &guarded.chain.tls {
                     None => fallback,
-                    Some(source) => {
-                        let load =
-                            tokio::time::timeout(config.io_handshake_timeout(), source.tls());
-                        match load.await {
-                            Ok(Ok(tls)) => Some(tls),
-                            Ok(Err(error)) => {
-                                tracing::warn!(%error, "closing a connection");
-                                return;
-                            }
-                            Err(_) => return,
-                        }
-                    }
+                    Some(tls) => Some(tls.clone().observed_like(fallback.as_ref())),
                 };
                 serve_tcp(guarded, tcp, peer, Arc::new(config), drain, rpcs, tls).await;
             };

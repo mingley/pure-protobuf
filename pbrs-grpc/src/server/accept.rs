@@ -715,7 +715,8 @@ pub(crate) async fn serve_tcp<D: Dispatch>(
             );
         }
         Some(tls) => {
-            let accept = tokio::time::timeout(config.io_handshake_timeout(), tls.accept(tcp));
+            let limit = config.io_handshake_timeout();
+            let accept = tokio::time::timeout(limit, tls.accept_reported(tcp, limit));
             let io = tokio::select! {
                 res = accept => match res {
                     Ok(Ok(io)) => Some(io),

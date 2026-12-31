@@ -687,6 +687,7 @@ pub(crate) async fn connect_uri_inner(
     tls: Option<ClientTls>,
     resolver: ResolverConfig,
 ) -> Result<Channel, Status> {
+    let tls = tls.map(|tls| tls.for_target(uri));
     #[cfg(feature = "xds")]
     if let Some(target) = crate::xds::Target::parse(uri) {
         return connect_xds(uri, target?, config, tls, resolver).await;

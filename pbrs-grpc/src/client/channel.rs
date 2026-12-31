@@ -124,7 +124,7 @@ impl Target {
             return Ok(Dial {
                 endpoint: PoolEndpoint::Tcp(self.authority.clone()),
                 authority,
-                tls,
+                tls: tls.map(|tls| tls.for_target(&self.authority)),
             });
         };
         let tls = match (secure, tls) {
@@ -140,7 +140,7 @@ impl Target {
         Ok(Dial {
             endpoint: PoolEndpoint::Tcp(authority.as_str().to_owned()),
             authority,
-            tls,
+            tls: tls.map(|tls| tls.for_target(&self.authority)),
         })
     }
 }

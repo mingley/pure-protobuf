@@ -453,8 +453,10 @@ pub use telemetry::{
     RejectionReason,
 };
 pub use tls::{
-    ClientTls, Identity, PeerIdentity, ServerTls, TcpStats, TlsHandshakeInfo,
-    post_quantum_key_exchange_available,
+    ClientTls, ClientTlsBuilder, Crl, CrlProvider, CrlQuery, DirectoryCrlProvider,
+    DirectoryCrlProviderBuilder, Identity, PeerIdentity, RevocationPolicy, ServerTls,
+    ServerTlsBuilder, SpiffeBundleMap, StaticCrlProvider, TcpStats, TlsHandshakeEvent,
+    TlsHandshakeInfo, TlsHandshakeResult, post_quantum_key_exchange_available,
 };
 
 pub use hello::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest};

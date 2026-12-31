@@ -11,22 +11,17 @@ use super::proto::envoy::extensions::transport_sockets::tls::v3 as tls_pb;
 use super::resource::{
     Invalid, TextMatcher, TextPattern, decode, parse_text_matcher, text, url_is,
 };
-use crate::short_lock::Mutex;
 use crate::status::Status;
-use crate::tls::{self, ClientTls, Identity, ServerTls};
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::WebPkiSupportedAlgorithms;
-use rustls::pki_types::{CertificateDer, DnsName, ServerName, UnixTime};
-use rustls::server::ParsedCertificate;
-use rustls::{
-    CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
+use crate::tls::{
+    self, ChainVerifier, ClientChecks, ClientTls, ConfigSource, KeySource, ServerTls, TrustSource,
 };
-use std::fmt;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, DnsName, ServerName, UnixTime};
+use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::Instant;
 
 /// TLS settings of one cluster.
 #[derive(Debug, PartialEq)]
@@ -315,10 +310,34 @@ fn covers(pattern: &str, host: &str) -> bool {
 /// The `file_watcher` certificate provider (A65).
 #[derive(Clone, Debug)]
 pub(super) struct CertificateFiles {
-    pub(super) ca: Option<PathBuf>,
+    pub(super) trust: Option<TrustFile>,
     /// Certificate and private key.
     pub(super) identity: Option<(PathBuf, PathBuf)>,
     pub(super) refresh: Duration,
+}
+
+/// Where a `file_watcher` finds the certificates to trust.
+#[derive(Clone, Debug)]
+pub(super) enum TrustFile {
+    Ca(PathBuf),
+    /// A SPIFFE trust bundle map (A87).
+    Spiffe(PathBuf),
+}
+
+impl TrustFile {
+    fn source(&self) -> TrustSource {
+        match self {
+            Self::Ca(path) => TrustSource::CaFile(path.clone()),
+            Self::Spiffe(path) => TrustSource::SpiffeFile(path.clone()),
+        }
+    }
+}
+
+fn key_source((certificate, key): &(PathBuf, PathBuf)) -> KeySource {
+    KeySource::Files {
+        certificate: certificate.clone(),
+        key: key.clone(),
+    }
 }
 
 impl Security {
@@ -336,9 +355,9 @@ impl Security {
             Roots::System => None,
             Roots::Provider(name) => {
                 let files = find(name)?;
-                if files.ca.is_none() {
+                if files.trust.is_none() {
                     return Err(format!(
-                        "certificate provider {name:?} has no ca_certificate_file"
+                        "certificate provider {name:?} names no trusted certificates"
                     ));
                 }
                 Some(files)
@@ -362,16 +381,31 @@ impl Security {
     ) -> Result<ClientTls, Status> {
         let (roots, identity) = self.providers(bootstrap).map_err(Status::unavailable)?;
         let refresh = [roots, identity].into_iter().flatten().map(|f| f.refresh);
-        ClientTls::from_source(
-            // Without an SNI the name is never sent or checked.
-            self.sni.as_deref().unwrap_or("xds.invalid"),
-            Arc::new(TlsSource {
-                security: Arc::clone(self),
-                ca: roots.and_then(|files| files.ca.clone()),
-                identity: identity.and_then(|files| files.identity.clone()),
-                current: Refreshing::new(refresh.min().unwrap_or(Duration::MAX)),
-            }),
-        )
+        let trust = match roots.and_then(|files| files.trust.as_ref()) {
+            Some(file) => file.source(),
+            None => TrustSource::System,
+        };
+        let identity = identity.and_then(|files| files.identity.as_ref());
+        let security = Arc::clone(self);
+        let source = ConfigSource::new(
+            identity.map(key_source),
+            Some(trust),
+            refresh.min().unwrap_or(Duration::MAX),
+            move |material| {
+                let trust = material
+                    .trust
+                    .ok_or_else(|| Status::internal("no source of root certificates"))?;
+                tls::client_config(material.identity, security.sni.is_some(), |algorithms| {
+                    Arc::new(PeerVerifier {
+                        chain: ChainVerifier::new(trust, None, algorithms),
+                        security: Arc::clone(&security),
+                    })
+                })
+            },
+        );
+        // Without an SNI the name is never sent or checked.
+        let name = self.sni.as_deref().unwrap_or("xds.invalid");
+        ClientTls::from_source(name, Arc::new(source))
     }
 }
 
@@ -435,7 +469,7 @@ pub(super) fn parse_server(socket: &core_pb::TransportSocket) -> Result<ServerSe
 struct ServerFiles {
     /// Certificate chain and private key.
     identity: (PathBuf, PathBuf),
-    ca: Option<PathBuf>,
+    trust: Option<TrustFile>,
     refresh: Duration,
 }
 
@@ -455,17 +489,17 @@ impl ServerSecurity {
             )
         })?;
         let mut refresh = own.refresh;
-        let mut ca = None;
+        let mut trust = None;
         if let Some(name) = &self.clients {
             let files = find(name)?;
             refresh = refresh.min(files.refresh);
-            ca = Some(files.ca.clone().ok_or_else(|| {
-                format!("certificate provider {name:?} has no ca_certificate_file")
+            trust = Some(files.trust.clone().ok_or_else(|| {
+                format!("certificate provider {name:?} names no trusted certificates")
             })?);
         }
         Ok(ServerFiles {
             identity,
-            ca,
+            trust,
             refresh,
         })
     }
@@ -475,155 +509,23 @@ impl ServerSecurity {
         self.files(bootstrap).map(|_| ())
     }
 
-    pub(super) fn source(&self, bootstrap: &XdsBootstrap) -> Result<ServerTlsSource, Status> {
+    /// TLS that reads the files again once they are older than their refresh
+    /// interval.
+    pub(super) fn server_tls(&self, bootstrap: &XdsBootstrap) -> Result<ServerTls, Status> {
         let files = self.files(bootstrap).map_err(Status::unavailable)?;
-        Ok(ServerTlsSource {
-            identity: files.identity,
-            ca: files.ca,
-            require_client: self.require_client,
-            current: Refreshing::new(files.refresh),
-        })
+        ServerTls::from_source(Arc::new(tls::server_source(
+            Some(key_source(&files.identity)),
+            files.trust.as_ref().map(TrustFile::source),
+            files.refresh,
+            ClientChecks::any(!self.require_client),
+        )))
     }
 }
 
-/// Builds the TLS configuration of a filter chain. Reads the files again once
-/// they are older than their refresh interval.
-#[derive(Debug)]
-pub(super) struct ServerTlsSource {
-    identity: (PathBuf, PathBuf),
-    ca: Option<PathBuf>,
-    require_client: bool,
-    current: Refreshing<ServerTls>,
-}
-
-impl ServerTlsSource {
-    pub(super) async fn tls(&self) -> Result<ServerTls, Status> {
-        self.current
-            .get(async || {
-                let (certificate, key) = &self.identity;
-                let identity = Identity::from_pem(read(certificate).await?, read(key).await?)
-                    .map_err(unavailable)?;
-                match &self.ca {
-                    None => ServerTls::new(identity),
-                    Some(ca) if self.require_client => ServerTls::mtls(identity, read(ca).await?),
-                    Some(ca) => ServerTls::optional_mtls(identity, read(ca).await?),
-                }
-                .map_err(unavailable)
-            })
-            .await
-    }
-}
-
-/// A value read from files, and when.
-#[derive(Debug)]
-struct Refreshing<T> {
-    interval: Duration,
-    current: Mutex<Option<(Instant, T)>>,
-}
-
-impl<T: Clone> Refreshing<T> {
-    fn new(interval: Duration) -> Self {
-        Self {
-            interval,
-            current: Mutex::new(None),
-        }
-    }
-
-    /// Connections that find the value expired at the same moment each load
-    /// it. None holds the lock meanwhile, because a connection whose caller
-    /// stopped polling would then block the others.
-    async fn get(&self, load: impl AsyncFnOnce() -> Result<T, Status>) -> Result<T, Status> {
-        let previous = self.current.lock().await.clone();
-        if let Some((loaded, value)) = &previous {
-            if loaded.elapsed() < self.interval {
-                return Ok(value.clone());
-            }
-        }
-        let started = Instant::now();
-        match (load().await, previous) {
-            (Ok(value), _) => {
-                let mut current = self.current.lock().await;
-                // Keep the result of a load that began later.
-                if current.as_ref().is_none_or(|(other, _)| *other <= started) {
-                    *current = Some((started, value.clone()));
-                }
-                Ok(value)
-            }
-            // A rotation can be caught half way. The next connection retries.
-            (Err(error), Some((_, value))) => {
-                tracing::warn!(%error, "keeping the previous xDS certificates");
-                Ok(value)
-            }
-            (Err(error), None) => Err(error),
-        }
-    }
-}
-
-async fn read(path: &PathBuf) -> Result<Vec<u8>, Status> {
-    tokio::fs::read(path)
-        .await
-        .map_err(|error| Status::unavailable(format!("{}: {error}", path.display())))
-}
-
-/// Builds the TLS configuration for each new connection, and reads the
-/// certificate files again once they are older than their refresh interval.
-pub(crate) struct TlsSource {
-    security: Arc<Security>,
-    /// `None` trusts the system roots.
-    ca: Option<PathBuf>,
-    identity: Option<(PathBuf, PathBuf)>,
-    current: Refreshing<Arc<ClientConfig>>,
-}
-
-impl fmt::Debug for TlsSource {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TlsSource")
-            .field("security", &self.security)
-            .finish_non_exhaustive()
-    }
-}
-
-impl TlsSource {
-    pub(crate) async fn config(&self) -> Result<Arc<ClientConfig>, Status> {
-        self.current.get(async || self.load().await).await
-    }
-
-    async fn load(&self) -> Result<Arc<ClientConfig>, Status> {
-        let roots = match &self.ca {
-            Some(path) => tls::roots_from_pem(&read(path).await?),
-            None => tokio::task::spawn_blocking(tls::system_roots)
-                .await
-                .map_err(|error| Status::internal(format!("system roots: {error}")))?,
-        }
-        .map_err(unavailable)?;
-        let identity = match &self.identity {
-            Some((certificate, key)) => Some(
-                Identity::from_pem(read(certificate).await?, read(key).await?)
-                    .map_err(unavailable)?,
-            ),
-            None => None,
-        };
-        tls::client_config(identity, self.security.sni.is_some(), |algorithms| {
-            Arc::new(PeerVerifier {
-                roots,
-                algorithms,
-                security: Arc::clone(&self.security),
-            })
-        })
-        .map_err(unavailable)
-    }
-}
-
-/// Bad files are the environment's fault, not the caller's.
-fn unavailable(error: Status) -> Status {
-    Status::unavailable(format!("xDS certificates: {}", error.message()))
-}
-
-/// Checks the chain as WebPKI does, then the names as the cluster asks.
+/// Checks the chain, then the names as the cluster asks.
 #[derive(Debug)]
 struct PeerVerifier {
-    roots: RootCertStore,
-    algorithms: WebPkiSupportedAlgorithms,
+    chain: ChainVerifier,
     security: Arc<Security>,
 }
 
@@ -636,13 +538,7 @@ impl ServerCertVerifier for PeerVerifier {
         _ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        rustls::client::verify_server_cert_signed_by_trust_anchor(
-            &ParsedCertificate::try_from(end_entity)?,
-            &self.roots,
-            intermediates,
-            now,
-            self.algorithms.all,
-        )?;
+        self.chain.verify_server(end_entity, intermediates, now)?;
         let names = tls::subject_alternative_names(end_entity.as_ref());
         if self.security.names.accept(&names) {
             Ok(ServerCertVerified::assertion())
@@ -657,7 +553,7 @@ impl ServerCertVerifier for PeerVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.algorithms)
+        self.chain.verify_tls12_signature(message, cert, dss)
     }
 
     fn verify_tls13_signature(
@@ -666,11 +562,11 @@ impl ServerCertVerifier for PeerVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.algorithms)
+        self.chain.verify_tls13_signature(message, cert, dss)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.algorithms.supported_schemes()
+        self.chain.supported_schemes()
     }
 }
 
@@ -722,28 +618,5 @@ mod tests {
         assert!(Names::Host("x.shop".to_owned()).accept(&names));
         assert!(!Names::Host("shop".to_owned()).accept(&names));
         assert!(Names::Any.accept(&[]));
-    }
-}
-
-#[cfg(test)]
-mod refreshing_tests {
-    use super::Refreshing;
-    use std::time::Duration;
-
-    #[tokio::test]
-    async fn a_parked_load_blocks_no_one_and_cannot_replace_a_newer_value() {
-        let cache = Refreshing::new(Duration::from_secs(60));
-        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
-        let mut parked = std::pin::pin!(cache.get(async || {
-            finished.await.ok();
-            Ok("old")
-        }));
-        assert!(crate::client::call::poll_now(parked.as_mut()).is_none());
-        let next = tokio::time::timeout(Duration::from_secs(5), cache.get(async || Ok("new")));
-        assert_eq!(next.await.expect("not blocked").expect("loaded"), "new");
-        finish.send(()).expect("still waiting");
-        assert_eq!(parked.await.expect("loaded"), "old");
-        let cached = cache.get(async || Ok("loaded again")).await;
-        assert_eq!(cached.expect("cached"), "new");
     }
 }
