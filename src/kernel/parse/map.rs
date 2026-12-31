@@ -21,7 +21,9 @@ use super::super::block::{copy_exact, up8};
 use super::super::encode;
 use super::super::map::{HEAD, SMALL, Shape, head, position, settle_small, write_head};
 use super::super::node::{List, Node, Slot, Str, UNKNOWN, at, clear_node, get, has};
+use super::super::output::varint_len;
 use super::super::table::{Field, Kind, Layout, Table, Tag};
+use super::canonical::is_number;
 use super::context::{Context, Frame, index_of, run_tag};
 use super::field::{add_run, again, array_grow, open_list, push, scalar};
 use super::scan::{Base, is_short_ascii, is_text, length, varint};
@@ -69,7 +71,7 @@ pub(super) unsafe fn entries(
         let depth = cx.depth;
         let mut seen = ((*list).len == 0).then(Seen::default);
         loop {
-            let (len, body) = length(q);
+            let (len, body) = cx.length(q, msg);
             if body.is_null() || len as isize > cx.left(body) || !cx.may_nest(0) {
                 return null();
             }
@@ -116,6 +118,20 @@ unsafe fn read(kind: Kind, q: *const u8, end: *const u8, to: *mut u8) -> *const 
             cap: 0,
         });
         q.add(len)
+    }
+}
+/// Whether the encoder writes the bytes from `q` to `end` for the value at `v`,
+/// which was read from them.
+#[inline(always)]
+unsafe fn is_canonical(f: &Field, q: *const u8, end: *const u8, v: *const u8) -> bool {
+    let len = end.addr() - q.addr();
+    // SAFETY: `v` holds a value of this kind.
+    unsafe {
+        if matches!(f.kind, Kind::Str | Kind::Bytes) {
+            let n = (*v.cast::<Str>()).len as usize;
+            return n + varint_len(n as u64) == len;
+        }
+        is_number(f.kind, f.is(Field::SIGNED), q, len, v)
     }
 }
 /// The value of a field that is not on the wire.
@@ -175,6 +191,7 @@ impl Seen {
 #[inline(always)]
 unsafe fn place(
     cx: &mut Context,
+    msg: *mut Node,
     list: *mut List,
     shape: Shape,
     key: *const u8,
@@ -185,6 +202,7 @@ unsafe fn place(
         let len = (*list).len as usize;
         if len <= SMALL && len != 0 && (*head(*list)).pending == 0 {
             if let Some(i) = position(*list, shape, key) {
+                cx.detach(msg);
                 return (*list).ptr.add(i * shape.width);
             }
         }
@@ -241,18 +259,26 @@ unsafe fn plain_entry(
         let (mut k, mut v) = (Any::uninit(), Any::uninit());
         let (kp, vp) = (k.as_mut_ptr().cast::<u8>(), v.as_mut_ptr().cast::<u8>());
         let mut q = p;
+        let mut canonical = false;
         if q < end && *q as u64 == key.tag.bits() {
             q = read(key.kind, q.add(1), end, kp);
+            canonical = !q.is_null() && is_canonical(key, p.add(1), q, kp);
         } else {
             write_default(key.kind, kp);
         }
         if !q.is_null() && q < end && *q as u64 == value.tag.bits() {
-            q = read(value.kind, q.add(1), end, vp);
+            let start = q.add(1);
+            q = read(value.kind, start, end, vp);
+            canonical &= q == end && is_canonical(value, start, end, vp);
             if value.kind == Kind::Enum && !value.enum_values().contains(*vp.cast::<i32>()) {
                 q = p;
             }
         } else {
             write_default(value.kind, vp);
+            canonical = false;
+        }
+        if !canonical {
+            cx.detach(msg);
         }
         if q != end {
             // Invalid, or in some other form. That finds out.
@@ -266,7 +292,7 @@ unsafe fn plain_entry(
         let to = if (*list).len as usize > SMALL || seen.as_mut().is_some_and(new) {
             append(cx, list, shape, after)
         } else {
-            place(cx, list, shape, kp, after)
+            place(cx, msg, list, shape, kp, after)
         };
         if to.is_null() {
             return null();
@@ -363,7 +389,7 @@ unsafe fn unusual_entry(
 }
 /// Adds an entry with these fields to the unknown fields of `msg`.
 unsafe fn add_entry(cx: &mut Context, msg: *mut Node, f: &Field, parts: &[&[u8]]) -> bool {
-    use super::super::output::{put_tag, put_varint, varint_len};
+    use super::super::output::{put_tag, put_varint};
     let tag = Tag::new(f.number, 2);
     let body: usize = parts.iter().map(|part| part.len()).sum();
     let len = tag.len() + varint_len(body as u64) + body;
@@ -404,6 +430,7 @@ unsafe fn message_entry(
         let mut k = Any::uninit();
         let kp = k.as_mut_ptr().cast::<u8>();
         let mut q = body;
+        let mut canonical = false;
         if len > 0 && *q as u64 == key.tag.bits() {
             q = q.add(1);
             if matches!(key.kind, Kind::Str | Kind::Bytes) {
@@ -419,12 +446,14 @@ unsafe fn message_entry(
             if q.is_null() || (end.addr().wrapping_sub(q.addr()) as isize) < 0 {
                 return odd_entry(cx, body, len, msg, t, f, list, shape);
             }
+            canonical = is_canonical(key, body.add(1), q, kp);
         } else {
             write_default(key.kind, kp);
         }
         if q == end && !value.is(Field::REQUIRED) {
             // Some encoders leave out an empty value.
-            return empty_value(cx, list, shape, kp, end);
+            cx.detach(msg);
+            return empty_value(cx, msg, list, shape, kp, end);
         }
         if q == end || !cx.in_buffer(q) || *q as u64 != value.tag.bits() || value.kind != Kind::Msg
         {
@@ -435,7 +464,10 @@ unsafe fn message_entry(
         if start.is_null() || start.wrapping_add(n) != end || !cx.may_nest(1) {
             return odd_entry(cx, body, len, msg, t, f, list, shape);
         }
-        let to = place(cx, list, shape, kp, end);
+        if !canonical || varint_len(n as u64) != start.offset_from(q.add(1)) as usize {
+            cx.detach(msg);
+        }
+        let to = place(cx, msg, list, shape, kp, end);
         let table = value.table();
         let child = cx.alloc(table.size as usize).cast::<Node>();
         if to.is_null() || child.is_null() || !entry_frame(cx, msg, t, end) {
@@ -454,6 +486,7 @@ unsafe fn message_entry(
 #[inline(never)]
 unsafe fn empty_value(
     cx: &mut Context,
+    msg: *mut Node,
     list: *mut List,
     shape: Shape,
     key: *const u8,
@@ -463,7 +496,7 @@ unsafe fn empty_value(
     unsafe {
         let table = shape.value.table();
         let child = cx.alloc(table.size as usize).cast::<Node>();
-        let to = place(cx, list, shape, key, end);
+        let to = place(cx, msg, list, shape, key, end);
         if child.is_null() || to.is_null() {
             return null();
         }
@@ -512,6 +545,7 @@ unsafe fn odd_entry(
     // SAFETY: see the module. What is in the place until the end is never read:
     // `pending` tells so.
     unsafe {
+        cx.detach(msg);
         let to = append(cx, list, shape, body);
         let table = f.table();
         let entry = cx.alloc(table.size as usize).cast::<Node>();

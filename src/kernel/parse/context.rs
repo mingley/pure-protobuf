@@ -15,10 +15,12 @@
 use super::super::block::{Header, SLACK, up8};
 use super::super::extension::Registry;
 use super::super::node::Node;
+use super::super::output::varint_len;
 use super::super::table::{Field, Table};
 use super::super::{DEPTH, Failure};
 use super::New;
 use super::map::Odd;
+use super::scan::length;
 use std::cell::Cell;
 use std::mem::MaybeUninit;
 use std::ptr;
@@ -34,8 +36,6 @@ const JOIN: usize = 4096;
 
 /// `Node::state` while parsing: the number of the group that has to end, or 0.
 pub(super) const GROUP: u32 = (1 << 29) - 1;
-/// This message or one below it lacked a required field when it ended.
-pub(super) const INCOMPLETE: u32 = 1 << 31;
 /// The message of an item was read, but not the end of the item. Only for the
 /// type MessageSet.
 pub(super) const ITEM: u32 = 1 << 30;
@@ -275,15 +275,54 @@ impl Context {
         (self.start..=self.hard.addr()).contains(&p.addr())
     }
 
-    /// The open messages do not have their bytes in one place.
+    /// The bytes of `msg` and of the messages around it are not what an encoder
+    /// may copy: they are not in one place, or not [canonical](super::canonical).
+    ///
+    /// Where `src` is null, it already is in all messages around that one. So
+    /// this takes time only once for each message.
     #[cold]
+    #[inline(never)]
     pub(super) unsafe fn detach(&mut self, msg: *mut Node) {
         // SAFETY: all open messages are live, the first `depth` frames too.
         unsafe {
-            (*msg).src = ptr::null();
-            for frame in &self.stack[..self.depth] {
-                (*frame.assume_init_ref().msg).src = ptr::null();
+            if (*msg).src.is_null() {
+                return;
             }
+            (*msg).src = ptr::null();
+            for frame in self.stack[..self.depth].iter().rev() {
+                let m = frame.assume_init_ref().msg;
+                // The first may be `msg` itself, which waits for its child.
+                if m == self.entry || m == msg {
+                    continue;
+                }
+                if (*m).src.is_null() {
+                    break;
+                }
+                (*m).src = ptr::null();
+            }
+        }
+    }
+    /// A length and the position after it, or null when it is over `MAX_LEN`.
+    #[inline(always)]
+    pub(super) unsafe fn length(&mut self, q: *const u8, msg: *mut Node) -> (usize, *const u8) {
+        // SAFETY: a length can be read at `q`.
+        unsafe {
+            let b = *q;
+            if b < 128 {
+                return (b as usize, q.add(1));
+            }
+            self.length_long(q, msg)
+        }
+    }
+    #[inline(never)]
+    unsafe fn length_long(&mut self, q: *const u8, msg: *mut Node) -> (usize, *const u8) {
+        // SAFETY: as above.
+        unsafe {
+            let (n, r) = length(q);
+            if !r.is_null() && r.offset_from(q) as usize != varint_len(n as u64) {
+                self.detach(msg);
+            }
+            (n, r)
         }
     }
     /// Notes that `msg` ended without a required field. Its bytes must not be
@@ -297,19 +336,7 @@ impl Context {
                 return;
             }
             self.incomplete = true;
-            (*msg).src = ptr::null();
-            (*msg).state |= INCOMPLETE;
-            for frame in self.stack[..self.depth].iter().rev() {
-                let m = frame.assume_init_ref().msg;
-                if m == self.entry {
-                    continue;
-                }
-                if (*m).state & INCOMPLETE != 0 {
-                    break;
-                }
-                (*m).src = ptr::null();
-                (*m).state |= INCOMPLETE;
-            }
+            self.detach(msg);
         }
     }
 

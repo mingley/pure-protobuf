@@ -310,20 +310,27 @@ impl Field {
             tag,
             self.offset as u16,
             kind as u8 | one,
-            index as u8,
-            self.kind as u16,
+            index as u8
+                | if self.is(Self::IMPLICIT) {
+                    0
+                } else {
+                    Entry::EXPLICIT
+                },
+            0,
         )
     }
 }
 
-/// `bit:8 | kind:8 | offset:16 | extra:16 | tag:16`. The bit comes first because
-/// shifts on x86 use only the low six bits of a register.
+/// `bit:6 | explicit:1 | 0:1 | kind:8 | offset:16 | extra:16 | tag:16`. The bit
+/// comes first because shifts on x86 use only the low six bits of a register.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
 pub struct Entry(u64);
 impl Entry {
     /// Added to the kind of a oneof member.
     pub const ONEOF: u8 = 32;
+    /// Added to the bit of a field that is written even if it holds a zero.
+    const EXPLICIT: u8 = 64;
     const fn new(tag: u16, offset: u16, kind: u8, bit: u8, extra: u16) -> Entry {
         let low = bit as u64 | (kind as u64) << 8 | (offset as u64) << 16;
         Entry(low | (extra as u64) << 32 | (tag as u64) << 48)
@@ -344,6 +351,11 @@ impl Entry {
     #[inline(always)]
     pub fn bit(self) -> u32 {
         self.0 as u32 & 63
+    }
+    /// Not zero if the field is written even if it holds a zero.
+    #[inline(always)]
+    pub fn explicit(self) -> u64 {
+        self.0 & Self::EXPLICIT as u64
     }
     /// Index of the field for [`Kind::Wide`].
     #[inline(always)]

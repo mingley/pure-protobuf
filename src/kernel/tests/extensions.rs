@@ -17,6 +17,8 @@ const CHILD: usize = 5;
 const NUMS: usize = 6;
 const ITEM: usize = 7;
 const OTHER_ITEM: usize = 8;
+/// Has a child of type 0.
+const PARENT: usize = 9;
 
 /// Type 0 has one field. Its extensions are 100 to 103, and those of the
 /// MessageSet 1000 and 5.
@@ -39,6 +41,7 @@ impl Types {
             one(103, Type::Uint32, Label::Packed),
             one(1000, Type::Message(INNER), Label::Optional),
             one(5, Type::Message(SET), Label::Optional),
+            one(1, Type::Message(0), Label::Optional),
         ])
         .unwrap();
         set.set_message_set(SET);
@@ -249,6 +252,24 @@ fn unknown_fields_become_extensions() {
     .unwrap();
 }
 
+/// A child whose last field is an extension, cut anywhere in it. The child is not
+/// in one piece then, and must not be copied from its first one.
+#[test]
+fn an_extension_can_end_in_another_part() {
+    let types = Types::new();
+    let t = types.table(PARENT);
+    let mut body = Vec::new();
+    block(&mut body, 101, &[b'x'; 80]);
+    let mut wire = Vec::new();
+    block(&mut wire, 1, &body);
+    for at in 1..wire.len() {
+        let (a, b) = wire.split_at(at);
+        let parts = [a, b].map(|part| Bytes::from(part.to_vec().into_boxed_slice()));
+        let m = Message::parse_pinned(t, parts.to_vec(), types.options()).unwrap();
+        assert_eq!(m.encode().unwrap(), wire);
+    }
+}
+
 fn item(id: u32, body: &[u8]) -> Vec<u8> {
     let mut out = vec![0x0b, 0x10];
     varint(&mut out, id.into());
@@ -260,11 +281,14 @@ fn item(id: u32, body: &[u8]) -> Vec<u8> {
 fn rewrite(types: &Types, wire: &[u8]) -> Result<Vec<u8>, Failure> {
     let t = types.table(SET);
     let mut all = None;
-    parse_all_with(types.options(), &mut Rng(2), t, wire, |mut message| {
+    parse_all_with(types.options(), &mut Rng(2), t, wire, |_, mut message| {
+        let unchanged = message.encode().unwrap();
         let (_, m) = message.edit();
         // SAFETY: the message is unique.
         unsafe { forget_input(m, t) };
         let out = message.encode().unwrap();
+        // Input that is copied has the same items, maybe in another order.
+        assert_eq!(unchanged.len(), out.len(), "{wire:02x?}");
         let copy = message.deep_clone();
         // SAFETY: the message is live.
         unsafe {

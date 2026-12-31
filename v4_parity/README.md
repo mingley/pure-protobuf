@@ -44,7 +44,7 @@ new pbrs kernel, which gives each field a fixed offset.
 | A required field arrives in the second half of a split child | Error | Accepted | Accepted | Accepted |
 | Write 100 nested messages, which all of them can read | Error | Error | Accepted | Accepted |
 | A mutable accessor replaces another member of a oneof | Keeps the old one, or aborts in a debug build | Selects the new one | Selects the new one | Selects the new one |
-| Write a parsed message that did not change | Canonical | Canonical | Canonical | The input |
+| Write a parsed message that did not change | Canonical | Canonical | Canonical | Canonical, but fields can keep the order of the input |
 
 ### Memory after many edits
 

@@ -26,8 +26,10 @@
 //! - Presence gates every other read of a node. A field without its presence
 //!   bit is uninitialized memory.
 //! - `Node::src` is the message's body on the wire, or null. Every change sets
-//!   it to null in the changed message and in all its parents. Encoding copies
-//!   a body that is still there.
+//!   it to null in the changed message and in all its parents. The parser does
+//!   the same where the input is not in the form that the encoder writes, apart
+//!   from the order of fields: see `parse::canonical`. Encoding copies a body
+//!   that is still there.
 //! - A string with capacity 0 points into input. It is never written to.
 //! - Copying 32 bytes from the start of any string or body of at most 32 bytes
 //!   stays inside readable memory ([`block::SLACK`]).

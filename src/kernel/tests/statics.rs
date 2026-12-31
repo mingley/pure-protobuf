@@ -163,7 +163,12 @@ fn a_static_table_works_like_a_described_one() {
         }
         let mut a = Owned::parse(Tree, &out, Options::default()).unwrap();
         let mut b = Message::parse(other, &out, Options::default()).unwrap();
-        assert!(a.encode().unwrap() == out);
+        // SAFETY: both roots are live.
+        unsafe {
+            // Input with a field that came twice is not copied.
+            let (a, b) = ((*a.root()).src, (*b.root()).src);
+            assert_eq!(a.is_null(), b.is_null());
+        }
         let ((_, m), (_, n)) = (a.edit(), b.edit());
         // SAFETY: both are unique.
         unsafe {

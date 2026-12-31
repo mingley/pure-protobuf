@@ -52,17 +52,24 @@ impl Cpu for V3 {
 }
 
 pub const TOPS: u64 = 0x8080_8080_8080_8080;
-/// The value of a varint of up to eight bytes and its length, or a length of 0.
+/// The value of a varint of up to eight bytes and its length. The length is 0
+/// for a longer one, and for one that ends with a byte of 0.
+///
+/// `explicit` tells what to do with a zero of one byte, whose only byte is 0:
+/// it is accepted if one of the bits 0 to 6 is set.
 #[inline(always)]
-pub unsafe fn varint8<C: Cpu>(q: *const u8) -> (u64, usize) {
+pub unsafe fn varint8<C: Cpu>(q: *const u8, explicit: u64) -> (u64, usize) {
     // SAFETY: by the contract.
     let w = unsafe { load64(q) };
     let ends = !w & TOPS;
-    if ends == 0 {
+    let bytes = w & (ends ^ ends.wrapping_sub(1));
+    // All ones up to the last byte, and everywhere if there is no last byte. So
+    // one comparison finds both.
+    let before = (ends.wrapping_sub(1) as i64 >> 7) as u64;
+    if bytes | explicit <= before {
         return (0, 0);
     }
-    let value = C::gather(w & (ends ^ (ends - 1)));
-    (value, (ends.trailing_zeros() as usize + 1) / 8)
+    (C::gather(bytes), (ends.trailing_zeros() as usize + 1) / 8)
 }
 /// The value and the position after it, or null. As in upb, bits past the 64th
 /// are dropped.
@@ -85,11 +92,13 @@ pub unsafe fn varint<C: Cpu>(q: *const u8) -> (u64, *const u8) {
 pub unsafe fn varint_long<C: Cpu>(q: *const u8) -> (u64, *const u8) {
     // SAFETY: by the contract.
     unsafe {
-        let (v, n) = varint8::<C>(q);
-        if n != 0 {
-            return (v, q.add(n));
+        let w = load64(q);
+        let ends = !w & TOPS;
+        if ends != 0 {
+            let v = C::gather(w & (ends ^ (ends - 1)));
+            return (v, q.add((ends.trailing_zeros() as usize + 1) / 8));
         }
-        let v = C::gather(load64(q));
+        let v = C::gather(w);
         let last = load16(q.add(8));
         let v = v | (last as u64 & 127) << 56;
         if last & 0x80 == 0 {

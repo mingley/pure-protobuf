@@ -37,6 +37,7 @@ use super::{Failure, MAX_LEN, copy};
 use context::{Context, Parts};
 use std::ptr::NonNull;
 
+mod canonical;
 pub(super) mod context;
 mod engine;
 mod extension;

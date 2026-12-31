@@ -5,7 +5,7 @@ use super::{Message, Rng, parse_all_with};
 use crate::Serialize;
 use crate::dynamic::{DynamicMessage, FieldValue, Value};
 use crate::kernel::parse::Options;
-use crate::kernel::spec::{Label, Type};
+use crate::kernel::spec::{Label, MessageSpec, Type};
 use crate::kernel::table::Table;
 use crate::kernel::{Failure, encode, merge};
 use crate::wire::{self, FieldList, UnknownField};
@@ -95,6 +95,60 @@ fn message(v: &Value) -> Option<DynamicMessage> {
     }
 }
 
+/// The fields of a message in the order of their numbers, and unknown ones last.
+/// Those of a map entry stay, since their order counts.
+fn sort(specs: &[MessageSpec], me: usize, wire: &[u8]) -> Vec<u8> {
+    let maps = specs.iter().flat_map(|m| &m.fields);
+    let is_entry = maps
+        .into_iter()
+        .any(|f| f.label == Label::Map && f.ty == Type::Message(me));
+    let mut fields: Vec<(u32, Vec<u8>)> = Vec::new();
+    for field in fields_of(wire) {
+        let mut pos = 0;
+        let (number, wire_type) = wire::decode_tag(field, &mut pos).unwrap();
+        let known = specs[me].fields.iter().find(|f| f.number == number);
+        let known = known.filter(|f| {
+            let packed = wire_type == 2 && matches!(f.label, Label::Repeated | Label::Packed);
+            schema::wire_type(f.ty) == wire_type || packed && schema::is_scalar(f.ty)
+        });
+        // One value that a closed enum does not have is an unknown field.
+        let known = known.filter(|f| match &f.values {
+            Some(values) if wire_type == 0 => {
+                let v = wire::decode_varint(field, &mut { pos }).unwrap();
+                values.contains(&(v as i32))
+            }
+            _ => true,
+        });
+        let mut bytes = field.to_vec();
+        match known.map(|f| f.ty) {
+            Some(Type::Message(i)) => {
+                let body = sort(specs, i, wire::read_len_bytes(field, &mut pos).unwrap());
+                bytes.splice(field.len() - body.len().., body);
+            }
+            Some(Type::Group(i)) => {
+                let mut end = pos;
+                loop {
+                    let mut at = end;
+                    let (number, wire_type) = wire::decode_tag(field, &mut at).unwrap();
+                    if wire_type == 4 {
+                        break;
+                    }
+                    wire::skip_field_with_number_and_depth(field, &mut at, number, wire_type, 0)
+                        .unwrap();
+                    end = at;
+                }
+                bytes.splice(pos..end, sort(specs, i, &field[pos..end]));
+            }
+            _ => {}
+        }
+        fields.push((known.map_or(u32::MAX, |f| f.number), bytes));
+    }
+    if !is_entry {
+        fields.sort_by_key(|f| f.0);
+    }
+    fields.into_iter().flat_map(|f| f.1).collect()
+}
+
 fn has_map(m: &DynamicMessage) -> bool {
     m.raw_fields().values().any(|v| match v {
         FieldValue::Map(_) => true,
@@ -173,15 +227,23 @@ fn check_table(
 ) -> Result<(), Failure> {
     let mut rng2 = Rng(rng.next());
     let mut written: Option<Vec<u8>> = None;
-    let result = parse_all_with(options, rng, t, wire, |m| {
+    let result = parse_all_with(options, rng, t, wire, |how, m| {
         let Some(expected) = expected else { return };
-        // Unchanged messages keep their bytes, except where the input was cut.
         let direct = m.encode().unwrap();
+        let out = write_all(&mut rng2, m.deep_clone());
         // SAFETY: the root is live.
-        if !unsafe { (*m.root()).src }.is_null() {
+        let copied = !unsafe { (*m.root()).src }.is_null();
+        // An unchanged message is its input, if that has all fields in the form
+        // in which they are written. Only their order can differ.
+        if copied {
             assert_eq!(direct, wire);
         }
-        let out = write_all(&mut rng2, m.deep_clone());
+        let sorted = |wire: &[u8]| sort(&schema.specs, 0, wire);
+        assert_eq!(sorted(&direct), sorted(&out), "copied, but not canonical");
+        // And it is not encoded without need, except where the input was cut.
+        if how == "copied" && !has_odd_entry(schema, wire) {
+            assert_eq!(copied, sorted(wire) == sorted(&out), "copied: {copied}");
+        }
         let mut compact = m.clone();
         compact.compact();
         drop(m);

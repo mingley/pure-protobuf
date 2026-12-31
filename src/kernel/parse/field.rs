@@ -12,11 +12,14 @@
 //! the input is malformed or memory ran out.
 use super::super::MAX_LEN;
 use super::super::block::up8;
+use super::super::encode::is_zero;
 use super::super::node::{
     List, Node, Str, UNKNOWN, Unknown, at, clear_node, has, link_unknown, mark, word,
 };
+use super::super::output::varint_len;
 use super::super::table::{Field, Kind, Table, Tag};
-use super::context::{Context, Frame, GROUP, INCOMPLETE, index_of, run_tag};
+use super::canonical::{is_number, is_packed};
+use super::context::{Context, Frame, GROUP, index_of, run_tag};
 use super::scan::{
     Base, TOPS, is_short_ascii, is_text, length, load16, load32, load64, varint, varint_long,
 };
@@ -34,7 +37,7 @@ pub(super) unsafe fn string<const TEXT: bool>(
 ) -> *const u8 {
     // SAFETY: see the module.
     unsafe {
-        let (len, q) = length(q);
+        let (len, q) = cx.length(q, msg);
         if q.is_null() || len as isize > cx.left(q) {
             return null();
         }
@@ -194,20 +197,23 @@ pub(super) unsafe fn scalars(
     q: *const u8,
     msg: *mut Node,
     list: *mut List,
-    kind: Kind,
+    f: &'static Field,
     tag: u16,
     packed: bool,
 ) -> *const u8 {
     // SAFETY: see the module.
     unsafe {
+        if packed != f.is(Field::PACKED) {
+            cx.detach(msg);
+        }
         if packed {
-            return scalars_packed(cx, q, msg, list, kind);
+            return scalars_packed(cx, q, msg, list, f);
         }
         // One loop for each kind.
         macro_rules! loops { ($($kind:ident)*) => {
-            match kind {
-                $(Kind::$kind => loose(cx, q, list, Kind::$kind, tag),)*
-                kind => loose(cx, q, list, kind, tag),
+            match f.kind {
+                $(Kind::$kind => loose(cx, q, msg, list, Kind::$kind, f.is(Field::SIGNED), tag),)*
+                kind => loose(cx, q, msg, list, kind, false, tag),
             }
         }}
         loops!(V32 V64 Z32 Z64 Bool F32 F64)
@@ -218,8 +224,10 @@ pub(super) unsafe fn scalars(
 unsafe fn loose(
     cx: &mut Context,
     mut q: *const u8,
+    msg: *mut Node,
     list: *mut List,
     kind: Kind,
+    signed: bool,
     tag: u16,
 ) -> *const u8 {
     let width = kind.width();
@@ -235,19 +243,28 @@ unsafe fn loose(
             }
             let to = (*list).ptr.add(len * width);
             let p = if may_be_short && wait == 0 && cap - len >= 8 && short(cx, q, tag) {
+                let mut all = 0;
                 for i in 0..8 {
+                    all |= *q.add(2 * i);
                     store_varint(kind, to.add(i * width), *q.add(2 * i) as u64);
+                }
+                if kind == Kind::Bool && all > 1 {
+                    cx.detach(msg);
                 }
                 (*list).len += 8;
                 q.add(15)
             } else {
                 wait = if wait == 0 { 8 } else { wait - 1 };
                 (*list).len += 1;
-                scalar(kind, q, to)
+                let p = scalar(kind, q, to);
+                if p.is_null() {
+                    return p;
+                }
+                if !is_number(kind, signed, q, p.offset_from(q) as usize, to) {
+                    cx.detach(msg);
+                }
+                p
             };
-            if p.is_null() {
-                return p;
-            }
             let n = again(cx, p, tag);
             if n == 0 {
                 return p;
@@ -273,15 +290,19 @@ unsafe fn scalars_packed(
     q: *const u8,
     msg: *mut Node,
     list: *mut List,
-    kind: Kind,
+    f: &'static Field,
 ) -> *const u8 {
     // SAFETY: see the module.
     unsafe {
-        let (len, q) = length(q);
+        let kind = f.kind;
+        let (len, q) = cx.length(q, msg);
         if q.is_null() || len as isize > cx.left(q) {
             return null();
         }
         let after = q.wrapping_add(len);
+        if len == 0 || (*list).len != 0 {
+            cx.detach(msg);
+        }
         if len == 0 {
             return after;
         }
@@ -329,6 +350,10 @@ unsafe fn scalars_packed(
             return null();
         }
         (*list).len = (used + count) as u32;
+        let payload = std::slice::from_raw_parts(bytes, len);
+        if !(*msg).src.is_null() && !is_packed(f, payload, to, count) {
+            cx.detach(msg);
+        }
         after
     }
 }
@@ -403,6 +428,9 @@ unsafe fn enums(
     unsafe {
         let values = f.enum_values();
         let offset = f.offset as usize;
+        if packed != f.is(Field::PACKED) || packed && has(msg, index) {
+            cx.detach(msg);
+        }
         if !packed {
             let (v, r) = varint::<Base>(q);
             if r.is_null() {
@@ -421,14 +449,21 @@ unsafe fn enums(
                 .add((*list).len as usize)
                 .write(v as i32);
             (*list).len += 1;
+            let place = (&raw const v).cast();
+            if !is_number(Kind::V64, false, q, r.offset_from(q) as usize, place)
+                || v != v as i32 as u64
+            {
+                cx.detach(msg);
+            }
             return r;
         }
-        let (len, q) = length(q);
+        let (len, q) = cx.length(q, msg);
         if q.is_null() || len as isize > cx.left(q) {
             return null();
         }
         let after = q.wrapping_add(len);
         if len == 0 {
+            cx.detach(msg);
             return after;
         }
         let bytes = cx.take(q, len, msg);
@@ -436,9 +471,11 @@ unsafe fn enums(
             return null();
         }
         let mut ok = true;
+        let mut count = 0;
         let whole = each_varint(bytes, len, |_, v| {
             if !ok {
             } else if values.contains(v as i32) {
+                count += 1;
                 let list = open_list(msg, offset, index);
                 ok = (*list).len < (*list).cap || list_grow(cx, list, 1, 4, after);
                 if ok {
@@ -453,12 +490,23 @@ unsafe fn enums(
                 ok = unknown_enum(cx, msg, f.number, v);
             }
         });
-        if whole && ok { after } else { null() }
+        if !whole || !ok {
+            return null();
+        }
+        let payload = std::slice::from_raw_parts(bytes, len);
+        let list = at::<List>(msg, f.offset);
+        // After an unknown value there are fewer than in the payload.
+        if payload.iter().filter(|&&b| b < 128).count() != count
+            || !is_packed(f, payload, (*list).ptr, count)
+        {
+            cx.detach(msg);
+        }
+        after
     }
 }
 /// Makes an unknown field of a value from a packed list, with its own tag.
 unsafe fn unknown_enum(cx: &mut Context, msg: *mut Node, number: u32, v: u64) -> bool {
-    use super::super::output::{put_tag, put_varint, varint_len};
+    use super::super::output::{put_tag, put_varint};
     // SAFETY: see the module. The writes touch eight and ten bytes.
     unsafe {
         let tag = Tag::new(number, 0);
@@ -521,14 +569,20 @@ pub(super) unsafe fn add_run(
     }
 }
 
-/// Clears the other members of a oneof.
+/// Marks a singular field, and clears the other members of its oneof.
 #[inline(always)]
-unsafe fn select(msg: *mut Node, f: &Field) {
+unsafe fn select(cx: &mut Context, msg: *mut Node, f: &Field, index: usize) {
     // SAFETY: the masks belong to the table of `msg`.
     unsafe {
+        let mut old = (*msg).has & f.others | has(msg, index) as u64;
         (*msg).has &= !f.others;
         for &(i, bits) in f.others_wide {
+            old |= *word(msg, i as usize) & bits;
             *word(msg, i as usize) &= !bits;
+        }
+        mark(msg, index);
+        if old != 0 {
+            cx.detach(msg);
         }
     }
 }
@@ -550,7 +604,7 @@ unsafe fn enter(
         }
         let (mut end, mut len) = (cx.end, 0);
         if f.kind == Kind::Msg {
-            (len, q) = length(q);
+            (len, q) = cx.length(q, msg);
             if q.is_null() || len as isize > cx.left(q) {
                 return null();
             }
@@ -563,6 +617,7 @@ unsafe fn enter(
             // Two parts make one message, which has no single place in the input.
             child = *place;
             (*child).src = null();
+            cx.detach(msg);
         } else {
             let list = if repeated {
                 open_list(msg, f.offset as usize, index)
@@ -590,9 +645,8 @@ unsafe fn enter(
                     .write(child);
                 (*list).len += 1;
             } else {
-                select(msg, f);
+                select(cx, msg, f, index);
                 place.write(child);
-                mark(msg, index);
             }
         }
         push(cx, msg, t, child, child_table, end);
@@ -660,7 +714,7 @@ pub(super) unsafe fn value(
             return match f.kind {
                 Kind::Str => strings::<true>(cx, q, msg, list, tag),
                 Kind::Bytes => strings::<false>(cx, q, msg, list, tag),
-                kind => scalars(cx, q, msg, list, kind, tag, packed),
+                _ => scalars(cx, q, msg, list, f, tag, packed),
             };
         }
         let place = at::<u8>(msg, f.offset);
@@ -678,9 +732,16 @@ pub(super) unsafe fn value(
             }
             kind => scalar(kind, q, place),
         };
-        if !r.is_null() {
-            select(msg, f);
-            mark(msg, index);
+        if r.is_null() {
+            return r;
+        }
+        select(cx, msg, f, index);
+        let written = !f.kind.is_scalar() || {
+            let len = r.addr().wrapping_sub(q.addr());
+            is_number(f.kind, f.is(Field::SIGNED), q, len, place)
+        };
+        if !written || f.is(Field::IMPLICIT) && is_zero(f.kind, place) {
+            cx.detach(msg);
         }
         r
     }
@@ -716,6 +777,7 @@ pub(super) unsafe fn slow_tag(
             return Slow::Bad;
         }
         let wire_type = (tag & 7) as u32;
+        let long = varint_len(tag) != q.offset_from(p) as usize;
         if t.message_set {
             if let Some(slow) = extension::item(cx, p, q, msg, t, tag as u32) {
                 return slow;
@@ -723,21 +785,29 @@ pub(super) unsafe fn slow_tag(
         }
         if wire_type == 4 {
             let open = (*msg).state & GROUP;
-            return if open == number && cx.left(q) >= 0 {
-                Slow::End(q)
-            } else {
-                Slow::Bad
-            };
+            if open != number || cx.left(q) < 0 {
+                return Slow::Bad;
+            }
+            if long {
+                cx.detach(msg);
+            }
+            return Slow::End(q);
         }
         if let Some(i) = t.find(number) {
             let f = &t.fields[i];
             let scalar_list = f.is(Field::REPEATED) && f.kind.is_scalar();
             if wire_type == f.kind.wire_type() || scalar_list && wire_type == 2 {
+                if long {
+                    cx.detach(msg);
+                }
                 return Slow::Known(f, q);
             }
         }
         if let Some(registry) = cx.registry {
             if let Some(holder) = registry.find(t, number) {
+                if long {
+                    cx.detach(msg);
+                }
                 if let Some(slow) = extension::field(cx, p, q, msg, t, holder, wire_type) {
                     return slow;
                 }
@@ -772,6 +842,6 @@ pub(super) unsafe fn close_group(p: *const u8, msg: *mut Node) {
     // SAFETY: `src` is null or in the same buffer as `p`.
     unsafe {
         (*msg).src_len = p.addr().wrapping_sub((*msg).src.addr()) as u32;
-        (*msg).state &= INCOMPLETE;
+        (*msg).state = 0;
     }
 }

@@ -60,16 +60,16 @@ pub(super) fn parse_all(
     rng: &mut Rng,
     t: &'static Table,
     wire: &[u8],
-    check: impl FnMut(Message),
+    mut check: impl FnMut(Message),
 ) -> Result<(), Failure> {
-    parse_all_with(Options::default(), rng, t, wire, check)
+    parse_all_with(Options::default(), rng, t, wire, |_, m| check(m))
 }
 pub(super) fn parse_all_with(
     options: Options,
     rng: &mut Rng,
     t: &'static Table,
     wire: &[u8],
-    mut check: impl FnMut(Message),
+    mut check: impl FnMut(&str, Message),
 ) -> Result<(), Failure> {
     let mut first: Option<Result<(), Failure>> = None;
     engine_each(|| {
@@ -91,7 +91,7 @@ pub(super) fn parse_all_with(
                 "{how} {wire:02x?} {parts:?}"
             );
             if let Ok(message) = result {
-                check(message);
+                check(how, message);
             }
         }
     });

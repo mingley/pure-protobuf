@@ -12,7 +12,10 @@
 //! - Fields go in the order of their numbers, unknown fields at the end.
 //! - A failure goes to [`Out::fail`]. Writing may go on or stop.
 //!
-//! A child that did not change is copied from the input, as it was there.
+//! A message that did not change is copied from the input. It has the same
+//! fields in the same form as if it had been written from the table, and the same
+//! length unless a larger map has a key twice. The order of the fields can be
+//! that of the input. The parser makes sure of it, see `parse::canonical`.
 //!
 //! # Safety
 //!
@@ -252,10 +255,16 @@ pub use super::table::EncodeFn;
 /// The varint of a scalar, for kinds that use one.
 #[inline(always)]
 unsafe fn varint_of(f: &Field, v: *const u8) -> u64 {
+    // SAFETY: by the contract.
+    unsafe { number(f.kind, f.is(Field::SIGNED), v) }
+}
+/// The same for a field that is known by its kind and [`Field::SIGNED`].
+#[inline(always)]
+pub(super) unsafe fn number(kind: Kind, signed: bool, v: *const u8) -> u64 {
     // SAFETY: `v` holds an initialized value of this kind.
     unsafe {
-        match f.kind {
-            Kind::V32 if !f.is(Field::SIGNED) => *v.cast::<u32>() as u64,
+        match kind {
+            Kind::V32 if !signed => *v.cast::<u32>() as u64,
             Kind::V32 | Kind::Enum => *v.cast::<i32>() as i64 as u64,
             Kind::Bool => *v as u64,
             Kind::Z32 => {

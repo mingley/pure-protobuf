@@ -299,6 +299,9 @@ fn scalar(rng: &mut Rng, ty: Type, out: &mut Vec<u8>) {
         _ => loose_varint(rng, out, v, 10),
     }
 }
+pub(super) fn is_scalar(ty: Type) -> bool {
+    SCALARS.contains(&ty)
+}
 pub(super) fn wire_type(ty: Type) -> u32 {
     match ty {
         Type::Double | Type::Fixed64 | Type::Sfixed64 => 1,

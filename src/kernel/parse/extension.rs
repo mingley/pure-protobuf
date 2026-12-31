@@ -5,6 +5,7 @@
 //! As in [`field`](super::field).
 use super::super::extension::{END_ITEM, START_ITEM, find_or_add};
 use super::super::node::{Node, UNKNOWN, at, clear_node, has, mark, unknown_runs};
+use super::super::output::varint_len;
 use super::super::table::{Field, Kind, Table};
 use super::context::{Context, Frame, ITEM};
 use super::field::{Slow, add_run, add_unknown, push, value};
@@ -36,10 +37,17 @@ pub(super) unsafe fn field(
             return Some(Slow::Bad);
         }
         let depth = cx.depth;
+        // The holder has no input. Its `src` tells whether `value` detached it.
+        (*node).src = p;
         let r = value(cx, p, q, node, holder, f, wire_type);
         if r.is_null() {
             return Some(Slow::Bad);
         }
+        // In a MessageSet it should have been an item.
+        if (*node).src.is_null() || t.message_set {
+            cx.detach(msg);
+        }
+        (*node).src = null();
         if cx.depth > depth {
             // Parsing goes on in a child, and after it in `msg`.
             let end = cx.stack[depth].assume_init().end;
@@ -99,6 +107,7 @@ pub(super) unsafe fn item(
         }
         // As in upb, an item without a type or a message means nothing.
         let (Some(number), Some((body, len))) = (item.number, item.body) else {
+            cx.detach(msg);
             return Some(Slow::Next(item.end));
         };
         let holder = cx.registry.and_then(|all| all.find(t, number));
@@ -117,9 +126,15 @@ pub(super) unsafe fn item(
         }
         let f = &holder.fields[0];
         let (place, table) = (at::<*mut Node>(node, f.offset), f.table());
+        // Tag, number, tag, length, message and end tag.
+        let written = 1 + varint_len(number as u64) + 1 + varint_len(len as u64) + len + 1;
+        if item.end.addr().wrapping_sub(p.addr()) != 1 + written || *q != 0x10 {
+            cx.detach(msg);
+        }
         if has(node, 0) {
             // Another item of this type goes on with the same message.
             (**place).src = null();
+            cx.detach(msg);
         } else {
             let child: *mut Node = cx.alloc(table.size as usize).cast();
             if child.is_null() {
