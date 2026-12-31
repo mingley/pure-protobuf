@@ -214,6 +214,10 @@ fn check_merge(rng: &mut Rng, schema: &Schema, wire: &[u8], expected: &DynamicMe
     }
     // SAFETY: the root is live.
     let write = |m: &Message| unsafe { encode::to_vec_partial(m.root(), t) };
+    // SAFETY: the roots are live.
+    if !unsafe { merge::is_plain(to.root(), from.root(), t) } {
+        return;
+    }
     let shared = rng.one_in(2).then(|| [to.clone(), from.clone()]);
     let before = shared.iter().flatten().map(write).collect::<Vec<_>>();
     let (h, m) = to.edit();

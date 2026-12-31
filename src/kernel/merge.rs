@@ -69,6 +69,37 @@ pub unsafe fn merge(
     }
 }
 
+/// Whether [`merge`] gives what one parse of both inputs would give.
+///
+/// It does not when `from` was parsed from `a = {..}, b = 1, a = {..}` with `a`
+/// and `b` in one oneof. That removes an `a` in `m`, but in the result there is
+/// only an `a` that looks as if it had to be merged. This says no whenever that
+/// is possible.
+pub unsafe fn is_plain(m: *const Node, from: *const Node, t: &'static Table) -> bool {
+    let mut todo = vec![(m, from, t)];
+    while let Some((m, from, t)) = todo.pop() {
+        // SAFETY: both are live messages of this type.
+        unsafe {
+            for f in Present::new(from, t) {
+                let index = ptr::from_ref(f).offset_from(t.fields.as_ptr()) as usize;
+                let message = matches!(f.kind, Kind::Msg | Kind::Group);
+                if !message || f.is(Field::REPEATED) || !has(m, index) {
+                    continue;
+                }
+                if f.others != 0 || !f.others_wide.is_empty() {
+                    return false;
+                }
+                todo.push((*at(m, f.offset), *at(from, f.offset), f.table()));
+            }
+            // Holders have one field, which is in no oneof.
+            for item in extension::items(from) {
+                todo.push((extension::find(m, item.table), item.node, item.table));
+            }
+        }
+    }
+    true
+}
+
 unsafe fn lists(h: *mut Header, m: *mut Node, index: usize, f: &Field, mut new: List) {
     // SAFETY: the elements move as they are. `reserve` made space for them.
     unsafe {

@@ -97,11 +97,18 @@ fn can_be_incomplete(root: &'static Table) -> bool {
 }
 
 /// Input in one of the forms that callers have.
+#[derive(Clone)]
 enum Input<'a> {
     Slice(&'a [u8]),
     Shared(bytes::Bytes),
 }
 impl Input<'_> {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Input::Slice(data) => data,
+            Input::Shared(data) => data,
+        }
+    }
     fn parse<T: AssociatedMiniTable>(self, partial: bool) -> Result<OwnedMessageInner<T>, Failure> {
         let new = match self {
             Input::Slice(data) => OwnedMessageInner::parse(data, partial),
@@ -139,7 +146,13 @@ where
     // until its memory is joined.
     unsafe {
         let blank = is_blank(node, t);
-        let new = data.parse::<T::Msg>(partial || !blank)?;
+        let input = data.clone();
+        let mut new = data.parse::<T::Msg>(partial || !blank)?;
+        if !merge::is_plain(node, new.ptr().node, t) {
+            let old = encode::to_vec_partial(node, t)?;
+            new = OwnedMessageInner::parse_parts(&[&old, input.bytes()], true)?;
+            target.get_ptr_mut(Private).clear();
+        }
         let new = if blank {
             match T::from_inner(Private, new) {
                 Ok(new) => {

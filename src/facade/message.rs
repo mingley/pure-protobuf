@@ -389,6 +389,13 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
         };
         Owned::parse(Of(PhantomData), data, options).map(Self)
     }
+    pub(super) fn parse_parts(data: &[&[u8]], partial: bool) -> Result<Self, Failure> {
+        let options = Options {
+            partial,
+            ..Options::default()
+        };
+        Owned::parse_parts(Of(PhantomData), data, options).map(Self)
+    }
     pub(super) fn parse_pinned(data: bytes::Bytes, partial: bool) -> Result<Self, Failure> {
         let options = Options {
             partial,
