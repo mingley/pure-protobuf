@@ -59,6 +59,12 @@ The adapters expose `pbrs` types, so they need new versions too.
   Packed payloads of up to 46 bytes are copied into the field, so they no
   longer keep a shared input buffer alive. See the
   [measurements](docs/evidence/packed-windows-20261231/).
+- Reading a fixed-width packed field borrows aligned bytes. On the same host
+  a parse and read of 1 MiB of `fixed64` is 6× faster. Lists of byte strings
+  parse 2.3 to 2.8× faster and nested messages read up to 1.4× faster. A
+  string kept from a long parsed list now holds the buffer of the whole list.
+  Copy it into a `String` to release the rest. See the
+  [comparison with Prost and C upb](docs/evidence/native-records-20261231/).
 - Setting a bytes member of a oneof, or editing a message member through
   its `_mut` accessor, now clears the other members in native bindings.
   Regenerate bindings to get the fix.

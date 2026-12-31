@@ -65,6 +65,11 @@ build in each randomized group. Use the same driver for both builds.
 `samples.csv` joins each process's CPU and elapsed totals with the separate
 allocation measurements. [Reproduce the published comparison](../../../docs/benchmarks/running.md#message-codecs).
 
+[records.proto](records.proto) adds large fixed-width fields and lists of byte
+strings, pages and orders. [peer.c](peer.c) runs the same cases on C upb. The
+[native record comparison](../../../docs/evidence/native-records-20261231/)
+builds both and pairs them with Prost.
+
 To exercise a short string in a generated RPC message, run
 `"$codec_run/shipping" rpc_sparse_path pbrs parse_owned 250000 3`.
 The [short-string comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/inline-string-cpu-20261207/README.md)
