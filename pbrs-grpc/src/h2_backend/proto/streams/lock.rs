@@ -5,7 +5,8 @@
 
 //! Connection stream lock.
 //!
-//! The hot path is one compare-exchange. A parked waiter uses a private
+//! The hot path is one compare-exchange. A waiter spins briefly, because
+//! sections are far shorter than a park and its wake, then parks on a private
 //! futex. The lock does not track poison: a panicked holder is a bug, and
 //! the standard poison check was a global atomic on every acquire.
 
@@ -18,6 +19,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 const UNLOCKED: u32 = 0;
 const LOCKED: u32 = 1;
 const CONTENDED: u32 = 2;
+
+/// Probes before a waiter parks, as in the standard library's futex mutex.
+const SPINS: u32 = 100;
 
 /// Exclusive lock around connection stream state.
 pub(super) struct Mutex<T> {
@@ -93,35 +97,54 @@ impl<T> Mutex<T> {
     #[cold]
     #[inline(never)]
     fn lock_slow(&self) {
-        let mut current = LOCKED;
-        loop {
-            if current == CONTENDED
-                || self
-                    .state
-                    .compare_exchange(LOCKED, CONTENDED, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_err()
-            {
-                // SAFETY: `state` is the futex word. Wait only while it is
-                // still contended; a wake or a spurious return retries.
-                unsafe {
-                    libc::syscall(
-                        libc::SYS_futex,
-                        self.state.as_ptr(),
-                        libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
-                        CONTENDED,
-                        std::ptr::null::<libc::timespec>(),
-                    );
-                }
+        let mut current = self.spin();
+        // Taking the lock without marking it saves the holder a wake that
+        // nobody waits for.
+        if current == UNLOCKED {
+            match self.state.compare_exchange(
+                UNLOCKED,
+                LOCKED,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return,
+                Err(actual) => current = actual,
             }
-            if self
-                .state
-                .compare_exchange(UNLOCKED, CONTENDED, Ordering::Acquire, Ordering::Relaxed)
-                .is_ok()
-            {
+        }
+        loop {
+            // This thread may have used up a wake meant for another sleeper.
+            // From here on it leaves the lock contended, so that its own
+            // unlock passes the wake on.
+            if current != CONTENDED && self.state.swap(CONTENDED, Ordering::Acquire) == UNLOCKED {
                 return;
             }
+            // SAFETY: `state` is the futex word. Wait only while it is
+            // still contended; a wake or a spurious return retries.
+            unsafe {
+                libc::syscall(
+                    libc::SYS_futex,
+                    self.state.as_ptr(),
+                    libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
+                    CONTENDED,
+                    std::ptr::null::<libc::timespec>(),
+                );
+            }
+            current = self.spin();
+        }
+    }
+
+    /// Watch the lock until it is free, another thread parks or the budget
+    /// runs out. Returns the last observed state.
+    fn spin(&self) -> u32 {
+        let mut current = self.state.load(Ordering::Relaxed);
+        for _ in 0..SPINS {
+            if current != LOCKED {
+                break;
+            }
+            std::hint::spin_loop();
             current = self.state.load(Ordering::Relaxed);
         }
+        current
     }
 
     #[inline]
@@ -183,9 +206,49 @@ impl<T> Drop for MutexGuard<'_, T> {
 mod tests {
     #![allow(clippy::expect_used, clippy::panic, reason = "mutex regression checks")]
 
-    use super::{Mutex, MutexGuard};
+    use super::{CONTENDED, LOCKED, Mutex, MutexGuard};
     use std::cell::Cell;
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn a_release_during_the_spin_needs_no_wake() {
+        let value = Mutex::new(());
+        // The fast path has just missed and the holder has released since.
+        value.lock_slow();
+        assert_eq!(value.state.load(Ordering::Relaxed), LOCKED);
+        value.unlock();
+        assert!(value.try_lock().is_ok());
+    }
+
+    #[test]
+    fn a_parked_waiter_passes_the_wake_on() {
+        let value = Mutex::new(());
+        std::thread::scope(|scope| {
+            let holder = value.lock().expect("first lock");
+            let waiters: Vec<_> = (0..3)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let _guard = value.lock().expect("later lock");
+                        // Others may still sleep, so this unlock must wake.
+                        assert_eq!(value.state.load(Ordering::Relaxed), CONTENDED);
+                    })
+                })
+                .collect();
+            let begun = std::time::Instant::now();
+            while value.state.load(Ordering::Relaxed) != CONTENDED {
+                assert!(begun.elapsed().as_secs() < 10, "no waiter parked");
+                std::thread::yield_now();
+            }
+            // Let the remaining waiters spend their budget and park too.
+            std::thread::park_timeout(std::time::Duration::from_millis(20));
+            drop(holder);
+            for waiter in waiters {
+                waiter.join().expect("waiter");
+            }
+        });
+        assert!(value.try_lock().is_ok());
+    }
 
     #[test]
     fn guard_sharing_requires_a_sync_value() {

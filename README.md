@@ -73,7 +73,8 @@ With the client fixed at Tonic, the server reached 0.960× on Prost
 ping-pong and 0.957× with pbrs. Eight-message uploads regressed
 against the previous pair. See the [longer repeat](docs/evidence/scheduling-20261219/readers/uploads.md).
 Later server changes reached [1.11× on those uploads](docs/evidence/upload-placement-20261231/README.md)
-and a level result on ping-pong on another host.
+and [1.16× to 1.65× on ping-pong](docs/evidence/lone-pingpong-20261231/README.md)
+on another host. Long ping-pong calls, four at a time, trail at 0.978×.
 
 Against a [fixed Tonic server](docs/benchmarks/README.md#two-replies-from-a-fixed-tonic-server)
 at 1,024 concurrent calls on a later host, the native client led Tonic by

@@ -442,7 +442,7 @@ where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    super::coalesced::Coalesced::new(async move {
+    crate::coalesced::Coalesced::new(async move {
         use futures_util::FutureExt;
         let parallel = !dispatch.executor().is_custom()
             && tokio::runtime::Handle::try_current().is_ok_and(|rt| rt.metrics().num_workers() > 1);
@@ -477,7 +477,7 @@ where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    super::coalesced::Coalesced::new(async move {
+    crate::coalesced::Coalesced::new(async move {
         let mut scope = parallel::Scope::new(false);
         serve_io_core_in::<R, D, IO>(dispatch, io, peer, config, goaway, rpc_slots, &mut scope)
             .await
@@ -820,13 +820,16 @@ where
                         let rpc = prepare();
                         let dispatch = Arc::clone(dispatch);
                         let cancel = super::drain::CancelOnDrop::new(Arc::clone(&rpc.call_cancel));
+                        if workers.is_empty() {
+                            cancel.flag().set_alone();
+                        }
                         let job = async move {
                             let _permit = permit;
                             super::deadline::serve::<R, _>(dispatch.as_ref(), rpc).await;
                         };
                         if let Some(worker) = parallel::Worker::start::<R>(job, cancel, scope).await
                         {
-                            workers.push(worker);
+                            parallel::admit(workers, worker);
                         }
                     }
                 }

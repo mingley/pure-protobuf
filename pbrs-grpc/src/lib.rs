@@ -313,6 +313,8 @@ mod bdp;
 pub mod binlog;
 #[forbid(unsafe_code)]
 mod client;
+#[forbid(unsafe_code)]
+mod coalesced;
 
 mod config;
 #[forbid(unsafe_code)]
@@ -329,6 +331,8 @@ mod lazy_ext;
 pub mod lb;
 #[forbid(unsafe_code)]
 mod limits;
+#[forbid(unsafe_code)]
+mod local_budget;
 #[forbid(unsafe_code)]
 mod metadata;
 mod proxy;

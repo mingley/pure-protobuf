@@ -1,13 +1,14 @@
 //! Run ready calls on the connection and join only suspended workers.
 use super::super::drain::CancelOnDrop;
 use crate::keepalive::Busy;
+use crate::local_budget::LocalBudget;
 use crate::rt::Runtime;
 use futures_util::stream::FuturesUnordered;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::task::JoinHandle;
 
 /// Keep socket accounting alive while an aborted worker leaves user code.
@@ -57,6 +58,14 @@ impl<F: Future<Output = ()>> Calls<F> {
     }
 }
 
+/// Add a suspended worker. The first one was alone until now.
+pub(super) fn admit(workers: &mut FuturesUnordered<Worker>, worker: Worker) {
+    if workers.len() == 1 {
+        workers.iter_mut().for_each(Worker::set_shared);
+    }
+    workers.push(worker);
+}
+
 type Job = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 // Field order makes an abort drop the application and permit before the
@@ -73,14 +82,12 @@ impl Future for Running {
     }
 }
 
-/// CPU time a call may use on the connection task before it moves away.
-/// A handoff costs about a tenth of this.
-pub(super) const LOCAL_BUDGET: Duration = Duration::from_micros(100);
-
 /// A suspended call that still runs on the connection task.
 struct Local {
     job: Job,
-    left: Duration,
+    budget: LocalBudget,
+    /// No other suspended call shares the connection.
+    alone: bool,
     workers: Arc<Busy>,
     spawn: fn(Running) -> JoinHandle<()>,
 }
@@ -100,7 +107,8 @@ impl Worker {
     ///
     /// An upload waits for DATA that this connection decodes. Waking another
     /// thread for each batch costs more than most handlers do with it, so an
-    /// upload stays here until it has used [`LOCAL_BUDGET`].
+    /// upload stays here until it has used its [`LocalBudget`]. A lone
+    /// ping-pong call alternates between the two and stays the same way.
     pub(super) fn start<R: Runtime>(
         job: impl Future<Output = ()> + Send + 'static,
         cancel: CancelOnDrop,
@@ -113,13 +121,16 @@ impl Worker {
                 return None;
             }
             let workers = Arc::clone(scope.workers.get_or_insert_with(Busy::new));
+            let mut budget = LocalBudget::new();
+            let within = budget.spend(begun.elapsed(), false);
             let local = Local {
                 job,
-                left: LOCAL_BUDGET.saturating_sub(begun.elapsed()),
+                budget,
+                alone: cancel.flag().is_alone(),
                 workers,
                 spawn: R::spawn::<Running>,
             };
-            let stay = cancel.flag().follows_input() && !local.left.is_zero();
+            let stay = cancel.flag().follows_input() && within;
             Some(Self {
                 place: if stay {
                     Place::Local(Some(local))
@@ -128,6 +139,15 @@ impl Worker {
                 },
                 _cancel: cancel,
             })
+        }
+    }
+}
+
+impl Worker {
+    /// Another call has joined. A budget that no longer refills runs out.
+    fn set_shared(&mut self) {
+        if let Place::Local(Some(local)) = &mut self.place {
+            local.alone = false;
         }
     }
 }
@@ -153,8 +173,7 @@ impl Future for Worker {
                 *slot = None;
                 return Poll::Ready(());
             }
-            local.left = local.left.saturating_sub(begun.elapsed());
-            if !local.left.is_zero() {
+            if local.budget.spend(begun.elapsed(), local.alone) {
                 return Poll::Pending;
             }
             // The new task polls once more and registers its own waker.

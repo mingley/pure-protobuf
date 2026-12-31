@@ -207,6 +207,11 @@ The adapters expose `pbrs` types, so they need new versions too.
   client, eight-message uploads went from 0.98× to
   [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
   server CPU per call fell by half.
+- A bidirectional stream that is alone on its connection runs on the
+  connection's own tasks, and the connection lock retries before it sleeps.
+  With idle cores, calls of eight ping-pongs reach
+  [1.65× Tonic](docs/evidence/lone-pingpong-20261231/README.md) one at a time
+  and 1.16× eight at a time.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

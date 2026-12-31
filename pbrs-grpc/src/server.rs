@@ -3,7 +3,6 @@
 
 pub(crate) mod accept;
 mod builder;
-mod coalesced;
 pub(crate) mod connection;
 pub(crate) mod deadline;
 pub(crate) mod dispatch;

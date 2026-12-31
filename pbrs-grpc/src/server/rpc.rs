@@ -807,6 +807,9 @@ impl Rpc {
             ));
             return Either::Left(std::future::ready(()));
         }
+        if self.call_cancel.is_alone() {
+            self.call_cancel.set_follows_input();
+        }
         let fut = self.serve_request(handler, InboundRpc::read_streaming, ResponseWriter::stream);
         #[cfg(feature = "grpc-web")]
         {
