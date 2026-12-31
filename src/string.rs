@@ -447,6 +447,7 @@ impl AsView for &ProtoStr {
 }
 
 impl IntoProxied<ProtoString> for &str {
+    #[inline]
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::from(self)
     }
@@ -550,8 +551,9 @@ impl AsView for ProtoBytes {
     }
 }
 impl IntoProxied<ProtoBytes> for &[u8] {
+    #[inline]
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
-        ProtoBytes::from(self)
+        ProtoBytes::copied(self)
     }
 }
 impl IntoProxied<ProtoBytes> for Vec<u8> {

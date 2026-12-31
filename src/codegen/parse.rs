@@ -124,6 +124,21 @@ fn compact_child(
         .then_some(false)
 }
 
+/// The function that reads a child whose wire was already checked, or None
+/// for a type that this generator did not write.
+fn checked_child_merge(field: &FieldDescriptor, pool: &DescriptorPool) -> Option<&'static str> {
+    let name = field_message_name(field)?.trim_start_matches('.');
+    let child = pool.get_message(name)?;
+    if child.message_set_wire_format || child.is_map_entry || is_extern_type(name) {
+        return None;
+    }
+    Some(if uses_prevalidated_merge(&child) {
+        "__pbrs_merge_prevalidated"
+    } else {
+        "merge_inner"
+    })
+}
+
 pub(crate) fn uses_prevalidated_merge(desc: &MessageDescriptor) -> bool {
     desc.fields
         .values()
@@ -303,6 +318,9 @@ pub(crate) fn emit_codec(
         && !heavies.is_empty()
         && !OWNED_MESSAGE_FIELDS.with(|owned| owned.get());
     let _ = writeln!(src, "        while *pos < data.len() {{");
+    if prevalidated && split_heavy {
+        emit_short_merges(src, desc, cold, pool);
+    }
     let _ = writeln!(
         src,
         "            let (n, w) = {runtime}::rt::decode_tag(data, pos)?;"
@@ -409,7 +427,7 @@ pub(crate) fn emit_codec(
     if borrowed_self {
         let _ = writeln!(
             src,
-            "        fn __pbrs_validate_self(data: &[u8], pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{"
+            "        fn __pbrs_validate_self(data: &[u8], pos: &mut usize, mut depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{"
         );
     }
     let _ = writeln!(
@@ -432,6 +450,9 @@ pub(crate) fn emit_codec(
             let _ = writeln!(src, "        let mut seen = 0u64;");
         }
         let _ = writeln!(src, "        while *pos < data.len() {{");
+        if borrowed_self {
+            emit_short_checks(src, desc);
+        }
         let _ = writeln!(
             src,
             "            let (n, w) = {runtime}::rt::decode_tag(data, pos)?;"
@@ -696,6 +717,86 @@ pub(crate) fn read_scalar_expr(ty: FieldType, buf: &str, pos: &str) -> String {
     }
 }
 
+/// The tag of a field that generated parsers look for before they decode one.
+fn short_tag(f: &FieldDescriptor, types: &[FieldType]) -> Option<u32> {
+    let wire = match f.field_type {
+        FieldType::Message => 2,
+        _ => 0,
+    };
+    (f.number < 16
+        && f.cardinality == Cardinality::Optional
+        && !f.is_map
+        && !f.delimited
+        && types.contains(&f.field_type))
+    .then_some(f.number << 3 | wire)
+}
+
+const SHORT_SCALARS: [FieldType; 5] = [
+    FieldType::Int32,
+    FieldType::Uint32,
+    FieldType::Int64,
+    FieldType::Uint64,
+    FieldType::Bool,
+];
+
+/// Read one-byte integers and short children of a checked tree without the
+/// general field loop. Any other form falls through to it.
+fn emit_short_merges(
+    src: &mut String,
+    desc: &MessageDescriptor,
+    cold: ColdPlacement,
+    pool: &DescriptorPool,
+) {
+    let runtime = runtime_crate_path();
+    let plain = |f: &&FieldDescriptor| f.oneof_index.is_none() && cold.stored_hot(f);
+    for f in desc.fields.values().filter(plain) {
+        let st = cold.store_mut(f);
+        if let Some(tag) = short_tag(f, &SHORT_SCALARS).filter(|_| !is_option(f)) {
+            let value = match f.field_type {
+                FieldType::Bool => "value != 0".to_string(),
+                FieldType::Int32 => "i32::from(value)".to_string(),
+                FieldType::Uint32 => "u32::from(value)".to_string(),
+                FieldType::Int64 => "i64::from(value)".to_string(),
+                _ => "u64::from(value)".to_string(),
+            };
+            let _ = writeln!(
+                src,
+                "            if let ::core::option::Option::Some(value) = {runtime}::rt::short_varint(data, pos, {tag}) {{ {st} = {value}; continue; }}"
+            );
+        } else if let Some(tag) = short_tag(f, &[FieldType::Message])
+            .filter(|_| is_lazy_msg(f) && !field_needs_initialization(f))
+        {
+            let Some(merge) = checked_child_merge(f, pool) else {
+                continue;
+            };
+            let t = scalar_type(f);
+            let _ = writeln!(
+                src,
+                "            if prevalidated && {st}.is_none() && depth < {runtime}::RECURSION_LIMIT && data[*pos] == {tag} {{ *pos += 1; let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.fill({runtime}::rt::LazyMsg::read_child(wire, data, s..e, depth + 1, {t}::{merge})?); continue; }}"
+            );
+        }
+    }
+}
+
+/// The same for the validator of a message that contains itself. A child that
+/// ends with its parent needs no call, because nothing follows it.
+fn emit_short_checks(src: &mut String, desc: &MessageDescriptor) {
+    let runtime = runtime_crate_path();
+    for f in desc.fields.values() {
+        if let Some(tag) = short_tag(f, &SHORT_SCALARS) {
+            let _ = writeln!(
+                src,
+                "            if {runtime}::rt::short_varint(data, pos, {tag}).is_some() {{ continue; }}"
+            );
+        } else if let Some(tag) = short_tag(f, &[FieldType::Message]) {
+            let _ = writeln!(
+                src,
+                "            if data[*pos] == {tag} {{ *pos += 1; let (s, e) = {runtime}::rt::read_len_span(data, pos)?; if e == data.len() && until.is_none() {{ if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} *pos = s; depth += 1; continue; }} __pbrs_validate_self(&data[s..e], &mut 0, depth + 1, ::core::option::Option::None)?; continue; }}"
+            );
+        }
+    }
+}
+
 pub(crate) fn emit_validate_arm(
     src: &mut String,
     f: &FieldDescriptor,
@@ -717,7 +818,7 @@ pub(crate) fn emit_validate_arm(
         );
         let _ = writeln!(
             src,
-            "                    let entry_depth = depth + 1; let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut ip = 0; let w = wire.window(s, e); let d = w.as_slice();"
+            "                    let entry_depth = depth + 1; let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut ip = 0; wire.with_window(s, e, |w| -> ::core::result::Result<(), {runtime}::ParseError> {{ let d = w.as_slice();"
         );
         // A lazy child is stored once this passes. Reading it later has no way
         // to report an error, so check every string its decoder will check.
@@ -736,7 +837,7 @@ pub(crate) fn emit_validate_arm(
             let (_, value_type) = map_kv(f);
             let _ = write!(
                 arms,
-                "(2, {runtime}::rt::WIRE_LEN) => {{ if entry_depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let (vs, ve) = {runtime}::rt::read_len_span(d, &mut ip)?; let mut vp = 0; {value_type}::validate_inner(&w.window(vs, ve), &mut vp, entry_depth + 1)?; }}, "
+                "(2, {runtime}::rt::WIRE_LEN) => {{ if entry_depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let (vs, ve) = {runtime}::rt::read_len_span(d, &mut ip)?; let mut vp = 0; w.with_window(vs, ve, |w| {value_type}::validate_inner(w, &mut vp, entry_depth + 1))?; }}, "
             );
         }
         let skip = format!(
@@ -749,7 +850,7 @@ pub(crate) fn emit_validate_arm(
         };
         let _ = writeln!(
             src,
-            "                    while ip < d.len() {{ let (nn, ww) = {runtime}::rt::decode_tag(d, &mut ip)?; {body} }}{mark}"
+            "                    while ip < d.len() {{ let (nn, ww) = {runtime}::rt::decode_tag(d, &mut ip)?; {body} }} ::core::result::Result::Ok(()) }})?;{mark}"
         );
         let _ = writeln!(src, "                }}");
         return;
@@ -780,7 +881,7 @@ pub(crate) fn emit_validate_arm(
                 let t = scalar_type(f);
                 let _ = writeln!(
                     src,
-                    "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut ip = 0; {t}::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;{mark} }}"
+                    "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut ip = 0; wire.with_window(s, e, |wire| {t}::validate_inner(wire, &mut ip, depth + 1))?;{mark} }}"
                 );
             }
         } else if f.field_type == FieldType::Group || f.delimited {
@@ -828,7 +929,7 @@ pub(crate) fn emit_validate_arm(
                 let t = scalar_type(f);
                 let _ = writeln!(
                     src,
-                    "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut ip = 0; {t}::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;{mark} }}"
+                    "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut ip = 0; wire.with_window(s, e, |wire| {t}::validate_inner(wire, &mut ip, depth + 1))?;{mark} }}"
                 );
             }
         }
@@ -1250,6 +1351,14 @@ pub(crate) fn emit_merge_arm(
                         if !prevalidated {{ {t}::validate_inner(&child_wire, &mut 0, depth + 1)?; }}
                         {st} = {runtime}::rt::LazyMsg::from_validated_wire(child_wire);"
                         )
+                    };
+                    let read_child = match checked_child_merge(f, pool) {
+                        Some(merge) => format!(
+                            "if prevalidated {{
+                            {st} = {runtime}::rt::LazyMsg::read_child(wire, data, s..e, depth + 1, {t}::{merge})?;
+                        }} else {{ {read_child} }}"
+                        ),
+                        None => read_child,
                     };
                     let _ = writeln!(
                         src,

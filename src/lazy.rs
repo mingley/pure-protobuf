@@ -203,6 +203,30 @@ impl Wire {
         parse(&mut slot)
     }
 
+    /// Run `read` with the window that [`Self::window`] would return. It does
+    /// not count another reference to a private buffer.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn with_window<R>(
+        &self,
+        rel_start: usize,
+        rel_end: usize,
+        read: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let WireInner::Private { buf, start, end } = &self.inner else {
+            return read(&self.window(rel_start, rel_end));
+        };
+        let base = *start as usize;
+        let (start, limit) = (u32_offset(base, rel_start), u32_offset(base, rel_end));
+        assert!(start <= limit && limit <= *end);
+        // SAFETY: the copy lives shorter than `self`, which keeps the bytes
+        // alive. It is only lent out by shared reference and never dropped.
+        let buf = unsafe { core::ptr::read(buf) };
+        read(&core::mem::ManuallyDrop::new(Self::private(
+            buf, start, limit,
+        )))
+    }
+
     fn copy_buffer(data: &[u8]) -> SharedBuf {
         crate::copy_counts::note_wire(data.len());
         SharedBuf::copy_from(data)
@@ -327,6 +351,22 @@ impl Wire {
         slot.get_or_insert_with(|| Wire::from_slice(data))
     }
 
+    /// Clone a string or bytes value that may outlive its message. A short
+    /// value gets its own copy, so that it does not hold a parent more than
+    /// four times its size.
+    fn clone_value(&self) -> Self {
+        self.own_copy().unwrap_or_else(|| self.clone())
+    }
+
+    fn own_copy(&self) -> Option<Self> {
+        let WireInner::Private { buf, .. } = &self.inner else {
+            return None;
+        };
+        let value = self.as_slice();
+        (value.len() <= 1024 && value.len().saturating_mul(4) < buf.as_slice().len())
+            .then(|| Self::detached(value))
+    }
+
     #[inline(always)]
     fn held(&self) -> Held<'_> {
         match &self.inner {
@@ -403,7 +443,7 @@ pub type LazyStr = ProtoString;
 // Generated zeroed defaults require a defined zero tag, independent of the
 // compiler's niche choices for the payloads on each target.
 #[repr(u8)]
-#[derive(Clone, Default)]
+#[derive(Default)]
 enum StrRepr {
     #[default]
     Empty = 0,
@@ -747,6 +787,7 @@ impl ProtoString {
         }
     }
 
+    #[inline]
     pub fn as_bytes(&self) -> &[u8] {
         match &self.0 {
             StrRepr::Empty => b"",
@@ -781,7 +822,7 @@ pub struct ProtoBytes(BytesRepr);
 pub type LazyBytes = ProtoBytes;
 
 #[repr(u8)]
-#[derive(Clone, Default)]
+#[derive(Default)]
 enum BytesRepr {
     #[default]
     Empty = 0,
@@ -843,7 +884,8 @@ impl ProtoBytes {
     /// backing yet, a final field copies only its own payload when it fits
     /// within [`Self::SHARE_THRESHOLD`] or skips at least that many bytes.
     /// Generated `merge_inner` calls this with the message's wire slot.
-    #[inline]
+    // Out of line: inlining splits the value into many small copies.
+    #[inline(never)]
     pub fn from_parse_span(
         slot: &mut Option<Wire>,
         data: &[u8],
@@ -854,6 +896,20 @@ impl ProtoBytes {
         if len == 0 {
             return Self(BytesRepr::Empty);
         }
+        if len <= Wire::INLINE && rel_end == data.len() && slot.is_none() {
+            return Self(BytesRepr::Wire(Wire::detached(&data[rel_start..rel_end])));
+        }
+        Self::from_parent_span(slot, data, rel_start, rel_end)
+    }
+
+    #[inline(never)]
+    fn from_parent_span(
+        slot: &mut Option<Wire>,
+        data: &[u8],
+        rel_start: usize,
+        rel_end: usize,
+    ) -> Self {
+        let len = rel_end - rel_start;
         if let Some(w) = slot.as_ref() {
             if !w.is_shared() || len >= Self::SHARE_THRESHOLD {
                 return Self::from_wire(w.window(rel_start, rel_end));
@@ -933,7 +989,8 @@ impl ProtoBytes {
         Self::detach_small(&wire.as_slice()[rel_start..rel_end])
     }
 
-    #[inline]
+    // Out of line so that `from_parse_span` still inlines into parsers.
+    #[inline(never)]
     fn detach_small(bytes: &[u8]) -> Self {
         let [byte] = bytes else {
             return Self::from_bytes(bytes);
@@ -974,12 +1031,22 @@ impl ProtoBytes {
         }
     }
 
-    #[inline]
     pub fn from_bytes(s: &[u8]) -> Self {
+        Self::copied(s)
+    }
+
+    /// [`Self::from_bytes`] for setters, which gain from inlining it. A parser
+    /// that returns its message by value loses more to the larger body.
+    #[inline(always)]
+    pub(crate) fn copied(s: &[u8]) -> Self {
         if s.is_empty() {
             Self(BytesRepr::Empty)
         } else {
-            Self(BytesRepr::Owned(Bytes::copy_from_slice(s)))
+            Self(if s.len() <= Wire::INLINE {
+                BytesRepr::Wire(Wire::detached(s))
+            } else {
+                BytesRepr::Owned(Bytes::copy_from_slice(s))
+            })
         }
     }
 
@@ -1178,6 +1245,84 @@ pub(crate) fn drop_values<T>(values: Vec<T>) {
     drop(values);
 }
 
+impl Clone for StrRepr {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Empty => Self::Empty,
+            Self::Wire(wire) => Self::Wire(wire.clone_value()),
+            Self::Owned(value) => Self::Owned(value.clone()),
+        }
+    }
+}
+
+impl Clone for BytesRepr {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Empty => Self::Empty,
+            Self::Wire(wire) => Self::Wire(wire.clone_value()),
+            Self::Owned(value) => Self::Owned(value.clone()),
+        }
+    }
+}
+
+/// Append clones of all the elements of a repeated field. Unlike a clone of
+/// one element, these share the parent buffer that the source holds.
+pub(crate) fn extend_values<T: Clone>(out: &mut Vec<T>, values: &[T]) {
+    if is_type::<T, LazyBytes>() {
+        // SAFETY: T is LazyBytes, so these are the same types.
+        let (out, values) = unsafe {
+            (
+                &mut *core::ptr::from_mut(out).cast::<Vec<LazyBytes>>(),
+                &*(core::ptr::from_ref(values) as *const [LazyBytes]),
+            )
+        };
+        out.extend(values.iter().map(|value| match &value.0 {
+            BytesRepr::Wire(wire) => ProtoBytes(BytesRepr::Wire(wire.clone())),
+            _ => value.clone(),
+        }));
+    } else if is_type::<T, LazyStr>() {
+        // SAFETY: T is LazyStr, so these are the same types.
+        let (out, values) = unsafe {
+            (
+                &mut *core::ptr::from_mut(out).cast::<Vec<LazyStr>>(),
+                &*(core::ptr::from_ref(values) as *const [LazyStr]),
+            )
+        };
+        out.extend(values.iter().map(|value| match &value.0 {
+            StrRepr::Wire(wire) => ProtoString(StrRepr::Wire(wire.clone())),
+            _ => value.clone(),
+        }));
+    } else {
+        out.extend_from_slice(values);
+    }
+}
+
+/// Copy short values out of a large parent before the caller takes the
+/// elements of a repeated field one by one.
+pub(crate) fn detach_values<T>(values: &mut [T]) {
+    if is_type::<T, LazyBytes>() {
+        // SAFETY: T is LazyBytes, so this is the same type.
+        let values = unsafe { &mut *(core::ptr::from_mut(values) as *mut [LazyBytes]) };
+        for value in values {
+            if let BytesRepr::Wire(wire) = &mut value.0 {
+                if let Some(copy) = wire.own_copy() {
+                    *wire = copy;
+                }
+            }
+        }
+    } else if is_type::<T, LazyStr>() {
+        // SAFETY: T is LazyStr, so this is the same type.
+        let values = unsafe { &mut *(core::ptr::from_mut(values) as *mut [LazyStr]) };
+        for value in values {
+            if let StrRepr::Wire(wire) = &mut value.0 {
+                if let Some(copy) = wire.own_copy() {
+                    *wire = copy;
+                }
+            }
+        }
+    }
+}
+
 /// Whether two types are the same, without requiring `T: 'static`.
 #[inline(always)]
 fn is_type<T, U: 'static>() -> bool {
@@ -1330,6 +1475,37 @@ impl<T> LazyInner<T> {
     }
 }
 
+impl<T> LazyInner<T> {
+    /// A boxed child with a default value and no wire. The parts are written
+    /// in place, because copying a fresh child costs more than filling it.
+    #[cfg(pbrs_std)]
+    #[inline(always)]
+    fn boxed_default() -> Box<Self>
+    where
+        T: Default,
+    {
+        let mut inner = Box::<Self>::new_uninit();
+        let at = inner.as_mut_ptr();
+        // SAFETY: the box has room for every field, and each is written once.
+        // T::default() runs before its slot is written, so a panic there
+        // only frees the box.
+        unsafe {
+            (&raw mut (*at).wire).write(None);
+            (&raw mut (*at).prevalidated).write(false);
+            MemoCell::write_ready(&raw mut (*at).parsed, T::default());
+            inner.assume_init()
+        }
+    }
+
+    #[cfg(not(pbrs_std))]
+    fn boxed_default() -> Box<Self>
+    where
+        T: Default,
+    {
+        Box::new(Self::parsed(T::default(), None))
+    }
+}
+
 impl<T: MergeBytes> LazyInner<T> {
     #[inline(never)]
     fn first_read(&self) -> &T {
@@ -1445,6 +1621,52 @@ impl<T> LazyMsg<T> {
         Ok(Self::from_validated_wire(wire))
     }
 
+    /// Children up to this many bytes are read together with their parent.
+    const READ_AHEAD: usize = 512;
+
+    /// Store a child while its parent is read from checked wire.
+    ///
+    /// Reading a small tree in one pass needs no reference to the shared
+    /// bytes and no cache publication for each level. A child read this way
+    /// keeps no wire. The wire of an unedited ancestor covers it, and an edit
+    /// has to go through that ancestor.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn read_child(
+        parent: &mut Option<Wire>,
+        data: &[u8],
+        span: core::ops::Range<usize>,
+        depth: u32,
+        merge: impl FnOnce(
+            &mut T,
+            &[u8],
+            &mut Option<Wire>,
+            &mut usize,
+            u32,
+            bool,
+            Option<u32>,
+        ) -> Result<(), ParseError>,
+    ) -> Result<Self, ParseError>
+    where
+        T: Default,
+    {
+        // In alloc-only builds the cache boxes its value separately.
+        if cfg!(pbrs_std)
+            && span.len() <= Self::READ_AHEAD
+            && core::mem::size_of::<T>() <= 256
+            && parent.as_ref().is_none_or(|parent| !parent.is_shared())
+        {
+            let mut inner = LazyInner::<T>::boxed_default();
+            let Some(value) = inner.parsed.get_mut() else {
+                return Err(ParseError::new("missing child"));
+            };
+            merge(value, &data[span], &mut None, &mut 0, depth, true, None)?;
+            return Ok(Self { inner: Some(inner) });
+        }
+        let wire = Wire::child_window(parent, data, span.start, span.end);
+        Ok(Self::from_validated_wire(wire))
+    }
+
     pub fn from_parsed(msg: T, w: Wire) -> Self {
         Self {
             inner: Some(Box::new(LazyInner::parsed(msg, Some(w)))),
@@ -1491,6 +1713,16 @@ impl<T> LazyMsg<T> {
             Some(value) => value,
             None => inner.first_read(),
         })
+    }
+
+    /// Fill a field that the caller has seen to be absent.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn fill(&mut self, child: Self) {
+        let absent = core::mem::replace(self, child);
+        debug_assert!(absent.inner.is_none());
+        // An absent field owns nothing. Leave out its drop code.
+        core::mem::forget(absent);
     }
 
     pub fn wire_bytes(&self) -> Option<&[u8]> {
@@ -1802,6 +2034,51 @@ mod tests {
                 assert_eq!(kept.as_bytes(), values[count / 2]);
             }
         }
+    }
+
+    #[test]
+    fn a_value_taken_from_a_list_does_not_hold_the_list() {
+        let mut data = Vec::new();
+        for _ in 0..64 {
+            data.extend([10, 40]);
+            data.extend([b'x'; 40]);
+        }
+        let parse = || {
+            let mut strings = crate::Repeated::<LazyStr>::default();
+            LazyStr::merge_run(&mut strings, &mut None, &data, &mut 1, 10).unwrap();
+            strings
+        };
+        let parent = |value: &LazyStr| match &value.0 {
+            StrRepr::Wire(Wire {
+                inner: super::WireInner::Private { buf, .. },
+            }) => buf.as_slice().len(),
+            _ => panic!("expected a private window"),
+        };
+        let list = parse();
+        assert_eq!(parent(list.get(3).unwrap()), data.len());
+        // One element gets its own copy. A copy of the list still shares.
+        assert_eq!(parent(&list.get(3).unwrap().clone()), 40);
+        assert_eq!(parent(list.clone().get(3).unwrap()), data.len());
+        for value in parse().into_vec() {
+            assert_eq!(parent(&value), 40);
+            assert_eq!(value.as_bytes(), [b'x'; 40]);
+        }
+
+        let mut bytes = crate::Repeated::<LazyBytes>::default();
+        LazyBytes::merge_run(&mut bytes, &mut None, &data, &mut 1, 10).unwrap();
+        let copy = bytes.get(9).unwrap().clone();
+        let BytesRepr::Wire(wire) = &copy.0 else {
+            panic!("expected a window");
+        };
+        assert_eq!(wire.own_copy().map(|_| ()), None);
+        assert_eq!(copy.as_bytes(), [b'x'; 40]);
+        assert!(
+            bytes
+                .clone()
+                .into_vec()
+                .iter()
+                .all(|v| v.as_bytes() == [b'x'; 40])
+        );
     }
 
     #[test]

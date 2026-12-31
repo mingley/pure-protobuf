@@ -1134,6 +1134,23 @@ mod __gen_rust_test_fields_with_imported_types_proto {
             let _ = enforce;
             self.cached_size.dirty();
             while *pos < data.len() {
+                if prevalidated
+                    && self.imported_message_field.is_none()
+                    && depth < ::pbrs::RECURSION_LIMIT
+                    && data[*pos] == 10
+                {
+                    *pos += 1;
+                    let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                    self.imported_message_field
+                        .fill(::pbrs::rt::LazyMsg::read_child(
+                            wire,
+                            data,
+                            s..e,
+                            depth + 1,
+                            ImportedMessage::merge_inner,
+                        )?);
+                    continue;
+                }
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
                     if w == ::pbrs::rt::WIRE_EGROUP {
@@ -1232,12 +1249,26 @@ mod __gen_rust_test_fields_with_imported_types_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                            if !prevalidated {
-                                ImportedMessage::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                            if prevalidated {
+                                self.imported_message_field = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    ImportedMessage::merge_inner,
+                                )?;
+                            } else {
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                if !prevalidated {
+                                    ImportedMessage::validate_inner(
+                                        &child_wire,
+                                        &mut 0,
+                                        depth + 1,
+                                    )?;
+                                }
+                                self.imported_message_field =
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
-                            self.imported_message_field =
-                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -1268,12 +1299,26 @@ mod __gen_rust_test_fields_with_imported_types_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                            if !prevalidated {
-                                ImportedMessage::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                            if prevalidated {
+                                self.imported_message_oneof = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    ImportedMessage::merge_inner,
+                                )?;
+                            } else {
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                if !prevalidated {
+                                    ImportedMessage::validate_inner(
+                                        &child_wire,
+                                        &mut 0,
+                                        depth + 1,
+                                    )?;
+                                }
+                                self.imported_message_oneof =
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
-                            self.imported_message_oneof =
-                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -1328,11 +1373,9 @@ mod __gen_rust_test_fields_with_imported_types_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            ImportedMessage::validate_inner(
-                                &wire.window(s, e),
-                                &mut ip,
-                                depth + 1,
-                            )?;
+                            wire.with_window(s, e, |wire| {
+                                ImportedMessage::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -1346,11 +1389,9 @@ mod __gen_rust_test_fields_with_imported_types_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            ImportedMessage::validate_inner(
-                                &wire.window(s, e),
-                                &mut ip,
-                                depth + 1,
-                            )?;
+                            wire.with_window(s, e, |wire| {
+                                ImportedMessage::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },

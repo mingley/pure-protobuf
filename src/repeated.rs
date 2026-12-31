@@ -15,13 +15,25 @@ use core::ops::{Deref, DerefMut};
     clippy::box_collection,
     reason = "keep an empty repeated field the size of one pointer"
 )]
-#[derive(Clone)]
 pub struct Repeated<T>(Option<Box<Vec<T>>>);
+
+impl<T: Clone> Clone for Repeated<T> {
+    fn clone(&self) -> Self {
+        let mut copy = Self::default();
+        crate::rt::MergeStorage::merge_storage(&mut copy, self);
+        copy
+    }
+}
 
 impl<T: Clone> crate::rt::MergeStorage for Repeated<T> {
     fn merge_storage(&mut self, from: &Self) {
         if !from.is_empty() {
-            self.ensure().extend_from_slice(from.as_slice());
+            let values = self.ensure();
+            // Match the exact capacity of Vec::clone for a first copy.
+            if values.capacity() == 0 {
+                values.reserve_exact(from.len());
+            }
+            crate::lazy::extend_values(values, from.as_slice());
         }
     }
 }
@@ -144,7 +156,9 @@ impl<T> Repeated<T> {
     }
 
     pub fn into_vec(mut self) -> Vec<T> {
-        self.0.take().map(|b| *b).unwrap_or_default()
+        let mut values = self.0.take().map(|b| *b).unwrap_or_default();
+        crate::lazy::detach_values(&mut values);
+        values
     }
 }
 

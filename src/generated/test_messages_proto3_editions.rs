@@ -679,8 +679,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `type_url`.
         pub fn set_type_url(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoString>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.type_url = ::pbrs::rt::LazyStr::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.type_url = ::pbrs::rt::LazyStr::owned(v);
         }
         /// Holds a Protobuf serialization of the type described by type_url.
         ///
@@ -692,8 +693,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `value`.
         pub fn set_value(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoBytes>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.value = ::pbrs::rt::LazyBytes::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.value = ::pbrs::rt::LazyBytes::owned(v);
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -1430,8 +1432,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `value`.
         pub fn set_value(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoBytes>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.value = ::pbrs::rt::LazyBytes::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.value = ::pbrs::rt::LazyBytes::owned(v);
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -4820,7 +4823,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -5000,8 +5005,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `value`.
         pub fn set_value(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoString>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.value = ::pbrs::rt::LazyStr::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.value = ::pbrs::rt::LazyStr::owned(v);
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -5544,38 +5550,49 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
-                                    }
-                                    (2, ::pbrs::rt::WIRE_LEN) => {
-                                        if entry_depth >= ::pbrs::RECURSION_LIMIT {
-                                            return ::core::result::Result::Err(
-                                                ::pbrs::ParseError::new("recursion limit exceeded"),
-                                            );
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            (2, ::pbrs::rt::WIRE_LEN) => {
+                                                if entry_depth >= ::pbrs::RECURSION_LIMIT {
+                                                    return ::core::result::Result::Err(
+                                                        ::pbrs::ParseError::new(
+                                                            "recursion limit exceeded",
+                                                        ),
+                                                    );
+                                                }
+                                                let (vs, ve) =
+                                                    ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                let mut vp = 0;
+                                                w.with_window(vs, ve, |w| {
+                                                    Value::validate_inner(
+                                                        w,
+                                                        &mut vp,
+                                                        entry_depth + 1,
+                                                    )
+                                                })?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
                                         }
-                                        let (vs, ve) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        let mut vp = 0;
-                                        Value::validate_inner(
-                                            &w.window(vs, ve),
-                                            &mut vp,
-                                            entry_depth + 1,
-                                        )?;
                                     }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -7646,12 +7663,22 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                            if !prevalidated {
-                                Struct::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                            if prevalidated {
+                                self.cold_mut().struct_value = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    Struct::merge_inner,
+                                )?;
+                            } else {
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                if !prevalidated {
+                                    Struct::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                }
+                                self.cold_mut().struct_value =
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
-                            self.cold_mut().struct_value =
-                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -7686,12 +7713,22 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                            if !prevalidated {
-                                ListValue::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                            if prevalidated {
+                                self.cold_mut().list_value = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    ListValue::merge_inner,
+                                )?;
+                            } else {
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                if !prevalidated {
+                                    ListValue::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                }
+                                self.cold_mut().list_value =
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
-                            self.cold_mut().list_value =
-                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -7771,7 +7808,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Struct::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Struct::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -7779,7 +7818,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            ListValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                ListValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -9765,9 +9806,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `optional_string`.
         pub fn set_optional_string(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoString>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.optional_string =
-                ::pbrs::rt::LazyStr::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.optional_string = ::pbrs::rt::LazyStr::owned(v);
         }
         /// Field `optional_bytes` (number 15).
         ///
@@ -9777,9 +9818,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `optional_bytes`.
         pub fn set_optional_bytes(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoBytes>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.optional_bytes =
-                ::pbrs::rt::LazyBytes::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.optional_bytes = ::pbrs::rt::LazyBytes::owned(v);
         }
         /// Returns `true` if field `optional_nested_message` is set.
         pub fn has_optional_nested_message(&self) -> bool {
@@ -9903,9 +9944,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             &mut self,
             v: impl ::pbrs::IntoProxied<::pbrs::ProtoString>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.optional_string_piece =
-                ::pbrs::rt::LazyStr::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.optional_string_piece = ::pbrs::rt::LazyStr::owned(v);
         }
         /// Field `optional_cord` (number 25).
         ///
@@ -9916,9 +9957,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         }
         /// Sets the value of `optional_cord`.
         pub fn set_optional_cord(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::ProtoString>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.optional_cord =
-                ::pbrs::rt::LazyStr::owned(v.into_proxied(::pbrs::__internal::Private));
+            self.optional_cord = ::pbrs::rt::LazyStr::owned(v);
         }
         /// Returns `true` if field `recursive_message` is set.
         pub fn has_recursive_message(&self) -> bool {
@@ -13320,12 +13361,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    NestedMessage::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                if prevalidated {
+                                    self.optional_nested_message = ::pbrs::rt::LazyMsg::read_child(
+                                        wire,
+                                        data,
+                                        s..e,
+                                        depth + 1,
+                                        NestedMessage::__pbrs_merge_prevalidated,
+                                    )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        NestedMessage::validate_inner(
+                                            &child_wire,
+                                            &mut 0,
+                                            depth + 1,
+                                        )?;
+                                    }
+                                    self.optional_nested_message =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.optional_nested_message =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -13355,16 +13411,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.optional_foreign_message =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        ForeignMessage::validate_inner,
-                                        ForeignMessage::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.optional_foreign_message =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            ForeignMessage::merge_inner,
+                                        )?;
+                                } else {
+                                    self.optional_foreign_message =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            ForeignMessage::validate_inner,
+                                            ForeignMessage::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -13456,16 +13523,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    TestAllTypesProto3::validate_inner(
-                                        &child_wire,
-                                        &mut 0,
+                                if prevalidated {
+                                    self.recursive_message = ::pbrs::rt::LazyMsg::read_child(
+                                        wire,
+                                        data,
+                                        s..e,
                                         depth + 1,
+                                        TestAllTypesProto3::__pbrs_merge_prevalidated,
                                     )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        TestAllTypesProto3::validate_inner(
+                                            &child_wire,
+                                            &mut 0,
+                                            depth + 1,
+                                        )?;
+                                    }
+                                    self.recursive_message =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.recursive_message =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -16247,12 +16325,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    NestedMessage::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                if prevalidated {
+                                    self.oneof_nested_message = ::pbrs::rt::LazyMsg::read_child(
+                                        wire,
+                                        data,
+                                        s..e,
+                                        depth + 1,
+                                        NestedMessage::__pbrs_merge_prevalidated,
+                                    )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        NestedMessage::validate_inner(
+                                            &child_wire,
+                                            &mut 0,
+                                            depth + 1,
+                                        )?;
+                                    }
+                                    self.oneof_nested_message =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.oneof_nested_message =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -16464,16 +16557,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_bool_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        BoolValue::validate_inner,
-                                        BoolValue::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_bool_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            BoolValue::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_bool_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            BoolValue::validate_inner,
+                                            BoolValue::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16506,16 +16610,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_int32_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        Int32Value::validate_inner,
-                                        Int32Value::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_int32_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            Int32Value::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_int32_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            Int32Value::validate_inner,
+                                            Int32Value::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16548,16 +16663,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_int64_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        Int64Value::validate_inner,
-                                        Int64Value::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_int64_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            Int64Value::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_int64_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            Int64Value::validate_inner,
+                                            Int64Value::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16590,16 +16716,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_uint32_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        UInt32Value::validate_inner,
-                                        UInt32Value::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_uint32_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            UInt32Value::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_uint32_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            UInt32Value::validate_inner,
+                                            UInt32Value::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16632,16 +16769,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_uint64_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        UInt64Value::validate_inner,
-                                        UInt64Value::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_uint64_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            UInt64Value::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_uint64_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            UInt64Value::validate_inner,
+                                            UInt64Value::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16674,16 +16822,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_float_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        FloatValue::validate_inner,
-                                        FloatValue::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_float_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            FloatValue::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_float_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            FloatValue::validate_inner,
+                                            FloatValue::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16716,16 +16875,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_double_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        DoubleValue::validate_inner,
-                                        DoubleValue::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_double_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            DoubleValue::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_double_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            DoubleValue::validate_inner,
+                                            DoubleValue::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16758,16 +16928,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_string_wrapper =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        StringValue::validate_inner,
-                                        StringValue::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_string_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            StringValue::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_string_wrapper =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            StringValue::validate_inner,
+                                            StringValue::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -16800,12 +16981,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    BytesValue::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                if prevalidated {
+                                    self.cold_mut().optional_bytes_wrapper =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            BytesValue::merge_inner,
+                                        )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        BytesValue::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                    }
+                                    self.cold_mut().optional_bytes_wrapper =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.cold_mut().optional_bytes_wrapper =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -17576,16 +17769,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_duration =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        Duration::validate_inner,
-                                        Duration::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_duration =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            Duration::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_duration =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            Duration::validate_inner,
+                                            Duration::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -17618,16 +17822,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_timestamp =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        Timestamp::validate_inner,
-                                        Timestamp::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_timestamp =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            Timestamp::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_timestamp =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            Timestamp::validate_inner,
+                                            Timestamp::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -17660,12 +17875,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    FieldMask::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                if prevalidated {
+                                    self.cold_mut().optional_field_mask =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            FieldMask::merge_inner,
+                                        )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        FieldMask::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                    }
+                                    self.cold_mut().optional_field_mask =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.cold_mut().optional_field_mask =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -17698,12 +17925,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    Struct::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                if prevalidated {
+                                    self.cold_mut().optional_struct =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            Struct::merge_inner,
+                                        )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        Struct::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                    }
+                                    self.cold_mut().optional_struct =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.cold_mut().optional_struct =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -17733,12 +17972,23 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    Any::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                if prevalidated {
+                                    self.cold_mut().optional_any = ::pbrs::rt::LazyMsg::read_child(
+                                        wire,
+                                        data,
+                                        s..e,
+                                        depth + 1,
+                                        Any::merge_inner,
+                                    )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        Any::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                    }
+                                    self.cold_mut().optional_any =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.cold_mut().optional_any =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -17768,12 +18018,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                                if !prevalidated {
-                                    Value::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                if prevalidated {
+                                    self.cold_mut().optional_value =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            Value::__pbrs_merge_prevalidated,
+                                        )?;
+                                } else {
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                    if !prevalidated {
+                                        Value::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                                    }
+                                    self.cold_mut().optional_value =
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
-                                self.cold_mut().optional_value =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -17814,16 +18076,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                         "recursion limit exceeded",
                                     ));
                                 }
-                                self.cold_mut().optional_empty =
-                                    ::pbrs::rt::LazyMsg::parse_child::<true>(
-                                        wire,
-                                        data,
-                                        s..e,
-                                        depth + 1,
-                                        prevalidated,
-                                        Empty::validate_inner,
-                                        Empty::merge_bytes,
-                                    )?;
+                                if prevalidated {
+                                    self.cold_mut().optional_empty =
+                                        ::pbrs::rt::LazyMsg::read_child(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            Empty::merge_inner,
+                                        )?;
+                                } else {
+                                    self.cold_mut().optional_empty =
+                                        ::pbrs::rt::LazyMsg::parse_child::<true>(
+                                            wire,
+                                            data,
+                                            s..e,
+                                            depth + 1,
+                                            prevalidated,
+                                            Empty::validate_inner,
+                                            Empty::merge_bytes,
+                                        )?;
+                                }
                             }
                         }
                         _ => self
@@ -18832,7 +19105,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            NestedMessage::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                NestedMessage::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -18840,7 +19115,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            ForeignMessage::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                ForeignMessage::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -18880,11 +19157,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            TestAllTypesProto3::validate_inner(
-                                &wire.window(s, e),
-                                &mut ip,
-                                depth + 1,
-                            )?;
+                            wire.with_window(s, e, |wire| {
+                                TestAllTypesProto3::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19037,7 +19312,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            NestedMessage::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                NestedMessage::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19045,7 +19322,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            ForeignMessage::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                ForeignMessage::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19093,18 +19372,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19118,18 +19403,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19143,18 +19434,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19168,18 +19465,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19193,18 +19496,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19218,18 +19527,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19243,18 +19558,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19268,18 +19589,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19293,18 +19620,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19318,18 +19651,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19343,18 +19682,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19368,18 +19713,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19393,18 +19744,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                ::pbrs::rt::skip_field_with_number_and_depth(
-                                    d,
-                                    &mut ip,
-                                    nn,
-                                    ww,
-                                    entry_depth,
-                                )?;
-                            }
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        ::pbrs::rt::skip_field_with_number_and_depth(
+                                            d,
+                                            &mut ip,
+                                            nn,
+                                            ww,
+                                            entry_depth,
+                                        )?;
+                                    }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19418,28 +19775,34 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            (2, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
+                                        }
                                     }
-                                    (2, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
-                                    }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19453,24 +19816,30 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
+                                        }
                                     }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19484,38 +19853,49 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
-                                    }
-                                    (2, ::pbrs::rt::WIRE_LEN) => {
-                                        if entry_depth >= ::pbrs::RECURSION_LIMIT {
-                                            return ::core::result::Result::Err(
-                                                ::pbrs::ParseError::new("recursion limit exceeded"),
-                                            );
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            (2, ::pbrs::rt::WIRE_LEN) => {
+                                                if entry_depth >= ::pbrs::RECURSION_LIMIT {
+                                                    return ::core::result::Result::Err(
+                                                        ::pbrs::ParseError::new(
+                                                            "recursion limit exceeded",
+                                                        ),
+                                                    );
+                                                }
+                                                let (vs, ve) =
+                                                    ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                let mut vp = 0;
+                                                w.with_window(vs, ve, |w| {
+                                                    NestedMessage::validate_inner(
+                                                        w,
+                                                        &mut vp,
+                                                        entry_depth + 1,
+                                                    )
+                                                })?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
                                         }
-                                        let (vs, ve) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        let mut vp = 0;
-                                        NestedMessage::validate_inner(
-                                            &w.window(vs, ve),
-                                            &mut vp,
-                                            entry_depth + 1,
-                                        )?;
                                     }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19529,38 +19909,49 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
-                                    }
-                                    (2, ::pbrs::rt::WIRE_LEN) => {
-                                        if entry_depth >= ::pbrs::RECURSION_LIMIT {
-                                            return ::core::result::Result::Err(
-                                                ::pbrs::ParseError::new("recursion limit exceeded"),
-                                            );
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            (2, ::pbrs::rt::WIRE_LEN) => {
+                                                if entry_depth >= ::pbrs::RECURSION_LIMIT {
+                                                    return ::core::result::Result::Err(
+                                                        ::pbrs::ParseError::new(
+                                                            "recursion limit exceeded",
+                                                        ),
+                                                    );
+                                                }
+                                                let (vs, ve) =
+                                                    ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                let mut vp = 0;
+                                                w.with_window(vs, ve, |w| {
+                                                    ForeignMessage::validate_inner(
+                                                        w,
+                                                        &mut vp,
+                                                        entry_depth + 1,
+                                                    )
+                                                })?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
                                         }
-                                        let (vs, ve) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        let mut vp = 0;
-                                        ForeignMessage::validate_inner(
-                                            &w.window(vs, ve),
-                                            &mut vp,
-                                            entry_depth + 1,
-                                        )?;
                                     }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19574,24 +19965,30 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
+                                        }
                                     }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19605,24 +20002,30 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                             let entry_depth = depth + 1;
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            let w = wire.window(s, e);
-                            let d = w.as_slice();
-                            while ip < d.len() {
-                                let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
-                                match (nn, ww) {
-                                    (1, ::pbrs::rt::WIRE_LEN) => {
-                                        let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
-                                        ::pbrs::rt::require_utf8(&d[s..e])?;
+                            wire.with_window(
+                                s,
+                                e,
+                                |w| -> ::core::result::Result<(), ::pbrs::ParseError> {
+                                    let d = w.as_slice();
+                                    while ip < d.len() {
+                                        let (nn, ww) = ::pbrs::rt::decode_tag(d, &mut ip)?;
+                                        match (nn, ww) {
+                                            (1, ::pbrs::rt::WIRE_LEN) => {
+                                                let (s, e) = ::pbrs::rt::read_len_span(d, &mut ip)?;
+                                                ::pbrs::rt::require_utf8(&d[s..e])?;
+                                            }
+                                            _ => ::pbrs::rt::skip_field_with_number_and_depth(
+                                                d,
+                                                &mut ip,
+                                                nn,
+                                                ww,
+                                                entry_depth,
+                                            )?,
+                                        }
                                     }
-                                    _ => ::pbrs::rt::skip_field_with_number_and_depth(
-                                        d,
-                                        &mut ip,
-                                        nn,
-                                        ww,
-                                        entry_depth,
-                                    )?,
-                                }
-                            }
+                                    ::core::result::Result::Ok(())
+                                },
+                            )?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19920,7 +20323,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            NestedMessage::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                NestedMessage::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19977,7 +20382,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            BoolValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                BoolValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19985,7 +20392,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Int32Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Int32Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -19993,7 +20402,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Int64Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Int64Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20001,7 +20412,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            UInt32Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                UInt32Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20009,7 +20422,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            UInt64Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                UInt64Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20017,7 +20432,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            FloatValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                FloatValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20025,7 +20442,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            DoubleValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                DoubleValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20033,7 +20452,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            StringValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                StringValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20041,7 +20462,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            BytesValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                BytesValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20049,7 +20472,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            BoolValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                BoolValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20057,7 +20482,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Int32Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Int32Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20065,7 +20492,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Int64Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Int64Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20073,7 +20502,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            UInt32Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                UInt32Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20081,7 +20512,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            UInt64Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                UInt64Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20089,7 +20522,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            FloatValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                FloatValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20097,7 +20532,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            DoubleValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                DoubleValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20105,7 +20542,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            StringValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                StringValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20113,7 +20552,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            BytesValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                BytesValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20121,7 +20562,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Duration::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Duration::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20129,7 +20572,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Timestamp::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Timestamp::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20137,7 +20582,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            FieldMask::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                FieldMask::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20145,7 +20592,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Struct::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Struct::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20153,7 +20602,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Any::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Any::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20161,7 +20612,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20175,7 +20628,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Empty::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Empty::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20183,7 +20638,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Duration::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Duration::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20191,7 +20648,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Timestamp::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Timestamp::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20199,7 +20658,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            FieldMask::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                FieldMask::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20207,7 +20668,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Any::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Any::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20215,7 +20678,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Value::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Value::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20223,7 +20688,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            ListValue::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                ListValue::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20231,7 +20698,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Empty::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Empty::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -20239,7 +20708,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            Struct::validate_inner(&wire.window(s, e), &mut ip, depth + 1)?;
+                            wire.with_window(s, e, |wire| {
+                                Struct::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },
@@ -25279,6 +25750,27 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             let _ = enforce;
             self.cached_size.dirty();
             while *pos < data.len() {
+                if let ::core::option::Option::Some(value) = ::pbrs::rt::short_varint(data, pos, 8)
+                {
+                    self.a = i32::from(value);
+                    continue;
+                }
+                if prevalidated
+                    && self.corecursive.is_none()
+                    && depth < ::pbrs::RECURSION_LIMIT
+                    && data[*pos] == 18
+                {
+                    *pos += 1;
+                    let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                    self.corecursive.fill(::pbrs::rt::LazyMsg::read_child(
+                        wire,
+                        data,
+                        s..e,
+                        depth + 1,
+                        TestAllTypesProto3::__pbrs_merge_prevalidated,
+                    )?);
+                    continue;
+                }
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
                     if w == ::pbrs::rt::WIRE_EGROUP {
@@ -25346,11 +25838,26 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     "recursion limit exceeded",
                                 ));
                             }
-                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
-                            if !prevalidated {
-                                TestAllTypesProto3::validate_inner(&child_wire, &mut 0, depth + 1)?;
+                            if prevalidated {
+                                self.corecursive = ::pbrs::rt::LazyMsg::read_child(
+                                    wire,
+                                    data,
+                                    s..e,
+                                    depth + 1,
+                                    TestAllTypesProto3::__pbrs_merge_prevalidated,
+                                )?;
+                            } else {
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
+                                if !prevalidated {
+                                    TestAllTypesProto3::validate_inner(
+                                        &child_wire,
+                                        &mut 0,
+                                        depth + 1,
+                                    )?;
+                                }
+                                self.corecursive =
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
-                            self.corecursive = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -25411,11 +25918,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let mut ip = 0;
-                            TestAllTypesProto3::validate_inner(
-                                &wire.window(s, e),
-                                &mut ip,
-                                depth + 1,
-                            )?;
+                            wire.with_window(s, e, |wire| {
+                                TestAllTypesProto3::validate_inner(wire, &mut ip, depth + 1)
+                            })?;
                         }
                         _ => ::pbrs::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,
                     },

@@ -43,6 +43,22 @@ impl<T> RaceCell<T> {
         }
     }
 
+    /// Write a cell that holds `value` to `cell` without building it
+    /// elsewhere first.
+    ///
+    /// # Safety
+    ///
+    /// `cell` must be valid for writes and aligned.
+    #[inline(always)]
+    pub(crate) unsafe fn write_ready(cell: *mut Self, value: T) {
+        // SAFETY: the caller provides memory for the whole cell. Both fields
+        // are written, and UnsafeCell and MaybeUninit have the layout of T.
+        unsafe {
+            (&raw mut (*cell).state).write(AtomicU8::new(READY));
+            (&raw mut (*cell).value).cast::<T>().write(value);
+        }
+    }
+
     #[inline(always)]
     pub(crate) fn get(&self) -> Option<&T> {
         if self.state.load(Ordering::Acquire) != READY {

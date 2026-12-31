@@ -1439,6 +1439,20 @@ pub fn decode_tag(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), ParseError>
     decode_tag_slow(buf, pos)
 }
 
+/// Step over `tag` and a one-byte value at `pos`, or change nothing.
+/// Generated parsers try this for the common form of a field first.
+#[doc(hidden)]
+#[inline(always)]
+pub fn short_varint(buf: &[u8], pos: &mut usize, tag: u8) -> Option<u8> {
+    match buf.get(*pos..)? {
+        [first, value @ 0..=127, ..] if *first == tag => {
+            *pos += 2;
+            Some(*value)
+        }
+        _ => None,
+    }
+}
+
 #[inline(never)]
 fn decode_tag_slow(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), ParseError> {
     let start = *pos;
