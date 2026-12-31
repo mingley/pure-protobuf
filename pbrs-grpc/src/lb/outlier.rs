@@ -335,6 +335,28 @@ impl OutlierDetection {
         pick
     }
 
+    /// Count a call to an address that a session asked for. An ejected
+    /// address gets none.
+    #[cfg(feature = "xds")]
+    pub(super) async fn claim(
+        &self,
+        addr: &ResolvedAddress,
+        selection: &mut super::Selection<'_>,
+    ) -> bool {
+        let mut state = self.state.lock().await;
+        self.maybe_sweep(&mut state, Instant::now());
+        self.republish(&mut state).await;
+        if state.ejected.contains_key(addr) || !self.child.claim(addr, selection).await {
+            return false;
+        }
+        selection.reports.outlier = state.outcome(addr);
+        true
+    }
+
+    pub(super) async fn note_closed(&self, addr: &ResolvedAddress) -> bool {
+        Box::pin(self.child.note_closed(addr)).await
+    }
+
     /// Sweep when the interval has elapsed. Idempotent: sets the next
     /// deadline first, so a sweep runs at most once per interval no
     /// matter how many picks land inside it.

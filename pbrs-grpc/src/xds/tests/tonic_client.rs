@@ -481,3 +481,119 @@ async fn hashes_a_header() {
         }
     }
 }
+
+/// Which backend answers, and the cookie it comes with.
+async fn drive(
+    channel: &Channel,
+    path: &'static str,
+    cookie: Option<&str>,
+) -> Result<(String, Option<String>), tonic::Status> {
+    fn with<T>(message: T, cookie: Option<&str>) -> tonic::Request<T> {
+        let mut request = tonic::Request::new(message);
+        if let Some(cookie) = cookie {
+            let value = cookie.parse().expect("value");
+            request.metadata_mut().insert("cookie", value);
+        }
+        request
+    }
+    let codec = Pbrs::<HelloReply>::default;
+    let input = || with(tokio_stream::iter([HelloRequest::new()]), cookie);
+    let single = || with(HelloRequest::new(), cookie);
+    let target = PathAndQuery::from_static(path);
+    let mut client = client(channel).await;
+    let done = async {
+        let (metadata, answer) = match path {
+            UNARY | CLIENT => {
+                let reply = if path == UNARY {
+                    client.unary(single(), target, codec()).await?
+                } else {
+                    client.client_streaming(input(), target, codec()).await?
+                };
+                let answer = reply.get_ref().message().to_string();
+                (reply.metadata().clone(), answer)
+            }
+            _ => {
+                let reply = if path == SERVER {
+                    client.server_streaming(single(), target, codec()).await?
+                } else {
+                    client.streaming(input(), target, codec()).await?
+                };
+                let metadata = reply.metadata().clone();
+                (metadata, only(reply.into_inner()).await)
+            }
+        };
+        let values = metadata.get_all("set-cookie");
+        let values = values.iter().map(|value| value.to_str().expect("text"));
+        Ok((answer, session::pair(values)))
+    };
+    tokio::time::timeout(Duration::from_secs(10), done)
+        .await
+        .expect("the call ends")
+}
+
+#[tokio::test]
+async fn a_session_stays_on_its_backend() {
+    for path in [UNARY, SERVER, CLIENT, BIDI] {
+        let backends = [
+            backend("a").await,
+            backend_with("b", 1, Duration::ZERO).await,
+            backend("c").await,
+        ];
+        let plane = ControlPlane::start().await;
+        let mut retry = route_pb::RetryPolicy::new();
+        retry.set_retry_on("unavailable");
+        let mut action = to_cluster("c");
+        action.set_retry_policy(retry);
+        plane.set([
+            session::keeping_sessions(),
+            routes([route("/", action)]),
+            cluster("c"),
+            endpoints("c", &backends.each_ref().map(|backend| backend.address)),
+        ]);
+        let channel = connect(&plane).await;
+        for _ in 0..3 {
+            // The cookie names the backend that answered, also after a retry.
+            let (first, cookie) = drive(&channel, path, None).await.expect(path);
+            let cookie = cookie.expect("a new session");
+            for _ in 0..4 {
+                let answer = drive(&channel, path, Some(&cookie)).await.expect(path);
+                assert_eq!(answer, (first.clone(), None), "{path}");
+            }
+        }
+    }
+    // An error starts a session as well, and a retry does not leave it.
+    let down = [
+        backend_with("a", u32::MAX, Duration::ZERO).await,
+        backend_with("b", u32::MAX, Duration::ZERO).await,
+    ];
+    let plane = ControlPlane::start().await;
+    let mut retry = route_pb::RetryPolicy::new();
+    retry.set_retry_on("unavailable");
+    retry.set_num_retries(u32_value(3));
+    let mut action = to_cluster("c");
+    action.set_retry_policy(retry);
+    plane.set([
+        session::keeping_sessions(),
+        routes([route("/", action)]),
+        cluster("c"),
+        endpoints("c", &down.each_ref().map(|backend| backend.address)),
+    ]);
+    let channel = connect(&plane).await;
+    let status = drive(&channel, UNARY, None).await.expect_err("down");
+    assert_eq!(status.message(), "try again");
+    let cookie = status.metadata().get("set-cookie").expect("cookie");
+    let cookie = session::pair([cookie.to_str().expect("text")].into_iter());
+    let before = down.each_ref().map(|b| b.calls.load(Ordering::SeqCst));
+    let status = drive(&channel, UNARY, cookie.as_deref()).await;
+    assert!(
+        status
+            .expect_err("down")
+            .metadata()
+            .get("set-cookie")
+            .is_none()
+    );
+    let after = down.each_ref().map(|b| b.calls.load(Ordering::SeqCst));
+    let mut calls = [after[0] - before[0], after[1] - before[1]];
+    calls.sort_unstable();
+    assert_eq!(calls, [0, 4]);
+}

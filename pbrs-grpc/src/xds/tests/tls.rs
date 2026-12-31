@@ -76,6 +76,7 @@ async fn secure_backend(tag: &'static str) -> Running {
     let service = Backend {
         tag,
         calls: Arc::clone(&calls),
+        authority: Arc::default(),
         fail: AtomicU32::new(0),
         delay: Duration::ZERO,
     };
@@ -94,6 +95,7 @@ async fn secure_backend(tag: &'static str) -> Running {
     Running {
         address,
         calls,
+        authority: Arc::default(),
         _task: Abort(task),
     }
 }

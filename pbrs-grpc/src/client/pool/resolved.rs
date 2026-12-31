@@ -2,10 +2,11 @@
 //! config from each snapshot, so a policy replacement starts fully primed.
 //! RPC attempts retain the generation that chose their connection.
 use super::{
-    AttemptLoad, ChannelInner, ConnSlot, HealthDirective, LbPolicy, LbPolicyConfig,
-    LifecycleObserver, LiveConn, Metadata, ResolverHandle, ResolverTask, RrTable, Selection,
-    ServiceConfig, SharedServiceConfig, Status, empty_slot, ensure_default_policies_registered,
-    first_registered_policy, instantiate, retire_slot, spawn_handoff_drain,
+    AttemptLoad, ChannelInner, ConnSlot, ConnectionRoute, HealthDirective, LbPolicy,
+    LbPolicyConfig, LifecycleObserver, LiveConn, Metadata, ResolverHandle, ResolverTask, RrTable,
+    Selection, ServiceConfig, SharedServiceConfig, Status, empty_slot,
+    ensure_default_policies_registered, first_registered_policy, instantiate, retire_slot,
+    spawn_handoff_drain,
 };
 use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
 use crate::resolver::{
@@ -400,11 +401,28 @@ impl RequestMetadata<'_> {
         }
     }
 
+    /// Whether the call has metadata under a name that is not binary.
+    pub(crate) fn has_header(&self, name: &str) -> bool {
+        match self {
+            Self::Native { metadata, .. } => metadata.get(name).is_some(),
+            #[cfg(feature = "tonic")]
+            Self::Headers { headers, .. } => headers.contains_key(name),
+            #[cfg(feature = "xds")]
+            Self::Routed { metadata, .. } => metadata.get(name).is_some(),
+        }
+    }
+
     fn hash(self, policy: &LbPolicy) -> Option<u64> {
         match self {
             Self::Native { metadata, .. } => policy.request_hash(metadata),
             #[cfg(feature = "xds")]
-            Self::Routed { routed, .. } => routed.hash,
+            Self::Routed {
+                metadata, routed, ..
+            } => {
+                // A policy that names a header itself comes first (A76).
+                let hash = routed.hash?;
+                Some(policy.request_hash(metadata).unwrap_or(hash))
+            }
             #[cfg(feature = "tonic")]
             Self::Headers { headers, .. } => {
                 if !policy.uses_request_hash() {
@@ -428,7 +446,65 @@ pub(super) struct Call<'a> {
     pub(super) routed: Option<&'a crate::xds::Routed>,
 }
 
+#[cfg(feature = "xds")]
+impl<'a> RequestMetadata<'a> {
+    /// The session the call belongs to.
+    pub(crate) fn session(self) -> Option<&'a crate::xds::Affinity> {
+        match self {
+            Self::Routed { routed, .. } => routed.session.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+impl<'a> Call<'a> {
+    /// No RPC, only a connection.
+    pub(super) fn connect(display: &'a str) -> Self {
+        Self {
+            display,
+            wait_for_ready: false,
+            observer: None,
+            health: None,
+            request: None,
+            #[cfg(feature = "xds")]
+            routed: None,
+        }
+    }
+}
+
 impl Call<'_> {
+    /// How the attempt gets back to its connection.
+    pub(super) fn route(
+        &self,
+        address: &ResolvedAddress,
+        entry: &Arc<Mutex<ConnSlot>>,
+        generation: u64,
+    ) -> Result<ConnectionRoute, Status> {
+        let entry = Arc::downgrade(entry);
+        #[cfg(feature = "xds")]
+        if let Some(authority) = match self.routed {
+            Some(routed) => routed.authority(address)?,
+            None => None,
+        } {
+            return Ok(ConnectionRoute::Named(Box::new(super::NamedRoute {
+                entry,
+                generation,
+                authority,
+            })));
+        }
+        #[cfg(not(feature = "xds"))]
+        let _ = address;
+        Ok(ConnectionRoute::Resolved { entry, generation })
+    }
+
+    /// The backend of the call's session cannot be reached.
+    pub(super) fn lost(&self) {
+        #[cfg(feature = "xds")]
+        if let Some(session) = self.routed.and_then(|routed| routed.session.as_ref()) {
+            session.give_up();
+        }
+    }
+
     /// Occupancy for an attempt on `address`, which starts now.
     pub(super) fn load(&self, address: &ResolvedAddress, selection: Selection<'_>) -> AttemptLoad {
         #[cfg(feature = "xds")]

@@ -82,6 +82,7 @@ impl Server {
             .add_service(GreeterServer::new(Backend {
                 tag: "up",
                 calls: Arc::default(),
+                authority: Arc::default(),
                 fail: AtomicU32::new(0),
                 delay: Duration::ZERO,
             }));

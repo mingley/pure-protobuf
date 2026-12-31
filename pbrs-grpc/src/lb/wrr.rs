@@ -446,12 +446,26 @@ impl WeightedRoundRobin {
         let mut state = self.state.lock().await;
         let pick = self.pick_locked(&mut state);
         if let (Some(selection), Pick::Use(addr)) = (selection, &pick) {
-            selection.reports.weighted = state.weights.get(addr).map(|weight| ReportTarget {
-                policy: Arc::clone(self),
-                member: Arc::clone(&weight.member),
-            });
+            selection.reports.weighted = self.target(&state, addr);
         }
         pick
+    }
+
+    fn target(self: &Arc<Self>, state: &State, addr: &ResolvedAddress) -> Option<ReportTarget> {
+        state.weights.get(addr).map(|weight| ReportTarget {
+            policy: Arc::clone(self),
+            member: Arc::clone(&weight.member),
+        })
+    }
+
+    /// Weigh a call to an address that a session asked for.
+    #[cfg(feature = "xds")]
+    pub(super) async fn claim(
+        self: &Arc<Self>,
+        addr: &ResolvedAddress,
+        selection: &mut super::Selection<'_>,
+    ) {
+        selection.reports.weighted = self.target(&*self.state.lock().await, addr);
     }
 
     fn pick_locked(&self, state: &mut State) -> Pick {

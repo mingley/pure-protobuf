@@ -93,6 +93,8 @@ pub use registry::{
     register_resolver_factory, resolver_for,
 };
 pub(crate) use snapshot::ConfigUpdate;
+#[cfg(feature = "xds")]
+pub(crate) use snapshot::SessionRole;
 pub use snapshot::{EndpointGroup, Resolution, ResolvedAddress, ResolvedEndpoint};
 pub(crate) use target::parse_target;
 pub use target::{ParsedTarget, parse_target_uri};

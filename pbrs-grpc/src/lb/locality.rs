@@ -181,6 +181,27 @@ impl LocalitySplit {
         Pick::Fail(failure.unwrap_or_else(|| Status::unavailable("no locality has endpoints")))
     }
 
+    /// Prepare for a call to an address that a session asked for.
+    #[cfg(feature = "xds")]
+    pub(super) async fn claim(
+        &self,
+        addr: &ResolvedAddress,
+        selection: &mut Selection<'_>,
+    ) -> bool {
+        match self.owner(addr) {
+            Some(child) => Box::pin(child.claim(addr, selection)).await,
+            None => false,
+        }
+    }
+
+    /// The connection to an address is gone.
+    pub(super) async fn note_closed(&self, addr: &ResolvedAddress) -> bool {
+        match self.owner(addr) {
+            Some(child) => Box::pin(child.note_closed(addr)).await,
+            None => false,
+        }
+    }
+
     /// READY if any locality is, then CONNECTING, then TRANSIENT_FAILURE.
     pub(super) async fn readiness(&self) -> Readiness {
         let mut best = Readiness::TransientFailure;

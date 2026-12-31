@@ -52,7 +52,6 @@ pub(crate) use connect::finish_h2_with_executor;
 use connect::handshake;
 use connect::{dial_racing, dial_tcp, handshake_with_executor};
 
-pub(crate) use balanced::Route as BalancedRoute;
 pub(super) use balanced::connect as connect_balanced;
 use dials::Dials;
 pub(crate) use resolved::{RequestMetadata, ResolverPicker};
@@ -186,6 +185,9 @@ impl Drop for SlotLoadGuard {
     }
 }
 
+/// Bounds how often one attempt moves on from an endpoint it cannot reach.
+const MAX_REDIALS: usize = 16;
+
 /// Identifies exactly which transport an attempt used. A resolver can
 /// remove and recreate a slot at the same address with the same generation.
 pub(crate) enum ConnectionRoute {
@@ -201,15 +203,35 @@ pub(crate) enum ConnectionRoute {
         route: Arc<balanced::Route>,
         generation: u64,
     },
+    /// Resolved, and requests carry the endpoint's own name (A81).
+    #[cfg(feature = "xds")]
+    Named(Box<NamedRoute>),
+}
+
+#[cfg(feature = "xds")]
+pub(crate) struct NamedRoute {
+    entry: Weak<Mutex<ConnSlot>>,
+    generation: u64,
+    authority: Authority,
 }
 
 impl ConnectionRoute {
+    /// The authority of the endpoint, if it has its own.
     #[inline]
-    pub(crate) fn balanced(&self) -> Option<&BalancedRoute> {
-        if let Self::Balanced { route, .. } = self {
-            Some(route)
-        } else {
-            None
+    pub(crate) fn authority(&self) -> Option<&Authority> {
+        match self {
+            Self::Balanced { route, .. } => Some(route.request_authority()),
+            #[cfg(feature = "xds")]
+            Self::Named(route) => Some(&route.authority),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn origin_scheme(&self) -> Option<&http::uri::Scheme> {
+        match self {
+            Self::Balanced { route, .. } => route.origin_scheme(),
+            _ => None,
         }
     }
 }
@@ -1340,11 +1362,23 @@ impl ChannelInner {
         }
     }
 
+    /// Connect to the endpoint at `hash` on the ring, for later calls (A76).
+    fn warm(self: &Arc<Self>, picker: &Arc<ResolverPicker>, hash: u64, display: &str) {
+        let inner = Arc::clone(self);
+        let picker = Arc::clone(picker);
+        let display = display.to_owned();
+        self.executor.spawn(async move {
+            // The policy learns the outcome. Nothing is waiting for it.
+            let call = resolved::Call::connect(&display);
+            drop(inner.acquire_address(&picker, Some(hash), call).await);
+        });
+    }
+
     /// All policies except pick_first select exactly one address per dial.
     /// The generation owns the address table and any health or load watches.
     async fn acquire_address(
         self: &Arc<Self>,
-        picker: &ResolverPicker,
+        picker: &Arc<ResolverPicker>,
         hash: Option<u64>,
         call: resolved::Call<'_>,
     ) -> Result<LiveConn, Status> {
@@ -1359,6 +1393,7 @@ impl ChannelInner {
         let table = &picker.table;
         let mut updates = policy.watch();
         let mut attempt = 0usize;
+        let mut redials = 0usize;
         loop {
             let mut selection = Selection::new(call.request);
             // Selection and lazy slot creation share a lock with refresh.
@@ -1397,6 +1432,9 @@ impl ChannelInner {
                 }))
             }));
             drop(conns);
+            if let Some(hash) = selection.warm {
+                self.warm(picker, hash.get(), display);
+            }
             let (handle, lease, r#gen, driver, channelz_socket) = {
                 let slot = entry.lock().await;
                 let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
@@ -1415,20 +1453,20 @@ impl ChannelInner {
                         spawn_oob_watch(self, &mut selection, &ready, &driver, r#gen);
                         return Ok(LiveConn {
                             send: ready,
+                            route: call.route(&addr, &entry, r#gen)?,
                             load: call.load(&addr, selection),
                             lease,
                             driver,
                             channelz_socket,
-                            route: ConnectionRoute::Resolved {
-                                entry: Arc::downgrade(&entry),
-                                generation: r#gen,
-                            },
                         });
                     }
                     continue;
                 }
             }
             drop(lease);
+            if policy.note_closed(&addr).await {
+                continue;
+            }
             let dial_start = tokio::time::Instant::now();
             let Some(dials) = Dials::current(&mut *entry.lock().await, r#gen) else {
                 continue;
@@ -1488,14 +1526,11 @@ impl ChannelInner {
                     spawn_oob_watch(self, &mut selection, &send, &driver, generation);
                     return Ok(LiveConn {
                         send,
+                        route: call.route(&addr, &entry, generation)?,
                         load: call.load(&addr, selection),
                         lease,
                         driver,
                         channelz_socket,
-                        route: ConnectionRoute::Resolved {
-                            entry: Arc::downgrade(&entry),
-                            generation,
-                        },
                     });
                 }
                 Err(status) => {
@@ -1511,6 +1546,12 @@ impl ChannelInner {
                         dial_start,
                         Some(status.code()),
                     );
+                    if selection.redial && redials < MAX_REDIALS {
+                        // The call can go to another endpoint just as well.
+                        redials += 1;
+                        call.lost();
+                        continue;
+                    }
                     if wait_for_ready {
                         let delay_ms = WAIT_FOR_READY_BACKOFF_MS
                             .get(attempt)
@@ -1658,6 +1699,13 @@ impl ChannelInner {
             ConnectionRoute::Direct { index, generation } => {
                 let Ok(slot) = self.slot(*index) else { return };
                 discard_slot(slot, *generation).await
+            }
+            #[cfg(feature = "xds")]
+            ConnectionRoute::Named(route) => {
+                let Some(slot) = route.entry.upgrade() else {
+                    return;
+                };
+                discard_slot(&slot, route.generation).await
             }
             ConnectionRoute::Resolved { entry, generation } => {
                 let Some(slot) = entry.upgrade() else { return };

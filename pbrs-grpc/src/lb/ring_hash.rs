@@ -1,12 +1,15 @@
 //! ring_hash: consistent hashing over endpoints (A42/A76).
 //!
-//! Each address owns ring entries proportional to its weight (1 when
+//! Each endpoint owns ring entries proportional to its weight (1 when
 //! the resolver sets none), hashed with XXH64 over
-//! `<addr>_<index>` and sorted by hash, exactly like grpc-go's ring.
+//! `<key>_<index>` and sorted by hash, exactly like grpc-go's ring. The
+//! key is [`ResolvedEndpoint::hash_key`], or else the address.
 //! A pick hashes the request (the `request_hash_header` value, or a
 //! random hash when the header is configured but absent) and walks
 //! the ring from the first entry at or past the hash, returning the
-//! first usable address. Without xDS and without `request_hash_header`
+//! first usable address. A random hash stands for any endpoint, so it
+//! prefers one that is connected and starts at most one new connection.
+//! Without xDS and without `request_hash_header`
 //! there is no request hash and picks fail (A76). Failed dials back
 //! off per address like `round_robin`; the walk skips them, so one
 //! down backend disturbs only its own hash range. Health gating
@@ -18,8 +21,10 @@ use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
 use crate::service_config::RingHashConfig;
 use crate::short_lock::Mutex;
 use crate::status::Status;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU64;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -122,6 +127,22 @@ pub(crate) fn xxh64(bytes: &[u8], seed: u64) -> u64 {
     hash
 }
 
+/// A dial that takes longer no longer keeps random picks from another one.
+/// This covers a dial that nobody waits for anymore, which reports nothing.
+const DIAL_TIME: Duration = Duration::from_secs(20);
+
+/// What is known about the connection to an address.
+#[derive(Clone, Copy, Debug)]
+enum Link {
+    Idle,
+    /// A pick returned the address, so somebody connects to it.
+    Dialing {
+        until: Instant,
+    },
+    /// Until a call finds that it closed.
+    Connected,
+}
+
 /// ring_hash policy state shared by a channel's picks.
 #[derive(Debug)]
 pub struct RingHash {
@@ -135,8 +156,11 @@ pub struct RingHash {
 struct State {
     /// Resolver order; the ring is rebuilt from these on change.
     addresses: Vec<ResolvedAddress>,
-    /// Parallel to `addresses`.
+    /// This and the next two are parallel to `addresses`.
     weights: Vec<u32>,
+    /// What the ring hashes for each address.
+    keys: Vec<Arc<str>>,
+    links: Vec<Link>,
     /// Sorted `(hash, address index)` entries; rebuilt on update.
     ring: Vec<(u64, usize)>,
     /// Failed dials and their retry deadlines.
@@ -175,6 +199,8 @@ impl RingHash {
             state: Mutex::new(State {
                 addresses: Vec::new(),
                 weights: Vec::new(),
+                keys: Vec::new(),
+                links: Vec::new(),
                 ring: Vec::new(),
                 backoffs: DialBackoffs::new(),
                 unhealthy: HashSet::new(),
@@ -206,32 +232,40 @@ impl RingHash {
     /// addresses keep readiness (no flap on reorder); removed ones are
     /// forgotten. Wakes [`Self::watch`] on any change.
     pub async fn update(&self, addresses: Vec<ResolvedAddress>) {
-        let weights = vec![1; addresses.len()];
-        self.update_weighted(addresses, weights).await;
+        self.update_endpoints(addresses.into_iter().map(ResolvedEndpoint::new).collect())
+            .await;
     }
 
     /// Like [`Self::update`], giving each endpoint ring entries in
-    /// proportion to its weight.
+    /// proportion to its weight, placed by its hash key if it has one.
     pub async fn update_endpoints(&self, endpoints: Vec<ResolvedEndpoint>) {
-        let (addresses, weights) = endpoints
-            .into_iter()
-            .map(|endpoint| (endpoint.address, endpoint.weight.max(1)))
-            .unzip();
-        self.update_weighted(addresses, weights).await;
-    }
-
-    async fn update_weighted(&self, addresses: Vec<ResolvedAddress>, weights: Vec<u32>) {
+        let mut addresses = Vec::with_capacity(endpoints.len());
+        let mut weights = Vec::with_capacity(endpoints.len());
+        let mut keys = Vec::with_capacity(endpoints.len());
+        for endpoint in endpoints {
+            let key = endpoint.hash_key.filter(|key| !key.is_empty());
+            keys.push(key.unwrap_or_else(|| address_key(&endpoint.address).into()));
+            addresses.push(endpoint.address);
+            weights.push(endpoint.weight.max(1));
+        }
         let mut state = self.state.lock().await;
-        if addresses == state.addresses && weights == state.weights {
+        if addresses == state.addresses && weights == state.weights && keys == state.keys {
             return;
         }
+        let known: HashMap<_, _> = state.addresses.iter().zip(&state.links).collect();
+        let links = addresses
+            .iter()
+            .map(|addr| known.get(addr).map_or(Link::Idle, |link| **link))
+            .collect();
         state.backoffs.retain(|addr| addresses.contains(addr));
         state.unhealthy.retain(|addr| addresses.contains(addr));
         state.health_pending.retain(|addr| addresses.contains(addr));
         state.addresses = addresses;
         state.weights = weights;
+        state.keys = keys;
+        state.links = links;
         state.ring = build_ring(
-            &state.addresses,
+            &state.keys,
             &state.weights,
             self.config.min_ring_size,
             self.config.max_ring_size,
@@ -245,21 +279,24 @@ impl RingHash {
     /// health-pending addresses. `None` (no hash source) fails the
     /// pick per A76. Expired backoffs rejoin lazily.
     pub async fn pick_hash(&self, hash: Option<u64>) -> Pick {
+        self.pick_tracked(hash, None).await
+    }
+
+    pub(super) async fn pick_tracked(
+        &self,
+        hash: Option<u64>,
+        selection: Option<&mut super::Selection<'_>>,
+    ) -> Pick {
         let Some(hash) = hash else {
             return Pick::Fail(Status::unavailable(
                 "ring_hash: no request hash (request_hash_header unset and no xDS hash)",
             ));
         };
-        let state = self.state.lock().await;
+        let mut state = self.state.lock().await;
         if state.addresses.is_empty() || state.ring.is_empty() {
             return Pick::Fail(Status::unavailable("ring_hash: no addresses"));
         }
         let now = Instant::now();
-        let usable = |state: &State, addr: &ResolvedAddress| {
-            state.backoffs.ready(addr, now)
-                && !state.unhealthy.contains(addr)
-                && !state.health_pending.contains(addr)
-        };
         // Binary search the first entry at or past the hash, wrapping.
         let mut start = state
             .ring
@@ -267,12 +304,17 @@ impl RingHash {
         if start >= state.ring.len() {
             start = 0;
         }
+        if let Some(selection) = selection.filter(|selection| self.is_random(selection)) {
+            if let Some(addr) = state.pick_any(start, now, selection) {
+                return Pick::Use(addr);
+            }
+        }
         for offset in 0..state.ring.len() {
             let index = (start + offset) % state.ring.len();
-            let Some((_, addr_index)) = state.ring.get(index) else {
+            let Some(&(_, addr_index)) = state.ring.get(index) else {
                 continue;
             };
-            let Some(addr) = state.addresses.get(*addr_index) else {
+            let Some(addr) = state.addresses.get(addr_index) else {
                 continue;
             };
             // No seen-set: usability is pure over the locked state,
@@ -280,8 +322,10 @@ impl RingHash {
             // (the loop stays bounded by the ring length). This keeps
             // the pick allocation-free; the address clones once, on
             // the return.
-            if usable(&state, addr) {
-                return Pick::Use(addr.clone());
+            if state.usable(addr, now) {
+                let addr = addr.clone();
+                state.dial(addr_index, now);
+                return Pick::Use(addr);
             }
         }
         // Nothing usable: pending Watch calls mean CONNECTING (wait),
@@ -299,11 +343,34 @@ impl RingHash {
         }
     }
 
+    /// Whether the call's hash is random, because it lacks the header that
+    /// this policy was told to hash.
+    fn is_random(&self, selection: &super::Selection<'_>) -> bool {
+        let header = &self.config.request_hash_header;
+        !header.is_empty()
+            && selection
+                .request
+                .is_some_and(|request| !request.has_header(header))
+    }
+
     /// Record a successful dial: the address is ready and its failure
     /// state clears.
     pub async fn note_success(&self, addr: &ResolvedAddress) {
         let mut state = self.state.lock().await;
         state.backoffs.clear(addr);
+        state.set_link(addr, Link::Connected);
+    }
+
+    /// Record that the connection to an address is gone. Returns whether that
+    /// is news, so that the caller can pick again.
+    pub(super) async fn note_closed(&self, addr: &ResolvedAddress) -> bool {
+        let mut state = self.state.lock().await;
+        let link = state.position(addr).and_then(|at| state.links.get(at));
+        let news = matches!(link, Some(Link::Connected));
+        if news {
+            state.set_link(addr, Link::Idle);
+        }
+        news
     }
 
     /// Record a Watch starting for a freshly dialed address: it stays
@@ -368,6 +435,7 @@ impl RingHash {
             return;
         }
         state.backoffs.failed(addr);
+        state.set_link(addr, Link::Idle);
         state.last_error = Some(status);
         self.bump
             .send_modify(|generation| *generation = generation.wrapping_add(1));
@@ -422,9 +490,89 @@ pub(crate) fn hash_metadata_header(header: &str, md: &crate::Metadata) -> Option
     Some(xxh64(values.join(",").as_bytes(), 0))
 }
 
-/// Endpoint hash-key string: the address text (A76 explicit keys
-/// arrive with the resolver attribute interface in the xDS lane).
-fn hash_key(addr: &ResolvedAddress) -> String {
+impl State {
+    fn position(&self, addr: &ResolvedAddress) -> Option<usize> {
+        self.addresses.iter().position(|known| known == addr)
+    }
+
+    fn set_link(&mut self, addr: &ResolvedAddress, link: Link) {
+        let position = self.position(addr);
+        if let Some(slot) = position.and_then(|at| self.links.get_mut(at)) {
+            *slot = link;
+        }
+    }
+
+    fn usable(&self, addr: &ResolvedAddress, now: Instant) -> bool {
+        self.backoffs.ready(addr, now)
+            && !self.unhealthy.contains(addr)
+            && !self.health_pending.contains(addr)
+    }
+
+    /// The address at `index` is about to carry a call.
+    fn dial(&mut self, index: usize, now: Instant) {
+        if let Some(link) = self.links.get_mut(index) {
+            let settled = match *link {
+                Link::Connected => true,
+                Link::Dialing { until } => until > now,
+                Link::Idle => false,
+            };
+            if !settled {
+                *link = Link::Dialing {
+                    until: now + DIAL_TIME,
+                };
+            }
+        }
+    }
+
+    /// Pick for a random hash (A76): the first connected address from `start`
+    /// on. An idle one before it gets a connection for later calls, unless
+    /// one is being set up already. Otherwise each of many calls could open a
+    /// connection of its own.
+    fn pick_any(
+        &mut self,
+        start: usize,
+        now: Instant,
+        selection: &mut super::Selection<'_>,
+    ) -> Option<ResolvedAddress> {
+        let dialing = self
+            .links
+            .iter()
+            .zip(&self.addresses)
+            .position(|(link, addr)| {
+                matches!(link, Link::Dialing { until } if *until > now) && self.usable(addr, now)
+            });
+        let mut idle = None;
+        let mut connected = None;
+        let (before, from) = self.ring.split_at_checked(start)?;
+        for &(hash, index) in from.iter().chain(before) {
+            let (Some(link), Some(addr)) = (self.links.get(index), self.addresses.get(index))
+            else {
+                continue;
+            };
+            if matches!(link, Link::Connected) {
+                if self.usable(addr, now) {
+                    connected = Some(addr.clone());
+                    break;
+                }
+            } else if idle.is_none() && dialing.is_none() && self.usable(addr, now) {
+                idle = Some((hash, index));
+            }
+        }
+        if let Some((_, index)) = idle {
+            self.dial(index, now);
+        }
+        if connected.is_some() {
+            selection.warm = idle.and_then(|(hash, _)| NonZeroU64::new(hash));
+            return connected;
+        }
+        selection.redial = true;
+        let index = dialing.or(idle.map(|(_, index)| index))?;
+        self.addresses.get(index).cloned()
+    }
+}
+
+/// What the ring hashes for an endpoint without a key of its own.
+fn address_key(addr: &ResolvedAddress) -> String {
     match addr {
         ResolvedAddress::Tcp(sock) => sock.to_string(),
         ResolvedAddress::Unix(path) => path.display().to_string(),
@@ -442,24 +590,23 @@ fn hash_key(addr: &ResolvedAddress) -> String {
 /// iterate in hash-key order so the ring is stable across updates
 /// that only reorder the resolver list.
 fn build_ring(
-    addresses: &[ResolvedAddress],
+    keys: &[Arc<str>],
     weights: &[u32],
     min_size: u64,
     max_size: u64,
 ) -> Vec<(u64, usize)> {
-    if addresses.is_empty() {
+    if keys.is_empty() {
         return Vec::new();
     }
-    let keys: Vec<String> = addresses.iter().map(hash_key).collect();
-    let mut ordered: Vec<usize> = (0..addresses.len()).collect();
+    let mut ordered: Vec<usize> = (0..keys.len()).collect();
     ordered.sort_by(|a, b| {
-        let ka = keys.get(*a).map(String::as_str).unwrap_or("");
-        let kb = keys.get(*b).map(String::as_str).unwrap_or("");
+        let ka = keys.get(*a).map_or("", |key| key);
+        let kb = keys.get(*b).map_or("", |key| key);
         ka.cmp(kb)
     });
     let weight = |index: usize| f64::from(weights.get(index).copied().unwrap_or(1));
-    let sum: f64 = (0..addresses.len()).map(weight).sum();
-    let min_weight = (0..addresses.len()).map(weight).fold(sum, f64::min) / sum;
+    let sum: f64 = (0..keys.len()).map(weight).sum();
+    let min_weight = (0..keys.len()).map(weight).fold(sum, f64::min) / sum;
     let scale = ((min_weight * min_size as f64).ceil() / min_weight).min(max_size as f64);
     // The ring never exceeds max_ring_size entries (scale clamps there).
     let capacity = usize::try_from(max_size).unwrap_or(usize::MAX);
@@ -470,7 +617,7 @@ fn build_ring(
         target += scale * (weight(index) / sum);
         let mut entry = 0u32;
         while current < target {
-            let key = keys.get(index).map(String::as_str).unwrap_or("");
+            let key = keys.get(index).map_or("", |key| key);
             ring.push((xxh64(format!("{key}_{entry}").as_bytes(), 0), index));
             entry += 1;
             current += 1.0;
@@ -501,17 +648,126 @@ pub(crate) fn ensure_registered() {
 
 #[cfg(test)]
 mod tests {
-    use super::{RingHash, build_ring, xxh64};
-    use crate::resolver::ResolvedAddress;
+    use super::{RingHash, address_key, build_ring, xxh64};
+    use crate::client::pool::RequestMetadata;
+    use crate::lb::{LbPolicy, Pick, Selection};
+    use crate::resolver::{ResolvedAddress, ResolvedEndpoint};
     use crate::service_config::RingHashConfig;
 
     fn tcp(n: u8) -> ResolvedAddress {
         ResolvedAddress::Tcp(format!("10.0.0.{n}:80").parse().expect("addr"))
     }
 
+    fn keys<const N: usize>(numbers: [u8; N]) -> [std::sync::Arc<str>; N] {
+        numbers.map(|n| address_key(&tcp(n)).into())
+    }
+
+    /// Where 100 hashes go, by the last part of the address.
+    async fn owners(ring: &RingHash) -> Vec<ResolvedAddress> {
+        let mut owners = Vec::new();
+        for n in 0..100u64 {
+            let hash = xxh64(&n.to_le_bytes(), 0);
+            match ring.pick_hash(Some(hash)).await {
+                Pick::Use(addr) => owners.push(addr),
+                other => panic!("no pick: {other:?}"),
+            }
+        }
+        owners
+    }
+
+    #[tokio::test]
+    async fn a_key_keeps_its_place_when_the_address_changes() {
+        let at = |n, key: &str| ResolvedEndpoint::new(tcp(n)).with_hash_key(key);
+        let ring = RingHash::with_config(RingHashConfig::default());
+        ring.update_endpoints(vec![at(1, "a"), at(2, "b"), at(3, "c")])
+            .await;
+        let before = owners(&ring).await;
+        assert!(before.contains(&tcp(3)));
+        ring.update_endpoints(vec![at(1, "a"), at(2, "b"), at(9, "c")])
+            .await;
+        for (old, new) in before.iter().zip(owners(&ring).await) {
+            let want = if *old == tcp(3) { tcp(9) } else { old.clone() };
+            assert_eq!(new, want);
+        }
+        // A new key moves an endpoint that kept its address.
+        ring.update_endpoints(vec![at(1, "a"), at(2, "b"), at(3, "z")])
+            .await;
+        assert_ne!(owners(&ring).await, before);
+        // An empty key is the same as none.
+        ring.update_endpoints(vec![at(1, ""), at(2, ""), at(3, "")])
+            .await;
+        let plain = RingHash::with_config(RingHashConfig::default());
+        plain.update(vec![tcp(1), tcp(2), tcp(3)]).await;
+        assert_eq!(owners(&ring).await, owners(&plain).await);
+    }
+
+    /// Picks for calls without the header the policy hashes.
+    #[tokio::test]
+    async fn random_hashes_open_one_connection_at_a_time() {
+        let ring = RingHash::with_config(RingHashConfig {
+            request_hash_header: "session".to_owned(),
+            ..RingHashConfig::default()
+        });
+        ring.update((1..=20).map(tcp).collect()).await;
+        let policy = LbPolicy::RingHash(ring.clone());
+        let metadata = crate::Metadata::new();
+        let pick = async || {
+            let mut selection = Selection::new(Some(RequestMetadata::Native {
+                path: "/a/b",
+                metadata: &metadata,
+            }));
+            let hash = policy.request_hash(&metadata);
+            match policy.pick_tracked(hash, Some(&mut selection)).await {
+                Pick::Use(addr) => (addr, selection.warm, selection.redial),
+                other => panic!("no pick: {other:?}"),
+            }
+        };
+        // Nothing is connected: every call joins the first dial.
+        let (first, warm, redial) = pick().await;
+        assert!(warm.is_none() && redial);
+        for _ in 0..50 {
+            assert_eq!(pick().await.0, first);
+        }
+        // A failure moves them all to one other endpoint.
+        ring.note_failure(&first, crate::Status::unavailable("down"))
+            .await;
+        let (second, ..) = pick().await;
+        assert_ne!(second, first);
+        for _ in 0..50 {
+            assert_eq!(pick().await.0, second);
+        }
+        // Once connected it takes the calls, and one more connects.
+        ring.note_success(&second).await;
+        let mut warmed = Vec::new();
+        for _ in 0..200 {
+            let (addr, warm, redial) = pick().await;
+            assert_eq!(addr, second);
+            assert!(!redial);
+            warmed.extend(warm);
+        }
+        assert_eq!(warmed.len(), 1);
+        // The hash it gives leads to the endpoint to connect.
+        let Pick::Use(third) = ring.pick_hash(warmed.first().map(|hash| hash.get())).await else {
+            panic!("no pick");
+        };
+        assert!(third != first && third != second);
+        ring.note_success(&third).await;
+        let mut used = std::collections::HashSet::new();
+        for _ in 0..200 {
+            used.insert(pick().await.0);
+        }
+        assert_eq!(used, [second.clone(), third.clone()].into());
+        // A call that finds a connection closed picks again.
+        assert!(ring.note_closed(&second).await);
+        assert!(!ring.note_closed(&second).await);
+        for _ in 0..50 {
+            assert_eq!(pick().await.0, third);
+        }
+    }
+
     #[test]
     fn ring_entries_follow_endpoint_weights() {
-        let ring = build_ring(&[tcp(1), tcp(2)], &[1, 3], 1024, 4096);
+        let ring = build_ring(&keys([1, 2]), &[1, 3], 1024, 4096);
         let heavy = ring.iter().filter(|(_, index)| *index == 1).count();
         assert_eq!((ring.len(), heavy), (1024, 768));
     }
@@ -545,12 +801,12 @@ mod tests {
     fn ring_scales_and_sorts() {
         // 3 equal endpoints, min 1024: ceil(1024/3) = 342 entries each,
         // ring holds 1026 (same as grpc-go's newRing).
-        let ring = build_ring(&[tcp(1), tcp(2), tcp(3)], &[1; 3], 1024, 4096);
+        let ring = build_ring(&keys([1, 2, 3]), &[1; 3], 1024, 4096);
         assert_eq!(ring.len(), 1026);
         assert!(ring.windows(2).all(|w| w[0].0 <= w[1].0));
         // Reordered input builds the same multiset of hashes.
         let mut a: Vec<u64> = ring.iter().map(|(h, _)| *h).collect();
-        let ring2 = build_ring(&[tcp(3), tcp(1), tcp(2)], &[1; 3], 1024, 4096);
+        let ring2 = build_ring(&keys([3, 1, 2]), &[1; 3], 1024, 4096);
         let mut b: Vec<u64> = ring2.iter().map(|(h, _)| *h).collect();
         a.sort_unstable();
         b.sort_unstable();
@@ -559,7 +815,7 @@ mod tests {
 
     #[test]
     fn ring_clamps_to_max() {
-        let ring = build_ring(&[tcp(1), tcp(2)], &[1; 2], 100, 64);
+        let ring = build_ring(&keys([1, 2]), &[1; 2], 100, 64);
         assert!(ring.len() <= 64, "len {}", ring.len());
     }
 

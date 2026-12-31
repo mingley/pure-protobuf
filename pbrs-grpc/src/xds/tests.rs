@@ -53,6 +53,8 @@ impl Drop for Abort {
 struct Backend {
     tag: &'static str,
     calls: Arc<AtomicUsize>,
+    /// What the last unary request asked for.
+    authority: Arc<Mutex<String>>,
     fail: AtomicU32,
     delay: Duration,
 }
@@ -60,6 +62,7 @@ struct Backend {
 struct Running {
     address: SocketAddr,
     calls: Arc<AtomicUsize>,
+    authority: Arc<Mutex<String>>,
     _task: Abort,
 }
 
@@ -86,7 +89,12 @@ impl Backend {
 }
 
 impl Greeter for Backend {
-    async fn say_hello(&self, _: Request<HelloRequest>) -> Result<Response<HelloReply>, Status> {
+    async fn say_hello(
+        &self,
+        request: Request<HelloRequest>,
+    ) -> Result<Response<HelloReply>, Status> {
+        let authority = request.authority().unwrap_or_default().to_owned();
+        *self.authority.lock().await = authority;
         self.begin().await?;
         let mut load = crate::orca::OrcaLoadReport::new();
         load.set_cpu_utilization(0.5);
@@ -103,6 +111,7 @@ impl Greeter for Backend {
         &self,
         _: Request<HelloRequest>,
     ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        self.begin().await?;
         let (tx, stream) = Streaming::channel(1);
         tx.send(reply(self.tag)).await?;
         Ok(Response::new(stream))
@@ -124,6 +133,7 @@ impl Greeter for Backend {
         &self,
         mut request: Request<Streaming<HelloRequest>>,
     ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        self.begin().await?;
         let (tx, stream) = Streaming::channel(1);
         let tag = self.tag;
         tokio::spawn(async move {
@@ -139,8 +149,10 @@ impl Greeter for Backend {
 
 async fn backend_with(tag: &'static str, fail: u32, delay: Duration) -> Running {
     let calls = Arc::new(AtomicUsize::new(0));
+    let authority = Arc::default();
     let service = Backend {
         tag,
+        authority: Arc::clone(&authority),
         calls: Arc::clone(&calls),
         fail: AtomicU32::new(fail),
         delay,
@@ -154,6 +166,7 @@ async fn backend_with(tag: &'static str, fail: u32, delay: Duration) -> Running 
     Running {
         address,
         calls,
+        authority,
         _task: Abort(task),
     }
 }
@@ -492,12 +505,17 @@ fn percent(value: u32) -> type_pb::FractionalPercent {
 // Client.
 
 fn bootstrap(servers: &[SocketAddr]) -> ResolverConfig {
+    bootstrap_with(servers, &[])
+}
+
+fn bootstrap_with(servers: &[SocketAddr], features: &[&str]) -> ResolverConfig {
     let servers: Vec<_> = servers
         .iter()
         .map(|address| {
             serde_json::json!({
                 "server_uri": address.to_string(),
                 "channel_creds": [{"type": "insecure"}],
+                "server_features": features,
             })
         })
         .collect();
@@ -953,6 +971,245 @@ async fn hashes_a_header_onto_one_backend() {
     say(&channel).await.expect("no header");
 }
 
+/// Endpoints with the fields that `edit` sets.
+fn edited(
+    name: &str,
+    addresses: &[SocketAddr],
+    edit: impl Fn(usize, &mut endpoint_pb::LbEndpoint),
+) -> Item {
+    let mut assignment = assignment(name, &[(0, "a", 1, addresses)]);
+    let mut group = assignment.endpoints().get(0).expect("group").to_owned();
+    let entries: Vec<_> = group
+        .lb_endpoints()
+        .into_iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let mut entry = entry.to_owned();
+            edit(index, &mut entry);
+            entry
+        })
+        .collect();
+    group.lb_endpoints_mut().clear();
+    for entry in entries {
+        group.lb_endpoints_mut().push(entry);
+    }
+    assignment.endpoints_mut().clear();
+    assignment.endpoints_mut().push(group);
+    item(Kind::Endpoints, name, &assignment)
+}
+
+#[tokio::test]
+async fn an_endpoint_key_outlives_its_address() {
+    let backends = [backend("a").await, backend("b").await, backend("c").await];
+    let mut next = Vec::new();
+    for name in ["a", "b", "c"] {
+        next.push(backend(name).await);
+    }
+    let keyed = |backends: &[Running]| {
+        let addresses: Vec<_> = backends.iter().map(|backend| backend.address).collect();
+        edited("c", &addresses, |index, entry| {
+            let key = serde_json::json!({"hash_key": format!("shard-{index}")});
+            let key = pbrs::wkt::Struct::from_json(&key.to_string()).expect("struct");
+            let mut metadata = core_pb::Metadata::new();
+            metadata.filter_metadata_mut().insert("envoy.lb", key);
+            entry.set_metadata(metadata);
+        })
+    };
+    let mut hashed = eds_cluster("c");
+    hashed.set_lb_policy(cluster_pb::cluster::LbPolicy::RingHash);
+    let mut header = route_pb::route_action::hash_policy::Header::new();
+    header.set_header_name("user");
+    let mut policy = route_pb::route_action::HashPolicy::new();
+    policy.set_header(header);
+    let mut action = to_cluster("c");
+    action.hash_policy_mut().push(policy);
+    let plane = ControlPlane::start().await;
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", action)]),
+        item(Kind::Cluster, "c", &hashed),
+        keyed(&backends),
+    ]);
+    let channel = connect(&plane).await;
+    let owners = async || {
+        let mut owners = Vec::new();
+        for user in 0..20 {
+            let mut request = Request::new(HelloRequest::new());
+            let metadata = request.metadata_mut();
+            metadata.insert("user", user.to_string()).expect("header");
+            owners.push(hello(&channel, request).await.expect("call"));
+        }
+        owners
+    };
+    let before = owners().await;
+    assert!(before.iter().collect::<BTreeSet<_>>().len() > 1);
+    // Every shard moves to another address.
+    plane.set([keyed(&next)]);
+    eventually(async || {
+        say(&channel).await.ok()?;
+        let moved = next
+            .iter()
+            .any(|backend| backend.calls.load(Ordering::SeqCst) > 0);
+        moved.then_some(())
+    })
+    .await;
+    assert_eq!(owners().await, before);
+}
+
+/// The policy names the header, whatever the route would hash (A76).
+#[tokio::test]
+async fn a_policy_can_hash_a_header_itself() {
+    use super::proto::xds::r#type::v3::TypedStruct;
+    let backends = [backend("a").await, backend("b").await, backend("c").await];
+    let mut custom = TypedStruct::new();
+    custom.set_type_url("type.googleapis.com/ring_hash_experimental");
+    custom.set_value(
+        pbrs::wkt::Struct::from_json(r#"{"requestHashHeader": "user"}"#).expect("struct"),
+    );
+    let mut extension = core_pb::TypedExtensionConfig::new();
+    extension.set_name("ring");
+    extension.set_typed_config(any("xds.type.v3.TypedStruct", &custom));
+    let mut choice = cluster_pb::load_balancing_policy::Policy::new();
+    choice.set_typed_extension_config(extension);
+    let mut policy = cluster_pb::LoadBalancingPolicy::new();
+    policy.policies_mut().push(choice);
+    let mut hashed = eds_cluster("c");
+    hashed.set_load_balancing_policy(policy);
+    let plane = ControlPlane::start().await;
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", to_cluster("c"))]),
+        item(Kind::Cluster, "c", &hashed),
+        endpoints("c", &backends.each_ref().map(|backend| backend.address)),
+    ]);
+    let channel = connect(&plane).await;
+    // Calls without the header share the first connection.
+    let burst: Vec<_> = (0..20)
+        .map(|_| {
+            let channel = channel.clone();
+            tokio::spawn(async move { say(&channel).await.expect("call") })
+        })
+        .collect();
+    let mut used = BTreeSet::new();
+    for call in burst {
+        used.insert(call.await.expect("join"));
+    }
+    assert_eq!(used.len(), 1, "{used:?}");
+    let mut used = BTreeSet::new();
+    for user in 0..20 {
+        let mut answers = BTreeSet::new();
+        for _ in 0..3 {
+            let mut request = Request::new(HelloRequest::new());
+            let metadata = request.metadata_mut();
+            metadata.insert("user", user.to_string()).expect("header");
+            answers.insert(hello(&channel, request).await.expect("call"));
+        }
+        assert_eq!(answers.len(), 1, "user {user} moved between backends");
+        used.extend(answers);
+    }
+    assert!(used.len() > 1, "every user hashed to {used:?}");
+}
+
+#[tokio::test]
+async fn a_trusted_server_sets_the_authority() {
+    let one = backend("one").await;
+    let plane = ControlPlane::start().await;
+    let mut action = to_cluster("c");
+    let mut on = pbrs::wkt::BoolValue::new();
+    on.set_value(true);
+    action.set_auto_host_rewrite(on);
+    let named = |name: &'static str| {
+        edited("c", &[one.address], move |_, entry| {
+            let mut endpoint = entry.endpoint().to_owned();
+            endpoint.set_hostname(name);
+            entry.set_endpoint(endpoint);
+        })
+    };
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/plain", to_cluster("c")), route("/", action)]),
+        cluster("c"),
+        named("shard-1.example:443"),
+    ]);
+    let untrusted = connect(&plane).await;
+    say(&untrusted).await.expect("call");
+    assert_eq!(*one.authority.lock().await, "svc");
+
+    let resolver = bootstrap_with(&[plane.address], &["trusted_xds_server"]);
+    let trusted = Channel::connect_uri("xds:///svc", resolver)
+        .await
+        .expect("connect");
+    say(&trusted).await.expect("call");
+    assert_eq!(*one.authority.lock().await, "shard-1.example:443");
+    // What the application sets comes first.
+    let own = trusted.clone().origin("own.example:80").expect("origin");
+    say(&own).await.expect("call");
+    assert_eq!(*one.authority.lock().await, "own.example:80");
+    // A name that is no authority is as good as none.
+    for bad in ["", "not a host"] {
+        plane.set([named(bad)]);
+        eventually(async || {
+            say(&trusted).await.expect("call");
+            (*one.authority.lock().await == "svc").then_some(())
+        })
+        .await;
+        plane.set([named("back.example")]);
+        eventually(async || {
+            say(&trusted).await.expect("call");
+            (*one.authority.lock().await == "back.example").then_some(())
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn data_errors_stop_calls_if_the_bootstrap_says_so() {
+    let one = backend("one").await;
+    let mut bad = eds_cluster("c");
+    bad.set_lb_policy(cluster_pb::cluster::LbPolicy::Maglev);
+    let bad = item(Kind::Cluster, "c", &bad);
+    for (features, fails) in [
+        (
+            &["fail_on_data_errors", "ignore_resource_deletion"][..],
+            true,
+        ),
+        (&["ignore_resource_deletion"][..], false),
+    ] {
+        let plane = ControlPlane::start().await;
+        plane.set([
+            listener("svc", manager()),
+            routes([route("/", to_cluster("c"))]),
+            cluster("c"),
+            endpoints("c", &[one.address]),
+        ]);
+        let resolver = bootstrap_with(&[plane.address], features);
+        let channel = Channel::connect_uri("xds:///svc", resolver)
+            .await
+            .expect("connect");
+        say(&channel).await.expect("call");
+        plane.set([bad.clone()]);
+        plane.rejection(Kind::Cluster).await;
+        if fails {
+            let status = eventually(async || say(&channel).await.err()).await;
+            assert_eq!(status.code(), Code::Unavailable);
+            assert!(status.message().contains("invalid xDS cluster"), "{status}");
+            plane.set([cluster("c")]);
+            eventually(async || say(&channel).await.ok()).await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            say(&channel).await.expect("cached");
+        }
+        plane.remove(Kind::Cluster, "c");
+        if fails {
+            let status = eventually(async || say(&channel).await.err()).await;
+            assert!(status.message().contains("does not exist"), "{status}");
+        } else {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            say(&channel).await.expect("cached");
+        }
+    }
+}
+
 fn regex(pattern: &str) -> matcher_pb::RegexMatcher {
     let mut rule = matcher_pb::RegexMatcher::new();
     rule.set_regex(pattern);
@@ -1161,6 +1418,7 @@ mod lrs;
 #[cfg(feature = "otel")]
 mod metrics;
 mod server;
+mod session;
 mod status;
 mod tls;
 #[cfg(feature = "tonic")]

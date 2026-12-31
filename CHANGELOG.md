@@ -185,6 +185,15 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
 - Servers can take TLS settings, routes and RBAC access rules from an xDS
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)
+- `xds:` channels keep the calls of a session on one backend with the
+  `stateful_session` filter. The guide shows
+  [how to pass the cookie on](docs/guides/xds.md#keep-a-session-on-one-backend).
+- `ring_hash` places an endpoint by its `hash_key` from the control plane or
+  `ResolvedEndpoint`, so it keeps its share when its address changes. Calls
+  without the configured `requestHashHeader` no longer open a connection each:
+  they share connections and open one at a time.
+- `xds:` channels read the `trusted_xds_server` and `fail_on_data_errors`
+  [server features](docs/guides/xds.md#trust-the-control-plane-with-more).
 - Clients that tonic generates work on `xds:` channels with the `tonic` and
   `xds` features. Routes, timeouts, retries, faults, circuit breakers and
   load reports apply to them.
