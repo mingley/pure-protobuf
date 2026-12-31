@@ -55,6 +55,11 @@ pub(super) struct Stream {
     /// Task tracking additional send capacity (i.e. window updates).
     send_task: Option<Waker>,
 
+    /// The waiting sender continues once no more than this is queued. `None`
+    /// when it waits for any new capacity. The same task may also watch for a
+    /// reset, which leaves this alone.
+    send_queue_mark: Option<usize>,
+
     /// Task waiting for all queued and retiring outbound DATA frames to drop.
     pub(super) drain_task: Option<Waker>,
 
@@ -212,6 +217,7 @@ impl Stream {
             std::ptr::addr_of_mut!((*slot).requested_send_capacity).write(0);
             std::ptr::addr_of_mut!((*slot).buffered_send_data).write(0);
             std::ptr::addr_of_mut!((*slot).send_task).write(None);
+            std::ptr::addr_of_mut!((*slot).send_queue_mark).write(None);
             std::ptr::addr_of_mut!((*slot).drain_task).write(None);
             std::ptr::addr_of_mut!((*slot).retiring_data).write(0);
             std::ptr::addr_of_mut!((*slot).pending_send).write(buffer::Deque::new());
@@ -354,7 +360,10 @@ impl Stream {
 
         if prev_capacity < self.capacity(max_buffer_size) {
             self.send_capacity_inc = true;
-            self.notify_send(counts);
+            // Credit alone does not shorten the queue.
+            if self.send_queue_mark.is_none() {
+                self.notify_send(counts);
+            }
         }
     }
 
@@ -380,12 +389,24 @@ impl Stream {
         self.buffered_send_data -= len as usize;
         self.requested_send_capacity -= len;
 
-        if !window_limited && prev_capacity < self.capacity(max_buffer_size) {
-            self.send_capacity_inc = true;
+        let grew = !window_limited && prev_capacity < self.capacity(max_buffer_size);
+        self.send_capacity_inc |= grew;
+        let wake = self
+            .send_queue_mark
+            .map_or(grew, |mark| self.buffered_send_data <= mark);
+        if wake {
+            self.send_queue_mark = None;
             self.send_task.take()
         } else {
             None
         }
+    }
+
+    /// Wake the sender once no more than `mark` bytes are queued. Peer credit
+    /// does not matter here: queued DATA waits for it in the connection.
+    pub(super) fn wait_send_queue(&mut self, mark: usize, cx: &Context, counts: &mut Counts) {
+        self.send_queue_mark = Some(mark);
+        counts.wakes.register(&mut self.send_task, cx);
     }
 
     /// Returns `Err` when the decrement cannot be completed due to overflow.
@@ -432,6 +453,12 @@ impl Stream {
         for task in self.take_tasks() {
             counts.wakes.push(task);
         }
+    }
+
+    /// Wait for any new capacity, forgetting an abandoned wait on the queue.
+    pub(super) fn wait_send_capacity(&mut self, cx: &Context, counts: &mut Counts) {
+        self.send_queue_mark = None;
+        self.wait_send(cx, counts);
     }
 
     pub fn wait_send(&mut self, cx: &Context, counts: &mut Counts) {

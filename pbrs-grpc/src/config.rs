@@ -215,6 +215,17 @@ impl Http2Settings {
         })
     }
 
+    /// How much input a peer can always have in flight on one stream. Adaptive
+    /// windows start too small to promise anything.
+    pub(crate) fn steady_receive_window(&self) -> u32 {
+        if self.adaptive_window {
+            0
+        } else {
+            self.initial_stream_window_size
+                .min(self.initial_connection_window_size)
+        }
+    }
+
     pub(crate) fn adaptive_flow_control(&self) -> Option<crate::bdp::Config> {
         self.adaptive_window.then(|| {
             crate::bdp::Config::new(

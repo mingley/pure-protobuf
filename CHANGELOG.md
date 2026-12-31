@@ -207,6 +207,12 @@ The adapters expose `pbrs` types, so they need new versions too.
   client, eight-message uploads went from 0.98× to
   [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
   server CPU per call fell by half.
+- Streams of 16 and 64 KiB messages over plaintext are faster. On 64 KiB
+  messages the client went from 0.81× to
+  [1.13× Tonic](docs/evidence/bulk-data-20261231/README.md) receiving
+  replies, and the server from 0.81× to 1.14× receiving uploads. Messages of
+  1 MiB still trail Tonic. On Linux the end of a long transfer can arrive
+  about 2 ms later.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

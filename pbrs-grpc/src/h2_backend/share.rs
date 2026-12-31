@@ -320,6 +320,15 @@ impl<B: Buf> SendStream<B> {
             .map_err(Into::into)
     }
 
+    /// Wait until the local queue can take `want` more bytes.
+    pub(crate) fn poll_room(
+        &mut self,
+        cx: &Context<'_>,
+        want: usize,
+    ) -> Poll<Option<Result<(), crate::h2_backend::Error>>> {
+        self.inner.poll_room(cx, want).map_err(Into::into)
+    }
+
     /// Sends a single data frame to the remote peer.
     ///
     /// This function may be called repeatedly as long as `end_of_stream` is set

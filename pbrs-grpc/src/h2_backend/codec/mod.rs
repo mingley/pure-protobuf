@@ -54,6 +54,17 @@ where
 }
 
 impl<T, B> Codec<T, B> {
+    /// Whether the reader keeps buffers for more large DATA frames.
+    #[inline]
+    pub(crate) fn has_spare_buffers(&self) -> bool {
+        self.inner.has_spare_buffers()
+    }
+
+    /// Drop those buffers once no stream can send DATA.
+    pub(crate) fn release_spare_buffers(&mut self) {
+        self.inner.release_spare_buffers();
+    }
+
     /// Updates the max received frame size.
     ///
     /// The change takes effect the next time a frame is decoded. In other

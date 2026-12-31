@@ -595,7 +595,7 @@ pub(crate) async fn serve_tcp<D: Dispatch>(
             drop(
                 serve_io(
                     dispatch,
-                    tcp,
+                    crate::bulk_read::BulkTcp::new(tcp, config.steady_receive_window()),
                     ConnectionInfo::tcp(peer, local),
                     config,
                     goaway,
