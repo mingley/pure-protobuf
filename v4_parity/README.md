@@ -24,6 +24,7 @@ Put protoc 36.2 on `PATH`, then run each crate.
 ```sh
 cargo test --locked --manifest-path v4_parity/google/Cargo.toml
 cargo test --locked --manifest-path v4_parity/rust_out/Cargo.toml
+cargo test --locked --manifest-path v4_parity/rust_out/Cargo.toml --features fixed-kernel
 cargo test --locked --manifest-path v4_parity/native/Cargo.toml
 ```
 
@@ -35,44 +36,49 @@ Google's tests on protoc 35.1 output and covers nesting limits in more detail.
 ## Differences
 
 A case that expects another result on one target names it, so a change in
-behaviour fails the test. **C upb** is Google's crate 4.36.2.
+behaviour fails the test. **C upb** is Google's crate 4.36.2. **Fixed** is the
+new pbrs kernel, which gives each field a fixed offset.
 
-| What | C upb | pbrs kernel | Native |
-| --- | --- | --- | --- |
-| A required field arrives in the second half of a split child | Error | Accepted | Accepted |
-| Write 100 nested messages, which all of them can read | Error | Error | Accepted |
-| A mutable accessor replaces another member of a oneof | Keeps the old one, or aborts in a debug build | Selects the new one | Selects the new one |
+| What | C upb | pbrs kernel | Native | Fixed |
+| --- | --- | --- | --- | --- |
+| A required field arrives in the second half of a split child | Error | Accepted | Accepted | Accepted |
+| Write 100 nested messages, which all of them can read | Error | Error | Accepted | Accepted |
+| A mutable accessor replaces another member of a oneof | Keeps the old one, or aborts in a debug build | Selects the new one | Selects the new one | Selects the new one |
+| Write a parsed message that did not change | Canonical | Canonical | Canonical | The input |
 
 ### Memory after many edits
 
 These loops replace a value again and again in one message. **Grows** means
 that the replaced values stay in memory until the whole message is dropped.
 
-| Replaced in a loop | C upb | pbrs kernel | Native |
-| --- | --- | --- | --- |
-| Numbers in a list | Steady | Steady | Steady |
-| Strings, alone, in a list or in a map | Grows | Steady | Steady |
-| Child messages, alone, in a list, map or oneof | Grows | Grows | Steady |
-| Everything, by `clear` or a new parse through a mutable proxy | Grows | Grows | Steady |
-| Everything, by a new parse into the owned message | Grows | Steady | Steady |
-| A clone that replaces the original | Steady | Steady | Steady |
+| Replaced in a loop | C upb | pbrs kernel | Native | Fixed |
+| --- | --- | --- | --- | --- |
+| Numbers in a list | Steady | Steady | Steady | Steady |
+| Strings, alone, in a list or in a map | Grows | Steady | Steady | Steady |
+| Child messages, alone, in a list, map or oneof | Grows | Grows | Steady | Steady |
+| Everything, by `clear` or a new parse through a mutable proxy | Grows | Grows | Steady | Steady |
+| Everything, by a new parse into the owned message | Grows | Steady | Steady | Steady |
+| A clone that replaces the original | Steady | Steady | Steady | Steady |
 
 ### Memory for hostile input
 
 The most bytes held to parse, edit and write 1 MiB of input, for each byte of
 input. The test fails if one goes above its limit or far below it.
 
-| Input | C upb | pbrs kernel | Native |
-| --- | ---: | ---: | ---: |
-| Empty messages in a list | 39 | 94 | 29 |
-| Empty messages of a type with 70 fields | 303 | 94 | 301 |
-| Map entries with an empty message | 111 | 46 | 177 |
-| Empty strings in a list | 19 | 17 | 33 |
-| Packed one-byte numbers | 35 | 34 | 19 |
-| One-byte numbers with their own tags | 11 | 10 | 6 |
-| The same map entry | 12 | 28 | 0 |
-| Unknown fields | 4 | 32 | 32 |
-| Changing members of a oneof | 2 | 28 | 0 |
+| Input | C upb | pbrs kernel | Native | Fixed |
+| --- | ---: | ---: | ---: | ---: |
+| Empty messages in a list | 39 | 94 | 29 | 47 |
+| Empty messages of a type with 70 fields | 303 | 94 | 301 | Error |
+| Map entries with an empty message | 111 | 46 | 177 | 11 |
+| Empty strings in a list | 19 | 17 | 33 | 10 |
+| Packed one-byte numbers | 35 | 34 | 19 | 27 |
+| One-byte numbers with their own tags | 11 | 10 | 6 | 6 |
+| The same map entry | 12 | 28 | 0 | 47 |
+| Unknown fields | 4 | 32 | 32 | 2 |
+| Changing members of a oneof | 2 | 28 | 0 | 7 |
+
+The fixed kernel refuses input that needs more than 64 bytes for each byte and
+64 MiB on top.
 
 ## Add a kernel
 

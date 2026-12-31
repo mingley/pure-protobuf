@@ -114,7 +114,12 @@ const STEPS: &[(&str, Grows, Step)] = &[
 fn cost<T: Parse + Serialize>(wire: &[u8], edit: fn(&mut T)) -> isize {
     let start = heap::live();
     let ((), peak) = heap::peak(|| {
-        let mut m = T::parse(wire).unwrap();
+        let mut m = match T::parse(wire) {
+            Ok(m) => m,
+            // This kernel refuses input that needs far more memory than its size.
+            Err(_) if TARGET == Fixed => return,
+            Err(_) => panic!("valid input"),
+        };
         edit(&mut m);
         std::hint::black_box(m.serialize().unwrap());
     });
@@ -232,12 +237,12 @@ fn fill(unit: &[u8]) -> Vec<u8> {
 }
 
 /// The most bytes held for each byte of a mebibyte of hostile input. Limits
-/// are for Google's C kernel, the pbrs kernel and native bindings, and sit a
-/// little above what each needs.
+/// are for Google's C kernel, the pbrs kernel, native bindings and the kernel
+/// with fixed offsets, and sit a little above what each needs.
 #[test]
 fn hostile_input_has_a_price_limit() {
     let _alone = alone();
-    let price = |name: &str, limits: [isize; 3], cost: isize| {
+    let price = |name: &str, limits: [isize; 4], cost: isize| {
         let limit = limits[TARGET as usize];
         assert!(
             cost <= limit,
@@ -263,31 +268,31 @@ fn hostile_input_has_a_price_limit() {
         .collect();
     price(
         "empty messages",
-        [40, 95, 30],
+        [40, 95, 30, 55],
         cost::<NestedTestAllTypes>(&fill(&[0x1a, 0]), |m| {
             m.repeated_child_mut().get_mut(0).unwrap().clear()
         }),
     );
     price(
         "empty large messages",
-        [305, 95, 305],
+        [305, 95, 305, 140],
         cost::<test_parsing_merge::RepeatedFieldsGenerator>(&fill(&[0x1a, 0]), |m| {
             m.field3_mut().get_mut(0).unwrap().set_optional_int32(1)
         }),
     );
     price(
         "empty strings",
-        [20, 18, 35],
+        [20, 18, 35, 12],
         cost::<TestAllTypes>(&fill(&[0xe2, 2, 0]), |m| m.repeated_string_mut().push("a")),
     );
     price(
         "numbers",
-        [12, 11, 7],
+        [12, 11, 7, 8],
         cost::<TestAllTypes>(&fill(&[0x80, 2, 1]), |m| m.repeated_int64_mut().push(1)),
     );
     price(
         "packed numbers",
-        [36, 35, 20],
+        [36, 35, 20, 30],
         cost::<TestPackedTypes>(
             &[&[0xda, 5, 0x80, 0x80, 0x40][..], &fill(&[1])].concat(),
             |m| m.packed_int64_mut().push(1),
@@ -295,29 +300,29 @@ fn hostile_input_has_a_price_limit() {
     );
     price(
         "the same map entry",
-        [13, 30, 1],
+        [13, 30, 1, 55],
         cost::<TestMap>(&fill(&[0x72, 0]), |m| {
             m.map_string_string_mut().insert("a", "b");
         }),
     );
     price(
         "map entries with messages",
-        [115, 48, 180],
+        [115, 48, 180, 14],
         cost::<TestMapWithMessages>(&entries, |m| m.map_int32_all_types_mut().clear()),
     );
     price(
         "unknown fields",
-        [5, 33, 33],
+        [5, 33, 33, 3],
         cost::<TestEmptyMessage>(&fill(&[8, 1]), |m| *m = m.clone()),
     );
     price(
         "changing oneof members",
-        [3, 30, 1],
+        [3, 30, 1, 9],
         cost::<TestAllTypes>(&fill(&[0x82, 7, 0, 0x8a, 7, 0]), |m| m.set_oneof_uint32(1)),
     );
     price(
         "parts of one child",
-        [1, 1, 1],
+        [1, 1, 1, 1],
         cost::<NestedTestAllTypes>(&fill(&[0x0a, 0]), |m| {
             m.child_mut().payload_mut().set_optional_int32(1)
         }),

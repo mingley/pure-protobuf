@@ -12,6 +12,10 @@ name = "v4_parity"
 path = "src/lib.rs"
 doctest = false
 
+[features]
+# Runs the generated code on the kernel with fixed offsets.
+fixed-kernel = ["protobuf/fixed-kernel"]
+
 [dependencies]
 protobuf = { package = "pbrs", path = "../.." }
 
