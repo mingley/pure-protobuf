@@ -507,15 +507,51 @@ fn encode_packed_varints(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) 
     }
 }
 
+/// Write a tag of up to two bytes and a value of up to eight at once.
+#[inline(always)]
+fn put_block(out: &mut Vec<u8>, number: u32, wire: u32, value: u64, width: usize) -> bool {
+    const BLOCK: usize = size_of::<u128>();
+    debug_assert!((1..=8).contains(&width));
+    let len = out.len();
+    if number >= 2048 || out.capacity() - len < BLOCK {
+        return false;
+    }
+    let tag = number << 3 | wire;
+    let (tag, header) = if tag < 128 {
+        (tag, 1)
+    } else {
+        (tag & 127 | 128 | tag >> 7 << 8, 2)
+    };
+    let block = u128::from(tag) | u128::from(value) << (8 * header);
+    crate::copy_counts::note_emit(header + width);
+    // SAFETY: the spare capacity holds a whole block, of which the first
+    // bytes become part of the vector.
+    unsafe {
+        let end = out.as_mut_ptr().add(len);
+        end.cast::<[u8; BLOCK]>().write(block.to_le_bytes());
+        out.set_len(len + header + width);
+    }
+    true
+}
+
+#[inline(never)]
 fn encode_scalar_slot(f: &MiniField, slot: &FieldKind, out: &mut Vec<u8>) {
     let value = match f.ty {
         FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(*slot)),
         FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(*slot)),
         FieldType::Fixed32 | FieldType::SFixed32 | FieldType::Float => {
-            return encode_i32_bits(out, f.number, slot_u32(*slot));
+            let bits = u64::from(slot_u32(*slot));
+            if !put_block(out, f.number, WIRE_I32, bits, 4) {
+                put_slowly(out, f.number, WIRE_I32, bits);
+            }
+            return;
         }
         FieldType::Fixed64 | FieldType::SFixed64 | FieldType::Double => {
-            return encode_i64_bits(out, f.number, slot_u64(*slot));
+            let bits = slot_u64(*slot);
+            if !put_block(out, f.number, WIRE_I64, bits, 8) {
+                put_slowly(out, f.number, WIRE_I64, bits);
+            }
+            return;
         }
         FieldType::Int32 | FieldType::Enum => slot_i32(*slot) as i64 as u64,
         FieldType::UInt32 => u64::from(slot_u32(*slot)),
@@ -524,8 +560,29 @@ fn encode_scalar_slot(f: &MiniField, slot: &FieldKind, out: &mut Vec<u8>) {
         FieldType::Bool => u64::from(matches!(slot, FieldKind::Bool(true)) || slot_u32(*slot) != 0),
         _ => return,
     };
-    encode_tag(out, f.number, WIRE_VARINT);
-    encode_varint(out, value);
+    if value < 1 << 56 {
+        let width = crate::wire::varint_len(value) as usize;
+        // All bytes but the last continue.
+        let more = 0x0080_8080_8080_8080 & ((1 << (8 * (width - 1))) - 1);
+        let groups = crate::wire::varint_groups(value) | more;
+        if put_block(out, f.number, WIRE_VARINT, groups, width) {
+            return;
+        }
+    }
+    put_slowly(out, f.number, WIRE_VARINT, value);
+}
+
+// Out of line, so that the usual case needs no stack frame.
+#[inline(never)]
+fn put_slowly(out: &mut Vec<u8>, number: u32, wire: u32, value: u64) {
+    match wire {
+        WIRE_I32 => encode_i32_bits(out, number, value as u32),
+        WIRE_I64 => encode_i64_bits(out, number, value),
+        _ => {
+            encode_tag(out, number, WIRE_VARINT);
+            encode_varint(out, value);
+        }
+    }
 }
 
 fn map_fields(f: &MiniField) -> (FieldType, MiniField) {
@@ -612,7 +669,12 @@ impl<'a> Encoder<'a> {
                             .ok_or_else(|| SerializeError::new("missing byte payload"))?;
                         encode_bytes(self.out, field.number, bytes);
                     }
-                    other => self.slot(field, other, remaining)?,
+                    // Any other value is a scalar.
+                    FieldKind::Bytes(_)
+                    | FieldKind::Msg(_)
+                    | FieldKind::Repeated(_)
+                    | FieldKind::Map(_) => self.slot(field, slot, remaining)?,
+                    scalar => encode_scalar_slot(field, scalar, self.out),
                 }
             }
             d.unknown.encode(self.out);

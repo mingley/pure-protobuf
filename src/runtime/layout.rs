@@ -403,6 +403,7 @@ impl Deref for FieldSlots {
 }
 
 impl DerefMut for FieldSlots {
+    #[inline]
     fn deref_mut(&mut self) -> &mut [FieldKind] {
         match self {
             Self::Inline { values, len } => &mut values[..*len],
@@ -1091,6 +1092,22 @@ impl<T> MessagePtr<T> {
 
     #[inline(never)]
     fn slot_place(self, index: u32, default: bool) -> Option<*mut FieldKind> {
+        let data = self.local_mut();
+        // The usual case: a plain field of a message with all of its slots.
+        if let FieldSlots::Arena(slots) = &mut data.slots {
+            let i = index as usize;
+            // SAFETY: the associated table outlives the message.
+            let field = unsafe { data.mt.0.as_ref() }.and_then(|t| t.fields.get(i));
+            if let Some(field) = field.filter(|f| i < slots.len && f.oneof_group == 0) {
+                // SAFETY: the index is in range, and the caller has
+                // exclusive access.
+                let slot = unsafe { slots.ptr.add(i).as_mut() };
+                if !matches!(slot, FieldKind::ByteIndex { .. }) {
+                    *slot = FieldKind::Empty;
+                    return (!(default && field.proto3_singular)).then_some(slot);
+                }
+            }
+        }
         self.settle_flat();
         self.clear_slot(index, default, false)
     }

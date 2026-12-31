@@ -278,7 +278,9 @@ impl Drop for Arena {
             // checking whether anyone can still observe the empty arena.
             // The next user keeps the empty lists.
             if let Some(more) = owner.overflow.borrow_mut().as_deref_mut() {
-                *more = Overflow::default();
+                if !more.is_empty() {
+                    *more = Overflow::default();
+                }
             }
         }
         let Some(spare) = Rc::get_mut(&mut owner) else {

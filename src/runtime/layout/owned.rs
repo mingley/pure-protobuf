@@ -69,7 +69,7 @@ impl<T> OwnedMessageInner<T> {
         };
 
         self.state.root.clear();
-        *self.state.wire = Some(run);
+        self.state.wire.keep(data, run);
         true
     }
     #[doc(hidden)]
@@ -248,7 +248,9 @@ impl<T> OwnedMessageInner<T> {
             let arena = self.state.open_root();
             self.state.root.set(arena);
         }
-        *self.state.wire = None;
+        if self.state.wire.is_some() {
+            *self.state.wire = None;
+        }
         let (raw, arena) = self.state.root.get().expect("materialized");
         (MessagePtr::at(raw), arena)
     }

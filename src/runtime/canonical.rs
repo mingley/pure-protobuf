@@ -39,6 +39,28 @@ impl Wire {
     pub(super) fn new(frame: Option<Frame>) -> Self {
         Self(MaybeUninit::new(frame))
     }
+
+    /// Keep these bytes. Each frame is written where it will stay.
+    #[inline(always)]
+    pub(super) fn keep(&mut self, bytes: &[u8], how: Verified) {
+        if self.is_some() {
+            **self = None;
+        }
+        // The previous value was dropped, or owns nothing.
+        match how {
+            Verified::Whole { field, start } => {
+                if let Some(short) = Short::new(bytes, field, start) {
+                    self.0.write(Some(Frame::Inline(short)));
+                } else {
+                    let buf = Arc::from(bytes);
+                    self.0.write(Some(Frame::Shared { field, start, buf }));
+                }
+            }
+            Verified::Run(field, run) => {
+                self.0.write(Some(Frame::Repeated { field, run }));
+            }
+        }
+    }
 }
 
 impl std::ops::Deref for Wire {
@@ -132,8 +154,26 @@ impl Frame {
     }
 }
 
+/// How to keep an input that passed. The caller builds the frame in place.
+pub(super) enum Verified {
+    /// The index of an only field or `u16::MAX`, and where its value starts.
+    Whole {
+        field: u16,
+        start: u8,
+    },
+    Run(u16, super::ByteRun),
+}
+
+impl Verified {
+    #[inline(always)]
+    fn whole(field: u16, start: usize) -> Self {
+        let start = start as u8;
+        Self::Whole { field, start }
+    }
+}
+
 #[inline]
-pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
+pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Verified> {
     if bytes.len() > u32::MAX as usize {
         return None;
     }
@@ -141,7 +181,7 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
     let table = unsafe { table.0.as_ref() }?;
     if table.required_count()? == 0 {
         let Some(&tag) = bytes.first() else {
-            return Some(Frame::new(&[], u16::MAX, 0));
+            return Some(Verified::whole(u16::MAX, 0));
         };
         if tag & 0x87 == 2 {
             let number = u32::from(tag >> 3);
@@ -156,7 +196,7 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
                                 return None;
                             }
                             let run = super::ByteRun::fixed(bytes, 2, bytes.len(), 1);
-                            return Some(Frame::Repeated { field, run });
+                            return Some(Verified::Run(field, run));
                         }
                     }
                     let mut end = 1;
@@ -166,7 +206,7 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
                     if end == bytes.len() {
                         let run = run?;
                         run.canonical(number)?;
-                        return Some(Frame::Repeated { field, run });
+                        return Some(Verified::Run(field, run));
                     }
                     // Other fields follow this list.
                 } else if let Some((value, [])) = length(&bytes[1..]) {
@@ -176,13 +216,13 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
                     if text && simdutf8::basic::from_utf8(value).is_err() {
                         return None;
                     }
-                    return Some(Frame::new(bytes, field, (bytes.len() - value.len()) as u8));
+                    return Some(Verified::whole(field, bytes.len() - value.len()));
                 }
             }
         }
     }
     message(table, bytes, 0, crate::RECURSION_LIMIT - 1)?;
-    Some(Frame::new(bytes, u16::MAX, 0))
+    Some(Verified::whole(u16::MAX, 0))
 }
 
 #[inline(always)]

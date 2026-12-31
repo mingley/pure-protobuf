@@ -1313,7 +1313,7 @@ pub fn encode_varint(out: &mut impl WireOut, value: u64) {
 // groups, then eight 7-bit groups. Each split opens space for the
 // continuation bits.
 #[inline(always)]
-fn varint_groups(value: u64) -> u64 {
+pub(crate) fn varint_groups(value: u64) -> u64 {
     let halves = (value & 0x0fff_ffff) | ((value << 4) & 0x0fff_ffff_0000_0000);
     let pairs = (halves & 0x0000_3fff_0000_3fff) | ((halves << 2) & 0x3fff_0000_3fff_0000);
     (pairs & 0x007f_007f_007f_007f) | ((pairs << 1) & 0x7f00_7f00_7f00_7f00)
