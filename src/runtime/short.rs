@@ -92,7 +92,7 @@ pub(super) fn block(bytes: &[u8]) -> u128 {
         (Some(low), Some(high)) => {
             // As in `tail`, the two halves agree where they overlap.
             let high = u128::from(u64::from_le_bytes(*high));
-            u128::from(u64::from_le_bytes(*low)) | high << (8 * (bytes.len() - 8) & 127)
+            u128::from(u64::from_le_bytes(*low)) | high << ((8 * (bytes.len() - 8)) & 127)
         }
         _ => u128::from(tail(bytes)),
     }
