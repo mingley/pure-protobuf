@@ -10262,7 +10262,7 @@
    ],
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode.",
    "evidence": [
-    "65b69c64 · bash docs/evidence/native-records-20261231/replay.sh c67513d3 65b69c64 · Nested reads reached parity with Prost and a kept list value no longer holds its list. See docs/evidence/native-nested-20261231/README.md. Lists of records and building small messages remain open.",
+    "1de0192f · bash docs/evidence/native-records-20261231/replay.sh c67513d3 1de0192f · Nested reads reached parity with Prost and a kept list value no longer holds its list. See docs/evidence/native-nested-20261231/README.md. Lists of records and building small messages remain open.",
     "c67513d3 · docs/evidence/native-records-20261231/replay.sh · Packed fixed-width fields of 1 to 5 MiB encode 1.2× to 2.1× faster than Prost and read level with C upb. c566e8b2 closed the packed full-read losses to Prost. AMD and Arm timings remain open.",
     "7e037541 · tests/proof/codec_benchmark/measure.py --shuffled --pairs 6 --samples 2 · direct one- and two-byte reader with the singleton cutoff. See docs/benchmarks/README.md#generated-rust. Keep wide and short input controls.",
     "b1f61c06 · tests/proof/codec_benchmark/measure.py --shuffled --pairs 6 --samples 2 · 128 orders per distribution. Both 32-bit round trips improved in all six blocks. Full reads trail Prost on ten of eleven inputs. See docs/benchmarks/running.md#message-codecs.",

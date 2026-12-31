@@ -87,7 +87,7 @@ also supplies the GoogleMessage2 rows. FASTTABLE still won six of
 ten mixed-record cases that change every part of a message. The native decoder
 led Prost in all 24 [packed full reads](docs/evidence/packed-windows-20261231/)
 on one Intel host. On [36 other inputs](docs/evidence/native-nested-20261231/)
-it led 34 parses and 32 full reads. Prost still builds many small messages
+it led 35 parses and 35 full reads. Prost still builds many small messages
 faster.
 
 [Full results, versions and allocation counts](docs/benchmarks/README.md) ·
