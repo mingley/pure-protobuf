@@ -21,6 +21,7 @@
 
 mod builder;
 mod crl;
+mod quick_ack;
 mod reload;
 mod spiffe;
 mod telemetry;
@@ -33,6 +34,7 @@ pub use crl::{
     Crl, CrlProvider, CrlQuery, DirectoryCrlProvider, DirectoryCrlProviderBuilder,
     RevocationPolicy, StaticCrlProvider,
 };
+pub(crate) use quick_ack::QuickAck;
 pub(crate) use reload::ConfigSource;
 #[cfg(feature = "xds")]
 pub(crate) use reload::{KeySource, REFRESH_INTERVAL, TrustSource};

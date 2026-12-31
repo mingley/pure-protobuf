@@ -427,6 +427,32 @@ fn sees_mtls<T>(request: Request<T>, want: &[u8]) -> Result<T, Status> {
     Ok(msg)
 }
 
+/// Such a server sends its session tickets and then holds its SETTINGS until
+/// the client acknowledges them.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_with_nagle_does_not_delay_connecting() {
+    let tls = ServerTls::new(server_identity()).expect("server tls");
+    let (addr, listener) = bind().await;
+    let _guard = ServerGuard(tokio::spawn(async move {
+        pbrs_grpc::Server::new(GreeterServer::new(Echo))
+            .tcp_nodelay(false)
+            .serve_tls_with_shutdown(listener, std::future::pending(), tls)
+            .await
+            .ok();
+    }));
+    let tls = ClientTls::ca("localhost", CA).expect("client tls");
+    let mut waits = Vec::new();
+    for _ in 0..9 {
+        let begun = std::time::Instant::now();
+        let client = GreeterClient::connect_tls(addr, tls.clone()).await;
+        waits.push(begun.elapsed());
+        drop(client.expect("connect"));
+    }
+    waits.sort_unstable();
+    assert!(waits[4] < Duration::from_millis(25), "waited {waits:?}");
+}
+
 #[tokio::test]
 async fn unary_over_tls() {
     let tls = ServerTls::new(server_identity()).expect("server tls");
