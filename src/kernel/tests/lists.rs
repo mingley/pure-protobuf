@@ -500,3 +500,17 @@ fn memory_of_a_changing_list_is_bounded() {
         assert!(most < 64 << 10, "field {number} holds {most}");
     }
 }
+
+/// Space for too many strings after a run panics, as for any other list.
+#[test]
+#[should_panic(expected = "list is too long")]
+fn no_run_gets_space_for_too_many_strings() {
+    let set = tables();
+    // SAFETY: the message goes first.
+    let t = unsafe { set.get(0) };
+    let wire = [0x22, 1, b'a'].repeat(20);
+    let mut message = Message::parse(t, &wire, Options::default()).unwrap();
+    let (h, m) = message.edit();
+    // SAFETY: the message is unique.
+    unsafe { list::reserve(h, node::list_mut(m, field(t, TEXTS).0), usize::MAX - 5, 16) };
+}
