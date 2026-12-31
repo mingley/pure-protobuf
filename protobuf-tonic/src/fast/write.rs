@@ -337,6 +337,15 @@ impl Writer<'_> {
             let mut p = self.p;
             let bits = block.iter().fold(0, |bits, &value| bits | to_wire(value));
             if bits < 0x80 {
+                if let Ok(block) = <[T; BLOCK]>::try_from(block) {
+                    let bytes = block.map(|value| to_wire(value) as u8);
+                    // SAFETY: `ensure` made room for the whole block.
+                    unsafe {
+                        self.p = p.sub(BLOCK);
+                        self.p.cast::<[u8; BLOCK]>().write(bytes);
+                    }
+                    continue;
+                }
                 for &value in block.iter().rev() {
                     // SAFETY: `ensure` made room for the whole block.
                     unsafe {
