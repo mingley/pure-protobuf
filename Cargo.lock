@@ -848,6 +848,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobuf-tonic-build"
+version = "0.2.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "tempfile",
+ "tonic-prost-build",
+]
+
+[[package]]
 name = "pulldown-cmark"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

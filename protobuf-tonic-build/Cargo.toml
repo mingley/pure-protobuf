@@ -1,0 +1,24 @@
+[package]
+name = "protobuf-tonic-build"
+version = "0.2.0"
+authors = ["Michael Ingley <michael.ingley@gmail.com>"]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Drop-in tonic-prost-build replacement with faster encoding and decoding"
+repository = "https://github.com/mingley/pure-protobuf"
+documentation = "https://docs.rs/protobuf-tonic-build/"
+readme = "README.md"
+keywords = ["tonic", "grpc", "protobuf", "prost", "codegen"]
+categories = ["network-programming", "development-tools::build-utils"]
+
+[dependencies]
+tonic-prost-build = "0.14"
+
+[dev-dependencies]
+prost = "0.14"
+prost-build = "0.14"
+tempfile = "3"
+
+[lints]
+workspace = true
