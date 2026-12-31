@@ -284,6 +284,11 @@ where
         self.gather = Some(OutputGather::default());
     }
 
+    /// Close the connection when the peer sends PINGs too often.
+    pub(crate) fn enforce_pings(&mut self, policy: PingPolicy) {
+        self.inner.ping_pong.enforce(policy);
+    }
+
     #[cfg(test)]
     pub(crate) fn frames_queued(&self) -> u32 {
         self.inner.streams.frames_queued()
@@ -422,6 +427,15 @@ where
         // If we poll() and realize that there are no streams or references
         // then we can close the connection by transitioning to GOAWAY
         self.inner.streams.has_streams_or_other_references()
+    }
+
+    pub(crate) fn peer_go_away(&self) -> Option<Reason> {
+        self.inner.go_away.received
+    }
+
+    pub(crate) fn closed_unused(&self) -> bool {
+        let going_away = self.inner.go_away.going_away();
+        going_away.is_some_and(|sent| sent.reason() == Reason::NO_ERROR)
     }
 
     pub(crate) fn observe_go_away(&mut self, observer: impl client::GoAwayObserver + 'static) {
@@ -756,6 +770,7 @@ where
                 // but should allow continuing to process current streams
                 // until they are all EOS. Once they are, State should
                 // transition to GoAway.
+                self.go_away.received.get_or_insert(frame.reason());
                 // A waiter can redial as soon as recv_go_away wakes it,
                 // long before the old streams have finished draining.
                 if let Some(observer) = &self.go_away.observer {
@@ -773,6 +788,12 @@ where
                 *self.error = Some(frame);
             }
             Some(Ping(frame)) => {
+                if !frame.is_ack() && !self.ping_pong.permits_ping(|| self.streams.ping_load()) {
+                    return Err(Error::library_go_away_data(
+                        Reason::ENHANCE_YOUR_CALM,
+                        "too_many_pings",
+                    ));
+                }
                 let status = self.ping_pong.recv_ping(frame);
                 if status.is_shutdown() {
                     assert!(

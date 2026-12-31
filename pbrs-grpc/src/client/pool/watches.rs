@@ -66,6 +66,7 @@ struct HealthWatch {
     stop: watch::Receiver<bool>,
     empty_attempts: u32,
     reported: Option<HealthSignal>,
+    _stream: Option<crate::keepalive::Reserved>,
 }
 
 /// A17 and A51 retry every status except UNIMPLEMENTED, including
@@ -227,6 +228,7 @@ struct OobWatch {
     wire: crate::config::Wire,
     frame: crate::wire::SegFrame,
     empty_attempts: u32,
+    _stream: Option<crate::keepalive::Reserved>,
 }
 
 impl OobWatch {
@@ -306,8 +308,9 @@ impl OobWatch {
 
 /// A selected WRR membership owns at most one pump. Its lease releases
 /// on every exit, including task cancellation and encoding failures.
-pub(super) fn spawn_oob_watch(
+pub(super) async fn spawn_oob_watch(
     inner: &ChannelInner,
+    entry: &Mutex<ConnSlot>,
     selection: &mut Selection<'_>,
     send: &backend::SendRequest,
     driver: &Option<watch::Sender<bool>>,
@@ -345,6 +348,7 @@ pub(super) fn spawn_oob_watch(
         wire,
         frame,
         empty_attempts: 0,
+        _stream: reserve(entry).await,
     };
     drop(tokio::spawn(pump.run(slot, stop)));
 }
@@ -382,9 +386,16 @@ async fn ensure_health_watch(
             send.clone(),
             stop.clone(),
             directive,
+            reserve(entry).await,
         );
     }
     wait_for_health(policy, addr, stop).await
+}
+
+/// Count a maintenance stream against the peer's stream limit.
+pub(super) async fn reserve(entry: &Mutex<ConnSlot>) -> Option<crate::keepalive::Reserved> {
+    let slot = entry.lock().await;
+    slot.busy.as_ref().map(crate::keepalive::Busy::reserve)
 }
 
 /// A first report clears the pending flag, but the same Watch remains
@@ -466,6 +477,7 @@ pub(super) fn spawn_health_watch(
     send: backend::SendRequest,
     stop: watch::Receiver<bool>,
     frame: &HealthDirective,
+    stream: Option<crate::keepalive::Reserved>,
 ) {
     let watch = HealthWatch {
         channel_id: inner.channelz.id(),
@@ -478,6 +490,7 @@ pub(super) fn spawn_health_watch(
         stop,
         empty_attempts: 0,
         reported: None,
+        _stream: stream,
     };
     drop(tokio::spawn(watch.run()));
 }

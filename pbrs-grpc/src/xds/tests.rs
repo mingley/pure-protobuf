@@ -819,6 +819,57 @@ async fn limits_concurrent_requests_to_a_cluster() {
 }
 
 #[tokio::test]
+async fn opens_as_many_connections_as_the_cluster_allows() {
+    /// Answers calls in pairs.
+    struct Pairs(tokio::sync::Barrier);
+    impl Greeter for Pairs {
+        async fn say_hello(
+            &self,
+            _: Request<HelloRequest>,
+        ) -> Result<Response<HelloReply>, Status> {
+            self.0.wait().await;
+            Ok(Response::new(reply("pair")))
+        }
+    }
+    let listener_socket = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener_socket.local_addr().expect("address");
+    let _server = Abort(tokio::spawn(async move {
+        Router::new()
+            .config(crate::ServerConfig::new().max_concurrent_streams(1))
+            .add_service(GreeterServer::new(Pairs(tokio::sync::Barrier::new(2))))
+            .serve_listener(listener_socket)
+            .await
+            .ok();
+    }));
+    let limited = |max: u32| {
+        let mut limit = cluster_pb::circuit_breakers::Thresholds::new();
+        limit.set_max_connections(u32_value(max));
+        let mut breakers = cluster_pb::CircuitBreakers::new();
+        breakers.per_host_thresholds_mut().push(limit);
+        let mut cluster = eds_cluster("c");
+        cluster.set_circuit_breakers(breakers);
+        item(Kind::Cluster, "c", &cluster)
+    };
+    let plane = ControlPlane::start().await;
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", to_cluster("c"))]),
+        limited(2),
+        endpoints("c", &[address]),
+    ]);
+    let channel = connect(&plane).await;
+    let pair = async { tokio::join!(say(&channel), say(&channel)) };
+    let (one, two) = tokio::time::timeout(Duration::from_secs(10), pair)
+        .await
+        .expect("a second connection");
+    assert_eq!((one.expect("call"), two.expect("call")).0, "pair");
+
+    plane.set([limited(0)]);
+    let error = plane.rejection(Kind::Cluster).await;
+    assert!(error.contains("max_connections"), "{error}");
+}
+
+#[tokio::test]
 async fn retries_and_times_out_as_the_route_says() {
     let flaky = backend_with("flaky", 2, Duration::ZERO).await;
     let slow = backend_with("slow", 0, Duration::from_secs(5)).await;

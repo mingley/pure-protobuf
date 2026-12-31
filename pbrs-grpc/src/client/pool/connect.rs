@@ -25,13 +25,26 @@ pub(super) async fn handshake_with_executor(
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
     let timeout = config.base.handshake_timeout();
-    match tokio::time::timeout(timeout, handshake_io(endpoint, config, tls, executor)).await {
-        Ok(result) => result,
-        Err(_) => Err(Status::unavailable(format!(
-            "connect {}: timed out after {timeout:?}",
-            endpoint.describe()
-        ))),
+    let dial = handshake_io(endpoint, config, tls, executor);
+    let result = tokio::time::timeout(timeout, dial).await;
+    counted(
+        config,
+        result.unwrap_or_else(|_| {
+            Err(Status::unavailable(format!(
+                "connect {}: timed out after {timeout:?}",
+                endpoint.describe()
+            )))
+        }),
+    )
+}
+
+/// Count a failed attempt. An attempt that is dropped counts as neither
+/// failed nor successful (A94), and a successful one once HTTP/2 is ready.
+pub(super) fn counted<T>(config: &DialConfig, result: Result<T, Status>) -> Result<T, Status> {
+    if let (Err(_), Some(subchannel)) = (&result, &config.subchannel) {
+        subchannel.failed();
     }
+    result
 }
 
 pub(super) async fn dial_tcp(
@@ -317,12 +330,21 @@ fn spawn_dial_attempt(
     timeout: Duration,
 ) -> tokio::task::Id {
     let display = display.to_owned();
-    let config = config.clone();
+    let mut config = config.clone();
+    if let Some(subchannel) = &mut config.subchannel {
+        subchannel.at(&addr);
+    }
     let owned_tls = tls.cloned();
     pending
         .spawn(async move {
             let dial = dial_resolved(&display, addr.clone(), &config, owned_tls.as_ref());
-            match tokio::time::timeout(timeout, dial).await {
+            let result = tokio::time::timeout(timeout, dial).await;
+            if !matches!(result, Ok(Ok(_))) {
+                if let Some(subchannel) = &config.subchannel {
+                    subchannel.failed();
+                }
+            }
+            match result {
                 Ok(Ok(dialed)) => Ok((addr, dialed)),
                 Ok(Err(status)) => Err(status),
                 Err(_) => Err(Status::unavailable(format!(
@@ -359,6 +381,7 @@ where
     let active_keepalive = interval.is_some() && !config.keep_alive_while_idle_enabled();
     let busy = (config.connection_idle().is_some()
         || config.connection_age().is_some()
+        || config.connections_per_subchannel() > 1
         || active_keepalive)
         .then(|| {
             if active_keepalive && config.adaptive_window_enabled() {
@@ -396,21 +419,38 @@ where
     .await?;
     let (stop_tx, mut stop_rx) = watch::channel(false);
     // A custom executor runs only the connection. Uploads stay on Tokio.
-    let conn = crate::coalesced::Coalesced::new(Host::new(conn, !executor.is_custom()));
+    let mut conn = crate::coalesced::Coalesced::new(Host::new(conn, !executor.is_custom()));
     #[cfg(feature = "copy-counts")]
     crate::copy_counts::note_spawn(crate::copy_counts::SpawnSite::ClientConnectionDriver);
+    let ended = busy.clone();
+    let mut open = dial.subchannel.as_ref().and_then(|s| s.connected());
     executor.spawn(async move {
         let keepalive = dead.is_some();
         tokio::select! {
-            r = conn => {
-                drop(r);
+            r = &mut conn => {
+                if let Some(open) = &mut open {
+                    open.because(conn.get_ref().connection().end_reason(r.err()));
+                }
             }
             // Disabled keepalive is `pending()`. Leave it out of the poll
             // set so a connection wake does not touch it.
-            _ = crate::keepalive::wait_opt(dead), if keepalive => {}
+            _ = crate::keepalive::wait_opt(dead), if keepalive => {
+                if let Some(open) = &mut open {
+                    let error = conn.get_ref().connection().end_reason(None);
+                    // An idle GOAWAY can come before the silence.
+                    open.because(if error == "unknown" {
+                        "connection timed out".into()
+                    } else {
+                        error
+                    });
+                }
+            }
             // `wait_for` locked the value and caught a panic on every poll
             // to read a bool that stays false. A version change is the stop.
             _ = stop_rx.changed() => {}
+        }
+        if let Some(busy) = ended {
+            busy.nudge();
         }
     });
     Ok(Dialed {

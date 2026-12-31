@@ -28,14 +28,17 @@ pub(super) fn arm(slot: &mut ConnSlot, config: ChannelConfig, owner: impl FnOnce
         return;
     };
     let seed = socket_id_of(slot).map_or(slot.r#gen, |id| id.get());
-    let expires =
-        age.and_then(|age| Instant::now().checked_add(crate::config::jitter_age(age, seed)));
+    // A connection that moves to another slot keeps its age.
+    let expires = slot.expires.or_else(|| {
+        age.and_then(|age| Instant::now().checked_add(crate::config::jitter_age(age, seed)))
+    });
     let grace = config.age_grace();
     let owner = owner();
     let stop = stop.clone();
     let busy = busy.clone();
     let (cancel, mut detached) = oneshot::channel();
     slot.cancel_timer = Some(cancel);
+    slot.expires = expires;
 
     drop(tokio::spawn(async move {
         loop {

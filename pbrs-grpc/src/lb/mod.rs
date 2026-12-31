@@ -105,6 +105,9 @@ pub(crate) struct CallReports {
     /// Counts the call in reports to the xDS control plane.
     #[cfg(feature = "xds")]
     pub(crate) load: Option<crate::xds::CallLoad>,
+    /// Metric labels for the endpoint, if the call is observed.
+    #[cfg(feature = "xds")]
+    pub(crate) place: Option<Arc<crate::metrics::Place>>,
 }
 
 impl CallReports {

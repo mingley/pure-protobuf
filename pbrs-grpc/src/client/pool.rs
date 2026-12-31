@@ -44,8 +44,11 @@ mod balanced;
 mod connect;
 mod dials;
 mod resolved;
+mod scale;
 mod timers;
 mod watches;
+
+pub(crate) use scale::Line;
 
 pub(crate) use connect::finish_h2_with_executor;
 #[cfg(unix)]
@@ -98,6 +101,10 @@ pub(crate) struct ConnSlot {
     /// Channelz subchannel for the entry's resolver address or balanced TCP
     /// target. Lives with the entry across redials.
     pub(crate) channelz_subchannel: Option<crate::channelz::SubchannelHandle>,
+    /// More connections to the same backend, once a call had to wait for one.
+    scale: Option<Arc<scale::Scale>>,
+    /// When the connection reaches its maximum age.
+    expires: Option<tokio::time::Instant>,
 }
 
 impl ConnSlot {
@@ -105,6 +112,16 @@ impl ConnSlot {
         if let Some(cancel) = self.cancel_timer.take() {
             cancel.send(()).ok();
         }
+    }
+
+    /// Whether calls need a place from [`ChannelInner::place`]. If not, they
+    /// count as active from here.
+    fn start(&self, inner: &ChannelInner) -> (bool, Option<crate::keepalive::Lease>) {
+        if self.scale.is_some() || inner.connection_cap() > 1 {
+            return (true, None);
+        }
+        let lease = self.busy.as_ref().map(crate::keepalive::Busy::start);
+        (false, lease)
     }
 
     fn watching(&self, stop: &watch::Receiver<bool>) -> bool {
@@ -202,6 +219,8 @@ pub(crate) enum ConnectionRoute {
     Balanced {
         route: Arc<balanced::Route>,
         generation: u64,
+        /// Set for a connection beside the one in the endpoint's slot.
+        added: Option<Weak<Mutex<ConnSlot>>>,
     },
     /// Resolved, and requests carry the endpoint's own name (A81).
     #[cfg(feature = "xds")]
@@ -261,6 +280,15 @@ impl AttemptLoad {
         Self::Selected {
             _guard: guard,
             reports,
+        }
+    }
+
+    /// Labels for the endpoint of an observed xDS call.
+    pub(crate) fn place(&self) -> Option<Arc<crate::metrics::Place>> {
+        match self {
+            #[cfg(feature = "xds")]
+            Self::Selected { reports, .. } => reports.place.clone(),
+            _ => None,
         }
     }
 
@@ -383,6 +411,21 @@ const WAIT_FOR_READY_BACKOFF_MS: &[u64] = &[20, 40, 80, 160, 320, 640, 1000];
 pub(crate) struct DialConfig {
     base: ChannelConfig,
     interval: Option<crate::keepalive::ClientInterval>,
+    /// What metrics call the connection.
+    pub(crate) subchannel: Option<crate::metrics::Subchannel>,
+}
+
+impl DialConfig {
+    pub(crate) fn named(base: ChannelConfig, target: &str, secure: bool) -> Self {
+        Self::scoped(base, crate::metrics::Scope::new(target, secure))
+    }
+
+    fn scoped(base: ChannelConfig, scope: Arc<crate::metrics::Scope>) -> Self {
+        Self {
+            subchannel: Some(crate::metrics::Subchannel::new(scope)),
+            ..Self::from(base)
+        }
+    }
 }
 
 impl From<ChannelConfig> for DialConfig {
@@ -392,6 +435,7 @@ impl From<ChannelConfig> for DialConfig {
             interval: base
                 .keep_alive_ping_interval()
                 .map(crate::keepalive::ClientInterval::new),
+            subchannel: None,
         }
     }
 }
@@ -403,6 +447,10 @@ pub(crate) struct ChannelInner {
     pub(crate) slots: Vec<Mutex<ConnSlot>>,
     pub(crate) loads: Vec<Arc<SlotLoad>>,
     pub(crate) next: AtomicUsize,
+    /// Set if a direct channel may open more connections than its slots.
+    scale: Option<Arc<scale::Scale>>,
+    /// Connections per backend from the resolver's service config, or 0.
+    connections: Arc<AtomicUsize>,
     pub(crate) authority: Authority,
     pub(crate) endpoint: Endpoint,
     /// Dropping the channel aborts both the resolver and picker driver.
@@ -534,7 +582,7 @@ pub(crate) async fn connect_direct(
         tls,
     } = dial;
     let n = config.connection_count();
-    let config = DialConfig::from(config);
+    let config = DialConfig::named(config, &endpoint.describe(), tls.is_some());
     let mut sends = Vec::with_capacity(n);
     for _ in 0..n {
         sends.push(handshake_with_executor(&endpoint, &config, tls.as_ref(), &executor).await?);
@@ -570,10 +618,11 @@ pub(crate) fn connect_direct_lazy(
     executor: crate::executor::TaskExecutor,
 ) -> Channel {
     let channelz = register_channel_for(&dial.endpoint);
+    let named = DialConfig::named(config, &dial.endpoint.describe(), dial.tls.is_some());
     finish_channel_with_executor(
         dial.endpoint,
         dial.authority,
-        config.into(),
+        named,
         dial.tls,
         empty_slots(config.connection_count()),
         None,
@@ -658,7 +707,7 @@ pub(crate) async fn connect_unix_inner(
 ) -> Result<Channel, Status> {
     let endpoint = Endpoint::Unix(path.to_owned());
     let n = config.connection_count();
-    let config = DialConfig::from(config);
+    let config = DialConfig::named(config, &endpoint.describe(), false);
     let mut sends = Vec::with_capacity(n);
     for _ in 0..n {
         sends.push(handshake(&endpoint, &config, None).await?);
@@ -714,6 +763,7 @@ pub(crate) async fn connect_uri_inner(
     };
     let channelz = crate::channelz::Registry::global_shared().register_channel(uri, uri);
     let shared = SharedServiceConfig::default();
+    let scope = crate::metrics::Scope::new(uri, tls.is_some());
     let recovery = resolver
         .service_config_fallback
         .filter(|fallback| !fallback.dns_only || target.scheme == "dns");
@@ -723,6 +773,7 @@ pub(crate) async fn connect_uri_inner(
         channelz.id(),
         config.age_grace(),
         recovery,
+        &scope,
     )
     .await?;
     let endpoint = Endpoint::Resolved {
@@ -733,7 +784,7 @@ pub(crate) async fn connect_uri_inner(
     Ok(finish_channel(
         endpoint,
         authority,
-        config.into(),
+        DialConfig::scoped(config, scope),
         tls,
         Vec::new(),
         Some(handle),
@@ -772,6 +823,7 @@ async fn connect_xds(
 #[cfg(feature = "xds")]
 pub(crate) async fn connect_xds_cluster(
     name: &str,
+    scope: Arc<crate::metrics::Scope>,
     authority: Authority,
     config: ChannelConfig,
     tls: Option<ClientTls>,
@@ -787,6 +839,7 @@ pub(crate) async fn connect_xds_cluster(
         channelz.id(),
         config.age_grace(),
         None,
+        &scope,
     )
     .await;
     let (endpoint, handle, broken) = match started {
@@ -804,7 +857,7 @@ pub(crate) async fn connect_xds_cluster(
     let channel = finish_channel(
         endpoint,
         authority,
-        config.into(),
+        DialConfig::scoped(config, scope),
         tls,
         Vec::new(),
         handle,
@@ -861,7 +914,11 @@ pub(crate) fn finish_channel_with_executor(
     let loads = (0..slots.len())
         .map(|_| Arc::new(SlotLoad::new()))
         .collect();
+    let scale =
+        (!slots.is_empty() && config.connections_per_subchannel() > slots.len()).then(Arc::default);
     let inner = Arc::new(ChannelInner {
+        scale,
+        connections: service_config.connections(),
         upload_replay: std::sync::OnceLock::new(),
         executor,
         slots,
@@ -968,6 +1025,16 @@ pub(crate) fn unix_authority() -> Authority {
 }
 
 impl ChannelInner {
+    /// Labels for an observed call that reaches no endpoint.
+    pub(crate) fn default_place(&self) -> Option<Arc<crate::metrics::Place>> {
+        let subchannel = self
+            .dial
+            .subchannel
+            .as_ref()
+            .filter(|_| cfg!(feature = "xds"));
+        subchannel.map(|subchannel| subchannel.scope().place(None))
+    }
+
     pub(super) fn connected(&self) -> bool {
         match &self.endpoint {
             Endpoint::Resolved { picker, .. } => {
@@ -1023,7 +1090,8 @@ impl ChannelInner {
         if matches!(
             &self.endpoint,
             Endpoint::Resolved { .. } | Endpoint::Balanced(_)
-        ) {
+        ) || self.scale.is_some()
+        {
             return None;
         }
         let i = self.pick().ok()?;
@@ -1107,7 +1175,14 @@ impl ChannelInner {
             )
             .await;
         }
-        let i = self.pick()?;
+        let i = if self.scale.is_some() {
+            match self.place(scale::Site::Direct).await {
+                Ok(conn) => return Ok(conn),
+                Err(slot) => slot,
+            }
+        } else {
+            self.pick()?
+        };
         let load = self
             .loads
             .get(i)
@@ -1163,7 +1238,14 @@ impl ChannelInner {
                 .await
             {
                 DirectRedial::Ready(conn) => return Ok(conn),
-                DirectRedial::Retry { attempt: next } => attempt = next,
+                DirectRedial::Retry { attempt: next } => {
+                    attempt = next;
+                    if self.scale.is_some() {
+                        if let Ok(conn) = self.place(scale::Site::Direct).await {
+                            return Ok(conn);
+                        }
+                    }
+                }
                 DirectRedial::Failed(status) => return Err(status),
             }
         }
@@ -1217,12 +1299,11 @@ impl ChannelInner {
                     continue;
                 }
             };
-            let (handle, lease, r#gen, driver, slot_addr, channelz_socket) = {
+            let (handle, (scaled, lease), r#gen, driver, slot_addr, channelz_socket) = {
                 let slot = sticky.lock().await;
-                let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                 (
                     slot.send.clone(),
-                    lease,
+                    slot.start(self),
                     slot.r#gen,
                     slot.stop.clone(),
                     slot.address.clone(),
@@ -1235,6 +1316,17 @@ impl ChannelInner {
                         if reuse_health_ok(self, picker, sticky, &addr, &ready, &driver, health)
                             .await
                         {
+                            if scaled {
+                                match self
+                                    .place(scale::Site::resolved(
+                                        sticky, r#gen, picker, &addr, display,
+                                    ))
+                                    .await
+                                {
+                                    Ok(conn) => return Ok(conn),
+                                    Err(_) => continue,
+                                }
+                            }
                             return Ok(LiveConn {
                                 send: ready,
                                 load: AttemptLoad::None,
@@ -1249,6 +1341,9 @@ impl ChannelInner {
                         }
                         continue;
                     }
+                }
+                if scaled && scale::promote(self, sticky, r#gen, Some(&picker.policy)).await {
+                    continue;
                 }
             }
             drop(lease);
@@ -1294,6 +1389,9 @@ impl ChannelInner {
                     let dial_local = dialed.local_addr.clone();
                     let (send, displaced) = if slot.address.as_ref() != Some(&addr) {
                         slot.address = Some(addr.clone());
+                        if let Some(scale) = slot.scale.take() {
+                            scale.close(self.dial.base.age_grace()).await;
+                        }
                         replace_for_handoff(&mut slot, dialed)
                     } else {
                         (store_dialed(&mut slot, dialed), None)
@@ -1302,7 +1400,7 @@ impl ChannelInner {
                     // LB slots always track busyness: handoff drains
                     // wait on it even without idle/age configured.
                     slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
-                    let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
+                    let (scaled, lease) = slot.start(self);
                     let driver = slot.stop.clone();
                     let generation = slot.r#gen;
                     let channelz_socket = Some(self.note_dial_ok(
@@ -1323,6 +1421,17 @@ impl ChannelInner {
                         // Unhealthy (failover already advanced) or
                         // died while waiting: re-pick.
                         continue;
+                    }
+                    if scaled {
+                        match self
+                            .place(scale::Site::resolved(
+                                sticky, generation, picker, &addr, display,
+                            ))
+                            .await
+                        {
+                            Ok(conn) => return Ok(conn),
+                            Err(_) => continue,
+                        }
                     }
                     return Ok(LiveConn {
                         send,
@@ -1400,7 +1509,11 @@ impl ChannelInner {
             // Selection and lazy slot creation share a lock with refresh.
             // A stale pick cannot put a removed address back in the table.
             let mut conns = table.conns.lock().await;
-            let addr = match policy.pick_tracked(hash, Some(&mut selection)).await {
+            let pick = {
+                let _scope = crate::metrics::enter(picker.scope.as_ref());
+                policy.pick_tracked(hash, Some(&mut selection)).await
+            };
+            let addr = match pick {
                 Pick::Use(addr) => addr,
                 Pick::Wait => {
                     drop(conns);
@@ -1436,12 +1549,11 @@ impl ChannelInner {
             if let Some(hash) = selection.warm {
                 self.warm(picker, hash.get(), display);
             }
-            let (handle, lease, r#gen, driver, channelz_socket) = {
+            let (handle, (scaled, lease), r#gen, driver, channelz_socket) = {
                 let slot = entry.lock().await;
-                let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                 (
                     slot.send.clone(),
-                    lease,
+                    slot.start(self),
                     slot.r#gen,
                     slot.stop.clone(),
                     socket_id_of(&slot),
@@ -1451,11 +1563,24 @@ impl ChannelInner {
                 if let Ok(ready) = handle.ready().await {
                     if reuse_health_ok(self, picker, &entry, &addr, &ready, &driver, health).await {
                         // OOB reports are advisory and never gate reuse.
-                        spawn_oob_watch(self, &mut selection, &ready, &driver, r#gen);
+                        spawn_oob_watch(self, &entry, &mut selection, &ready, &driver, r#gen).await;
+                        if scaled {
+                            match self
+                                .place(scale::Site::resolved(&entry, r#gen, picker, &addr, display))
+                                .await
+                            {
+                                Ok(mut conn) => {
+                                    conn.route = call.rename(&addr, conn.route)?;
+                                    conn.load = call.load(self, &addr, selection);
+                                    return Ok(conn);
+                                }
+                                Err(_) => continue,
+                            }
+                        }
                         return Ok(LiveConn {
                             send: ready,
                             route: call.route(&addr, &entry, r#gen)?,
-                            load: call.load(&addr, selection),
+                            load: call.load(self, &addr, selection),
                             lease,
                             driver,
                             channelz_socket,
@@ -1463,6 +1588,9 @@ impl ChannelInner {
                     }
                     continue;
                 }
+            }
+            if scaled && scale::promote(self, &entry, r#gen, Some(&picker.policy)).await {
+                continue;
             }
             drop(lease);
             if policy.note_closed(&addr).await {
@@ -1505,7 +1633,7 @@ impl ChannelInner {
                     let send = store_dialed(&mut slot, dialed);
                     slot.alternate = (won_addr != addr).then(|| won_addr.clone());
                     slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
-                    let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
+                    let (scaled, lease) = slot.start(self);
                     let driver = slot.stop.clone();
                     let generation = slot.r#gen;
                     let channelz_socket = Some(self.note_dial_ok(
@@ -1524,11 +1652,26 @@ impl ChannelInner {
                         continue;
                     }
                     // OOB reports are advisory and never gate dials.
-                    spawn_oob_watch(self, &mut selection, &send, &driver, generation);
+                    spawn_oob_watch(self, &entry, &mut selection, &send, &driver, generation).await;
+                    if scaled {
+                        match self
+                            .place(scale::Site::resolved(
+                                &entry, generation, picker, &addr, display,
+                            ))
+                            .await
+                        {
+                            Ok(mut conn) => {
+                                conn.route = call.rename(&addr, conn.route)?;
+                                conn.load = call.load(self, &addr, selection);
+                                return Ok(conn);
+                            }
+                            Err(_) => continue,
+                        }
+                    }
                     return Ok(LiveConn {
                         send,
                         route: call.route(&addr, &entry, generation)?,
-                        load: call.load(&addr, selection),
+                        load: call.load(self, &addr, selection),
                         lease,
                         driver,
                         channelz_socket,
@@ -1645,6 +1788,18 @@ impl ChannelInner {
                 crate::channelz::SocketParent::Channel(self.channelz.id())
             }
         };
+        let guard = self.register_socket(parent, local, remote);
+        let id = guard.id();
+        slot.channelz_socket = Some(guard);
+        id
+    }
+
+    fn register_socket(
+        &self,
+        parent: crate::channelz::SocketParent,
+        local: Option<crate::channelz::EndpointAddr>,
+        remote: Option<crate::channelz::EndpointAddr>,
+    ) -> crate::channelz::SocketHandle {
         let security = if self.tls.is_some() {
             crate::channelz::SocketSecurity::Tls {
                 local_certificate: Vec::new(),
@@ -1653,10 +1808,8 @@ impl ChannelInner {
         } else {
             crate::channelz::SocketSecurity::None
         };
-        let guard = registry.register_socket(parent, local, remote, None, security, false);
-        let id = guard.id();
-        slot.channelz_socket = Some(guard);
-        id
+        crate::channelz::Registry::global_shared()
+            .register_socket(parent, local, remote, None, security, false)
     }
 
     /// Channelz: a dial failed. Moves the subchannel (or channel) to
@@ -1712,7 +1865,17 @@ impl ChannelInner {
                 let Some(slot) = entry.upgrade() else { return };
                 discard_slot(&slot, *generation).await
             }
-            ConnectionRoute::Balanced { route, generation } => {
+            ConnectionRoute::Balanced {
+                generation,
+                added: Some(entry),
+                ..
+            } => {
+                let Some(slot) = entry.upgrade() else { return };
+                discard_slot(&slot, *generation).await
+            }
+            ConnectionRoute::Balanced {
+                route, generation, ..
+            } => {
                 let Endpoint::Balanced(state) = &self.endpoint else {
                     return;
                 };
@@ -1779,6 +1942,10 @@ async fn reconcile_rr(picker: &ResolverPicker, snapshot: &Resolution, grace: Dur
             if let Some((key, entry)) = conns.remove_entry(address) {
                 if moved {
                     let mut slot = entry.lock().await;
+                    // Added connections can go to any of the addresses.
+                    if let Some(scale) = slot.scale.take() {
+                        scale.close(grace).await;
+                    }
                     if !picker.reachable(&slot).await {
                         // The endpoint stays, but not where it is connected.
                         slot.clear_health(&picker.policy).await;
@@ -1802,7 +1969,11 @@ async fn drain_entries(removed: Vec<Arc<Mutex<ConnSlot>>>, grace: Duration) {
         let mut slot = entry.lock().await;
         slot.health_watch = None;
         let old = retire_slot(&mut slot);
+        let scale = slot.scale.take();
         drop(slot);
+        if let Some(scale) = scale {
+            scale.close(grace).await;
+        }
         if let Some(old) = old {
             spawn_handoff_drain(old, grace);
         }
@@ -1827,6 +1998,7 @@ fn addr_text(addr: &ResolvedAddress) -> String {
 
 fn store_dialed(slot: &mut ConnSlot, dialed: Dialed) -> backend::SendRequest {
     slot.cancel_timer();
+    slot.expires = None;
     if let Some(stop) = slot.stop.take() {
         stop.send(true).ok();
     }
@@ -1849,6 +2021,7 @@ struct Displaced {
 
 fn take_displaced(slot: &mut ConnSlot) -> Option<Displaced> {
     slot.cancel_timer();
+    slot.expires = None;
     let busy = slot.busy.take();
     let channelz_socket = slot.channelz_socket.take();
     slot.stop.take().map(|stop| Displaced {

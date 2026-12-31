@@ -291,9 +291,9 @@ async fn otel_subchannel_connection_counters() {
     let (provider, exporter) = provider();
     let metrics = Metrics::with_meter(provider.meter("test"));
 
-    // Reserve a port, then bounce the server on it: reconnect outcomes
-    // (retry_generation > 0) reach the observer via on_reconnect, while
-    // initial dials are invisible — see the GF-01b note in otel/mod.rs.
+    // Reserve a port, then bounce the server on it. An observer only hears
+    // about connections that replace one, through on_reconnect. The first
+    // ones are for `otel::channel::observe`; see tests/otel_channel.rs.
     let probe = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
         .await
         .expect("bind");
@@ -555,7 +555,7 @@ async fn otel_counts_tls_handshakes() {
     const CA: &str = include_str!("tls_data/ca.crt");
     let (provider, exporter) = provider();
     let metrics = Metrics::with_meter(provider.meter("test"))
-        .with_optional_labels([label::TLS_RESUMED, label::BACKEND_SERVICE]);
+        .with_optional_labels(&[label::TLS_RESUMED, label::BACKEND_SERVICE]);
     let plain = Metrics::with_meter(provider.meter("test"));
     let identity = Identity::from_pem(
         include_str!("tls_data/server.crt"),
@@ -619,5 +619,99 @@ async fn otel_counts_tls_handshakes() {
     assert_eq!(seen, want);
     for set in attr_sets(&snap, instrument::SERVER_TLS_HANDSHAKES) {
         assert_eq!(set.len(), 1, "optional labels are off by default: {set:?}");
+    }
+}
+
+#[tokio::test]
+async fn otel_server_calls_without_a_method_are_other() {
+    let (provider, exporter) = provider();
+    let metrics = Metrics::with_meter(provider.meter("test"));
+    let (addr, _guard) = serve(metrics).await;
+    let channel = pbrs_grpc::Channel::connect(addr).await.expect("connect");
+    let client = GreeterClient::new(channel.clone());
+    client.say_hello(Request::new(req("ada"))).await.unwrap();
+    for path in ["/helloworld.Greeter/Nope", "/made.Up/Name"] {
+        let reply = channel.unary::<_, HelloReply>(path, Request::new(req("ada")));
+        let status = reply.await.expect_err("no such method");
+        assert_eq!(status.code(), pbrs_grpc::Code::Unimplemented);
+    }
+    let snap = loop {
+        let snap = snapshot(&provider, &exporter);
+        if snap.counts.get(instrument::SERVER_CALL_DURATION) == Some(&3) {
+            break snap;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert_eq!(snap.counts[instrument::SERVER_CALL_STARTED], 3);
+    for name in [
+        instrument::SERVER_CALL_STARTED,
+        instrument::SERVER_CALL_DURATION,
+        instrument::SERVER_CALL_SENT_SIZE,
+        instrument::SERVER_CALL_RECEIVED_SIZE,
+    ] {
+        let methods: std::collections::BTreeSet<&str> = attr_sets(&snap, name)
+            .iter()
+            .flat_map(|set| set.iter().filter(|(key, _)| key == label::METHOD))
+            .map(|(_, value)| value.as_str())
+            .collect();
+        let want = ["helloworld.Greeter/SayHello", "other"];
+        assert_eq!(methods, want.into(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn otel_labels_each_call_by_request() {
+    let (provider, exporter) = provider();
+    let metrics = Metrics::with_meter(provider.meter("test")).with_optional_labels(&[
+        label::CUSTOM,
+        label::LOCALITY,
+        label::BACKEND_SERVICE,
+    ]);
+    let (addr, _guard) = serve(metrics.clone()).await;
+    let channel = pbrs_grpc::Channel::connect(addr).await.expect("connect");
+    let client = GreeterClient::new(channel.observer(metrics));
+    client.say_hello(Request::new(req("plain"))).await.unwrap();
+    let mut unary = Request::new(req("ada"));
+    unary
+        .extensions_mut()
+        .insert(pbrs_grpc::TelemetryLabel::new("unary"));
+    client.say_hello(unary).await.unwrap();
+    let mut upload = Request::new(());
+    upload
+        .extensions_mut()
+        .insert(pbrs_grpc::TelemetryLabel::new("bidi"));
+    let (tx, call) = client.stream_hello(upload);
+    tx.send(req("a")).await.unwrap();
+    tx.close();
+    let mut stream = call.await.unwrap().into_inner();
+    while stream.message().await.unwrap().is_some() {}
+    drop(stream);
+
+    let snap = snapshot(&provider, &exporter);
+    for name in [
+        instrument::CLIENT_ATTEMPT_STARTED,
+        instrument::CLIENT_ATTEMPT_DURATION,
+        instrument::CLIENT_ATTEMPT_SENT_SIZE,
+        instrument::CLIENT_ATTEMPT_RECEIVED_SIZE,
+        instrument::CLIENT_CALL_DURATION,
+    ] {
+        let sets = attr_sets(&snap, name);
+        for (label, method) in [("", "Say"), ("unary", "Say"), ("bidi", "Stream")] {
+            let method = format!("helloworld.Greeter/{method}Hello");
+            let found = sets.iter().filter(|set| {
+                has_attr(set, label::CUSTOM, label) && has_attr(set, label::METHOD, &method)
+            });
+            assert_eq!(found.count(), 1, "{name} {label:?} in {sets:?}");
+        }
+        // Without xDS there is no place to name, and only attempts have one.
+        let attempt_end =
+            name != instrument::CLIENT_ATTEMPT_STARTED && name != instrument::CLIENT_CALL_DURATION;
+        for set in sets {
+            assert_eq!(has_attr(set, label::LOCALITY, ""), attempt_end, "{name}");
+            assert_eq!(has_attr(set, label::BACKEND_SERVICE, ""), attempt_end);
+        }
+    }
+    for set in attr_sets(&snap, instrument::SERVER_CALL_DURATION) {
+        assert!(!set.iter().any(|(key, _)| key == label::CUSTOM));
     }
 }

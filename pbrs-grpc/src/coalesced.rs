@@ -72,6 +72,10 @@ impl<F> Coalesced<F> {
             proxy,
         }
     }
+
+    pub(crate) const fn get_ref(&self) -> &F {
+        &self.future
+    }
 }
 
 impl<F: Future> Future for Coalesced<F> {

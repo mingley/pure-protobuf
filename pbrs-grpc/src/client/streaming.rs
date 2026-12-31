@@ -5,7 +5,7 @@ mod upload_retry;
 use super::call::{
     AttemptCommitment, CallSignals, UploadHead, attempt_metadata, cancel_attempt, finish_attempt,
     first_of, is_direct_cancellation, meter_attempt, open, peer_rejection_with_metadata_from_head,
-    poll_now, prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt,
+    place_attempt, poll_now, prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt,
     reset_send_on_cancel, response_commits, send_request_frame,
 };
 use super::pool;
@@ -23,7 +23,7 @@ use crate::status::{Code, Status};
 use crate::stream::{StreamSender, Streaming};
 use crate::telemetry::{
     AttemptGuard, CallGuard, CallLabels, CallRole, CancellationReason, LifecycleObserver,
-    RejectionReason,
+    ObservedCall, RejectionReason,
 };
 use crate::timeout::{deadline_from, remaining_timeout};
 use crate::transport::{Error as TransportError, Reason, SendStream, h2 as backend};
@@ -1649,6 +1649,7 @@ impl super::Channel {
         let reset = cancel.clone();
         let wire = channel.wire_for(path, state.as_deref());
         let observer = channel.local.observer.clone();
+        let label = observer.as_ref().and_then(|_| req.take_telemetry_label());
         // Destructure before the async block so the envelope is not stored
         // in the future; only the parts cross awaits.
         let wait = req.wait_for_ready();
@@ -1674,7 +1675,9 @@ impl super::Channel {
                 if let Some(obs) = &observer {
                     obs.on_call_start(&labels());
                 }
-                let owned_labels = observer.as_ref().map(|_| Box::new(labels().to_owned()));
+                let owned_labels = observer
+                    .as_ref()
+                    .map(|_| ObservedCall::new(&labels(), label, channel.inner.default_place()));
                 let mut call_guard = CallGuard::new(
                     observer.clone(),
                     owned_labels.clone(),
@@ -1768,6 +1771,7 @@ impl super::Channel {
                             if let (Some(obs), Some(queue_start)) = (&observer, &queue_start) {
                                 obs.on_queue_wait(&labels(), queue_start.elapsed());
                             }
+                            place_attempt(&mut attempt_guard, &live.load);
                             live
                         }
                         Err(status) => {
@@ -2170,6 +2174,7 @@ impl super::Channel {
         let cancel_rx = cancel.clone();
         let channel = self.clone();
         let observer = self.local.observer.clone();
+        let label = observer.as_ref().and_then(|_| req.take_telemetry_label());
         // Destructure before the async block so the envelope is not stored
         // in the future; only the parts cross awaits.
         let wait = req.wait_for_ready();
@@ -2194,7 +2199,9 @@ impl super::Channel {
                 if let Some(obs) = &observer {
                     obs.on_call_start(&labels());
                 }
-                let owned_labels = observer.as_ref().map(|_| Box::new(labels().to_owned()));
+                let owned_labels = observer
+                    .as_ref()
+                    .map(|_| ObservedCall::new(&labels(), label, channel.inner.default_place()));
                 let mut call_guard = CallGuard::new(
                     observer.clone(),
                     owned_labels.clone(),
@@ -2292,6 +2299,7 @@ impl super::Channel {
                         if let (Some(obs), Some(queue_start)) = (&observer, &queue_start) {
                             obs.on_queue_wait(&labels(), queue_start.elapsed());
                         }
+                        place_attempt(&mut attempt_guard, &opened.load);
                         opened
                     }
                     Err(status) => {
@@ -2568,6 +2576,7 @@ impl super::Channel {
         let cancel_rx = cancel.clone();
         let reset = cancel.clone();
         let observer = channel.local.observer.clone();
+        let label = observer.as_ref().and_then(|_| req.take_telemetry_label());
         // Destructure before the async block so the envelope is not stored
         // in the future; only the parts cross awaits.
         let wait = req.wait_for_ready();
@@ -2592,7 +2601,9 @@ impl super::Channel {
                 if let Some(obs) = &observer {
                     obs.on_call_start(&labels());
                 }
-                let owned_labels = observer.as_ref().map(|_| Box::new(labels().to_owned()));
+                let owned_labels = observer
+                    .as_ref()
+                    .map(|_| ObservedCall::new(&labels(), label, channel.inner.default_place()));
                 let mut call_guard = CallGuard::new(
                     observer.clone(),
                     owned_labels.clone(),
@@ -2695,6 +2706,7 @@ impl super::Channel {
                         if let (Some(obs), Some(queue_start)) = (&observer, &queue_start) {
                             obs.on_queue_wait(&labels(), queue_start.elapsed());
                         }
+                        place_attempt(&mut attempt_guard, &opened.load);
                         opened
                     }
                     Err(status) => {

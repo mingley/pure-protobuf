@@ -814,11 +814,41 @@ fn keepalive_feedback_is_exact_and_relative_to_the_reporting_connection() {
 pub(crate) struct ClientConnection<IO> {
     inner: crate::h2_backend::client::Connection<IO, DataBuf>,
     ping: Option<bdp::Driver>,
+    timed_out: bool,
 }
 
 impl<IO> ClientConnection<IO> {
     fn new(inner: crate::h2_backend::client::Connection<IO, DataBuf>) -> Self {
-        Self { inner, ping: None }
+        Self {
+            inner,
+            ping: None,
+            timed_out: false,
+        }
+    }
+
+    /// Why the connection ended, in the words of A94. The first reason that
+    /// was seen counts.
+    pub(crate) fn end_reason(&self, error: Option<Error>) -> std::borrow::Cow<'static, str>
+    where
+        IO: AsyncRead + AsyncWrite + Unpin,
+    {
+        use std::io::ErrorKind;
+        if let Some(reason) = self.inner.peer_go_away() {
+            return format!("GOAWAY {reason:?}").into();
+        }
+        if self.timed_out {
+            return "connection timed out".into();
+        }
+        let kind = error.as_ref().and_then(|error| error.0.get_io());
+        match kind.map(std::io::Error::kind) {
+            Some(ErrorKind::ConnectionReset) => "connection reset",
+            Some(ErrorKind::TimedOut) => "connection timed out",
+            Some(ErrorKind::ConnectionAborted) => "connection aborted",
+            Some(_) => "socket error",
+            None if self.inner.closed_unused() => "subchannel shutdown",
+            None => "unknown",
+        }
+        .into()
     }
 
     pub(crate) fn observe_keepalive(
@@ -864,7 +894,10 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> Future for ClientConnection<IO> {
                         return Poll::Ready(Err(Error(error)));
                     }
                 }
-                Poll::Ready(Ok(bdp::Event::KeepAliveTimedOut)) => return Poll::Ready(Ok(())),
+                Poll::Ready(Ok(bdp::Event::KeepAliveTimedOut)) => {
+                    self.timed_out = true;
+                    return Poll::Ready(Ok(()));
+                }
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Pending => {}
             }
@@ -1173,6 +1206,7 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ServerConnection for ServerConne
 pub(crate) struct ServerBuilder {
     inner: crate::h2_backend::server::Builder,
     adaptive: Option<bdp::Config>,
+    pings: Option<crate::h2_backend::PingPolicy>,
 }
 
 impl fmt::Debug for ServerBuilder {
@@ -1187,13 +1221,25 @@ impl ServerBuilder {
         Self {
             inner: crate::h2_backend::server::Builder::new(),
             adaptive: None,
+            pings: None,
         }
     }
 
     pub(crate) fn configured(settings: &Http2Settings) -> Self {
         let mut inner = crate::h2_backend::server::Builder::new();
         let adaptive = configure_http2!(inner, settings);
-        Self { inner, adaptive }
+        Self {
+            inner,
+            adaptive,
+            pings: None,
+        }
+    }
+
+    /// Close connections whose peer sends PINGs more often than `policy`
+    /// permits.
+    pub(crate) fn enforce_pings(mut self, policy: crate::h2_backend::PingPolicy) -> Self {
+        self.pings = Some(policy);
+        self
     }
 
     pub(crate) fn handshake<IO>(
@@ -1207,10 +1253,14 @@ impl ServerBuilder {
         // capture so a suspended future holds only one full TLS stream.
         let builder = self.inner;
         let adaptive = self.adaptive;
+        let pings = self.pings;
         let io = Box::new(io);
         async move {
             let mut inner = builder.handshake::<IO, DataBuf>(*io).await.map_err(Error)?;
             inner.gather_output();
+            if let Some(policy) = pings {
+                inner.enforce_pings(policy);
+            }
             let mut conn = ServerConnection::new(inner);
             if let Some(config) = adaptive {
                 if let Some(ping_pong) = conn.inner.ping_pong().map(PingPong) {

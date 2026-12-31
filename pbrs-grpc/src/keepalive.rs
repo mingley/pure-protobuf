@@ -159,6 +159,33 @@ pub(crate) struct Busy {
     n: AtomicUsize,
     notify: Notify,
     keepalive_waker: Option<Box<AtomicWaker>>,
+    /// Streams for health checks and load reports. They use the peer's
+    /// stream limit but do not count as calls.
+    reserved: AtomicUsize,
+    /// Told when a stream ends, if calls wait for room (A105).
+    room: std::sync::OnceLock<Arc<crate::client::pool::Line>>,
+}
+
+/// One stream in [`Busy::reserve`].
+pub(crate) struct Reserved(Arc<Busy>);
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        self.0.reserved.fetch_sub(1, Ordering::SeqCst);
+        self.0.nudge();
+    }
+}
+
+impl Default for Busy {
+    fn default() -> Self {
+        Self {
+            n: AtomicUsize::new(0),
+            notify: Notify::new(),
+            keepalive_waker: None,
+            reserved: AtomicUsize::new(0),
+            room: std::sync::OnceLock::new(),
+        }
+    }
 }
 
 /// Decrements [`Busy`] when dropped. Hold it for the whole RPC, including a
@@ -179,9 +206,8 @@ impl Busy {
 
     fn with_keepalive_waker(keepalive_waker: Option<Box<AtomicWaker>>) -> Arc<Self> {
         Arc::new(Self {
-            n: AtomicUsize::new(0),
-            notify: Notify::new(),
             keepalive_waker,
+            ..Self::default()
         })
     }
 
@@ -191,6 +217,10 @@ impl Busy {
 
     pub(crate) fn start(self: &Arc<Self>) -> Lease {
         let prev = self.n.fetch_add(1, Ordering::SeqCst);
+        self.started(prev)
+    }
+
+    fn started(self: &Arc<Self>, prev: usize) -> Lease {
         if prev == 0 {
             self.notify.notify_waiters();
             if let Some(waker) = &self.keepalive_waker {
@@ -199,6 +229,39 @@ impl Busy {
         }
         Lease {
             busy: Arc::clone(self),
+        }
+    }
+
+    /// [`Self::start`] if fewer than `limit` streams are open.
+    pub(crate) fn try_start(self: &Arc<Self>, limit: usize) -> Option<Lease> {
+        let limit = limit.saturating_sub(self.reserved.load(Ordering::SeqCst));
+        let mut n = self.n.load(Ordering::SeqCst);
+        while n < limit {
+            let next = n.saturating_add(1);
+            match self
+                .n
+                .compare_exchange_weak(n, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return Some(self.started(n)),
+                Err(now) => n = now,
+            }
+        }
+        None
+    }
+
+    pub(crate) fn reserve(self: &Arc<Self>) -> Reserved {
+        self.reserved.fetch_add(1, Ordering::SeqCst);
+        Reserved(Arc::clone(self))
+    }
+
+    /// Tell `room` about every stream that ends from now on.
+    pub(crate) fn tell(&self, room: &Arc<crate::client::pool::Line>) {
+        self.room.get_or_init(|| Arc::clone(room));
+    }
+
+    pub(crate) fn nudge(&self) {
+        if let Some(room) = self.room.get() {
+            room.wake();
         }
     }
 
@@ -264,6 +327,7 @@ impl Drop for Lease {
                         waker.wake();
                     }
                 }
+                self.busy.nudge();
                 return;
             }
         }
@@ -526,6 +590,7 @@ mod tests {
         let interval = Duration::from_millis(60);
         let config = ChannelConfig::new()
             .keep_alive_interval(interval)
+            .keep_alive_while_idle(true)
             .adaptive_window(adaptive);
         let config = if adaptive {
             config
@@ -573,11 +638,13 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn idle_policy_defaults_to_pinging_and_false_does_not_enable_an_interval() {
-        let (_channel, mut peer) = channel(ChannelConfig::new().keep_alive_while_idle(false)).await;
+    async fn idle_connections_ping_only_when_permitted() {
+        let (_channel, mut peer) = channel(ChannelConfig::new().keep_alive_while_idle(true)).await;
         no_ping(&mut peer, Duration::from_millis(100)).await;
-        let (_channel, mut peer) =
-            channel(ChannelConfig::new().keep_alive_interval(Duration::from_millis(20))).await;
+        let pinging = ChannelConfig::new().keep_alive_interval(Duration::from_millis(20));
+        let (_channel, mut peer) = channel(pinging).await;
+        no_ping(&mut peer, Duration::from_millis(100)).await;
+        let (_channel, mut peer) = channel(pinging.keep_alive_while_idle(true)).await;
         let payload = next_ping(&mut peer).await;
         write_frame(&mut peer, 6, 1, 0, &payload).await;
     }
@@ -610,6 +677,7 @@ mod tests {
             ChannelConfig::new()
                 .adaptive_window(true)
                 .keep_alive_interval(Duration::from_millis(20))
+                .keep_alive_while_idle(true)
                 .keep_alive_timeout(Duration::from_millis(80)),
         )
         .await;
@@ -662,6 +730,131 @@ mod tests {
                 "idle keepalive task retained the connection activity"
             );
         }
+    }
+
+    /// A raw HTTP/2 client of a server with `config`. Stream 1 is open and
+    /// its handler never replies if `streaming`.
+    async fn raw_client(config: crate::ServerConfig, streaming: bool) -> DuplexStream {
+        struct Hold;
+        impl crate::hello::Greeter for Hold {
+            async fn say_hello(
+                &self,
+                _: Request<HelloRequest>,
+            ) -> Result<crate::Response<HelloReply>, crate::Status> {
+                tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+                Ok(crate::Response::new(HelloReply::default()))
+            }
+        }
+        let (mut client, server) = tokio::io::duplex(16 * 1024);
+        tokio::spawn(
+            crate::hello::GreeterServer::new(Hold)
+                .config(config)
+                .serve_connection(server),
+        );
+        client
+            .write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+            .await
+            .expect("preface");
+        write_frame(&mut client, 4, 0, 0, &[]).await;
+        if streaming {
+            // POST, http, then literal path, authority, te and content-type.
+            let mut headers = vec![0x83, 0x86];
+            for (name, value) in [
+                (":path", "/helloworld.Greeter/SayHello"),
+                (":authority", "test"),
+                ("te", "trailers"),
+                ("content-type", "application/grpc"),
+            ] {
+                headers.push(0);
+                for text in [name, value] {
+                    headers.push(u8::try_from(text.len()).expect("short"));
+                    headers.extend_from_slice(text.as_bytes());
+                }
+            }
+            write_frame(&mut client, 1, 4, 1, &headers).await;
+            write_frame(&mut client, 0, 1, 1, &[0; 5]).await;
+        }
+        client
+    }
+
+    /// Send one PING. `Ok` when it is acknowledged, else the GOAWAY payload.
+    async fn ping(client: &mut DuplexStream) -> Result<(), Vec<u8>> {
+        write_frame(client, 6, 0, 0, b"are you?").await;
+        loop {
+            let frame = read_frame(client).await;
+            match (frame.kind, frame.flags) {
+                (6, 1) => return Ok(()),
+                (7, _) => return Err(frame.payload),
+                _ => {}
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_closes_a_connection_that_pings_too_often() {
+        let every = Duration::from_secs(60);
+        let default = crate::ServerConfig::new();
+        let permitted = default.permit_keep_alive_time(every);
+        // (config, open stream, PINGs one minute apart before the GOAWAY)
+        for (config, streaming, allowed) in [
+            (default, true, Some(3)),
+            (default, false, Some(3)),
+            (permitted, true, None),
+            (permitted, false, Some(3)),
+            (permitted.permit_keep_alive_without_calls(true), false, None),
+            (default.permit_keep_alive_time(Duration::ZERO), true, None),
+        ] {
+            let mut client = raw_client(config, streaming).await;
+            let mut sent = 0;
+            let closed = loop {
+                match ping(&mut client).await {
+                    Ok(()) if sent == 20 => break None,
+                    Ok(()) => sent += 1,
+                    Err(goaway) => break Some(goaway),
+                }
+                tokio::time::sleep(every).await;
+            };
+            assert_eq!(closed.as_ref().map(|_| sent), allowed, "{config:?}");
+            if let Some(goaway) = closed {
+                assert_eq!(&goaway[4..], b"\0\0\0\x0btoo_many_pings");
+                let mut rest = Vec::new();
+                client.read_to_end(&mut rest).await.expect("closed");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn output_forgives_early_pings() {
+        // Settings, the reply headers and the trailers come from one call at a
+        // time, and each call resets the count.
+        let (client, server) = tokio::io::duplex(16 * 1024);
+        struct Hello;
+        impl crate::hello::Greeter for Hello {
+            async fn say_hello(
+                &self,
+                _: Request<HelloRequest>,
+            ) -> Result<crate::Response<HelloReply>, crate::Status> {
+                Ok(crate::Response::new(HelloReply::default()))
+            }
+        }
+        tokio::spawn(crate::hello::GreeterServer::new(Hello).serve_connection(server));
+        let config = ChannelConfig::new()
+            .keep_alive_interval(Duration::from_millis(400))
+            .keep_alive_while_idle(true);
+        let channel = Channel::from_io_with(client, "test", config).await;
+        let greeter = crate::hello::GreeterClient::new(channel.expect("handshake"));
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            greeter
+                .say_hello(Request::new(HelloRequest::default()))
+                .await
+                .expect("the connection stays open");
+        }
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        greeter
+            .say_hello(Request::new(HelloRequest::default()))
+            .await
+            .expect_err("four idle PINGs close it");
     }
 
     #[test]

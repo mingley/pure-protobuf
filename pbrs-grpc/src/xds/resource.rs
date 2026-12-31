@@ -310,6 +310,8 @@ pub(super) struct Cluster {
     /// Service config `outlier_detection` settings, without a child policy.
     pub(super) outlier: Option<Value>,
     pub(super) max_requests: u32,
+    /// Connections that each endpoint may have (gRFC A105).
+    pub(super) max_connections: Option<u32>,
     /// TLS for connections to the endpoints. `None` leaves it to the
     /// application.
     pub(super) security: Option<Arc<Security>>,
@@ -1110,8 +1112,16 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         .as_deref()
         .map(parse_outlier)
         .transpose()?;
-    let max_requests = cluster
-        .circuit_breakers()
+    let breakers = cluster.circuit_breakers();
+    let max_connections = breakers
+        .per_host_thresholds()
+        .into_iter()
+        .find(|limit| limit.priority() == core_pb::RoutingPriority::Default)
+        .and_then(|limit| limit.max_connections_opt().map(|limit| limit.value()));
+    if max_connections == Some(0) {
+        return Err("per_host_thresholds.max_connections must be at least 1".to_owned());
+    }
+    let max_requests = breakers
         .thresholds()
         .into_iter()
         .find(|limit| limit.priority() == core_pb::RoutingPriority::Default)
@@ -1126,6 +1136,7 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         by_locality,
         outlier,
         max_requests,
+        max_connections,
         security,
         report_load: cluster.has_lrs_server(),
         load_metrics: MetricFilter::new(

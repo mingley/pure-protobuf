@@ -196,6 +196,26 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
 - `ClientTls::key_log_file` and `with_handshake_observer` on
   `XdsServerConfig::fallback_tls` now also apply where xDS supplies the TLS
   settings.
+- **Servers now close connections from clients that send PINGs too often.**
+  The default permits one every five minutes during a call and one every two
+  hours without, like other gRPC servers. If clients use a shorter keepalive
+  interval, set `ServerConfig::permit_keep_alive_time` and
+  `permit_keep_alive_without_calls` before upgrading.
+  [Guide](docs/guides/transport-controls.md#limit-the-pings-that-clients-send)
+- **Client keepalive PINGs now stop while no call is active.** Set
+  `ChannelConfig::keep_alive_while_idle(true)` for the old behavior.
+- A channel can open more connections to a backend while calls wait for its
+  stream limit, with `ChannelConfig::max_connections_per_subchannel`, the
+  service config or xDS. It works with every load balancing policy and closes
+  the added connections when idle.
+  [Guide](docs/guides/transport-controls.md#open-more-connections-at-the-stream-limit)
+- `otel::channel::observe` records connections, weighted round robin and
+  outlier detection for the whole process, including first connections and why
+  each one ended. `otel::Metrics` can label attempts with the xDS cluster and
+  locality, and calls with a `TelemetryLabel` from the request.
+  [Guide](docs/guides/operations.md#record-metrics-with-opentelemetry)
+- `otel::Metrics` on a server reports `other` for calls that reached no
+  method.
 - Servers can take TLS settings, routes and RBAC access rules from an xDS
   control plane with `Router::serve_xds` and the `xds` feature.
   [Guide](docs/guides/xds.md#servers)

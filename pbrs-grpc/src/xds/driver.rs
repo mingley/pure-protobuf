@@ -18,6 +18,7 @@ use super::router::{ClusterView, Names, Routes, Table, TableWatch};
 use super::security::Security;
 use crate::client::pool;
 use crate::config::ChannelConfig;
+use crate::metrics::{Place, Scope};
 use crate::resolver::{
     ConfigUpdate, Resolution, ResolvedAddress, ResolvedEndpoint, ResolverConfig, ResolverTask,
     SessionRole,
@@ -81,6 +82,7 @@ struct Dns {
 /// A cluster the routes name, with the channel that carries its requests.
 struct ClusterState {
     channel: Channel,
+    scope: Arc<Scope>,
     updates: watch::Sender<Arc<Resolution>>,
     generation: u64,
     names: HashMap<String, ChildNames>,
@@ -333,6 +335,11 @@ impl Driver {
         let limits = single.map_or((None, Vec::new()), |leaf| {
             (Some(leaf.cluster.max_requests), leaf.drops.clone())
         });
+        let default_place = Arc::new(Place {
+            backend_service: single.map_or("", |leaf| &leaf.name).into(),
+            locality: "".into(),
+        });
+        let places = locate(&leaves);
         let in_flight = requests_in_flight(name, single.map_or("", Leaf::service));
         let mut load = None;
         let mut counted = HashMap::new();
@@ -410,8 +417,11 @@ impl Driver {
             );
             let (updates, receiver) = watch::channel(Arc::clone(&initial));
             let authority = self.settings.authority.clone();
+            let scope = Scope::new(&self.settings.target.to_string(), tls.is_some());
+            scope.locate(default_place, places);
             let (channel, broken) = pool::connect_xds_cluster(
                 name,
+                Arc::clone(&scope),
                 authority,
                 self.settings.config,
                 tls,
@@ -437,6 +447,7 @@ impl Driver {
                 name.to_owned(),
                 ClusterState {
                     channel,
+                    scope,
                     updates,
                     generation: 0,
                     names,
@@ -449,6 +460,7 @@ impl Driver {
             return Some(view);
         }
         let state = self.clusters.get_mut(name)?;
+        state.scope.locate(default_place, places);
         state.names = names;
         if state.broken.is_some() {
             endpoints.clear();
@@ -572,6 +584,7 @@ impl Driver {
                         lb_policy: json!([{"pick_first": {}}]),
                         by_locality: false,
                         outlier: None,
+                        max_connections: None,
                         max_requests: cluster.max_requests,
                         security: cluster.security.clone(),
                         report_load: cluster.report_load,
@@ -725,6 +738,29 @@ const fn session_role(sessions: bool, hosts: SessionHosts, health: Health) -> Op
     })
 }
 
+/// Metric labels for each endpoint (A78, A89). An address in two clusters has
+/// those of the first, as for load reports.
+fn locate(leaves: &[Leaf]) -> HashMap<ResolvedAddress, Arc<Place>> {
+    let mut places = HashMap::new();
+    for leaf in leaves {
+        let backend_service: Arc<str> = leaf.name.as_str().into();
+        for locality in leaf.priorities.iter().flatten() {
+            let place = Arc::new(Place {
+                backend_service: Arc::clone(&backend_service),
+                locality: locality.id.label().into(),
+            });
+            for endpoint in &locality.endpoints {
+                for address in [endpoint.address].iter().chain(&endpoint.alternates) {
+                    places
+                        .entry(ResolvedAddress::Tcp(*address))
+                        .or_insert_with(|| Arc::clone(&place));
+                }
+            }
+        }
+    }
+    places
+}
+
 /// The endpoint list and service config for a cluster's channel.
 fn lay_out(
     leaves: &[Leaf],
@@ -798,8 +834,15 @@ fn lay_out(
             json!({"loadBalancingConfig": [{"round_robin": {}}]}),
         );
     }
-    let config = json!({"loadBalancingConfig": [{
+    let policy = json!([{
         "priority_experimental": {"children": children, "priorities": order},
-    }]});
-    (endpoints, config)
+    }]);
+    let mut config = serde_json::Map::from_iter([("loadBalancingConfig".to_owned(), policy)]);
+    // One channel serves every leaf, so no leaf's limit may be exceeded.
+    let limits = leaves.iter().map(|leaf| leaf.cluster.max_connections);
+    if let Some(limit) = limits.min().flatten() {
+        let scaling = json!({"maxConnectionsPerSubchannel": limit});
+        config.insert("connectionScaling".to_owned(), scaling);
+    }
+    (endpoints, config.into())
 }

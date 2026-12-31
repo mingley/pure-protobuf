@@ -21,6 +21,7 @@ transport, status and evidence.
 |---|---|---|---|
 | Standard gRPC peer interop | `./scripts/grpc-interop.sh` | Native client/server self-test plus the required base-case matrix against pinned `grpc-go`. | Compression is not run against `grpc-go` because that peer ignores compression flags. |
 | [A6 retry and replay](#retry-replay-and-throttling) | `(cd tests/interop/go && go run -mod=readonly ./retry)` | Compare native and grpc-go client attempts on loopback. | Supplemental check outside the stock case counts. |
+| [A8 keepalive limits](#keepalive-limits) | `(cd tests/interop/go && go run -mod=readonly ./keepalive)` | Each side refuses the other's frequent PINGs, and its client recovers. | Supplemental check outside the stock case counts. Takes about a minute. |
 | Protobuf conformance | `./scripts/conformance.sh` | Official Protobuf `v35.1` required and recommended conformance behavior through Edition 2023. | It is separate from gRPC transport interop. |
 | Native HTTP/2 server probes | `./scripts/grpc-http2-server-interop.sh` | Local TLS/framing probes plus an attempted original Go probe run against `pbrs-grpc-interop-server`. | Local passes are spec-derived adapters; unavailable original runners are explicit `not_run`, never assumed. |
 | C++ compression peer | `./scripts/grpc-interop-cpp.sh` | Both native/C++ directions for 14 baseline cases plus 4 compression cases. | The C++ peer must be the pinned `grpc/grpc` build and digest-recorded binary. |
@@ -42,6 +43,16 @@ exceeds replay storage, so the peer sees it only once.
 This exercises plaintext unary and client-streaming calls. It does not
 measure concurrent outages, timing or TLS. See [service config](../../docs/service-config.md)
 for replay limits and throttling semantics.
+
+### Keepalive limits
+
+The [keepalive command](go/keepalive/main.go) runs both directions on
+loopback. A grpc-go client with ten-second PINGs and no calls gets GOAWAY
+`too_many_pings` from the native interop server, then its next call succeeds
+on a new connection. A [native client](../../pbrs-grpc/tests/go_keepalive.rs)
+with 0.4-second PINGs meets a grpc-go server that permits one a second. It
+doubles its interval after each of two refusals, and the third connection
+stays open.
 
 ## 1. Pinned Upstream Specifications and Tools
 

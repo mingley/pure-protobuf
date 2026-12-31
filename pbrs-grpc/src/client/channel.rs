@@ -1179,10 +1179,11 @@ impl super::Channel {
     ) -> Result<Self, Status> {
         let endpoint = PoolEndpoint::Unix(path.as_ref().to_owned());
         let channelz = pool::register_channel_for(&endpoint);
+        let dial = pool::DialConfig::named(config, &endpoint.describe(), false);
         Ok(pool::finish_channel(
             endpoint,
             pool::unix_authority(),
-            config.into(),
+            dial,
             None,
             pool::empty_slots(config.connection_count()),
             None,
@@ -1345,7 +1346,7 @@ impl super::Channel {
         let parsed = target.parse()?;
         let config = config.connections(1);
         let timeout = config.handshake_timeout();
-        let dial = config.into();
+        let dial = pool::DialConfig::named(config, &PoolEndpoint::Once.describe(), false);
         let send = match tokio::time::timeout(
             timeout,
             pool::finish_h2_with_executor(&dial, io, &executor),

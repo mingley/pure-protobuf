@@ -17,6 +17,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+#[cfg(feature = "xds")]
+use std::sync::Weak;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -30,6 +32,7 @@ pub(crate) struct ResolverPicker {
     /// The other addresses of endpoints that have any, by the first. Locked
     /// after a slot, and only to dial or to apply a snapshot.
     alternates: Mutex<Option<Arc<Alternates>>>,
+    pub(super) scope: Option<Arc<crate::metrics::Scope>>,
 }
 
 type Alternates = HashMap<ResolvedAddress, Vec<ResolvedAddress>>;
@@ -47,6 +50,7 @@ impl ResolverPicker {
             policy,
             table: RrTable::new(),
             alternates: Mutex::new(None),
+            scope: None,
         })
     }
 
@@ -60,7 +64,10 @@ impl ResolverPicker {
     /// Give the policy its endpoints. Returns whether other addresses of an
     /// endpoint changed.
     pub(super) async fn apply(&self, snapshot: &Resolution) -> bool {
-        self.policy.apply(snapshot).await;
+        {
+            let _scope = crate::metrics::enter(self.scope.as_ref());
+            self.policy.apply(snapshot).await;
+        }
         let next: Alternates = snapshot
             .endpoints()
             .into_iter()
@@ -126,7 +133,12 @@ impl ResolverPicker {
             return super::reconcile_rr(self, snapshot, grace).await;
         };
         let mut slot = sticky.lock().await;
-        self.apply(snapshot).await;
+        if self.apply(snapshot).await {
+            // Added connections can go to any of the addresses.
+            if let Some(scale) = slot.scale.take() {
+                scale.close(grace).await;
+            }
+        }
         let gone = slot
             .address
             .as_ref()
@@ -138,6 +150,9 @@ impl ResolverPicker {
             slot.address = None;
             slot.alternate = None;
             slot.health_watch = None;
+            if let Some(scale) = slot.scale.take() {
+                scale.close(grace).await;
+            }
             let old = retire_slot(&mut slot);
             drop(slot);
             if let Some(old) = old {
@@ -210,10 +225,15 @@ pub(super) async fn start(
     channel_id: ChannelId,
     grace: Duration,
     recovery: Option<ServiceConfigFallback>,
+    scope: &Arc<crate::metrics::Scope>,
 ) -> Result<(PickerWatch, ResolverHandle), Status> {
     ensure_default_policies_registered();
     let mut previous = Arc::clone(&built.initial);
-    let initial = Initial::resolve(&previous, recovery.as_ref())?;
+    let mut initial = Initial::resolve(&previous, recovery.as_ref())?;
+    if let Some(initial) = &mut initial {
+        initial.picker.scope = Some(Arc::clone(scope));
+    }
+    let scope = Arc::clone(scope);
     let mut chosen = initial.as_ref().map(|initial| initial.choice.clone());
     let (mut active, mut adopted) = if let Some(initial) = initial {
         initial.picker.apply(&previous).await;
@@ -276,7 +296,8 @@ pub(super) async fn start(
                     if in_place {
                         chosen = Some(choice);
                         Some((json, config, None))
-                    } else if let Ok(fresh) = ResolverPicker::new(&choice) {
+                    } else if let Ok(mut fresh) = ResolverPicker::new(&choice) {
+                        fresh.scope = Some(Arc::clone(&scope));
                         chosen = Some(choice);
                         Some((json, config, Some(fresh)))
                     } else {
@@ -481,20 +502,31 @@ impl Call<'_> {
         generation: u64,
     ) -> Result<ConnectionRoute, Status> {
         let entry = Arc::downgrade(entry);
+        self.rename(address, ConnectionRoute::Resolved { entry, generation })
+    }
+
+    /// Attach the endpoint's own name (A81) to a resolved route, which may
+    /// lead to a connection added at the stream limit (A105).
+    pub(super) fn rename(
+        &self,
+        address: &ResolvedAddress,
+        route: ConnectionRoute,
+    ) -> Result<ConnectionRoute, Status> {
         #[cfg(feature = "xds")]
-        if let Some(authority) = match self.routed {
-            Some(routed) => routed.authority(address)?,
-            None => None,
-        } {
-            return Ok(ConnectionRoute::Named(Box::new(super::NamedRoute {
-                entry,
-                generation,
-                authority,
-            })));
+        if let (Some(routed), ConnectionRoute::Resolved { entry, generation }) =
+            (self.routed, &route)
+        {
+            if let Some(authority) = routed.authority(address)? {
+                return Ok(ConnectionRoute::Named(Box::new(super::NamedRoute {
+                    entry: Weak::clone(entry),
+                    generation: *generation,
+                    authority,
+                })));
+            }
         }
         #[cfg(not(feature = "xds"))]
         let _ = address;
-        Ok(ConnectionRoute::Resolved { entry, generation })
+        Ok(route)
     }
 
     /// The backend of the call's session cannot be reached.
@@ -506,15 +538,24 @@ impl Call<'_> {
     }
 
     /// Occupancy for an attempt on `address`, which starts now.
-    pub(super) fn load(&self, address: &ResolvedAddress, selection: Selection<'_>) -> AttemptLoad {
+    pub(super) fn load(
+        &self,
+        inner: &ChannelInner,
+        address: &ResolvedAddress,
+        selection: Selection<'_>,
+    ) -> AttemptLoad {
         #[cfg(feature = "xds")]
         let selection = {
             let mut selection = selection;
             selection.reports.load = self.routed.and_then(|routed| routed.count(address));
+            if self.routed.is_some() && self.observer.is_some() {
+                let subchannel = inner.dial.subchannel.as_ref();
+                selection.reports.place = subchannel.map(|s| s.scope().place(Some(address)));
+            }
             selection
         };
         #[cfg(not(feature = "xds"))]
-        let _ = address;
+        let _ = (inner, address);
         AttemptLoad::selected(selection)
     }
 }

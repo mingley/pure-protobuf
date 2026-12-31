@@ -69,6 +69,10 @@ pub const DEFAULT_DATA_FRAME_BUDGET: usize = 25_600;
 /// reading task.
 pub const DEFAULT_STREAM_BUFFER: usize = 16;
 
+/// Shortest interval at which a server accepts client keepalive PINGs.
+/// Default 5 min, as in gRFC A8.
+pub const DEFAULT_PERMIT_KEEP_ALIVE_TIME: Duration = Duration::from_secs(5 * 60);
+
 /// How long to wait for a keepalive PING acknowledgement. Default 20 s.
 pub const DEFAULT_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -260,6 +264,8 @@ pub struct ServerConfig {
     tcp_keepalive_interval: Option<Duration>,
     tcp_keepalive_retries: Option<NonZeroU32>,
     handshake_timeout: Duration,
+    permit_keep_alive_time: Duration,
+    permit_keep_alive_without_calls: bool,
     max_connection_age: Option<Duration>,
     max_connection_idle: Option<Duration>,
     max_connection_age_grace: Duration,
@@ -327,6 +333,8 @@ impl Default for ServerConfig {
             tcp_keepalive_interval: None,
             tcp_keepalive_retries: None,
             handshake_timeout: DEFAULT_CONNECT_TIMEOUT,
+            permit_keep_alive_time: DEFAULT_PERMIT_KEEP_ALIVE_TIME,
+            permit_keep_alive_without_calls: false,
             max_connection_age: None,
             max_connection_idle: None,
             max_connection_age_grace: DEFAULT_MAX_CONNECTION_AGE_GRACE,
@@ -453,17 +461,47 @@ impl ServerConfig {
     /// postpone [`Self::max_connection_age`] (age is wall-clock from
     /// accept). For `SO_KEEPALIVE`
     /// on TCP sockets, see [`Self::tcp_keepalive`]. Applies to every call
-    /// shape.
-    /// There is no grpc-go `EnforcementPolicy` / `MinTime` setter: inbound
-    /// client PINGs are not GOAWAY'd. Distinct from [`Self::data_frame_budget`],
-    /// which is `ENHANCE_YOUR_CALM` (`too_many_data_frames`) for tiny DATA,
-    /// not PING rate (`too_many_pings`). Distinct from
-    /// [`ChannelConfig::keep_alive_interval`]: that sends client PINGs, with
-    /// idle behavior controlled by [`ChannelConfig::keep_alive_while_idle`].
+    /// shape. [`Self::permit_keep_alive_time`] limits the PINGs that clients
+    /// send.
     #[must_use]
     pub fn keep_alive_interval(mut self, interval: Duration) -> Self {
         self.http2.keep_alive_interval = Some(interval.max(Duration::from_millis(1)));
         self
+    }
+
+    /// Set the shortest interval at which clients may send PINGs. Default 5
+    /// min, as in gRFC A8. Zero permits any rate.
+    ///
+    /// The third PING that arrives too early closes the connection with GOAWAY
+    /// `ENHANCE_YOUR_CALM` and `too_many_pings`, which fails its RPCs. Any
+    /// response headers or messages in between start the count again. Set this
+    /// at or below the interval of clients that send keepalives.
+    #[must_use]
+    pub fn permit_keep_alive_time(mut self, interval: Duration) -> Self {
+        self.permit_keep_alive_time = interval;
+        self
+    }
+
+    /// Permit PINGs at [`Self::permit_keep_alive_time`] while the connection
+    /// has no active RPC. Default `false`, which permits one every two hours.
+    #[must_use]
+    pub fn permit_keep_alive_without_calls(mut self, permit: bool) -> Self {
+        self.permit_keep_alive_without_calls = permit;
+        self
+    }
+
+    /// Shortest permitted interval between client PINGs. See
+    /// [`Self::permit_keep_alive_time`].
+    #[must_use]
+    pub fn permitted_keep_alive_time(self) -> Duration {
+        self.permit_keep_alive_time
+    }
+
+    /// Whether clients may send PINGs without an active RPC. See
+    /// [`Self::permit_keep_alive_without_calls`].
+    #[must_use]
+    pub fn permits_keep_alive_without_calls(self) -> bool {
+        self.permit_keep_alive_without_calls
     }
 
     /// Set the TCP keepalive probe count (`TCP_KEEPCNT`).
@@ -747,7 +785,12 @@ impl ServerConfig {
     }
 
     pub(crate) fn h2_builder(&self) -> crate::transport::h2::ServerBuilder {
-        crate::transport::h2::ServerBuilder::configured(&self.http2)
+        crate::transport::h2::ServerBuilder::configured(&self.http2).enforce_pings(
+            crate::h2_backend::PingPolicy {
+                min_interval: self.permit_keep_alive_time,
+                without_streams: self.permit_keep_alive_without_calls,
+            },
+        )
     }
 }
 
@@ -792,6 +835,8 @@ pub(crate) fn jitter_age(age: Duration, seed: u64) -> Duration {
 pub struct ChannelConfig {
     limits: MessageLimits,
     connections: usize,
+    connections_per_subchannel: u32,
+    connections_per_subchannel_limit: u32,
     http2: Http2Settings,
     data_frame_budget_explicit: bool,
     stream_buffer: usize,
@@ -824,10 +869,12 @@ impl Default for ChannelConfig {
         Self {
             limits: MessageLimits::default(),
             connections: 1,
+            connections_per_subchannel: 1,
+            connections_per_subchannel_limit: 10,
             http2: Http2Settings::default(),
             data_frame_budget_explicit: false,
             stream_buffer: DEFAULT_STREAM_BUFFER,
-            keep_alive_while_idle: true,
+            keep_alive_while_idle: false,
             tcp_nodelay: true,
             tcp_keepalive: None,
             tcp_keepalive_interval: None,
@@ -870,6 +917,48 @@ impl ChannelConfig {
     pub fn connections(mut self, n: usize) -> Self {
         self.connections = n.max(1);
         self
+    }
+
+    /// Open up to `n` connections to one backend while calls wait for the
+    /// server's `SETTINGS_MAX_CONCURRENT_STREAMS` (gRFC A105). The default is
+    /// one, which never adds a connection. Zero becomes one.
+    ///
+    /// A call uses the oldest connection that has room. If none has, one
+    /// more connection is dialed and the call takes the first place that
+    /// comes free, in order of arrival. A connection added this way closes
+    /// after 30 seconds without a call, or after
+    /// [`Self::max_connection_idle`] if that is set.
+    ///
+    /// This works with every load balancing policy, for each backend. A
+    /// direct target counts all of its [`Self::connections`] towards `n`. A
+    /// service config from a resolver can set
+    /// `connectionScaling.maxConnectionsPerSubchannel`, and an xDS cluster
+    /// `per_host_thresholds.max_connections`. Those replace `n`.
+    /// [`Self::max_connections_per_subchannel_limit`] bounds all of them.
+    #[must_use]
+    pub fn max_connections_per_subchannel(mut self, n: u32) -> Self {
+        self.connections_per_subchannel = n.max(1);
+        self
+    }
+
+    /// The most connections per backend that any
+    /// [`Self::max_connections_per_subchannel`] setting can ask for. The
+    /// default is 10. Zero becomes one.
+    #[must_use]
+    pub fn max_connections_per_subchannel_limit(mut self, n: u32) -> Self {
+        self.connections_per_subchannel_limit = n.max(1);
+        self
+    }
+
+    pub(crate) fn connections_per_subchannel(&self) -> usize {
+        let n = self
+            .connections_per_subchannel
+            .min(self.connections_per_subchannel_limit);
+        usize::try_from(n).unwrap_or(usize::MAX)
+    }
+
+    pub(crate) fn connections_per_subchannel_limit(&self) -> usize {
+        usize::try_from(self.connections_per_subchannel_limit).unwrap_or(usize::MAX)
     }
 
     /// Advertise HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`. Default 256.
@@ -937,7 +1026,9 @@ impl ChannelConfig {
 
     /// Send an HTTP/2 PING every `interval` so a dead peer is noticed before
     /// the next RPC. Disabled by default. Intervals below 1 ms are raised to
-    /// 1 ms. [`Self::keep_alive_while_idle`] controls idle connections.
+    /// 1 ms. gRFC A8 asks clients to stay at 10 s or more, and its servers
+    /// permit one PING every 5 min unless they are set to permit more.
+    /// [`Self::keep_alive_while_idle`] controls idle connections.
     /// PINGs do not reset [`Self::max_connection_idle`] or postpone
     /// [`Self::max_connection_age`] (age is wall-clock from the handshake).
     ///
@@ -957,8 +1048,9 @@ impl ChannelConfig {
 
     /// Permit HTTP/2 keepalive PINGs when no RPC is outstanding.
     ///
-    /// Defaults to `true` to preserve pbrs behavior. Tonic defaults this
-    /// policy to `false`. Setting it does not enable keepalive; configure
+    /// Defaults to `false`, as in gRFC A8. Servers that follow it close idle
+    /// connections that send PINGs unless they are set to permit them. This
+    /// does not enable keepalive; configure
     /// [`Self::keep_alive_interval`] as well. A response stream remains an
     /// outstanding RPC until it finishes or is dropped. Adaptive-window
     /// DATA probes are independent of this keepalive policy.

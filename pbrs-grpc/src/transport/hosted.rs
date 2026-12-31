@@ -210,6 +210,10 @@ impl<C: HostConnection> Host<C> {
         }
     }
 
+    pub(crate) const fn connection(&self) -> &C {
+        &self.connection
+    }
+
     fn release(&mut self) {
         for hosted in std::mem::take(&mut self.uploads) {
             spawn(hosted.upload);

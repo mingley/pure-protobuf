@@ -15,6 +15,19 @@ pub(crate) struct Route {
 }
 
 impl Route {
+    pub(super) async fn dial(&self, config: &DialConfig) -> Result<Dialed, Status> {
+        let limit = config.base.handshake_timeout();
+        let dial = dial_tcp(&self.tcp_target, config, None, &self.executor);
+        let result = tokio::time::timeout(limit, dial).await;
+        super::connect::counted(
+            config,
+            result.unwrap_or_else(|_| {
+                let message = format!("connect {}: timed out", self.uri);
+                Err(Status::unavailable(message))
+            }),
+        )
+    }
+
     pub(crate) fn request_authority(&self) -> &Authority {
         self.origin
             .as_deref()
@@ -188,7 +201,7 @@ pub(in crate::client) async fn connect(
     Ok(finish_channel(
         Endpoint::Balanced(state),
         Authority::from_static(authority),
-        config.into(),
+        DialConfig::named(config, display, false),
         None,
         Vec::new(),
         None,
@@ -354,11 +367,11 @@ impl Balanced {
                 changes.changed().await.ok();
                 continue;
             };
-            let (send, lease, generation, driver, socket) = {
+            let (send, (scaled, lease), generation, driver, socket) = {
                 let slot = entry.lock().await;
                 (
                     slot.send.clone(),
-                    slot.busy.as_ref().map(crate::keepalive::Busy::start),
+                    slot.start(inner),
                     slot.r#gen,
                     slot.stop.clone(),
                     socket_id_of(&slot),
@@ -367,20 +380,36 @@ impl Balanced {
             if let Some(send) = send {
                 if let Ok(ready) = send.ready().await {
                     if self
-                        .health_ok(inner, &route, &ready, &driver, health.as_ref())
+                        .health_ok(inner, &entry, &route, &ready, &driver, health.as_ref())
                         .await
                     {
+                        if scaled {
+                            match inner
+                                .place(scale::Site::balanced(&entry, generation, &route))
+                                .await
+                            {
+                                Ok(conn) => return Ok(conn),
+                                Err(_) => continue,
+                            }
+                        }
                         return Ok(LiveConn {
                             send: ready,
                             load: AttemptLoad::None,
                             lease,
                             driver,
                             channelz_socket: socket,
-                            route: ConnectionRoute::Balanced { route, generation },
+                            route: ConnectionRoute::Balanced {
+                                route,
+                                generation,
+                                added: None,
+                            },
                         });
                     }
                     continue;
                 }
+            }
+            if scaled && scale::promote(inner, &entry, generation, None).await {
+                continue;
             }
             drop(lease);
             let Some(dials) = Dials::current(&mut *entry.lock().await, generation) else {
@@ -392,13 +421,7 @@ impl Balanced {
                 inner
                     .note_subchannel_dial_start(&entry, &route.tcp_target)
                     .await;
-                let dial = dial_tcp(&route.tcp_target, &inner.dial, None, &route.executor);
-                tokio::time::timeout(limit, dial).await.unwrap_or_else(|_| {
-                    Err(Status::unavailable(format!(
-                        "connect {}: timed out",
-                        route.uri
-                    )))
-                })
+                route.dial(&inner.dial).await
             };
             let Some((result, _place)) = self
                 .while_present(id, dials.run(limit, dial))
@@ -422,7 +445,7 @@ impl Balanced {
                     let peer = dialed.peer_addr.clone();
                     let send = store_dialed(&mut slot, dialed);
                     slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
-                    let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
+                    let (scaled, lease) = slot.start(inner);
                     let driver = slot.stop.clone();
                     let generation = slot.r#gen;
                     let socket = Some(inner.note_dial_ok(&mut slot, None, peer, local));
@@ -444,10 +467,19 @@ impl Balanced {
                         }
                     }
                     if !self
-                        .health_ok(inner, &route, &send, &driver, health.as_ref())
+                        .health_ok(inner, &entry, &route, &send, &driver, health.as_ref())
                         .await
                     {
                         continue;
+                    }
+                    if scaled {
+                        match inner
+                            .place(scale::Site::balanced(&entry, generation, &route))
+                            .await
+                        {
+                            Ok(conn) => return Ok(conn),
+                            Err(_) => continue,
+                        }
                     }
                     return Ok(LiveConn {
                         send,
@@ -455,7 +487,11 @@ impl Balanced {
                         lease,
                         driver,
                         channelz_socket: socket,
-                        route: ConnectionRoute::Balanced { route, generation },
+                        route: ConnectionRoute::Balanced {
+                            route,
+                            generation,
+                            added: None,
+                        },
                     });
                 }
                 Err(status) => {
@@ -494,6 +530,7 @@ impl Balanced {
     async fn health_ok(
         &self,
         inner: &ChannelInner,
+        entry: &Mutex<ConnSlot>,
         route: &Route,
         send: &backend::SendRequest,
         driver: &Option<watch::Sender<bool>>,
@@ -525,6 +562,7 @@ impl Balanced {
                 send.clone(),
                 stop.clone(),
                 directive,
+                watches::reserve(entry).await,
             );
         }
         let mut changes = self.policy.watch();

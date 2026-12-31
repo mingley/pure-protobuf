@@ -9,7 +9,9 @@ use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 use tokio::io::AsyncWrite;
+use tokio::time::Instant;
 
 /// Acknowledges ping requests from the remote.
 #[derive(Debug)]
@@ -19,6 +21,55 @@ pub(crate) struct PingPong {
     user_pings: Option<UserPingsRx>,
     /// No ping, pong, or user ping handle. `poll_ready` skips both sends.
     send_idle: bool,
+    /// Counts abusive PINGs. Only servers set this.
+    enforcement: Option<Box<PingEnforcement>>,
+}
+
+/// How often a client may send PINGs (gRFC A8).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PingPolicy {
+    pub(crate) min_interval: Duration,
+    pub(crate) without_streams: bool,
+}
+
+/// PINGs that arrived too early since the last output.
+#[derive(Debug)]
+struct PingEnforcement {
+    policy: PingPolicy,
+    last_valid: Option<Instant>,
+    strikes: u8,
+    /// Queued output at the last PING. Any output since then forgives.
+    output: u32,
+}
+
+impl PingEnforcement {
+    /// Strikes tolerated before the connection closes.
+    const MAX_STRIKES: u8 = 2;
+    /// Minimum interval without streams, like TCP keepalive.
+    const IDLE_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
+
+    /// Whether the peer may stay connected after this PING.
+    fn permit(&mut self, now: Instant, streams: usize, output: u32) -> bool {
+        if self.output != output {
+            self.output = output;
+            self.last_valid = None;
+            self.strikes = 0;
+        }
+        let interval = if streams == 0 && !self.policy.without_streams {
+            Self::IDLE_INTERVAL
+        } else {
+            self.policy.min_interval
+        };
+        if self
+            .last_valid
+            .is_some_and(|last| now.duration_since(last) < interval)
+        {
+            self.strikes += 1;
+            return self.strikes <= Self::MAX_STRIKES;
+        }
+        self.last_valid = Some(now);
+        true
+    }
 }
 
 #[derive(Debug)]
@@ -70,7 +121,27 @@ impl PingPong {
             pending_pong: None,
             user_pings: None,
             send_idle: true,
+            enforcement: None,
         }
+    }
+
+    pub(crate) fn enforce(&mut self, policy: PingPolicy) {
+        self.enforcement = Some(Box::new(PingEnforcement {
+            policy,
+            last_valid: None,
+            strikes: 0,
+            output: 0,
+        }));
+    }
+
+    /// Whether the peer may send another PING now. `load` returns its open
+    /// streams and the output queued so far.
+    pub(crate) fn permits_ping(&mut self, load: impl FnOnce() -> (usize, u32)) -> bool {
+        let Some(enforcement) = &mut self.enforcement else {
+            return true;
+        };
+        let (streams, output) = load();
+        enforcement.permit(Instant::now(), streams, output)
     }
 
     #[inline]

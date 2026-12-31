@@ -1566,6 +1566,16 @@ where
         Ok(())
     }
 
+    /// The code of the first GOAWAY that the peer sent.
+    pub(crate) fn peer_go_away(&self) -> Option<crate::h2_backend::Reason> {
+        self.inner.peer_go_away()
+    }
+
+    /// Whether this side closed the connection because nothing used it.
+    pub(crate) fn closed_unused(&self) -> bool {
+        self.inner.closed_unused()
+    }
+
     pub(crate) fn observe_go_away(&mut self, observer: impl GoAwayObserver + 'static) {
         self.inner.observe_go_away(observer);
     }

@@ -145,3 +145,126 @@ async fn describes_clients_and_control_planes() {
     eventually(async || (resources().is_empty() && connected().is_empty()).then_some(())).await;
     assert!(endpoint_updates(instrument::UPDATES_VALID) >= valid);
 }
+
+/// The values of every point of `name` for `target`, by the named labels.
+fn labelled(collector: &Collector, name: &str, target: &str, keys: &[&str]) -> Vec<String> {
+    use opentelemetry::KeyValue;
+    collector.exporter.reset();
+    collector.provider.force_flush().expect("flush");
+    let mut out = Vec::new();
+    let mut add = |labels: &mut dyn Iterator<Item = &KeyValue>, count: u64| {
+        let labels: HashMap<String, String> = labels
+            .map(|kv| (kv.key.to_string(), kv.value.to_string()))
+            .collect();
+        if labels["grpc.target"] == target {
+            let values: Vec<_> = keys
+                .iter()
+                .map(|key| labels.get(*key).map_or("absent", String::as_str))
+                .collect();
+            out.push(format!("{} x{count}", values.join(" ")));
+        }
+    };
+    for resource in collector.exporter.get_finished_metrics().expect("metrics") {
+        for metric in resource.scope_metrics().flat_map(|scope| scope.metrics()) {
+            if metric.name() != name {
+                continue;
+            }
+            match metric.data() {
+                AggregatedMetrics::U64(MetricData::Sum(sum)) => {
+                    for point in sum.data_points() {
+                        add(&mut point.attributes(), point.value());
+                    }
+                }
+                AggregatedMetrics::F64(MetricData::Histogram(histogram)) => {
+                    for point in histogram.data_points() {
+                        add(&mut point.attributes(), point.count());
+                    }
+                }
+                other => panic!("unexpected data: {other:?}"),
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[tokio::test]
+async fn names_the_cluster_and_locality_of_connections_and_attempts() {
+    use crate::otel::{Metrics, channel, instrument, label};
+    let (one, two) = (backend("one").await, backend("two").await);
+    let plane = ControlPlane::start().await;
+    plane.set([
+        listener("svc", manager()),
+        routes([route("/", to_cluster("c"))]),
+        cluster("c"),
+        item(
+            Kind::Endpoints,
+            "c",
+            &assignment(
+                "c",
+                &[(0, "a", 1, &[one.address]), (0, "b", 1, &[two.address])],
+            ),
+        ),
+    ]);
+    let collector = Collector::start();
+    let keys = [label::BACKEND_SERVICE, label::LOCALITY];
+    channel::observe(&collector.provider.meter("test"), &keys);
+    let metrics = Metrics::with_meter(collector.provider.meter("test")).with_optional_labels(&keys);
+    // Every channel in these tests has this target. Only this one connects to
+    // these clusters after `observe`, but others can.
+    let channel = connect(&plane).await.observer(metrics);
+    let served = counts(&channel, 40).await;
+    assert_eq!(served.len(), 2, "{served:?}");
+
+    let locality = |zone: &str| format!("{{region=\"\", zone=\"{zone}\", sub_zone=\"\"}}");
+    let target = labelled_target(&collector, instrument::CLIENT_ATTEMPT_DURATION);
+    let attempts = labelled(
+        &collector,
+        instrument::CLIENT_ATTEMPT_DURATION,
+        &target,
+        &keys,
+    );
+    let mut want = vec![
+        format!("c {} x{}", locality("a"), served["one"]),
+        format!("c {} x{}", locality("b"), served["two"]),
+    ];
+    want.sort();
+    assert_eq!(attempts, want);
+    let connections = labelled(
+        &collector,
+        channel::instrument::SUBCHANNEL_CONN_SUCCEEDED,
+        "xds:///svc",
+        &keys,
+    );
+    for zone in ["a", "b"] {
+        let prefix = format!("c {} x", locality(zone));
+        assert!(
+            connections.iter().any(|point| point.starts_with(&prefix)),
+            "{connections:?}"
+        );
+    }
+}
+
+/// The only target that `name` was recorded for.
+fn labelled_target(collector: &Collector, name: &str) -> String {
+    collector.exporter.reset();
+    collector.provider.force_flush().expect("flush");
+    let mut targets = std::collections::BTreeSet::new();
+    for resource in collector.exporter.get_finished_metrics().expect("metrics") {
+        for metric in resource.scope_metrics().flat_map(|scope| scope.metrics()) {
+            if metric.name() != name {
+                continue;
+            }
+            let AggregatedMetrics::F64(MetricData::Histogram(histogram)) = metric.data() else {
+                panic!("a histogram");
+            };
+            for kv in histogram.data_points().flat_map(|point| point.attributes()) {
+                if kv.key.as_str() == "grpc.target" {
+                    targets.insert(kv.value.to_string());
+                }
+            }
+        }
+    }
+    assert_eq!(targets.len(), 1, "{targets:?}");
+    targets.pop_first().expect("a target")
+}

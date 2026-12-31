@@ -131,7 +131,7 @@ let tls = tls.observe_handshakes(|event| {
 With the `otel` feature, `Metrics` counts them:
 
 ```rust,ignore
-let metrics = Metrics::new().with_optional_labels([label::TLS_RESUMED]);
+let metrics = Metrics::new().with_optional_labels(&[label::TLS_RESUMED]);
 let server = metrics.count_server_handshakes(server);
 let client = metrics.count_client_handshakes(client);
 ```
