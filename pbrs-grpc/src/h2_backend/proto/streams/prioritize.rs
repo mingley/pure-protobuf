@@ -354,13 +354,17 @@ impl Prioritize {
         stream.stream_ptr()
     }
 
-    /// Request capacity to send data
+    /// Request capacity to send data.
+    ///
+    /// Returns whether credit went back to the connection while DATA is ready
+    /// to send. A sibling's queued DATA may only now have credit, and nothing
+    /// else tells the connection task about it.
     pub fn reserve_capacity(
         &mut self,
         capacity: WindowSize,
         stream: &mut store::Ptr,
         counts: &mut Counts,
-    ) {
+    ) -> bool {
         // Actual capacity is `capacity` + the current amount of buffered data.
         // If it were less, then we could never send out the buffered data.
         let capacity = (capacity as usize) + stream.buffered_send_data;
@@ -386,13 +390,14 @@ impl Prioritize {
                     debug_assert!(_res.is_ok());
 
                     self.assign_connection_capacity(diff, stream, counts);
+                    return !self.pending_send.is_empty();
                 }
             }
             Ordering::Greater => {
                 // If trying to *add* capacity, but the stream send side is closed,
                 // there's nothing to be done.
                 if stream.state.is_send_closed() {
-                    return;
+                    return false;
                 }
 
                 // Update the target requested capacity
@@ -405,6 +410,7 @@ impl Prioritize {
                 self.try_assign_capacity(stream, counts);
             }
         }
+        false
     }
 
     pub fn recv_stream_window_update(

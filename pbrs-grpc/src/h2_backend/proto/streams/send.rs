@@ -522,13 +522,15 @@ impl Send {
         self.prioritize.reclaim_partial(buffer, store, retired)
     }
 
-    /// Request capacity to send data
+    /// Request capacity to send data. Returns whether the connection task
+    /// needs a wake.
+    #[must_use]
     pub fn reserve_capacity(
         &mut self,
         capacity: WindowSize,
         stream: &mut store::Ptr,
         counts: &mut Counts,
-    ) {
+    ) -> bool {
         self.prioritize.reserve_capacity(capacity, stream, counts)
     }
 

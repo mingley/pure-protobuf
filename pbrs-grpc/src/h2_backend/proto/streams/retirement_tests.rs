@@ -1316,6 +1316,54 @@ fn cancellation_returns_capacity_to_a_waiting_sibling_after_unlock() {
     streams.recv_eof(true).unwrap();
 }
 
+/// Queued DATA has no other wake once a sibling hands back the credit it needs.
+#[test]
+fn shrinking_a_reservation_wakes_the_driver_for_queued_sibling_data() {
+    let (mut streams, mut first, probe, mut codec, output) = setup(65_535);
+    let (mut sibling, _) = streams
+        .send_request(
+            Request::builder()
+                .uri("http://localhost/sibling")
+                .body(())
+                .unwrap(),
+            false,
+            None,
+        )
+        .unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    output.bytes.lock().unwrap().clear();
+    first.reserve_capacity(65_535);
+    sibling
+        .send_data(Body::tracked(7, &probe), false)
+        .unwrap();
+    let driver = Arc::new(DriverWake {
+        probe: Arc::clone(&probe),
+        unlocked: StdMutex::new(Vec::new()),
+    });
+    let waker = Waker::from(driver.clone());
+    let mut cx = Context::from_waker(&waker);
+    assert!(matches!(
+        streams.poll_complete(&mut cx, &mut codec, false),
+        Poll::Ready(Ok(()))
+    ));
+    assert!(data(&output).is_empty(), "the sibling has no credit yet");
+    // Enough credit stays with the first stream, so nobody can send more.
+    first.reserve_capacity(65_535);
+    assert!(driver.unlocked.lock().unwrap().is_empty());
+    first.reserve_capacity(0);
+    assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+    assert!(matches!(
+        streams.poll_complete(&mut cx, &mut codec, true),
+        Poll::Ready(Ok(()))
+    ));
+    assert_eq!(data(&output), [(0, vec![b'x'; 7])]);
+    // Returned credit that nothing is waiting for needs no connection poll.
+    first.reserve_capacity(64);
+    first.reserve_capacity(0);
+    assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+    streams.recv_eof(true).unwrap();
+}
+
 #[test]
 fn oversized_request_wakes_after_unlock_and_sends_431_before_reset() {
     use crate::h2_backend::hpack;

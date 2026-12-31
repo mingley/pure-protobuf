@@ -2447,14 +2447,18 @@ impl<B> StreamRef<B> {
     /// Request capacity to send data
     pub fn reserve_capacity(&mut self, capacity: usize) {
         let capacity = capacity.min(proto::MAX_WINDOW_SIZE as usize) as WindowSize;
-        let mut me = self.opaque.inner.lock().unwrap();
-        let me = &mut *me;
+        let mut guard = self.opaque.inner.lock().unwrap();
+        let me = &mut *guard;
 
         let mut stream = me.store.resolve(self.opaque.key);
 
-        me.actions
+        if me
+            .actions
             .send
             .reserve_capacity(capacity, &mut stream, &mut me.counts)
+        {
+            wake_driver(guard);
+        }
     }
 
     /// Returns the stream's current send capacity.
