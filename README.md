@@ -58,8 +58,8 @@ complete stacks with Prost on both endpoints and 1 KiB per message.
 | 256 shuffled `uint32` · round trip | CPU ns | 214.8 | Prost | 6,168 | 28.44× |
 | 1,024 distinct byte strings · parse | CPU ns | 550.6 | C upb FASTTABLE | 5,032 | 9.33× |
 | 1,024 distinct byte strings · scan | CPU ns | 1,478 | C upb FASTTABLE | 2,358 | 1.62× |
-| GoogleMessage2 · parse, change a field, serialize | CPU ns | 487.2 | C upb FASTTABLE | 1,471 | 3.03× |
-| GoogleMessage2 · parse, change every part, serialize | CPU ns | 2,273 | C upb FASTTABLE | 1,623 | 0.72× |
+| GoogleMessage2 · parse, change a field, serialize | CPU ns | 487.9 | C upb FASTTABLE | 1,431 | 2.93× |
+| GoogleMessage2 · parse, change every part, serialize | CPU ns | 1,969 | C upb FASTTABLE | 1,582 | 0.81× |
 | gRPC · unary | RPC/s | 64,410 | Tonic | 40,871 | 1.625× |
 | gRPC · 4 streamed replies | RPC/s | 37,902 | Tonic | 29,888 | 1.210× |
 | gRPC · 128 streamed replies | RPC/s | 6,093 | Tonic | 4,501 | 1.342× |
@@ -81,9 +81,9 @@ at 1,024 concurrent calls on a later host, the native client led Tonic by
 [streams in arrival order](docs/evidence/slot-order-20261231/). None of the scheduled runs qualified for
 a latency comparison.
 
-The experimental Google kernel led FASTTABLE in 275 of 310 cases in a
-[later run](docs/evidence/kernel-onepass-20261231/) on December 31, which
-also supplies the GoogleMessage2 rows. FASTTABLE still won eight of
+The experimental Google kernel led FASTTABLE in 278 of 310 cases in a
+[later run](docs/evidence/kernel-mixed-20261231/) on December 31, which
+also supplies the GoogleMessage2 rows. FASTTABLE still won six of
 ten mixed-record cases that change every part of a message. The native decoder
 led Prost in all 24 [packed full reads](docs/evidence/packed-windows-20261231/)
 on one Intel host. On [36 other inputs](docs/evidence/native-records-20261231/)

@@ -201,6 +201,10 @@ Match it against the retained run and check the index before lookup. Never
 cast it back to a pointer. Clones can share the run, but need independent
 edits and must retain the run while any index refers to it.
 
+A string or bytes value of up to 14 bytes that is added to a list lives in
+its slot. A view of it borrows the list. Growing the vector or replacing
+the slot needs exclusive access, which ends every such view first.
+
 ### 2.4 Raw collections and views
 
 [Parsed maps](../src/runtime/map.rs) retain immutable key bytes. Each

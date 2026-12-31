@@ -87,9 +87,10 @@ The adapters expose `pbrs` types, so they need new versions too.
   edits or setting a oneof still decode the message, but larger children
   wait until they are used. Its fields share arena chunks instead of many small
   allocations. `FieldSlots` has new variants for raw kernel users.
-- Google message types that a thread keeps changing fully are now decoded
-  while their input is checked. [Changing every part](docs/evidence/kernel-onepass-20261231/)
-  ran 1.13 to 1.63 times as fast.
+- Google message types that a thread nearly always changes fully are now
+  decoded while their input is checked. [Changing every part](docs/evidence/kernel-onepass-20261231/)
+  ran 1.13 to 1.63 times as fast. [Fewer allocations](docs/evidence/kernel-mixed-20261231/)
+  then added another 5 to 36%.
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation

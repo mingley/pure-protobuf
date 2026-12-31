@@ -17796,6 +17796,52 @@
    ]
   },
   {
+   "id": "UK-07bb",
+   "title": "Stop wrong guesses in mixed use and cut allocations of full edits",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "bench/kernel/",
+    "docs/evidence/kernel-mixed-20261231/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Stop wrong guesses in mixed use and cut allocations of full edits.",
+   "accept": [
+    "Cost at most a few percent when a program forwards and fully changes one type, on one and several threads. Keep parse, read and forward costs."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ba"
+   ],
+   "status": "done",
+   "implementer": "Claude / kernel edits",
+   "evidence": [
+    "0d565e32 · python3 bench/tables.py kernel docs/evidence/kernel-mixed-20261231/kernel.csv.gz --cases. pbrs led FASTTABLE in 278 of 310 cases. The guess cost at most 1.6% on one thread.",
+    "1,081 library tests, strict Miri and 189,962 fuzz inputs passed.",
+    "docs/evidence/kernel-mixed-20261231/README.md"
+   ]
+  },
+  {
    "id": "UK-08",
    "title": "Implement extensions for the official path",
    "lane": "UK",
