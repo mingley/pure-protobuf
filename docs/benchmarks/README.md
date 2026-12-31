@@ -326,39 +326,31 @@ and the [fat LTO repeat](../evidence/scheduling-20261219/admission-queue/indexed
 
 One connection, 256 streams, Prost on both ends and two 64-byte replies
 10 ms apart unless marked. Rates and first-reply p99 in ms are medians
-of six closed-loop runs. Ratios compare the default client (9561e101)
-with eb064ec5 and Tonic 0.14.6 within each block.
+of six closed-loop runs on December 31. Ratios compare the client at
+a6977043, which opens streams in arrival order, with cd51c093 and Tonic
+0.14.6 within each block.
 
 | Calls in flight | pbrs RPC/s | vs previous | vs Tonic | Previous p99 | pbrs p99 | Tonic p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 10,785 | 1.003× | 1.022× | 2.242 | 1.981 | 5.290 |
-| 512 | 20,926 | 0.995× | 1.051× | 66.893 | 68.042 | 24.384 |
-| 1,024 | 20,974 | 0.992× | 1.060× | 175.023 | 172.687 | 63.081 |
-| 512, no pause | 62,628 | 0.930× | 1.129× | 24.972 | 25.467 | 26.466 |
+| 128 | 10,780 | 0.997× | 1.008× | 1.73 | 1.82 | 2.43 |
+| 512 | 20,047 | 0.978× | 1.020× | 64.73 | 18.47 | 19.64 |
+| 1,024 | 20,016 | 0.969× | 1.025× | 173.35 | 46.50 | 49.40 |
+| 512, no pause | 58,058 | 1.027× | 1.279× | 27.16 | 13.74 | 16.57 |
 
-At 512 and 1,024 with the pause, both first-reply and completion p99
-lost to Tonic in all six blocks. Removing the pause exposed a 7% paired
-throughput loss against the previous client. At 6,500 offers/s the
-previous build failed 20 calls and the new build failed none. At 25,000
-the driver rejected 46,589 of 300,000 offers for pbrs and 59,380 for
-Tonic. None of the 54 scheduled runs qualified for a latency comparison.
+Each freed stream slot now goes to the oldest waiting request. Above
+the stream limit both p99s beat the previous client in every block.
+Median first reply rose from 26.3 to 39.4 ms at 1,024, against 40.5 for
+Tonic, and throughput with the pause fell 2 to 3%. Client CPU per call
+at 1,024 fell from 58.8 to 32.3 µs. No scheduled case met the lag limit.
 
-[All cases, CPU and paired wins](../evidence/scheduling-20261219/readers/peer/cases.md) · [Method, overload and replay](../evidence/scheduling-20261219/readers/) · [Admission order](../evidence/scheduling-20261219/readers/overtakes/)
+[Method, every case and replay](../evidence/slot-order-20261231/)
 
-A separate [disabled patch](../evidence/scheduling-20261219/readers/probes/)
-woke progressively more waiting requests. At 1,024 in flight it cut
-first-reply p99 from 172.471 to 50.983 ms in its own comparison,
-with Tonic at 56.107 ms. It lost on median latency and throughput
-against the default. Throughput fell 23.7% without the pause. The
-same waiting request could still lose 32 stream openings in a row.
-
-[Waiting for a competing request](../evidence/scheduling-20261219/readers/challenge/)
-also allowed 32 overtakes. At 1,024 calls this version cut first-reply
-p99 from 172.201 to 97.956 ms. Tonic took 59.784 ms and won all six
-blocks. Throughput without a pause fell 9.4%. The patch stays disabled.
-A [private submission driver](../evidence/scheduling-20261219/readers/submission/)
-eliminated those 32 overtakes in a wire test. Its effect on native call
-latency and throughput remains unmeasured.
+Earlier attempts kept the slot open to any caller and stay disabled:
+[ordered wakeups](../evidence/scheduling-20261219/readers/ordered/),
+[wider probes](../evidence/scheduling-20261219/readers/probes/) and
+[waiting for a competing request](../evidence/scheduling-20261219/readers/challenge/).
+The [previous comparison](../evidence/scheduling-20261219/readers/peer/cases.md)
+ran on another host.
 
 ### gRPC-Web trailer frames
 

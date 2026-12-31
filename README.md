@@ -68,9 +68,11 @@ ping-pong and 0.957× with pbrs. Eight-message uploads regressed
 against the previous pair. See the [longer repeat](docs/evidence/scheduling-20261219/readers/uploads.md).
 
 Against a [fixed Tonic server](docs/benchmarks/README.md#two-replies-from-a-fixed-tonic-server)
-at 1,024 concurrent calls, the native client led Tonic by 6.0% in
-throughput but lost first-reply p99 at 173 vs 63 ms. None of the
-scheduled runs qualified for a latency comparison.
+at 1,024 concurrent calls on a later host, the native client led Tonic by
+2.5% in throughput with first-reply p99 at 46.5 vs 49.4 ms. Before it
+[opened streams in arrival order](docs/evidence/slot-order-20261231/) it
+led by 5.6% with p99 at 173 ms. None of the scheduled runs qualified for
+a latency comparison.
 
 The experimental Google kernel led FASTTABLE in 228 of 280 cases.
 FASTTABLE still won all ten mixed-record parses followed by mutable

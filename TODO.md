@@ -9,8 +9,9 @@ the [benchmarks](docs/benchmarks/README.md) for measured gaps.
    [Google kernel](src/runtime/layout.rs). Test edits, clears and arena fusion.
 2. Reduce the cost of short [server streams](pbrs-grpc/src/server/rpc.rs).
    Hold the client fixed and compare first reply and completion latency.
-3. Profile [client scheduling](pbrs-grpc/src/client) separately from load
-   generation. Compare at a common offered rate with the same server.
+3. Recover the 2 to 3% throughput the client gives up at the peer's stream
+   limit for [arrival order](docs/evidence/slot-order-20261231/). Compare at a
+   common offered rate with dispatch on a separate core.
 4. Improve [packed field](src/packed.rs) reads, edits and serialization.
    Measure retained bytes as well as time on both slices and shared input.
 

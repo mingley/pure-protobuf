@@ -61,6 +61,10 @@
   the weights, `priority` reads its members from the groups, and the new
   `wrr_locality_experimental` policy splits traffic between localities.
   Changing groups or weights keeps existing connections.
+- At the peer's stream limit, client calls open streams in arrival order.
+  Later calls no longer take a freed slot first, which cuts tail latency
+  and raises the median. A call that is not polled gives up its turn
+  within 20 ms.
 - Client request admission releases both HTTP/2 locks before waking
   the connection. Server observers and binary logs now record a peer
   reset while waiting for a reply or for DATA credit.
