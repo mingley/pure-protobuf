@@ -246,13 +246,15 @@ impl std::fmt::Debug for Registry {
 }
 
 /// Makes an extension of the unknown fields with its number, for a message that
-/// was parsed without a registry. True when there were any. On failure the
-/// message stays as it was.
+/// was parsed without a registry. `registry` is for the extensions inside the
+/// value. True when there were any fields. On failure the message stays as it
+/// was, for example when the value lacks a required field.
 pub unsafe fn promote(
     h: *mut Header,
     m: *mut Node,
     t: &Table,
     holder: &'static Table,
+    registry: Option<&'static Registry>,
 ) -> Result<bool, Failure> {
     let number = holder.fields[0].number;
     let (mut taken, mut kept) = (Vec::new(), Vec::new());
@@ -287,7 +289,11 @@ pub unsafe fn promote(
         if !ptr::eq(known, unset()) {
             encode::append(known, holder, &mut taken)?;
         }
-        let block = parse::parse(holder, &taken, Options::default())?.as_ptr();
+        let options = Options {
+            registry,
+            ..Options::default()
+        };
+        let block = parse::parse(holder, &taken, options)?.as_ptr();
         let new = Header::root(block);
         // Fields of another wire type stay unknown.
         unknown_runs(new).for_each(|run| kept.extend(run));

@@ -18,6 +18,21 @@
 //! Generated code has to go through `pbrs::codegen::prepare_rust_out`. Without
 //! that it does not compile here, because [`AssociatedMiniTable`] has
 //! constants without a default.
+//!
+//! # Names that only the default kernel has
+//!
+//! - How it stores a message: `ArenaInner`, `FieldKind`, `FieldType`,
+//!   `MiniField`, `MsgData` and `RawMapInner`.
+//! - Arenas that a program makes and joins by hand: `Arena::new`,
+//!   `Arena::fuse`, `MessagePtr::new`, `MessagePtr::wrap`, the setters
+//!   `MessagePtr::set_*_at_index` for a message, a list or a map,
+//!   `InnerProtoString::into_raw_parts`, and `from_raw_inner` of
+//!   `RepeatedMut` and `MapMut`. Here the memory always belongs to a message.
+//!
+//! protoc 35 and 36 write none of them (`scripts/rust-out-abi.py` lists what
+//! they write). In this repository only that kernel and its own tests use them:
+//! `tests/runtime.rs` in `raw_arenas`, `tests/upb_kernel` and one helper in
+//! `rust_out_shared`.
 
 mod access;
 mod array;
@@ -33,6 +48,8 @@ pub mod layout;
 mod map;
 mod message;
 mod mini_table;
+#[cfg(test)]
+pub(crate) mod tests;
 mod wire;
 
 use crate::internal::Private;

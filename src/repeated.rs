@@ -1440,16 +1440,37 @@ mod tests {
         assert_eq!(r, Repeated::new());
     }
 
-    #[cfg(not(feature = "fixed-kernel"))]
+    /// A list field of a message.
+    #[cfg(feature = "fixed-kernel")]
+    type ListField = crate::runtime::tests::Message;
+    /// A list in an arena.
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    struct ListField(crate::runtime::Arena, crate::runtime::RawRepeatedField);
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl Default for ListField {
+        fn default() -> Self {
+            let arena = crate::runtime::Arena::new();
+            let list = arena.alloc_array();
+            Self(arena, list)
+        }
+    }
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl ListField {
+        fn texts<T>(&mut self) -> RepeatedMut<'_, T>
+        where
+            T: crate::internal::EntityType<Tag = crate::internal::entity_tag::PrimitiveTag>,
+        {
+            let inner = crate::runtime::InnerRepeatedMut::new(self.1, &self.0);
+            // SAFETY: a test uses one type of text, and `self` is borrowed.
+            unsafe { RepeatedMut::from_inner(crate::internal::Private, inner) }
+        }
+    }
+
     #[test]
     #[cfg(pbrs_std)]
     fn arena_backed_repeated_strings_are_reclaimed() {
-        let arena = crate::runtime::Arena::new();
-        let raw = arena.alloc_array();
-        // SAFETY: raw is owned by arena and exclusively borrowed by values,
-        // whose lifetime ends before its arena is dropped.
-        let mut values: RepeatedMut<'_, crate::string::ProtoString> =
-            unsafe { RepeatedMut::from_raw_inner(raw) };
+        let mut field = ListField::default();
+        let mut values = field.texts::<crate::string::ProtoString>();
         values.push("alpha");
         values.extend(["beta", "delta"].map(crate::string::ProtoString::from));
         assert_eq!(values.len(), 3);
@@ -1466,7 +1487,6 @@ mod tests {
         assert!(values.is_empty());
     }
 
-    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     #[cfg(pbrs_std)]
     fn arena_backed_set_preserves_other_slots_and_survives_panics() {
@@ -1484,12 +1504,8 @@ mod tests {
             }
         }
 
-        let arena = crate::runtime::Arena::new();
-        let raw = arena.alloc_array();
-        // SAFETY: raw is owned by arena and exclusively borrowed by values,
-        // whose lifetime ends before its arena is dropped.
-        let mut values: RepeatedMut<'_, crate::string::ProtoBytes> =
-            unsafe { RepeatedMut::from_raw_inner(raw) };
+        let mut field = ListField::default();
+        let mut values = field.texts::<crate::string::ProtoBytes>();
         assert!(catch_unwind(AssertUnwindSafe(|| values.set(0, b"empty"))).is_err());
         for bytes in [b"one", b"two", b"end"] {
             values.push(bytes);
@@ -1501,11 +1517,16 @@ mod tests {
             }))
             .is_err()
         );
-        assert_eq!(values.len(), 3);
+        // The fixed-offset kernel copies the bytes before their owner goes.
+        let second = if cfg!(feature = "fixed-kernel") {
+            b"new"
+        } else {
+            b"two"
+        };
         assert!(
             values
                 .iter()
-                .eq([b"one", b"two", b"end"].map(|s| s.as_slice()))
+                .eq([b"one", second, b"end"].map(|s| s.as_slice()))
         );
         values.set(1, b"new");
         assert!(

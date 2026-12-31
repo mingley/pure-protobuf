@@ -232,7 +232,7 @@ fn unknown_fields_become_extensions() {
         unsafe {
             assert!(extension::items(m).is_empty());
             for i in [CHILD, NUM, NUMS, TEXTS] {
-                assert_eq!(extension::promote(h, m, t, types.table(i)), Ok(true));
+                assert_eq!(extension::promote(h, m, t, types.table(i), None), Ok(true));
             }
             // The one of another wire type stays, and a second look finds it.
             let mut want = model.clone();
@@ -243,10 +243,42 @@ fn unknown_fields_become_extensions() {
             let (h, m) = message.edit();
             node::clear_unknown(m);
             node::push_unknown(h, m, &wrong);
-            assert!(extension::promote(h, m, t, types.table(NUM)).is_err());
+            assert!(extension::promote(h, m, t, types.table(NUM), None).is_err());
         }
     })
     .unwrap();
+}
+
+/// A registry reaches the messages inside a message, however they are read.
+#[test]
+fn extensions_inside_of_extensions_are_found() {
+    let types = Types::new();
+    let (outer, set) = (types.table(0), types.table(SET));
+    let (nested, inner) = (types.table(OTHER_ITEM), types.table(ITEM));
+    let body = item(1000, &[8, 5]);
+    let wire = item(5, &body);
+    // SAFETY: the messages are live, and the ones that change are unique.
+    unsafe {
+        let value = |m: *const Node| {
+            let child = node::child(extension::find(m, nested), slot(nested));
+            let c = node::child(extension::find(child, inner), slot(inner));
+            node::get(c, slot(types.table(INNER)), 0i32)
+        };
+        let known = Message::parse(set, &wire, types.options()).unwrap();
+        assert_eq!(value(known.root()), 5);
+        for registry in [None, types.options().registry] {
+            let mut late = Message::parse(set, &wire, Options::default()).unwrap();
+            let (h, m) = late.edit();
+            assert_eq!(extension::promote(h, m, set, nested, registry), Ok(true));
+            assert_eq!(value(m), if registry.is_some() { 5 } else { 0 });
+            assert_eq!(late.encode().unwrap(), wire);
+        }
+        // Other unknown fields are left alone.
+        let mut plain = Message::parse(outer, &[0xd0, 5, 1], types.options()).unwrap();
+        let (h, m) = plain.edit();
+        let holder = types.table(NUM);
+        assert_eq!(extension::promote(h, m, outer, holder, None), Ok(false));
+    }
 }
 
 fn item(id: u32, body: &[u8]) -> Vec<u8> {
