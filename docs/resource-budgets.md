@@ -167,6 +167,15 @@ give 8,388,608 units. Larger non-final DATA restores `size - 256` units up to th
 Queued and discarded frames share this budget. Reading or clearing a queue
 returns queued charges. A small read can also repay discarded charges.
 
+On December 31, a release server on x86-64 Linux held about 3.2 MiB of
+resident memory per connection with the default small-DATA budget full. The
+flood was 32,895 unread one-byte frames over 32 streams, in 324 KiB of
+traffic. The figure held at 100 and 500 connections, where the process
+peaked at 319 and 1,562 MiB including the test clients. Padding the frames
+to 257 bytes changed nothing. The same connection could already hold 21 MiB
+in 256-byte frames, which cost no units and stop only at the 16 MiB window.
+Lower the connection window or the connection count to reduce that total.
+
 Server requests can consume this budget even when the application
 payload is empty. A [two-reply request](evidence/server-readers-20261222/method.md#separating-the-data-budget-from-flow-control)
 uses 13 bytes on the wire before HTTP/2 framing. A non-final DATA frame
