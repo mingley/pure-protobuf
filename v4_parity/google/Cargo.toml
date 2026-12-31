@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "v4_parity_google"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The same application code compiled against Google's protobuf v4 crate"
+
+[lib]
+name = "v4_parity"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+protobuf = "=4.36.2-release"
+
+[dev-dependencies]
+googletest = "0.14.2"
+paste = "1.0"
+
+[profile.dev]
+debug = false

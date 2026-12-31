@@ -54,6 +54,19 @@ impl EntityType for crate::string::ProtoString {
     type Tag = entity_tag::PrimitiveTag;
 }
 
+/// `proto!` builds repeated message literals in place. This names their type.
+pub fn get_repeated_default_value<T: Default>(_: Private, _: crate::RepeatedView<'_, T>) -> T {
+    T::default()
+}
+
+/// Like [`get_repeated_default_value`], for map values.
+pub fn get_map_default_value<K: crate::MapKey, V: crate::MapValue + Default>(
+    _: Private,
+    _: crate::MapView<'_, K, V>,
+) -> V {
+    V::default()
+}
+
 pub trait MatcherEq: SealedInternal + Debug {
     fn matches(&self, o: &Self) -> bool;
 }

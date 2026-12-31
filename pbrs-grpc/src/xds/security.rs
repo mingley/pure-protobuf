@@ -77,7 +77,7 @@ pub(super) fn parse(
     if url.rsplit('/').next() != Some(KIND) {
         return Err(format!("unsupported transport_socket type {url:?}"));
     }
-    let context: tls_pb::UpstreamTlsContext = decode(any, "UpstreamTlsContext")?;
+    let context: tls_pb::UpstreamTlsContext = decode(&any, "UpstreamTlsContext")?;
     if !context.has_common_tls_context() {
         return Err("UpstreamTlsContext has no common_tls_context".to_owned());
     }
@@ -141,7 +141,7 @@ pub(super) fn parse(
     } else {
         return Err("TLS settings name no source of root certificates".to_owned());
     };
-    let rules = parse_names(context_rules)?;
+    let rules = parse_names(&context_rules)?;
 
     let mut sni = Some(text(context.sni())).filter(|name| !name.is_empty());
     if context.auto_host_sni() {
@@ -224,7 +224,7 @@ fn parse_names(rules: &tls_pb::CertificateValidationContext) -> Result<Vec<NameM
                 SanType::IpAddress => IP,
                 other => return Err(format!("unsupported san_type {}", other.0)),
             }),
-            rule: parse_text_matcher(rule.matcher())?,
+            rule: parse_text_matcher(&rule.matcher())?,
         });
     }
     Ok(names)

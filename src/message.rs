@@ -1,6 +1,7 @@
 use crate::error::{ParseError, SerializeError};
 use crate::internal::SealedInternal;
-use crate::proxied::{AsMut, AsView, IntoMut, IntoView, MutProxied};
+use crate::proxied::{AsMut, AsView, IntoMut, IntoProxied, IntoView, MutProxied, Proxied};
+use crate::repeated::Singular;
 #[cfg(not(pbrs_std))]
 use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 use core::fmt::Debug;
@@ -270,6 +271,7 @@ pub trait Message:
     + Serialize
     + Clear
     + ClearAndParse
+    + TakeFrom
     + CopyFrom
     + MergeFrom
     + Send
@@ -287,6 +289,7 @@ pub trait Message:
 /// A trait that all message views implement.
 pub trait MessageView<'msg>:
     SealedInternal
+    + IntoProxied<Self::Message>
     + AsView<Proxied = Self::Message>
     + IntoView<'msg, Proxied = Self::Message>
     + Debug
@@ -303,6 +306,7 @@ pub trait MessageView<'msg>:
 /// A trait that all message muts implement.
 pub trait MessageMut<'msg>:
     SealedInternal
+    + IntoProxied<Self::Message>
     + AsView<Proxied = Self::Message>
     + IntoView<'msg, Proxied = Self::Message>
     + AsMut<MutProxied = Self::Message>
@@ -311,6 +315,7 @@ pub trait MessageMut<'msg>:
     + Serialize
     + Clear
     + ClearAndParse
+    + TakeFrom
     + CopyFrom
     + MergeFrom
     + Send
@@ -320,12 +325,17 @@ pub trait MessageMut<'msg>:
 }
 
 /// Implemented by generated enum types.
-pub trait Enum: Into<i32> + Copy + SealedInternal + 'static {
+pub trait Enum:
+    TryFrom<i32> + Into<i32> + Copy + for<'a> Proxied<View<'a> = Self> + Singular + SealedInternal
+{
     const NAME: &'static str;
     fn is_known(value: i32) -> bool;
 }
 
-impl<T: crate::internal::Enum> Enum for T {
+impl<T> Enum for T
+where
+    T: crate::internal::Enum + TryFrom<i32> + for<'a> Proxied<View<'a> = T> + Singular,
+{
     const NAME: &'static str = <T as crate::internal::Enum>::NAME;
     fn is_known(value: i32) -> bool {
         <T as crate::internal::Enum>::is_known(value)

@@ -178,6 +178,14 @@ pub(crate) fn enum_name_from_i32(f: &FieldDescriptor, expr: &str) -> String {
     format!("match {expr} {{ {arms}_ => ::core::option::Option::None }}")
 }
 
+/// Wrap a number that JSON or text parsing already checked.
+pub(crate) fn enum_from_number(f: &FieldDescriptor, expr: &str) -> String {
+    match enum_api_ty(f) {
+        Some(ty) => format!("{ty}({expr})"),
+        None => expr.to_string(),
+    }
+}
+
 pub(crate) fn enum_lookup_closure(f: &FieldDescriptor) -> String {
     let Some(en) = f.enum_ty.as_ref() else {
         return "|_| ::core::option::Option::None".into();
@@ -193,7 +201,7 @@ pub(crate) fn enum_lookup_closure(f: &FieldDescriptor) -> String {
     format!("|s| match s {{ {arms}_ => ::core::option::Option::None }}")
 }
 
-pub(crate) fn json_encode_leaf(f: &FieldDescriptor, expr: &str, view: bool) -> String {
+pub(crate) fn json_encode_leaf(f: &FieldDescriptor, expr: &str) -> String {
     let runtime = runtime_crate_path();
     match f.field_type {
         FieldType::Bool => format!("{runtime}::json::boolean({expr})"),
@@ -208,18 +216,10 @@ pub(crate) fn json_encode_leaf(f: &FieldDescriptor, expr: &str, view: bool) -> S
         FieldType::Float => format!("{runtime}::json::float({expr})"),
         FieldType::Double => format!("{runtime}::json::double({expr})"),
         FieldType::String => format!("{runtime}::json::string({expr}.as_bytes())"),
-        FieldType::Bytes if view && !is_selected_bytes(f) => {
-            format!("{runtime}::json::bytes({expr}.as_bytes())")
-        }
         FieldType::Bytes => format!("{runtime}::json::bytes({expr})"),
         FieldType::Enum => {
-            let n = if view {
-                expr.to_string()
-            } else {
-                format!("i32::from({expr})")
-            };
             format!(
-                "{{ let n = {n}; {runtime}::json::enumeration({}, n) }}",
+                "{{ let n = i32::from({expr}); {runtime}::json::enumeration({}, n) }}",
                 enum_name_from_i32(f, "n")
             )
         }
@@ -537,7 +537,7 @@ pub(crate) fn emit_wkt_field_mask_json(src: &mut String) {
     );
     let _ = writeln!(
         src,
-        "    pub fn to_json_value(&self) -> ::core::result::Result<{runtime}::json::Json, {runtime}::SerializeError> {{ {runtime}::json::field_mask(self.paths().iter().map(|p| p.0.as_bytes())) }}"
+        "    pub fn to_json_value(&self) -> ::core::result::Result<{runtime}::json::Json, {runtime}::SerializeError> {{ {runtime}::json::field_mask(self.paths().iter().map(|p| p.as_bytes())) }}"
     );
     let _ = writeln!(
         src,
@@ -596,16 +596,7 @@ pub(crate) fn emit_to_json_value(src: &mut String, desc: &MessageDescriptor) {
         if f.is_map {
             let kt = map_key_ty(f);
             let vf = map_value_field(f);
-            let val = if map_val_ty(f) == FieldType::Bytes {
-                if is_selected_bytes(f) {
-                    format!("{runtime}::json::bytes(v)")
-                } else {
-                    format!("{runtime}::json::bytes(v.as_bytes())")
-                }
-            } else {
-                vf.map(|v| json_encode_leaf(v, "v", true))
-                    .unwrap_or_else(|| json_encode_leaf(f, "v", true))
-            };
+            let val = json_encode_leaf(vf.unwrap_or(f), "v");
             let _ = writeln!(src, "        if !self.{id}().is_empty() {{");
             let _ = writeln!(
                 src,
@@ -624,7 +615,7 @@ pub(crate) fn emit_to_json_value(src: &mut String, desc: &MessageDescriptor) {
             );
             let _ = writeln!(src, "        }}");
         } else if f.cardinality == Cardinality::Repeated {
-            let item = json_encode_leaf(f, "item", true);
+            let item = json_encode_leaf(f, "item");
             let _ = writeln!(src, "        if !self.{id}().is_empty() {{");
             let _ = writeln!(src, "            let mut arr = ::std::vec::Vec::new();");
             let _ = writeln!(src, "            for item in self.{id}() {{");
@@ -640,7 +631,7 @@ pub(crate) fn emit_to_json_value(src: &mut String, desc: &MessageDescriptor) {
             let _ = writeln!(
                 src,
                 "            let _ = map.insert({key}.into(), {});",
-                json_encode_leaf(f, &getter, false)
+                json_encode_leaf(f, &getter)
             );
             let _ = writeln!(src, "        }}");
         } else {
@@ -648,7 +639,7 @@ pub(crate) fn emit_to_json_value(src: &mut String, desc: &MessageDescriptor) {
             let _ = writeln!(
                 src,
                 "            let _ = map.insert({key}.into(), {});",
-                json_encode_leaf(f, &getter, false)
+                json_encode_leaf(f, &getter)
             );
             let _ = writeln!(src, "        }}");
         }
@@ -707,8 +698,9 @@ pub(crate) fn emit_from_json_value(src: &mut String, desc: &MessageDescriptor) {
                 );
                 let _ = writeln!(
                     src,
-                    "                            msg.{id}_mut().insert({}, val);",
-                    json_map_key_decode(kt, "k")
+                    "                            msg.{id}_mut().insert({}, {});",
+                    json_map_key_decode(kt, "k"),
+                    enum_from_number(vf, "val")
                 );
                 let _ = writeln!(src, "                        }}");
             } else {
@@ -736,7 +728,8 @@ pub(crate) fn emit_from_json_value(src: &mut String, desc: &MessageDescriptor) {
                 );
                 let _ = writeln!(
                     src,
-                    "                            msg.{id}_mut().push(item);"
+                    "                            msg.{id}_mut().push({});",
+                    enum_from_number(f, "item")
                 );
                 let _ = writeln!(src, "                        }}");
             } else {
@@ -753,7 +746,11 @@ pub(crate) fn emit_from_json_value(src: &mut String, desc: &MessageDescriptor) {
                 "                    if let ::core::option::Option::Some(n) = {} {{",
                 json_decode_leaf(f, "val")
             );
-            let _ = writeln!(src, "                        msg.set_{m}(n);");
+            let _ = writeln!(
+                src,
+                "                        msg.set_{m}({});",
+                enum_from_number(f, "n")
+            );
             let _ = writeln!(src, "                    }}");
         } else {
             let _ = writeln!(

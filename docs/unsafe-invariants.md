@@ -315,7 +315,7 @@ generated configuration on the relevant compiler and target.
 - Numeric zero and `false` are valid. `OptBool(0)` means absent. Check
   explicit numeric presence layouts separately. Never generalize this to
   arbitrary `Option<T>` or use `Option<bool>` for zeroed absence.
-- `LazyStr` and `LazyBytes` explicitly select `Empty = 0`. A zeroed field
+- `ProtoString` and `ProtoBytes` explicitly select `Empty = 0`. A zeroed field
   must never construct a live `Arc` or `Bytes` owner. See §3 for owned strings.
 - `Repeated`, `Map`, `Packed` and `LazyMsg` use nullable boxes for empty
   storage. The cached encoded length of an empty message is zero.

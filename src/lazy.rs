@@ -6,10 +6,10 @@
 
 use crate::error::ParseError;
 use crate::rt::MemoCell;
-use crate::string::{ProtoBytes, ProtoStr, ProtoString};
+use crate::string::{OwnedStr, ProtoStr};
 use alloc::sync::Arc;
 #[cfg(not(pbrs_std))]
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use bytes::Bytes;
 
 /// Proto3 string UTF-8 check via `simdutf8`.
@@ -315,19 +315,35 @@ impl Wire {
     }
 }
 
-/// Singular `string`: slice of the parse buffer, or owned after `set_*`.
+/// Owned protobuf `string`. May contain invalid UTF-8 (C++ interop).
+///
+/// A parsed value can be a window over the parse buffer. Setters store it
+/// inline or on the heap. Both forms compare and hash by content.
+#[derive(Clone, Default)]
+#[repr(transparent)]
+pub struct ProtoString(StrRepr);
+
+/// Earlier name of [`ProtoString`] in generated code.
+#[doc(hidden)]
+pub type LazyStr = ProtoString;
+
 // Generated zeroed defaults require a defined zero tag, independent of the
 // compiler's niche choices for the payloads on each target.
 #[repr(u8)]
 #[derive(Clone, Default)]
-pub enum LazyStr {
+enum StrRepr {
     #[default]
     Empty = 0,
     Wire(Wire),
-    Owned(ProtoString),
+    Owned(OwnedStr),
 }
 
-impl LazyStr {
+impl ProtoString {
+    /// The value as `str`, or an error at the first invalid byte.
+    pub fn to_str(&self) -> Result<&str, crate::string::Utf8Error> {
+        self.as_view().to_str()
+    }
+
     /// Always copy this much inline, even when a parent window exists.
     pub(crate) const INLINE: usize = 23;
     /// Strings at or below this size copy into exact [`ProtoString`]
@@ -339,12 +355,41 @@ impl LazyStr {
     /// pin one (PK-15). Smaller frames keep historical parent windowing.
     const LARGE_FRAME: usize = 1024;
 
-    pub fn owned(s: ProtoString) -> Self {
+    /// An empty string.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Identity on the merged type. Generated setters written for earlier
+    /// releases still call it.
+    #[doc(hidden)]
+    pub fn owned(s: Self) -> Self {
+        s
+    }
+
+    pub(crate) fn owned_storage(s: OwnedStr) -> Self {
         if s.is_empty() {
-            Self::Empty
+            Self(StrRepr::Empty)
         } else {
-            Self::Owned(s)
+            Self(StrRepr::Owned(s))
         }
+    }
+
+    /// Wrap bytes that may not be UTF-8.
+    pub fn from_utf8_unchecked(v: &[u8]) -> Self {
+        Self::from_bytes(v)
+    }
+
+    #[cfg(pbrs_std)]
+    pub(crate) fn into_vec(self) -> Vec<u8> {
+        match self.0 {
+            StrRepr::Owned(s) => s.into_vec(),
+            _ => self.as_bytes().to_vec(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
     }
 
     pub fn from_wire(w: Wire) -> Self {
@@ -355,11 +400,11 @@ impl LazyStr {
     pub fn from_span(wire: &Wire, rel_start: usize, rel_end: usize) -> Self {
         let s = &wire.as_slice()[rel_start..rel_end];
         if s.is_empty() {
-            Self::Empty
+            Self(StrRepr::Empty)
         } else if s.len() <= Self::INLINE {
-            Self::Owned(ProtoString::from_bytes(s))
+            Self(StrRepr::Owned(OwnedStr::from_bytes(s)))
         } else {
-            Self::Wire(wire.window(rel_start, rel_end))
+            Self(StrRepr::Wire(wire.window(rel_start, rel_end)))
         }
     }
 
@@ -519,7 +564,7 @@ impl LazyStr {
             if VERIFY {
                 require_utf8(s)?;
             }
-            return Ok(Self::Wire(w.window(rel_start, rel_end)));
+            return Ok(Self(StrRepr::Wire(w.window(rel_start, rel_end))));
         }
         // Exact copy without pinning the parent: near-whole fields (the
         // parent copy would be pure overhead) or sparse fields in large
@@ -530,11 +575,11 @@ impl LazyStr {
             if VERIFY {
                 require_utf8(s)?;
             }
-            return Ok(Self::Owned(ProtoString::from_bytes(s)));
+            return Ok(Self(StrRepr::Owned(OwnedStr::from_bytes(s))));
         }
         if copy_exact {
             let _ = slot;
-            return Ok(Self::Wire(Wire::from_utf8_payload(s)?));
+            return Ok(Self(StrRepr::Wire(Wire::from_utf8_payload(s)?)));
         }
         if let Some(parent) = slot.as_ref() {
             if VERIFY {
@@ -555,9 +600,9 @@ impl LazyStr {
         if VERIFY {
             require_utf8(s)?;
         }
-        Ok(Self::Wire(Wire::first_window(
+        Ok(Self(StrRepr::Wire(Wire::first_window(
             slot, data, rel_start, rel_end,
-        )))
+        ))))
     }
 
     /// Same copy strategy as [`Self::from_parse_span`], no UTF-8 check.
@@ -579,26 +624,26 @@ impl LazyStr {
             .as_ref()
             .filter(|w| w.is_shared() && w.should_window_span(s.len()))
         {
-            return Self::Wire(w.window(rel_start, rel_end));
+            return Self(StrRepr::Wire(w.window(rel_start, rel_end)));
         }
         let _ = slot;
-        Self::Wire(Wire::from_slice(s))
+        Self(StrRepr::Wire(Wire::from_slice(s)))
     }
 
     #[inline]
     pub fn from_bytes(s: &[u8]) -> Self {
         if s.is_empty() {
-            Self::Empty
+            Self(StrRepr::Empty)
         } else {
-            Self::Owned(ProtoString::from_bytes(s))
+            Self(StrRepr::Owned(OwnedStr::from_bytes(s)))
         }
     }
 
     pub fn as_bytes(&self) -> &[u8] {
-        match self {
-            Self::Empty => b"",
-            Self::Wire(w) => w.as_slice(),
-            Self::Owned(s) => s.as_bytes(),
+        match &self.0 {
+            StrRepr::Empty => b"",
+            StrRepr::Wire(w) => w.as_slice(),
+            StrRepr::Owned(s) => s.as_bytes(),
         }
     }
 
@@ -615,177 +660,70 @@ impl LazyStr {
     }
 }
 
-impl PartialEq for LazyStr {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_bytes() == other.as_bytes()
-    }
-}
-impl Eq for LazyStr {}
-impl PartialOrd for LazyStr {
-    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for LazyStr {
-    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        self.as_bytes().cmp(other.as_bytes())
-    }
-}
-impl core::hash::Hash for LazyStr {
-    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.as_bytes().hash(state);
-    }
-}
+/// Owned protobuf `bytes`.
+///
+/// Values parsed from shared input at or above [`Self::SHARE_THRESHOLD`] keep
+/// a window over it. Others own their payload in a [`Bytes`] buffer.
+#[derive(Clone, Default)]
+#[repr(transparent)]
+pub struct ProtoBytes(BytesRepr);
 
-impl core::fmt::Debug for LazyStr {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Debug::fmt(self.as_view(), f)
-    }
-}
+/// Earlier name of [`ProtoBytes`] in generated code.
+#[doc(hidden)]
+pub type LazyBytes = ProtoBytes;
 
-impl From<ProtoString> for LazyStr {
-    fn from(s: ProtoString) -> Self {
-        Self::owned(s)
-    }
-}
-impl From<&str> for LazyStr {
-    fn from(s: &str) -> Self {
-        Self::owned(ProtoString::from(s))
-    }
-}
-impl crate::proxied::IntoProxied<LazyStr> for &str {
-    fn into_proxied(self, _private: crate::internal::Private) -> LazyStr {
-        LazyStr::from(self)
-    }
-}
-impl crate::proxied::IntoProxied<LazyStr> for String {
-    fn into_proxied(self, _private: crate::internal::Private) -> LazyStr {
-        LazyStr::from(self)
-    }
-}
-impl crate::proxied::IntoProxied<LazyStr> for ProtoString {
-    fn into_proxied(self, _private: crate::internal::Private) -> LazyStr {
-        LazyStr::from(self)
-    }
-}
-impl From<String> for LazyStr {
-    fn from(s: String) -> Self {
-        Self::owned(ProtoString::from(s))
-    }
-}
-crate::map::indexed_map_key!(LazyStr);
-
-#[derive(Copy, Clone, Debug)]
-pub struct LazyStrView<'msg>(pub &'msg ProtoStr);
-
-impl core::ops::Deref for LazyStrView<'_> {
-    type Target = ProtoStr;
-    fn deref(&self) -> &ProtoStr {
-        self.0
-    }
-}
-impl crate::internal::SealedInternal for LazyStr {}
-impl crate::internal::SealedInternal for LazyStrView<'_> {}
-impl crate::proxied::Proxied for LazyStr {
-    type View<'msg> = LazyStrView<'msg>;
-}
-impl crate::proxied::AsView for LazyStr {
-    type Proxied = Self;
-    fn as_view(&self) -> LazyStrView<'_> {
-        LazyStrView(LazyStr::as_view(self))
-    }
-}
-impl crate::proxied::AsView for LazyStrView<'_> {
-    type Proxied = LazyStr;
-    fn as_view(&self) -> LazyStrView<'_> {
-        *self
-    }
-}
-impl<'msg> crate::proxied::IntoView<'msg> for LazyStrView<'msg> {
-    fn into_view<'shorter>(self) -> LazyStrView<'shorter>
-    where
-        'msg: 'shorter,
-    {
-        LazyStrView(self.0)
-    }
-}
-impl PartialEq<str> for LazyStrView<'_> {
-    fn eq(&self, other: &str) -> bool {
-        self.0.as_bytes() == other.as_bytes()
-    }
-}
-impl PartialEq<&str> for LazyStrView<'_> {
-    fn eq(&self, other: &&str) -> bool {
-        self.0.as_bytes() == other.as_bytes()
-    }
-}
-
-impl crate::map::MapQuery<LazyStr> for LazyStr {
-    fn eq_key(&self, k: &LazyStr) -> bool {
-        self == k
-    }
-    fn to_owned_key(&self) -> LazyStr {
-        self.clone()
-    }
-    fn into_owned_key(self) -> LazyStr {
-        self
-    }
-    crate::map::string_query_bytes!();
-}
-impl crate::map::MapQuery<LazyStr> for &LazyStr {
-    fn eq_key(&self, k: &LazyStr) -> bool {
-        *self == k
-    }
-    fn to_owned_key(&self) -> LazyStr {
-        (*self).clone()
-    }
-    crate::map::string_query_bytes!();
-}
-impl crate::map::MapQuery<LazyStr> for &str {
-    fn eq_key(&self, k: &LazyStr) -> bool {
-        k.as_bytes() == self.as_bytes()
-    }
-    fn to_owned_key(&self) -> LazyStr {
-        LazyStr::from(*self)
-    }
-    crate::map::string_query_bytes!();
-}
-impl crate::map::MapQuery<LazyStr> for crate::string::ProtoString {
-    fn eq_key(&self, k: &LazyStr) -> bool {
-        k.as_bytes() == self.as_bytes()
-    }
-    fn to_owned_key(&self) -> LazyStr {
-        LazyStr::from(self.clone())
-    }
-    fn into_owned_key(self) -> LazyStr {
-        self.into()
-    }
-    crate::map::string_query_bytes!();
-}
-
-/// Singular `bytes`. Same cow as [`LazyStr`].
 #[repr(u8)]
 #[derive(Clone, Default)]
-pub enum LazyBytes {
+enum BytesRepr {
     #[default]
     Empty = 0,
     Wire(Wire),
-    Owned(ProtoBytes),
+    Owned(Bytes),
 }
 
-impl LazyBytes {
+impl ProtoBytes {
     /// On `parse_bytes`, fields shorter than this are detached so that
     /// small values cannot keep a large shared frame alive. A one-byte
     /// value uses static storage. Larger values below the threshold are
     /// copied. Fields at or above the threshold share the parent frame.
     pub const SHARE_THRESHOLD: usize = 4096;
 
-    pub fn owned(s: ProtoBytes) -> Self {
+    /// An empty value.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Identity on the merged type. Generated setters written for earlier
+    /// releases still call it.
+    #[doc(hidden)]
+    pub fn owned(s: Self) -> Self {
+        s
+    }
+
+    pub(crate) fn from_shared(s: Bytes) -> Self {
         if s.is_empty() {
-            Self::Empty
+            Self(BytesRepr::Empty)
         } else {
-            Self::Owned(s)
+            Self(BytesRepr::Owned(s))
         }
+    }
+
+    pub fn as_view(&self) -> &[u8] {
+        self.as_bytes()
+    }
+
+    /// Owned copy of the contents. The escape hatch when a value must not
+    /// retain a shared buffer (PK-09 `detach`).
+    pub fn into_vec(self) -> Vec<u8> {
+        // An external Bytes owner can panic in Drop. Keep the copy local
+        // until the owner has retired so unwinding releases it too.
+        let copy = self.as_bytes().to_vec();
+        drop(self);
+        copy
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
     }
 
     /// Parse a bytes span from the parent message bytes.
@@ -806,7 +744,7 @@ impl LazyBytes {
     ) -> Self {
         let len = rel_end.saturating_sub(rel_start);
         if len == 0 {
-            return Self::Empty;
+            return Self(BytesRepr::Empty);
         }
         if let Some(w) = slot.as_ref() {
             if !w.is_shared() || len >= Self::SHARE_THRESHOLD {
@@ -821,7 +759,7 @@ impl LazyBytes {
             // No later field can use the parent. A large prefix may contain
             // many already decoded messages. Keep the original offset check
             // on the parent path for oversized frames.
-            return Self::Wire(Wire::detached(&data[rel_start..rel_end]));
+            return Self(BytesRepr::Wire(Wire::detached(&data[rel_start..rel_end])));
         }
         Self::from_wire(Wire::ensure(slot, data).window(rel_start, rel_end))
     }
@@ -832,7 +770,7 @@ impl LazyBytes {
     pub fn from_wire_span(wire: &Wire, rel_start: usize, rel_end: usize) -> Self {
         let len = rel_end.saturating_sub(rel_start);
         if len == 0 {
-            return Self::Empty;
+            return Self(BytesRepr::Empty);
         }
         if !wire.is_shared() || len >= Self::SHARE_THRESHOLD {
             return Self::from_wire(wire.window(rel_start, rel_end));
@@ -859,14 +797,14 @@ impl LazyBytes {
             }
         };
         let value = core::slice::from_ref(&OCTETS[usize::from(*byte)]);
-        Self::Owned(ProtoBytes::from(Bytes::from_static(value)))
+        Self(BytesRepr::Owned(Bytes::from_static(value)))
     }
 
     pub fn from_wire(w: Wire) -> Self {
         if w.as_slice().is_empty() {
-            Self::Empty
+            Self(BytesRepr::Empty)
         } else {
-            Self::Wire(w)
+            Self(BytesRepr::Wire(w))
         }
     }
 
@@ -875,7 +813,7 @@ impl LazyBytes {
     #[inline(always)]
     pub fn from_borrowed(bytes: &[u8]) -> Self {
         if !bytes.is_empty() && bytes.len() <= Wire::INLINE {
-            Self::Wire(Wire::detached(bytes))
+            Self(BytesRepr::Wire(Wire::detached(bytes)))
         } else {
             Self::from_bytes(bytes)
         }
@@ -884,17 +822,17 @@ impl LazyBytes {
     #[inline]
     pub fn from_bytes(s: &[u8]) -> Self {
         if s.is_empty() {
-            Self::Empty
+            Self(BytesRepr::Empty)
         } else {
-            Self::Owned(ProtoBytes::from(s))
+            Self(BytesRepr::Owned(Bytes::copy_from_slice(s)))
         }
     }
 
     pub fn as_bytes(&self) -> &[u8] {
-        match self {
-            Self::Empty => b"",
-            Self::Wire(w) => w.as_slice(),
-            Self::Owned(s) => s.as_bytes(),
+        match &self.0 {
+            BytesRepr::Empty => b"",
+            BytesRepr::Wire(w) => w.as_slice(),
+            BytesRepr::Owned(s) => s,
         }
     }
 
@@ -902,10 +840,10 @@ impl LazyBytes {
     /// owned backing, a copy for a privately-parsed wire window (PK-09; the
     /// one runtime method Phase 2 sends share).
     pub fn as_shared(&self) -> Bytes {
-        match self {
-            Self::Empty => Bytes::new(),
-            Self::Wire(w) => w.as_bytes(),
-            Self::Owned(s) => s.as_shared(),
+        match &self.0 {
+            BytesRepr::Empty => Bytes::new(),
+            BytesRepr::Wire(w) => w.as_bytes(),
+            BytesRepr::Owned(s) => s.clone(),
         }
     }
 
@@ -914,20 +852,20 @@ impl LazyBytes {
     /// `None` for a privately-parsed wire window, where sharing would copy
     /// anyway and the caller should encode inline instead.
     pub fn shared_bytes(&self) -> Option<Bytes> {
-        match self {
-            Self::Empty => Some(Bytes::new()),
-            Self::Wire(w) if w.is_shared() => Some(w.as_bytes()),
-            Self::Wire(_) => None,
-            Self::Owned(s) => Some(s.as_shared()),
+        match &self.0 {
+            BytesRepr::Empty => Some(Bytes::new()),
+            BytesRepr::Wire(w) if w.is_shared() => Some(w.as_bytes()),
+            BytesRepr::Wire(_) => None,
+            BytesRepr::Owned(s) => Some(s.clone()),
         }
     }
 
     /// Whether [`Self::shared_bytes`] returns `Some`, without cloning or promoting storage.
     #[inline(always)]
     pub fn has_shared_bytes(&self) -> bool {
-        match self {
-            Self::Empty | Self::Owned(_) => true,
-            Self::Wire(w) => w.is_shared(),
+        match &self.0 {
+            BytesRepr::Empty | BytesRepr::Owned(_) => true,
+            BytesRepr::Wire(w) => w.is_shared(),
         }
     }
 
@@ -940,94 +878,25 @@ impl LazyBytes {
     }
 }
 
-impl PartialEq for LazyBytes {
+impl From<ProtoString> for ProtoBytes {
+    fn from(s: ProtoString) -> Self {
+        match s.0 {
+            StrRepr::Empty => Self(BytesRepr::Empty),
+            StrRepr::Wire(w) => Self(BytesRepr::Wire(w)),
+            StrRepr::Owned(s) => Self::from_bytes(s.as_bytes()),
+        }
+    }
+}
+
+impl PartialEq for ProtoBytes {
     fn eq(&self, other: &Self) -> bool {
         self.as_bytes() == other.as_bytes()
     }
 }
-impl Eq for LazyBytes {}
-
-impl core::fmt::Debug for LazyBytes {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Debug::fmt(&self.as_bytes(), f)
-    }
-}
-
-impl From<ProtoBytes> for LazyBytes {
-    fn from(s: ProtoBytes) -> Self {
-        Self::owned(s)
-    }
-}
-impl From<&[u8]> for LazyBytes {
-    fn from(s: &[u8]) -> Self {
-        Self::owned(ProtoBytes::from(s))
-    }
-}
-impl From<Vec<u8>> for LazyBytes {
-    fn from(s: Vec<u8>) -> Self {
-        Self::owned(ProtoBytes::from(s))
-    }
-}
-impl crate::proxied::IntoProxied<LazyBytes> for Vec<u8> {
-    fn into_proxied(self, _private: crate::internal::Private) -> LazyBytes {
-        LazyBytes::from(self)
-    }
-}
-impl crate::proxied::IntoProxied<LazyBytes> for &[u8] {
-    fn into_proxied(self, _private: crate::internal::Private) -> LazyBytes {
-        LazyBytes::from(self)
-    }
-}
-impl crate::proxied::IntoProxied<LazyBytes> for Bytes {
-    fn into_proxied(self, _private: crate::internal::Private) -> LazyBytes {
-        LazyBytes::owned(ProtoBytes::from(self))
-    }
-}
-
-/// View of [`LazyBytes`]. Newtype so `&[u8]` can stay [`ProtoBytes`]'s View.
-#[derive(Copy, Clone, Debug)]
-pub struct LazyBytesView<'msg>(pub &'msg [u8]);
-
-impl crate::proxied::IntoProxied<LazyBytes> for LazyBytesView<'_> {
-    fn into_proxied(self, _private: crate::internal::Private) -> LazyBytes {
-        LazyBytes::from(self.0)
-    }
-}
-
-impl core::ops::Deref for LazyBytesView<'_> {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        self.0
-    }
-}
-impl LazyBytesView<'_> {
-    pub fn as_bytes(&self) -> &[u8] {
-        self.0
-    }
-}
-impl crate::internal::SealedInternal for LazyBytes {}
-impl crate::internal::SealedInternal for LazyBytesView<'_> {}
-impl crate::proxied::Proxied for LazyBytes {
-    type View<'msg> = LazyBytesView<'msg>;
-}
-impl crate::proxied::AsView for LazyBytes {
-    type Proxied = Self;
-    fn as_view(&self) -> LazyBytesView<'_> {
-        LazyBytesView(self.as_bytes())
-    }
-}
-impl crate::proxied::AsView for LazyBytesView<'_> {
-    type Proxied = LazyBytes;
-    fn as_view(&self) -> LazyBytesView<'_> {
-        *self
-    }
-}
-impl<'msg> crate::proxied::IntoView<'msg> for LazyBytesView<'msg> {
-    fn into_view<'shorter>(self) -> LazyBytesView<'shorter>
-    where
-        'msg: 'shorter,
-    {
-        LazyBytesView(self.0)
+impl Eq for ProtoBytes {}
+impl core::hash::Hash for ProtoBytes {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.as_bytes().hash(state);
     }
 }
 
@@ -1343,6 +1212,7 @@ impl<T: MergeBytes + core::fmt::Debug> core::fmt::Debug for LazyMsg<T> {
 
 #[cfg(test)]
 mod tests {
+    use super::{BytesRepr, StrRepr};
     use super::{LazyBytes, LazyStr, Wire};
     use crate::ProtoString;
 
@@ -1511,7 +1381,7 @@ mod tests {
     #[test]
     fn bytes_from_empty_vec_releases_spare_capacity() {
         let bytes = LazyBytes::from(Vec::with_capacity(4096));
-        assert!(matches!(bytes, LazyBytes::Empty));
+        assert!(matches!(bytes.0, BytesRepr::Empty));
         assert!(bytes.as_bytes().is_empty());
         assert!(bytes.as_shared().is_empty());
     }
@@ -1527,7 +1397,7 @@ mod tests {
             slot.is_none(),
             "inline string must not Wire::ensure the parent frame"
         );
-        assert!(matches!(s, LazyStr::Owned(_)));
+        assert!(matches!(s.0, StrRepr::Owned(_)));
     }
 
     #[test]
@@ -1540,7 +1410,7 @@ mod tests {
             slot.is_none(),
             "near-whole medium string does not Wire::ensure the parent"
         );
-        assert!(matches!(s, LazyStr::Owned(_)));
+        assert!(matches!(s.0, StrRepr::Owned(_)));
     }
 
     #[test]
@@ -1550,7 +1420,7 @@ mod tests {
         let s = LazyStr::from_parse_span(&mut slot, &data, 0, data.len()).unwrap();
         assert_eq!(s.as_bytes(), &data);
         assert!(slot.is_none());
-        assert!(matches!(s, LazyStr::Wire(_)));
+        assert!(matches!(s.0, StrRepr::Wire(_)));
     }
 
     #[test]
@@ -1577,8 +1447,8 @@ mod tests {
                     }
                     drop(slot);
                     assert_eq!(field.as_bytes(), &data[10..end]);
-                    assert_eq!(matches!(field, LazyStr::Owned(_)), inline);
-                    assert_eq!(matches!(field, LazyStr::Wire(_)), !inline);
+                    assert_eq!(matches!(field.0, StrRepr::Owned(_)), inline);
+                    assert_eq!(matches!(field.0, StrRepr::Wire(_)), !inline);
                 }
             }
         }
@@ -1600,7 +1470,7 @@ mod tests {
                 "len {len} in {frame}B frame must not Wire::ensure the parent"
             );
             assert!(
-                matches!(s, LazyStr::Owned(_)),
+                matches!(s.0, StrRepr::Owned(_)),
                 "len {len} in {frame}B frame must copy to owned storage"
             );
         }
@@ -1616,7 +1486,7 @@ mod tests {
         let s = LazyStr::from_parse_span(&mut slot, &data, 10, 310).unwrap();
         assert_eq!(s.as_bytes(), &vec![b'x'; 300]);
         assert!(slot.is_none());
-        assert!(matches!(s, LazyStr::Wire(_)));
+        assert!(matches!(s.0, StrRepr::Wire(_)));
     }
 
     #[test]
@@ -1629,7 +1499,7 @@ mod tests {
         let s = LazyStr::from_parse_span(&mut slot, &data, 10, 53).unwrap();
         assert_eq!(s.as_bytes(), &vec![b'x'; 43]);
         assert!(slot.is_some());
-        assert!(matches!(s, LazyStr::Wire(_)));
+        assert!(matches!(s.0, StrRepr::Wire(_)));
     }
 
     #[test]
@@ -1642,7 +1512,7 @@ mod tests {
         let s = LazyStr::from_parse_span(&mut slot, &data, 10, 310).unwrap();
         assert_eq!(s.as_bytes(), &vec![b'x'; 300]);
         assert!(slot.is_some());
-        assert!(matches!(s, LazyStr::Wire(_)));
+        assert!(matches!(s.0, StrRepr::Wire(_)));
     }
 
     #[test]
@@ -1652,7 +1522,7 @@ mod tests {
         let s = LazyStr::from_parse_span(&mut slot, data, 0, 0).unwrap();
         assert!(s.is_empty());
         assert!(slot.is_none());
-        assert!(matches!(s, LazyStr::Empty));
+        assert!(matches!(s.0, StrRepr::Empty));
     }
 
     #[test]
@@ -1685,7 +1555,7 @@ mod tests {
         let s = LazyStr::from_parse_span_unchecked(&mut slot, &long, 0, 24);
         assert_eq!(s.as_bytes(), &long);
         assert!(slot.is_none());
-        assert!(matches!(s, LazyStr::Wire(_)));
+        assert!(matches!(s.0, StrRepr::Wire(_)));
     }
 
     #[test]
@@ -1693,7 +1563,7 @@ mod tests {
         let data = b"ada";
         let w = Wire::from_slice(data);
         let s = LazyStr::from_span(&w, 0, 3);
-        assert!(matches!(s, LazyStr::Owned(_)));
+        assert!(matches!(s.0, StrRepr::Owned(_)));
         assert_eq!(s.as_view(), "ada");
     }
 
@@ -1730,8 +1600,8 @@ mod tests {
                 crate::rt::zeroed_message::<ProtoString>(),
             )
         };
-        assert!(matches!(string, LazyStr::Empty));
-        assert!(matches!(bytes, LazyBytes::Empty));
+        assert!(matches!(string.0, StrRepr::Empty));
+        assert!(matches!(bytes.0, BytesRepr::Empty));
         assert!(owned.is_empty());
         assert_eq!(owned.as_bytes(), b"");
     }

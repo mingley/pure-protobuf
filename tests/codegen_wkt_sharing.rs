@@ -75,7 +75,7 @@ fn main() {
     let mut a = shared::a::EventA::new();
     a.time_mut().set_seconds(23);
     let mut b = shared::b::EventB::new();
-    pbrs::CopyFrom::copy_from(b.time_mut(), a.time());
+    pbrs::CopyFrom::copy_from(&mut b.time_mut(), a.time());
     assert_eq!(b.time().seconds(), 23);
     let _: google::protobuf::Timestamp = Default::default();
 }
@@ -172,7 +172,7 @@ fn exact_external_mapping_can_alias_an_existing_facade_type() {
 mod nested { include!("../../aliases.rs"); }
 fn main() {
     let mut holder = nested::AliasHolder::new();
-    pbrs::CopyFrom::copy_from(holder.item_mut(), &pbrs::wkt::Empty::new());
+    pbrs::CopyFrom::copy_from(&mut holder.item_mut(), &pbrs::wkt::Empty::new());
     let wire = pbrs::Serialize::serialize(&holder).unwrap();
     let _ = <nested::AliasHolder as pbrs::Parse>::parse(&wire).unwrap();
 }

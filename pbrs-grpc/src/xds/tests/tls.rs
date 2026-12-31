@@ -243,7 +243,11 @@ fn rejects_tls_settings_it_cannot_honor() {
     fn rules(
         context: &mut tls_pb::UpstreamTlsContext,
     ) -> &mut tls_pb::CertificateValidationContext {
-        context.common_tls_context_mut().validation_context_mut()
+        context
+            .common_tls_context_mut()
+            .0
+            .validation_context_mut()
+            .0
     }
     let cases: [(&str, Change); 7] = [
         ("root certificates", |context| {

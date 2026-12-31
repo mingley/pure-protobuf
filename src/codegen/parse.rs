@@ -166,7 +166,6 @@ fn borrowed_self_validation(desc: &MessageDescriptor, initialize_tree: bool) -> 
 pub(crate) fn emit_codec(
     src: &mut String,
     desc: &MessageDescriptor,
-    edition2024: bool,
     cold: ColdPlacement,
     pool: &DescriptorPool,
 ) {
@@ -316,7 +315,7 @@ pub(crate) fn emit_codec(
         for f in &lights {
             let _ = writeln!(src, "            if n == {} {{", f.number);
             let _ = writeln!(src, "                match w {{");
-            emit_merge_arm(src, desc, f, edition2024, cold, pool);
+            emit_merge_arm(src, desc, f, cold, pool);
             let _ = writeln!(
                 src,
                 "                    _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
@@ -346,7 +345,7 @@ pub(crate) fn emit_codec(
                 continue;
             }
             let _ = writeln!(src, "            {} => match w {{", f.number);
-            emit_merge_arm(src, desc, f, edition2024, cold, pool);
+            emit_merge_arm(src, desc, f, cold, pool);
             let _ = writeln!(
                 src,
                 "                _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
@@ -383,7 +382,7 @@ pub(crate) fn emit_codec(
         let _ = writeln!(src, "        match n {{");
         for f in &heavies {
             let _ = writeln!(src, "            {} => match w {{", f.number);
-            emit_merge_arm(src, desc, f, edition2024, cold, pool);
+            emit_merge_arm(src, desc, f, cold, pool);
             let _ = writeln!(
                 src,
                 "                _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
@@ -796,7 +795,7 @@ pub(crate) fn emit_validate_arm(
             let packed_wire = wire_const(f.field_type);
             let _ = writeln!(
                 src,
-                "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {packed_ty}::validate_bytes(&data[s..e])?;{mark} }}"
+                "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; <{packed_ty}>::validate_bytes(&data[s..e])?;{mark} }}"
             );
             let _ = writeln!(
                 src,
@@ -1091,7 +1090,6 @@ pub(crate) fn emit_merge_arm(
     src: &mut String,
     desc: &MessageDescriptor,
     f: &FieldDescriptor,
-    edition2024: bool,
     cold: ColdPlacement,
     pool: &DescriptorPool,
 ) {
@@ -1111,13 +1109,21 @@ pub(crate) fn emit_merge_arm(
             src,
             "                    let (s, e) = {runtime}::rt::read_len_span(data, pos)?;"
         );
-        let _ = writeln!(
-            src,
-            "                    let (kk, vv) = decode_map_entry_{}_{}_{num}(data, wire, s, e, depth + 1)?;",
+        let decode = format!(
+            "decode_map_entry_{}_{}_{num}(data, wire, s, e, depth + 1)?",
             rust_ident(&desc.full_name).replace("r#", ""),
             field_id(f).replace("r#", "")
         );
-        let _ = writeln!(src, "                    {st}.push_entry(kk, vv);");
+        if map_value_field(f).is_some_and(|v| closed_enum_ty(v, pool).is_some()) {
+            // An unknown value keeps the whole entry in the unknown fields.
+            let _ = writeln!(
+                src,
+                "                    match {decode} {{ ::core::option::Option::Some((kk, vv)) => {st}.push_entry(kk, vv), ::core::option::Option::None => self.unknown.fields.push({runtime}::rt::UnknownField::LengthDelimited {{ number: {num}, value: data[s..e].to_vec() }}), }}"
+            );
+        } else {
+            let _ = writeln!(src, "                    let (kk, vv) = {decode};");
+            let _ = writeln!(src, "                    {st}.push_entry(kk, vv);");
+        }
         let _ = writeln!(src, "                }}");
         return;
     }
@@ -1157,8 +1163,10 @@ pub(crate) fn emit_merge_arm(
                 );
                 emit_repeated_message_run(src, num, &st, &merge);
             }
+        } else if let Some(ty) = closed_enum_ty(f, pool) {
+            emit_closed_enum_run(src, f, &ty, &st);
         } else if f.field_type.is_packable() {
-            let unpacked = read_scalar_expr(f.field_type, "data", "pos");
+            let unpacked = read_element_expr(f, "data", "pos");
             let packed_wire = wire_const(f.field_type);
             if f.packed {
                 let fixed = is_memcpy_packed(f);
@@ -1183,7 +1191,7 @@ pub(crate) fn emit_merge_arm(
                     "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {append} }}"
                 );
             } else {
-                let expr = read_scalar_expr(f.field_type, "p", "&mut i");
+                let expr = read_element_expr(f, "p", "&mut i");
                 let _ = writeln!(
                     src,
                     "                {runtime}::rt::WIRE_LEN => {{ let p = {runtime}::rt::read_len_bytes(data, pos)?; let mut i = 0; while i < p.len() {{ {st}.push({expr}); }} }}"
@@ -1297,7 +1305,7 @@ pub(crate) fn emit_merge_arm(
         let _ = writeln!(src, "                    }}");
         return;
     }
-    if edition2024 && f.field_type == FieldType::Enum {
+    if f.field_type == FieldType::Enum {
         if let Some(en) = f.enum_ty.as_ref().filter(|en| en.closed) {
             let known = en
                 .values
@@ -1341,6 +1349,52 @@ pub(crate) fn emit_merge_arm(
     emit_oneof_clear(src, desc, f, cold);
     let _ = writeln!(src, "                    {assign};");
     let _ = writeln!(src, "                    }}");
+}
+
+/// The Rust type of a closed enum. Map entries link enums only by name.
+pub(crate) fn closed_enum_ty(f: &FieldDescriptor, pool: &DescriptorPool) -> Option<String> {
+    if f.field_type != FieldType::Enum {
+        return None;
+    }
+    let closed = match f.enum_ty.as_ref() {
+        Some(en) => en.closed,
+        None => pool.get_enum(f.type_name.as_deref()?)?.closed,
+    };
+    closed.then(|| enum_api_ty(f)).flatten()
+}
+
+fn read_element_expr(f: &FieldDescriptor, buf: &str, pos: &str) -> String {
+    let value = read_scalar_expr(f.field_type, buf, pos);
+    match enum_api_ty(f) {
+        Some(ty) => format!("{ty}({value})"),
+        None => value,
+    }
+}
+
+/// Repeated closed enums keep known values and move each unknown one to the
+/// unknown fields. A packed run without unknown values keeps the bulk path.
+fn emit_closed_enum_run(src: &mut String, f: &FieldDescriptor, ty: &str, st: &str) {
+    let runtime = runtime_crate_path();
+    let num = f.number;
+    let known = format!("<{ty} as {runtime}::Enum>::is_known");
+    let element = format!(
+        "if {known}(value as i32) {{ {st}.push({ty}(value as i32)); }} else {{ self.unknown.fields.push({runtime}::rt::UnknownField::Varint {{ number: {num}, value }}); }}"
+    );
+    let bulk = if f.packed {
+        format!(
+            "if {runtime}::rt::enum_run_is_known(&data[s..e], {known})? {{ if s != e {{ {st}.append_varint_run(wire, data, s, e)?; }} }} else "
+        )
+    } else {
+        String::new()
+    };
+    let _ = writeln!(
+        src,
+        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {bulk}{{ let run = &data[s..e]; let mut i = 0; while i < run.len() {{ let value = {runtime}::rt::decode_varint(run, &mut i)?; {element} }} }} }}"
+    );
+    let _ = writeln!(
+        src,
+        "                {runtime}::rt::WIRE_VARINT => {{ let value = {runtime}::rt::decode_varint(data, pos)?; {element} }}"
+    );
 }
 
 // Scalar map values consume their wire eagerly. A parent frame is still needed
@@ -1422,9 +1476,15 @@ pub(crate) fn emit_map_decoders(
         let kty = map_key_ty(f);
         let vty = map_val_ty(f);
         let message_value = matches!(vty, FieldType::Message | FieldType::Group);
+        let closed = map_value_field(f).and_then(|value| closed_enum_ty(value, pool));
+        let entry = if closed.is_some() {
+            format!("::core::option::Option<({k}, {v})>")
+        } else {
+            format!("({k}, {v})")
+        };
         let _ = writeln!(
             src,
-            "fn decode_map_entry_{msg}_{id}_{num}(parent_data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, start: usize, end: usize, depth: u32) -> ::core::result::Result<({k}, {v}), {runtime}::ParseError> {{"
+            "fn decode_map_entry_{msg}_{id}_{num}(parent_data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, start: usize, end: usize, depth: u32) -> ::core::result::Result<{entry}, {runtime}::ParseError> {{"
         );
         let _ = writeln!(
             src,
@@ -1442,7 +1502,10 @@ pub(crate) fn emit_map_decoders(
                 "    let mut val: ::core::option::Option<{v}> = ::core::option::Option::None;"
             );
         } else {
-            let _ = writeln!(src, "    let mut val = {v}::default();");
+            let _ = writeln!(src, "    let mut val = <{v}>::default();");
+        }
+        if closed.is_some() {
+            let _ = writeln!(src, "    let mut known = true;");
         }
         let _ = writeln!(src, "    let mut pos = 0;");
         let _ = writeln!(
@@ -1473,6 +1536,17 @@ pub(crate) fn emit_map_decoders(
                 src,
                 "        (2, {runtime}::rt::WIRE_LEN) => {{ if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let (s, e) = {runtime}::rt::read_len_span(data, &mut pos)?; let mut ip = 0; let mut sw = {child_wire}; val.get_or_insert_with({v}::default).merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; }},"
             );
+        } else if let Some(ty) = &closed {
+            // Reject the entry even if a later value in it is known.
+            let _ = writeln!(
+                src,
+                "        (2, {runtime}::rt::WIRE_VARINT) => {{ let value = {runtime}::rt::decode_varint(data, &mut pos)? as i32; known &= <{ty} as {runtime}::Enum>::is_known(value); val = {ty}(value); }},"
+            );
+        } else if vty == FieldType::Enum {
+            let _ = writeln!(
+                src,
+                "        (2, {runtime}::rt::WIRE_VARINT) => val = {v}({runtime}::rt::decode_varint(data, &mut pos)? as i32),"
+            );
         } else {
             emit_map_scalar_decode(src, 2, "val", vty, val_utf8, is_selected_bytes(f));
         }
@@ -1485,6 +1559,11 @@ pub(crate) fn emit_map_decoders(
             let _ = writeln!(
                 src,
                 "    ::core::result::Result::Ok((key, val.unwrap_or_default()))"
+            );
+        } else if closed.is_some() {
+            let _ = writeln!(
+                src,
+                "    ::core::result::Result::Ok(known.then_some((key, val)))"
             );
         } else {
             let _ = writeln!(src, "    ::core::result::Result::Ok((key, val))");

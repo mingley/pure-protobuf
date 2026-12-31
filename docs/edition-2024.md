@@ -4,9 +4,8 @@
 <a id="1-executive-summary-architectural-scope"></a>
 
 `protoc-gen-pbrs` accepts `edition = "2024";` and advertises maximum edition
-`1001`. **Support is partial.** Native generation rejects repeated closed
-enums and maps with closed enum values. Use [reflection](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors)
-for those collections and for extensions outside the [typed subset](#extensions).
+`1001`. **Support is partial.** Use [reflection](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors)
+for extensions outside the [typed subset](#extensions).
 [Google-generated Rust](upb.md) uses a separate kernel.
 
 ## Defaults and overrides
@@ -71,9 +70,8 @@ you need the original setting at runtime.
 ## Closed enums
 
 For a singular closed enum, an undeclared number goes into the unknown
-fields and leaves any earlier known value intact. The [native generator](../src/codegen/descriptors.rs)
-rejects closed enum collections. [DynamicMessage](../tests/dynamic.rs)
-supports them with the following behavior.
+fields and leaves any earlier known value intact. Native bindings and
+[DynamicMessage](../tests/dynamic.rs) treat collections as follows.
 
 | Input | What survives parsing and reserialization |
 | --- | --- |

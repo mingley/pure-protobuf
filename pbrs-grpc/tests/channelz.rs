@@ -175,7 +175,7 @@ async fn socket_data(client: &ChannelzClient, socket_id: i64) -> pbrs_grpc::chan
         .into_inner()
         .socket()
         .data()
-        .clone()
+        .to_owned()
 }
 
 #[tokio::test]

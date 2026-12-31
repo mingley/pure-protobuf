@@ -511,7 +511,7 @@ async fn file_containing_symbol_returns_the_greeter_descriptor() {
     );
     let files = resp.file_descriptor_response().file_descriptor_proto();
     assert!(!files.is_empty(), "missing FileDescriptorProto");
-    let joined: Vec<u8> = files.iter().flat_map(|b| b.as_bytes().to_vec()).collect();
+    let joined: Vec<u8> = files.iter().flat_map(|b| b.to_vec()).collect();
     let haystack = String::from_utf8_lossy(&joined);
     assert!(
         haystack.contains("Greeter") || haystack.contains("helloworld"),
@@ -552,7 +552,7 @@ async fn file_by_filename_round_trips_hello_proto() {
             .file_descriptor_proto()
             .is_empty()
     );
-    assert!(!first.as_bytes().is_empty());
+    assert!(!first.is_empty());
 }
 
 mod ext {
@@ -3433,7 +3433,7 @@ async fn assert_reflection_file_lookups(client: &ServerReflectionClient) {
     );
     let files = resp.file_descriptor_response().file_descriptor_proto();
     assert!(!files.is_empty(), "missing FileDescriptorProto");
-    let joined: Vec<u8> = files.iter().flat_map(|b| b.as_bytes().to_vec()).collect();
+    let joined: Vec<u8> = files.iter().flat_map(|b| b.to_vec()).collect();
     let haystack = String::from_utf8_lossy(&joined);
     assert!(
         haystack.contains("Greeter") || haystack.contains("helloworld"),
@@ -3466,7 +3466,7 @@ async fn assert_reflection_file_lookups(client: &ServerReflectionClient) {
             .file_descriptor_proto()
             .is_empty()
     );
-    assert!(!first.as_bytes().is_empty());
+    assert!(!first.is_empty());
 }
 
 async fn assert_reflection_extensions(client: &ServerReflectionClient) {

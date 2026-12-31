@@ -212,7 +212,7 @@ impl Reflection {
                 Err(err) => resp.set_error_response(err),
             }
         } else if req.has_file_containing_extension() {
-            match self.file_for_extension(req.file_containing_extension()) {
+            match self.file_for_extension(&req.file_containing_extension()) {
                 Ok(files) => resp.set_file_descriptor_response(files),
                 Err(err) => resp.set_error_response(err),
             }

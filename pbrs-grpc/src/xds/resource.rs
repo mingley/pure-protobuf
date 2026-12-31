@@ -321,7 +321,7 @@ pub(super) fn parse(kind: Kind, any: &wkt::Any) -> (Option<String>, Result<Resou
             Err(error) => return (None, Err(format!("bad Resource wrapper: {error}"))),
         }
         name = Some(text(wrapped.name())).filter(|name| !name.is_empty());
-        body = wrapped.resource();
+        body = wrapped.resource().0;
     }
     if body.type_url().to_str().ok().and_then(Kind::from_type_url) != Some(kind) {
         return (
@@ -411,7 +411,7 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
     }
     let any = listener.api_listener().api_listener();
     if !url_is(
-        any,
+        &any,
         "envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager",
     ) {
         return Err(format!(
@@ -419,7 +419,7 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
             text(any.type_url())
         ));
     }
-    let hcm: hcm_pb::HttpConnectionManager = decode(any, "HttpConnectionManager")?;
+    let hcm: hcm_pb::HttpConnectionManager = decode(&any, "HttpConnectionManager")?;
     if hcm.xff_num_trusted_hops() != 0 {
         return Err("xff_num_trusted_hops must be zero".to_owned());
     }
@@ -427,7 +427,7 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
         return Err("original_ip_detection_extensions must be empty".to_owned());
     }
     let routes = if hcm.has_rds() {
-        if !from_this_server(hcm.rds().config_source()) {
+        if !from_this_server(&hcm.rds().config_source()) {
             return Err("rds.config_source must be ads or self".to_owned());
         }
         let name = text(hcm.rds().route_config_name());
@@ -436,14 +436,14 @@ fn parse_listener(listener: &listener_pb::Listener) -> Result<Listener, Invalid>
         }
         RouteSource::Named(name)
     } else if hcm.has_route_config() {
-        RouteSource::Inline(Arc::new(parse_routes(hcm.route_config())?))
+        RouteSource::Inline(Arc::new(parse_routes(&hcm.route_config())?))
     } else {
         return Err("listener has no supported route_specifier".to_owned());
     };
     let options = hcm.common_http_protocol_options();
     let max_stream_duration = options
         .max_stream_duration_opt()
-        .map(|value| duration(value, "max_stream_duration"))
+        .map(|value| duration(&value, "max_stream_duration"))
         .transpose()?
         .filter(|limit| !limit.is_zero());
     Ok(Listener {
@@ -472,17 +472,17 @@ fn parse_filters(
         if !names.insert(name.clone()) {
             return Err(format!("duplicate HTTP filter {name:?}"));
         }
-        let known = url_is(config, ROUTER) || url_is(config, FAULT);
+        let known = url_is(&config, ROUTER) || url_is(&config, FAULT);
         if !known && filter.is_optional() {
             continue;
         }
         if ends_in_router {
             return Err("the router must be the last HTTP filter".to_owned());
         }
-        if url_is(config, ROUTER) {
+        if url_is(&config, ROUTER) {
             ends_in_router = true;
-        } else if url_is(config, FAULT) {
-            faults.push((name, Arc::new(parse_fault(config)?)));
+        } else if url_is(&config, FAULT) {
+            faults.push((name, Arc::new(parse_fault(&config)?)));
         } else {
             return Err(format!(
                 "HTTP filter {name:?} has unsupported type {:?}",
@@ -499,7 +499,7 @@ fn parse_filters(
 fn parse_overrides(configs: MapView<'_, LazyStr, wkt::Any>) -> Result<Overrides, Invalid> {
     let mut out = Overrides::new();
     for (name, any) in configs.iter() {
-        let name = text(&name);
+        let name = text(name);
         let any: &wkt::Any = &any;
         let wrapper;
         let mut config = any;
@@ -511,7 +511,7 @@ fn parse_overrides(configs: MapView<'_, LazyStr, wkt::Any>) -> Result<Overrides,
                 continue;
             }
             optional = wrapper.is_optional();
-            config = wrapper.config();
+            config = wrapper.config().0;
         }
         if url_is(config, FAULT) {
             out.insert(name, Some(Arc::new(parse_fault(config)?)));
@@ -534,7 +534,7 @@ fn parse_fault(any: &wkt::Any) -> Result<Fault, Invalid> {
     let delay = if fault.has_delay() {
         let delay = fault.delay();
         let fixed = if delay.has_fixed_delay() {
-            Some(duration(delay.fixed_delay(), "fault fixed_delay")?)
+            Some(duration(&delay.fixed_delay(), "fault fixed_delay")?)
         } else if delay.has_header_delay() {
             None
         } else {
@@ -542,7 +542,7 @@ fn parse_fault(any: &wkt::Any) -> Result<Fault, Invalid> {
         };
         Some(FaultDelay {
             fixed,
-            per_million: per_million(delay.percentage())?,
+            per_million: per_million(&delay.percentage())?,
         })
     } else {
         None
@@ -564,7 +564,7 @@ fn parse_fault(any: &wkt::Any) -> Result<Fault, Invalid> {
         };
         Some(FaultAbort {
             code,
-            per_million: per_million(abort.percentage())?,
+            per_million: per_million(&abort.percentage())?,
         })
     } else {
         None
@@ -593,7 +593,7 @@ pub(super) fn code_from_http(status: u32) -> Code {
 fn parse_routes(config: &route_pb::RouteConfiguration) -> Result<RouteConfig, Invalid> {
     let mut virtual_hosts = Vec::new();
     for host in config.virtual_hosts() {
-        let retry = parse_retry(host.retry_policy_opt())?;
+        let retry = parse_retry(host.retry_policy_opt().as_deref())?;
         let mut routes = Vec::new();
         for route in host.routes() {
             if let Some(route) = parse_route(&route, retry.as_ref())
@@ -606,7 +606,7 @@ fn parse_routes(config: &route_pb::RouteConfiguration) -> Result<RouteConfig, In
             domains: host
                 .domains()
                 .into_iter()
-                .map(|domain| text(&domain).to_lowercase())
+                .map(|domain| text(domain).to_lowercase())
                 .collect(),
             routes,
             overrides: parse_overrides(host.typed_per_filter_config())?,
@@ -659,10 +659,10 @@ fn parse_route(
         .collect::<Result<_, _>>()?;
     let fraction = rule
         .runtime_fraction_opt()
-        .map(|fraction| per_million(fraction.default_value()))
+        .map(|fraction| per_million(&fraction.default_value()))
         .transpose()?;
     let action = if route.has_route() {
-        match parse_forward(route.route(), host_retry)? {
+        match parse_forward(&route.route(), host_retry)? {
             Some(forward) => Action::Forward(forward),
             None => return Ok(None),
         }
@@ -718,7 +718,7 @@ fn parse_forward(
     let max_stream_duration = limits
         .grpc_timeout_header_max_opt()
         .or_else(|| limits.max_stream_duration_opt())
-        .map(|value| duration(value, "max_stream_duration"))
+        .map(|value| duration(&value, "max_stream_duration"))
         .transpose()?;
     let mut hash = Vec::new();
     for policy in action.hash_policy() {
@@ -747,7 +747,7 @@ fn parse_forward(
     Ok(Some(Forward {
         clusters,
         max_stream_duration,
-        retry: parse_retry(action.retry_policy_opt())?.or_else(|| host_retry.cloned()),
+        retry: parse_retry(action.retry_policy_opt().as_deref())?.or_else(|| host_retry.cloned()),
         hash,
     }))
 }
@@ -785,12 +785,15 @@ fn parse_retry(policy: Option<&route_pb::RetryPolicy>) -> Result<Option<RetrySet
             })
     };
     let base = if policy.has_retry_back_off() {
-        positive(backoff.base_interval_opt(), "retry base_interval")?
-            .ok_or("retry_back_off needs a base_interval")?
+        positive(
+            backoff.base_interval_opt().as_deref(),
+            "retry base_interval",
+        )?
+        .ok_or("retry_back_off needs a base_interval")?
     } else {
         Duration::from_millis(25)
     };
-    let max = positive(backoff.max_interval_opt(), "retry max_interval")?
+    let max = positive(backoff.max_interval_opt().as_deref(), "retry max_interval")?
         .unwrap_or_else(|| base.saturating_mul(10));
     Ok(Some(RetrySettings {
         codes,
@@ -820,7 +823,7 @@ fn parse_header_matcher(rule: &route_pb::HeaderMatcher) -> Result<HeaderMatcher,
     } else if rule.has_contains_match() {
         plain(TextPattern::Contains(text(rule.contains_match())))
     } else if rule.has_string_match() {
-        HeaderValueMatcher::Text(parse_text_matcher(rule.string_match())?)
+        HeaderValueMatcher::Text(parse_text_matcher(&rule.string_match())?)
     } else if rule.has_range_match() {
         HeaderValueMatcher::Range {
             start: rule.range_match().start(),
@@ -889,11 +892,11 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
             ));
         }
         let config: aggregate_pb::ClusterConfig =
-            decode(custom.typed_config(), "aggregate cluster")?;
+            decode(&custom.typed_config(), "aggregate cluster")?;
         let names: Vec<_> = config
             .clusters()
             .into_iter()
-            .map(|name| text(&name))
+            .map(text)
             .collect();
         if names.is_empty() {
             return Err("aggregate cluster lists no clusters".to_owned());
@@ -903,7 +906,7 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
         match cluster.r#type() {
             cluster_pb::cluster::DiscoveryType::Eds => {
                 let eds = cluster.eds_cluster_config();
-                if !from_this_server(eds.eds_config()) {
+                if !from_this_server(&eds.eds_config()) {
                     return Err("eds_config must be ads or self".to_owned());
                 }
                 let service = Some(text(eds.service_name())).filter(|name| !name.is_empty());
@@ -913,7 +916,7 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
                 Discovery::Endpoints(service)
             }
             cluster_pb::cluster::DiscoveryType::LogicalDns => {
-                Discovery::Dns(dns_target(cluster.load_assignment())?)
+                Discovery::Dns(dns_target(&cluster.load_assignment())?)
             }
             other => return Err(format!("unsupported cluster discovery type {}", other.0)),
         }
@@ -930,16 +933,20 @@ fn parse_cluster(cluster: &cluster_pb::Cluster) -> Result<Cluster, Invalid> {
                 return Err("transport_socket does not apply to an aggregate cluster".to_owned());
             }
         };
-        Some(Arc::new(security::parse(cluster.transport_socket(), host)?))
+        Some(Arc::new(security::parse(
+            &cluster.transport_socket(),
+            host,
+        )?))
     };
     let (lb_policy, by_locality) = if cluster.has_load_balancing_policy() {
-        convert_policy(cluster.load_balancing_policy(), 0)?
+        convert_policy(&cluster.load_balancing_policy(), 0)?
     } else {
         legacy_policy(cluster)?
     };
     check_policy(&lb_policy)?;
     let outlier = cluster
         .outlier_detection_opt()
+        .as_deref()
         .map(parse_outlier)
         .transpose()?;
     let max_requests = cluster
@@ -973,7 +980,7 @@ fn dns_target(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<String,
     if address.address().as_bytes().is_empty() || address.port_value() == 0 {
         return Err(bad());
     }
-    host_port(address)
+    host_port(&address)
 }
 
 fn host_port(address: &core_pb::SocketAddress) -> Result<String, Invalid> {
@@ -1048,18 +1055,18 @@ fn convert_policy(
                 json!([{"round_robin": {}}])
             }
             "envoy.extensions.load_balancing_policies.wrr_locality.v3.WrrLocality" => {
-                let config: lb_pb::wrr_locality::v3::WrrLocality = decode(any, name)?;
-                let (child, _) = convert_policy(config.endpoint_picking_policy(), depth + 1)?;
+                let config: lb_pb::wrr_locality::v3::WrrLocality = decode(&any, name)?;
+                let (child, _) = convert_policy(&config.endpoint_picking_policy(), depth + 1)?;
                 return Ok((child, true));
             }
             "envoy.extensions.load_balancing_policies.least_request.v3.LeastRequest" => {
-                let config: lb_pb::least_request::v3::LeastRequest = decode(any, name)?;
+                let config: lb_pb::least_request::v3::LeastRequest = decode(&any, name)?;
                 let choices = config.choice_count_opt().map_or(2, |count| count.value());
                 json!([{"least_request_experimental": {"choiceCount": choices}}])
             }
             "envoy.extensions.load_balancing_policies.ring_hash.v3.RingHash" => {
                 use lb_pb::ring_hash::v3::{RingHash, ring_hash::HashFunction};
-                let config: RingHash = decode(any, name)?;
+                let config: RingHash = decode(&any, name)?;
                 ring_hash(
                     matches!(
                         config.hash_function(),
@@ -1070,22 +1077,22 @@ fn convert_policy(
                 )?
             }
             "envoy.extensions.load_balancing_policies.pick_first.v3.PickFirst" => {
-                let config: lb_pb::pick_first::v3::PickFirst = decode(any, name)?;
+                let config: lb_pb::pick_first::v3::PickFirst = decode(&any, name)?;
                 json!([{"pick_first": {"shuffleAddressList": config.shuffle_address_list()}}])
             }
             "envoy.extensions.load_balancing_policies.client_side_weighted_round_robin.v3.ClientSideWeightedRoundRobin" => {
-                weighted_round_robin(&decode(any, name)?)?
+                weighted_round_robin(&decode(&any, name)?)?
             }
             "xds.type.v3.TypedStruct" => {
-                let config: xds::r#type::v3::TypedStruct = decode(any, name)?;
-                match custom_policy(config.type_url(), config.value())? {
+                let config: xds::r#type::v3::TypedStruct = decode(&any, name)?;
+                match custom_policy(config.type_url(), &config.value())? {
                     Some(policy) => policy,
                     None => continue,
                 }
             }
             "udpa.type.v1.TypedStruct" => {
-                let config: udpa::r#type::v1::TypedStruct = decode(any, name)?;
-                match custom_policy(config.type_url(), config.value())? {
+                let config: udpa::r#type::v1::TypedStruct = decode(&any, name)?;
+                match custom_policy(config.type_url(), &config.value())? {
                     Some(policy) => policy,
                     None => continue,
                 }
@@ -1134,7 +1141,7 @@ fn weighted_round_robin(
         ("weightUpdatePeriod", config.weight_update_period_opt()),
     ] {
         if let Some(value) = value {
-            out.insert(name.into(), seconds(duration(value, name)?).into());
+            out.insert(name.into(), seconds(duration(&value, name)?).into());
         }
     }
     if let Some(value) = config.error_utilization_penalty_opt() {
@@ -1146,7 +1153,7 @@ fn weighted_round_robin(
     let metrics: Vec<Value> = config
         .metric_names_for_computing_utilization()
         .into_iter()
-        .map(|name| text(&name).into())
+        .map(|name| text(name).into())
         .collect();
     if !metrics.is_empty() {
         out.insert("metricNamesForComputingUtilization".into(), metrics.into());
@@ -1183,26 +1190,29 @@ fn parse_outlier(config: &cluster_pb::OutlierDetection) -> Result<Value, Invalid
         ("maxEjectionTime", config.max_ejection_time_opt()),
     ] {
         if let Some(value) = value {
-            out.insert(name.into(), seconds(duration(value, name)?).into());
+            out.insert(name.into(), seconds(duration(&value, name)?).into());
         }
     }
     let percent = |value: Option<&wkt::UInt32Value>, name: &str| match value.map(|v| v.value()) {
         Some(value) if value > 100 => Err(format!("outlier_detection.{name} exceeds 100")),
         value => Ok(value),
     };
-    if let Some(value) = percent(config.max_ejection_percent_opt(), "max_ejection_percent")? {
+    if let Some(value) = percent(
+        config.max_ejection_percent_opt().as_deref(),
+        "max_ejection_percent",
+    )? {
         out.insert("maxEjectionPercent".into(), value.into());
     }
     let success = percent(
-        config.enforcing_success_rate_opt(),
+        config.enforcing_success_rate_opt().as_deref(),
         "enforcing_success_rate",
     )?;
     let failure = percent(
-        config.enforcing_failure_percentage_opt(),
+        config.enforcing_failure_percentage_opt().as_deref(),
         "enforcing_failure_percentage",
     )?;
     let threshold = percent(
-        config.failure_percentage_threshold_opt(),
+        config.failure_percentage_threshold_opt().as_deref(),
         "failure_percentage_threshold",
     )?;
     let object = |fields: [(&str, Option<u32>); 4]| {
@@ -1262,7 +1272,7 @@ fn parse_outlier(config: &cluster_pb::OutlierDetection) -> Result<Value, Invalid
 fn parse_endpoints(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<Endpoints, Invalid> {
     let mut drops = Vec::new();
     for drop in assignment.policy().drop_overloads() {
-        drops.push((text(drop.category()), per_million(drop.drop_percentage())?));
+        drops.push((text(drop.category()), per_million(&drop.drop_percentage())?));
     }
     let mut levels: BTreeMap<u32, HashMap<Arc<str>, Locality>> = BTreeMap::new();
     let mut order: Vec<(u32, Arc<str>)> = Vec::new();
@@ -1298,7 +1308,7 @@ fn parse_endpoints(assignment: &endpoint_pb::ClusterLoadAssignment) -> Result<En
             if !endpoint.endpoint().address().has_socket_address() {
                 return Err("endpoint has no socket_address".to_owned());
             }
-            let address = host_port(endpoint.endpoint().address().socket_address())?;
+            let address = host_port(&endpoint.endpoint().address().socket_address())?;
             let address: SocketAddr = address
                 .parse()
                 .map_err(|_| format!("endpoint address {address} is not an IP address"))?;

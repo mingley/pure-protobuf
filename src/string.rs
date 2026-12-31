@@ -1,5 +1,6 @@
 //! Owned and borrowed protobuf string/bytes types (`ProtoStr` may be invalid UTF-8).
 use crate::internal::SealedInternal;
+pub use crate::lazy::{ProtoBytes, ProtoString};
 use crate::proxied::{AsView, IntoProxied, IntoView, Proxied};
 #[cfg(not(pbrs_std))]
 use alloc::{boxed::Box, string::String, vec::Vec};
@@ -8,11 +9,19 @@ use core::ops::Deref;
 
 /// The bytes were not valid UTF-8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Utf8Error;
+pub struct Utf8Error {
+    inner: core::str::Utf8Error,
+}
 
 impl fmt::Display for Utf8Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("invalid utf-8")
+        fmt::Display::fmt(&self.inner, f)
+    }
+}
+
+impl From<core::str::Utf8Error> for Utf8Error {
+    fn from(inner: core::str::Utf8Error) -> Self {
+        Self { inner }
     }
 }
 
@@ -29,30 +38,29 @@ impl<'msg> From<&'msg str> for &'msg ProtoStr {
 }
 
 impl ProtoStr {
-    pub fn from_bytes(bytes: &[u8]) -> &Self {
+    pub const fn from_bytes(bytes: &[u8]) -> &Self {
         // SAFETY: transparent over [u8]
         unsafe { &*(bytes as *const [u8] as *const ProtoStr) }
     }
 
-    #[expect(
-        clippy::should_implement_trait,
-        reason = "from_str is a ProtoStr constructor, not the std FromStr trait"
-    )]
-    pub fn from_str(s: &str) -> &Self {
+    pub const fn from_str(s: &str) -> &Self {
         Self::from_bytes(s.as_bytes())
     }
 
     /// View over bytes that may not be UTF-8 (C++ interop / proto2).
-    pub fn from_utf8_unchecked(bytes: &[u8]) -> &Self {
+    pub const fn from_utf8_unchecked(bytes: &[u8]) -> &Self {
         Self::from_bytes(bytes)
     }
 
-    pub fn as_bytes(&self) -> &[u8] {
+    pub const fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 
-    pub fn to_str(&self) -> Result<&str, Utf8Error> {
-        core::str::from_utf8(&self.0).map_err(|_| Utf8Error)
+    pub const fn to_str(&self) -> Result<&str, Utf8Error> {
+        match core::str::from_utf8(&self.0) {
+            Ok(s) => Ok(s),
+            Err(inner) => Err(Utf8Error { inner }),
+        }
     }
 
     /// Borrows valid UTF-8. For invalid UTF-8, returns an owned string with
@@ -60,41 +68,152 @@ impl ProtoStr {
     pub fn to_cow_lossy(&self) -> alloc::borrow::Cow<'_, str> {
         String::from_utf8_lossy(self.as_bytes())
     }
-}
 
-impl fmt::Debug for ProtoStr {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.to_str() {
-            Ok(s) => fmt::Debug::fmt(s, f),
-            Err(_) => f.debug_tuple("ProtoStr").field(&&self.0).finish(),
+    /// Whether the string has no bytes.
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Length in bytes.
+    pub const fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether every byte is ASCII.
+    pub const fn is_ascii(&self) -> bool {
+        self.0.is_ascii()
+    }
+
+    /// Whether `other` occurs in this string. An empty needle always matches.
+    pub fn contains<T: AsRef<[u8]> + ?Sized>(&self, other: &T) -> bool {
+        self.find(other).is_some()
+    }
+
+    /// Whether this string begins with `other`.
+    pub fn starts_with<T: AsRef<[u8]> + ?Sized>(&self, other: &T) -> bool {
+        self.0.starts_with(other.as_ref())
+    }
+
+    /// Whether this string ends with `other`.
+    pub fn ends_with<T: AsRef<[u8]> + ?Sized>(&self, other: &T) -> bool {
+        self.0.ends_with(other.as_ref())
+    }
+
+    /// Byte offset of the first occurrence of `other`.
+    pub fn find<T: AsRef<[u8]> + ?Sized>(&self, other: &T) -> Option<usize> {
+        let other = other.as_ref();
+        if other.is_empty() {
+            return Some(0);
         }
+        self.0.windows(other.len()).position(|w| w == other)
+    }
+
+    /// Without leading and trailing ASCII whitespace.
+    pub const fn trim_ascii(&self) -> &Self {
+        Self::from_bytes(self.0.trim_ascii())
+    }
+
+    /// Without leading ASCII whitespace.
+    pub const fn trim_ascii_start(&self) -> &Self {
+        Self::from_bytes(self.0.trim_ascii_start())
+    }
+
+    /// Without trailing ASCII whitespace.
+    pub const fn trim_ascii_end(&self) -> &Self {
+        Self::from_bytes(self.0.trim_ascii_end())
     }
 }
 
+impl AsRef<[u8]> for ProtoStr {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
+impl<'msg> From<&'msg ProtoStr> for &'msg [u8] {
+    fn from(s: &'msg ProtoStr) -> &'msg [u8] {
+        s.as_bytes()
+    }
+}
+
+impl<'msg> TryFrom<&'msg ProtoStr> for &'msg str {
+    type Error = Utf8Error;
+    fn try_from(s: &'msg ProtoStr) -> Result<&'msg str, Utf8Error> {
+        s.to_str()
+    }
+}
+
+impl<'msg> TryFrom<&'msg [u8]> for &'msg ProtoStr {
+    type Error = Utf8Error;
+    fn try_from(bytes: &'msg [u8]) -> Result<&'msg ProtoStr, Utf8Error> {
+        Ok(ProtoStr::from_str(core::str::from_utf8(bytes)?))
+    }
+}
+
+/// Quoted and escaped like `str`, with invalid bytes written as `\xNN`.
+impl fmt::Debug for ProtoStr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write as _;
+        f.write_char('"')?;
+        for chunk in self.0.utf8_chunks() {
+            for c in chunk.valid().chars() {
+                fmt::Display::fmt(&c.escape_debug(), f)?;
+            }
+            for byte in chunk.invalid() {
+                write!(f, "\\x{byte:02X}")?;
+            }
+        }
+        f.write_char('"')
+    }
+}
+
+impl Eq for ProtoStr {}
 impl PartialEq for ProtoStr {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0
     }
 }
-impl Eq for ProtoStr {}
-
-impl PartialEq<str> for ProtoStr {
-    fn eq(&self, other: &str) -> bool {
-        self.as_bytes() == other.as_bytes()
+impl PartialOrd for ProtoStr {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for ProtoStr {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+impl core::hash::Hash for ProtoStr {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
     }
 }
 
-impl PartialEq<&str> for ProtoStr {
-    fn eq(&self, other: &&str) -> bool {
-        self.as_bytes() == other.as_bytes()
-    }
+macro_rules! impl_bytes_cmp {
+    ($($lhs:ty => $rhs:ty),+ $(,)?) => {
+        $(
+            impl PartialEq<$rhs> for $lhs {
+                fn eq(&self, other: &$rhs) -> bool {
+                    let (a, b): (&[u8], &[u8]) = (self.as_ref(), other.as_ref());
+                    a == b
+                }
+            }
+            impl PartialOrd<$rhs> for $lhs {
+                fn partial_cmp(&self, other: &$rhs) -> Option<core::cmp::Ordering> {
+                    let (a, b): (&[u8], &[u8]) = (self.as_ref(), other.as_ref());
+                    a.partial_cmp(b)
+                }
+            }
+        )+
+    };
 }
 
-impl PartialEq<ProtoString> for ProtoStr {
-    fn eq(&self, other: &ProtoString) -> bool {
-        self.as_bytes() == other.as_bytes()
-    }
-}
+impl_bytes_cmp!(
+    ProtoStr => str,
+    str => ProtoStr,
+    ProtoStr => &str,
+    ProtoStr => ProtoString,
+);
 
 impl fmt::Display for ProtoStr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -159,26 +278,17 @@ enum Repr {
     Heap(Vec<u8>),
 }
 
-/// Owned protobuf `string`. May contain invalid UTF-8 (C++ interop).
+/// Inline or heap storage for an owned string.
 #[derive(Clone)]
-pub struct ProtoString(Repr);
+pub(crate) struct OwnedStr(Repr);
 
-impl Default for ProtoString {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ProtoString {
-    pub fn new() -> Self {
-        Self(Repr::Inline {
-            len: 0,
-            data: [0; INLINE_CAP],
-        })
+impl OwnedStr {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.as_bytes().is_empty()
     }
 
     #[inline(always)]
-    pub fn from_bytes(bytes: &[u8]) -> Self {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Self {
         if bytes.len() <= INLINE_CAP {
             let data = copy_inline(bytes);
             Self(Repr::Inline {
@@ -195,11 +305,7 @@ impl ProtoString {
         Self(Repr::Heap(bytes.to_vec()))
     }
 
-    pub fn as_view(&self) -> &ProtoStr {
-        ProtoStr::from_bytes(self.as_bytes())
-    }
-
-    pub fn as_bytes(&self) -> &[u8] {
+    pub(crate) fn as_bytes(&self) -> &[u8] {
         match &self.0 {
             Repr::Inline { len, data } => &data[..*len as usize],
             Repr::Heap(v) => v,
@@ -214,21 +320,23 @@ impl ProtoString {
         }
     }
 
-    pub fn to_str(&self) -> Result<&str, Utf8Error> {
-        self.as_view().to_str()
+    pub(crate) fn from_string(s: String) -> Self {
+        if s.len() <= INLINE_CAP {
+            Self::from_bytes(s.as_bytes())
+        } else {
+            Self(Repr::Heap(s.into_bytes()))
+        }
     }
 
-    pub fn clear(&mut self) {
-        self.0 = Repr::Inline {
-            len: 0,
-            data: [0; INLINE_CAP],
-        };
-    }
-
-    pub fn is_empty(&self) -> bool {
-        match &self.0 {
-            Repr::Inline { len, .. } => *len == 0,
-            Repr::Heap(v) => v.is_empty(),
+    pub(crate) fn from_cow(s: alloc::borrow::Cow<'_, str>) -> Self {
+        if s.len() <= INLINE_CAP {
+            return Self::from_bytes(s.as_bytes());
+        }
+        match s {
+            alloc::borrow::Cow::Owned(s) if s.len() == s.capacity() => {
+                Self(Repr::Heap(s.into_bytes()))
+            }
+            s => Self::heap_copy(s.as_bytes()),
         }
     }
 }
@@ -279,17 +387,26 @@ impl From<&str> for ProtoString {
 
 impl From<String> for ProtoString {
     fn from(s: String) -> Self {
-        if s.len() <= INLINE_CAP {
-            Self::from_bytes(s.as_bytes())
-        } else {
-            Self(Repr::Heap(s.into_bytes()))
-        }
+        Self::owned_storage(OwnedStr::from_string(s))
     }
 }
 
 impl From<&ProtoStr> for ProtoString {
     fn from(s: &ProtoStr) -> Self {
         Self::from_bytes(s.as_bytes())
+    }
+}
+
+impl TryFrom<&[u8]> for ProtoString {
+    type Error = Utf8Error;
+    fn try_from(bytes: &[u8]) -> Result<Self, Utf8Error> {
+        Ok(Self::from(core::str::from_utf8(bytes)?))
+    }
+}
+
+impl AsRef<[u8]> for ProtoString {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
     }
 }
 
@@ -319,6 +436,7 @@ impl<'msg> IntoView<'msg> for &'msg ProtoStr {
     }
 }
 impl SealedInternal for &ProtoStr {}
+impl SealedInternal for &str {}
 impl AsView for &ProtoStr {
     type Proxied = ProtoString;
     fn as_view(&self) -> &ProtoStr {
@@ -349,15 +467,7 @@ impl IntoProxied<ProtoString> for &ProtoStr {
 impl IntoProxied<ProtoString> for alloc::borrow::Cow<'_, str> {
     #[inline]
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
-        if self.len() <= INLINE_CAP {
-            return ProtoString::from_bytes(self.as_bytes());
-        }
-        match self {
-            alloc::borrow::Cow::Owned(s) if s.len() == s.capacity() => {
-                ProtoString(Repr::Heap(s.into_bytes()))
-            }
-            s => ProtoString::heap_copy(s.as_bytes()),
-        }
+        ProtoString::owned_storage(OwnedStr::from_cow(self))
     }
 }
 impl IntoProxied<ProtoString> for Box<str> {
@@ -388,61 +498,22 @@ impl IntoProxied<ProtoString> for &std::ffi::OsStr {
     }
 }
 
-/// Owned protobuf `bytes`.
-///
-/// Backed by [`Bytes`](bytes::Bytes) (PK-09): cheap to clone, and convertible
-/// to/from shared buffers without copying. The `&[u8]` accessors are
-/// unchanged.
-#[derive(Clone, Default, PartialEq, Eq, Hash)]
-pub struct ProtoBytes(bytes::Bytes);
-
-impl ProtoBytes {
-    pub fn new() -> Self {
-        Self(bytes::Bytes::new())
-    }
-
-    pub fn as_view(&self) -> &[u8] {
-        &self.0
-    }
-
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.0
-    }
-
-    /// This value as a shareable buffer: a refcount clone, never a copy.
-    pub fn as_shared(&self) -> bytes::Bytes {
-        self.0.clone()
-    }
-
-    /// Owned copy of the contents. The escape hatch when a value must not
-    /// retain a shared buffer (PK-09 `detach`).
-    pub fn into_vec(self) -> Vec<u8> {
-        // An external Bytes owner can panic in Drop. Keep the copy local
-        // until the owner has retired so unwinding releases it too.
-        let copy = self.0.to_vec();
-        drop(self);
-        copy
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn clear(&mut self) {
-        self.0 = bytes::Bytes::new();
+impl fmt::Debug for ProtoBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_bytes(), f)
     }
 }
 
-impl fmt::Debug for ProtoBytes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("ProtoBytes").field(&self.as_bytes()).finish()
+impl AsRef<[u8]> for ProtoBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
     }
 }
 
 impl From<&[u8]> for ProtoBytes {
     #[inline]
     fn from(v: &[u8]) -> Self {
-        Self(bytes::Bytes::copy_from_slice(v))
+        Self::from_bytes(v)
     }
 }
 impl From<Vec<u8>> for ProtoBytes {
@@ -450,18 +521,18 @@ impl From<Vec<u8>> for ProtoBytes {
         if v.is_empty() {
             Self::new()
         } else {
-            Self(bytes::Bytes::from(v))
+            Self::from_shared(bytes::Bytes::from(v))
         }
     }
 }
 impl From<bytes::Bytes> for ProtoBytes {
     fn from(v: bytes::Bytes) -> Self {
-        Self(v)
+        Self::from_shared(v)
     }
 }
 impl<const N: usize> From<&[u8; N]> for ProtoBytes {
     fn from(v: &[u8; N]) -> Self {
-        Self(bytes::Bytes::copy_from_slice(v))
+        Self::from_bytes(v)
     }
 }
 
@@ -472,7 +543,7 @@ impl Proxied for ProtoBytes {
 impl AsView for ProtoBytes {
     type Proxied = Self;
     fn as_view(&self) -> &[u8] {
-        &self.0
+        self.as_bytes()
     }
 }
 impl IntoProxied<ProtoBytes> for &[u8] {
@@ -542,7 +613,7 @@ impl<'msg> IntoView<'msg> for &'msg [u8] {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProtoString, Repr};
+    use super::{OwnedStr, ProtoString, Repr};
 
     #[cfg(pbrs_std)]
     #[test]
@@ -573,18 +644,20 @@ mod tests {
         for len in [23, 24, 25, 26, 27, 30, 31, 80] {
             let text = "x".repeat(len);
             for original in [
-                ProtoString::from(text.clone()),
-                ProtoString::from_bytes(text.as_bytes()),
+                OwnedStr::from_string(text.clone()),
+                OwnedStr::from_bytes(text.as_bytes()),
             ] {
                 assert_eq!(
                     matches!(original.0, Repr::Inline { .. }),
                     len <= super::INLINE_CAP
                 );
-                let mut copy = original.clone();
-                copy.clear();
-                assert!(copy.is_empty());
                 assert_eq!(original.as_bytes(), text.as_bytes());
             }
+            let original = ProtoString::from(text.clone());
+            let mut copy = original.clone();
+            copy.clear();
+            assert!(copy.is_empty());
+            assert_eq!(original.as_bytes(), text.as_bytes());
         }
     }
 }

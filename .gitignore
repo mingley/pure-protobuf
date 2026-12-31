@@ -17,6 +17,7 @@
 /tests/rust_out_conformance/target
 /tests/proof/codec_benchmark/target
 /grpc_remap/target
+/v4_parity/*/target
 /third_party/protobuf
 /third_party/grpc
 .interop-bin

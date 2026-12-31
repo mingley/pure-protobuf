@@ -558,7 +558,7 @@ fn test_open_enum_unknown_integers_differential() {
 
     // TestAllTypesProto3 parity for open enum unknown value
     let mut tat = TestAllTypesProto3::new();
-    tat.set_optional_nested_enum(999);
+    tat.set_optional_nested_enum(999.into());
     assert_eq!(i32::from(tat.optional_nested_enum()), 999);
 
     let tat_json = tat.to_json().unwrap();
@@ -1027,7 +1027,7 @@ fn test_dynamic_vs_generated_format_parity() {
     tat.set_optional_bool(true);
     tat.set_optional_string("hello format parity");
     tat.set_optional_bytes(b"bytes parity".to_vec());
-    tat.set_optional_nested_enum(1); // BAR
+    tat.set_optional_nested_enum(1.into()); // BAR
 
     // Serialize to wire then parse into DynamicMessage
     let wire = pbrs::Serialize::serialize(&tat).unwrap();

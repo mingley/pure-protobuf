@@ -38,7 +38,7 @@ impl RouteGuide for RouteGuideService {
 
     async fn get_feature(&self, request: Request<Point>) -> Result<Response<Feature>, Status> {
         for feature in &self.features[..] {
-            if same_point(feature.location(), request.get_ref()) {
+            if same_point(&feature.location(), request.get_ref()) {
                 return Ok(Response::new(feature.clone()));
             }
         }
@@ -53,7 +53,7 @@ impl RouteGuide for RouteGuideService {
         let items = self
             .features
             .iter()
-            .filter(|feature| in_range(feature.location(), request.get_ref()))
+            .filter(|feature| in_range(&feature.location(), request.get_ref()))
             .cloned()
             .map(Ok)
             .collect::<Vec<_>>();
@@ -75,7 +75,7 @@ impl RouteGuide for RouteGuideService {
             summary.set_point_count(summary.point_count() + 1);
 
             for feature in &self.features[..] {
-                if same_point(feature.location(), &point) {
+                if same_point(&feature.location(), &point) {
                     summary.set_feature_count(summary.feature_count() + 1);
                 }
             }

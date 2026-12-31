@@ -637,7 +637,7 @@ pub(crate) async fn run_client(
                 .await;
             return;
         }
-        let (num_channels, total_concurrency) = match checked_client_capacity(cfg) {
+        let (num_channels, total_concurrency) = match checked_client_capacity(&cfg) {
             Ok(capacity) => capacity,
             Err(status) => {
                 tx.fail(status).await;
@@ -657,7 +657,7 @@ pub(crate) async fn run_client(
             .await;
             return;
         }
-        if let Some(option) = unsupported_client_option(cfg) {
+        if let Some(option) = unsupported_client_option(&cfg) {
             tx.fail(Status::invalid_argument(format!(
                 "unsupported client config option {option}"
             )))

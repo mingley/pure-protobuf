@@ -4,6 +4,28 @@
 
 ### pbrs
 
+- **Native bindings now match Google's protobuf v4 Rust API.** Google's own
+  API test suites compile and pass without edits. Regenerate bindings, then
+  update code that relied on these differences:
+  - A message getter returns a view such as `ChildView<'_>` instead of
+    `&Child`. Call `to_owned()` for a copy, or pass `&msg.child()` where a
+    function takes `&Child`, and `msg.child_opt().as_deref()` for
+    `Option<&Child>`. `child_mut()` returns `ChildMut<'_>`.
+  - Enum setters, repeated enum fields and maps with enum values use the enum
+    type instead of `i32`. Convert a number with `into()` for an open enum or
+    `try_into()` for a closed one.
+  - Repeated bytes and maps with bytes values yield `&[u8]`.
+  - A field named `new` has the accessors `new_()` and `set_new()`.
+  - Passing an empty array to a repeated setter needs an element type, as in
+    `set_ids([0_i32; 0])`.
+- Each oneof has a `payload()` accessor that returns an enum to match on and
+  a `payload_case()` accessor. View getters return data that lives as long as
+  the message.
+- Repeated and map fields accept closed enums in every edition. Numbers
+  without a name go to the unknown fields.
+- Setters accept any iterator of convertible values. `ProtoStr` has the
+  search and comparison methods of Google's type, and strings and bytes share
+  one owned type each.
 - Reading packed integers decodes 64 bytes at a time. On one Intel host a
   parse and read of 256 shuffled `uint32` values fell from 3,182 to 557 ns.
   Packed payloads of up to 46 bytes are copied into the field, so they no

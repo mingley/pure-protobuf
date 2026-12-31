@@ -193,6 +193,30 @@ jobs:
       - name: Test
         run: python3 scripts/ci-test-shard.py ${{ matrix.shard }}
 
+  # Google's API test suites, compiled against Google's crate and ours.
+  v4-parity:
+    name: Google v4 API parity (${{ matrix.kernel }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: [google, native]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      # Google's crate accepts only the protoc release that it shipped with.
+      - name: Install protoc 36.2
+        run: |
+          set -euo pipefail
+          archive=protoc-36.2-linux-x86_64.zip
+          curl --fail --silent --show-error --location --retry 2 \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v36.2/$archive" -o "$archive"
+          echo "121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278  $archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+      - run: cargo test --locked --manifest-path v4_parity/${{ matrix.kernel }}/Cargo.toml
+
   fuzz-smoke:
     name: HTTP/2 frame fuzz smoke
     runs-on: ubuntu-latest

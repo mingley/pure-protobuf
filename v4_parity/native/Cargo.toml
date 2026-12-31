@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "v4_parity_native"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Application code written for Google's protobuf v4 crate, compiled against native pbrs bindings"
+
+[lib]
+name = "v4_parity"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+protobuf = { package = "pbrs", path = "../.." }
+
+[dev-dependencies]
+googletest = "0.14.2"
+paste = "1.0"
+
+[build-dependencies]
+protobuf = { package = "pbrs", path = "../.." }
+
+[profile.dev]
+debug = false

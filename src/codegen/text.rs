@@ -3,7 +3,7 @@
 use super::*;
 use crate::dynamic::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor};
 
-pub(crate) fn text_write_named(f: &FieldDescriptor, name: &str, expr: &str, view: bool) -> String {
+pub(crate) fn text_write_named(f: &FieldDescriptor, name: &str, expr: &str) -> String {
     let runtime = runtime_crate_path();
     match f.field_type {
         FieldType::Bool => {
@@ -30,20 +30,12 @@ pub(crate) fn text_write_named(f: &FieldDescriptor, name: &str, expr: &str, view
         FieldType::String => {
             format!("{runtime}::text::write_named_string(out, indent, {name}, {expr}.as_bytes())")
         }
-        FieldType::Bytes if view && !is_selected_bytes(f) => {
-            format!("{runtime}::text::write_named_string(out, indent, {name}, {expr}.as_bytes())")
-        }
         FieldType::Bytes => {
             format!("{runtime}::text::write_named_string(out, indent, {name}, {expr})")
         }
         FieldType::Enum => {
-            let n = if view {
-                expr.to_string()
-            } else {
-                format!("i32::from({expr})")
-            };
             format!(
-                "{{ let n = {n}; {runtime}::text::write_named_enum(out, indent, {name}, {}, n); }}",
+                "{{ let n = i32::from({expr}); {runtime}::text::write_named_enum(out, indent, {name}, {}, n); }}",
                 enum_name_from_i32(f, "n")
             )
         }
@@ -51,25 +43,17 @@ pub(crate) fn text_write_named(f: &FieldDescriptor, name: &str, expr: &str, view
     }
 }
 
-pub(crate) fn text_write_value(f: &FieldDescriptor, expr: &str, view: bool) -> String {
+pub(crate) fn text_write_value(f: &FieldDescriptor, expr: &str) -> String {
     let runtime = runtime_crate_path();
     match f.field_type {
         FieldType::Bool => format!("out.push_str(if {expr} {{ \"true\" }} else {{ \"false\" }})"),
         FieldType::Float => format!("{runtime}::text::write_float_lit(out, {expr})"),
         FieldType::Double => format!("{runtime}::text::write_double_lit(out, {expr})"),
         FieldType::String => format!("{runtime}::text::write_bytes_lit({expr}.as_bytes(), out)"),
-        FieldType::Bytes if view && !is_selected_bytes(f) => {
-            format!("{runtime}::text::write_bytes_lit({expr}.as_bytes(), out)")
-        }
         FieldType::Bytes => format!("{runtime}::text::write_bytes_lit({expr}, out)"),
         FieldType::Enum => {
-            let n = if view {
-                expr.to_string()
-            } else {
-                format!("i32::from({expr})")
-            };
             format!(
-                "{{ let n = {n}; {runtime}::text::write_enum_lit(out, {}, n); }}",
+                "{{ let n = i32::from({expr}); {runtime}::text::write_enum_lit(out, {}, n); }}",
                 enum_name_from_i32(f, "n")
             )
         }
@@ -98,7 +82,9 @@ pub(crate) fn text_decode_leaf(f: &FieldDescriptor, val: &str) -> String {
         FieldType::Double => format!("{val}.as_f64()?"),
         FieldType::String => format!("{val}.as_str()?"),
         FieldType::Bytes => format!("{val}.as_bytes()?"),
-        FieldType::Enum => format!("{val}.as_enum({})?", enum_lookup_closure(f)),
+        FieldType::Enum => {
+            enum_from_number(f, &format!("{val}.as_enum({})?", enum_lookup_closure(f)))
+        }
         FieldType::Message | FieldType::Group => {
             format!("{}::from_text_value({val}.as_message()?)?", scalar_type(f))
         }
@@ -136,6 +122,7 @@ pub(crate) fn text_map_val_default(f: &FieldDescriptor) -> String {
         FieldType::Uint32 | FieldType::Fixed32 => "0u32".into(),
         FieldType::Uint64 | FieldType::Fixed64 => "0u64".into(),
         FieldType::Message | FieldType::Group => format!("{}::new()", scalar_type(f)),
+        FieldType::Enum => format!("{}::default()", element_type(f)),
         _ => "0i32".into(),
     }
 }
@@ -152,7 +139,9 @@ pub(crate) fn text_read_scalar(f: &FieldDescriptor) -> String {
         FieldType::Double => "reader.read_f64()?".into(),
         FieldType::String => "reader.read_string()?".into(),
         FieldType::Bytes => "reader.read_bytes()?".into(),
-        FieldType::Enum => format!("reader.read_enum({})?", enum_lookup_closure(f)),
+        FieldType::Enum => {
+            enum_from_number(f, &format!("reader.read_enum({})?", enum_lookup_closure(f)))
+        }
         FieldType::Message | FieldType::Group => {
             format!(
                 "{{ let close = reader.enter_message()?; let sub = {}::from_text_reader(reader)?; reader.exit_message(close)?; sub }}",
@@ -263,16 +252,7 @@ pub(crate) fn emit_write_text(src: &mut String, desc: &MessageDescriptor) {
                 let _ = writeln!(src, "                    ::core::result::Result::Ok(())");
                 let _ = writeln!(src, "                }}, true)?;");
             } else {
-                let val_write = if map_val_ty(f) == FieldType::Bytes {
-                    if is_selected_bytes(f) {
-                        format!("{runtime}::text::write_bytes_lit(v, out)")
-                    } else {
-                        format!("{runtime}::text::write_bytes_lit(v.as_bytes(), out)")
-                    }
-                } else {
-                    vf.map(|v| text_write_value(v, "v", true))
-                        .unwrap_or_else(|| "out.push_str(&v.to_string())".into())
-                };
+                let val_write = text_write_value(vf.unwrap_or(f), "v");
                 let _ = writeln!(
                     src,
                     "                {runtime}::text::write_map_entry(out, indent, {name}, |out| {{ {key_write}; }}, |out| {{ {val_write}; ::core::result::Result::Ok(()) }}, false)?;"
@@ -292,11 +272,7 @@ pub(crate) fn emit_write_text(src: &mut String, desc: &MessageDescriptor) {
                 let _ = writeln!(src, "        }}");
             } else {
                 let _ = writeln!(src, "        for item in self.{id}() {{");
-                let _ = writeln!(
-                    src,
-                    "            {};",
-                    text_write_named(f, &name, "item", true)
-                );
+                let _ = writeln!(src, "            {};", text_write_named(f, &name, "item"));
                 let _ = writeln!(src, "        }}");
             }
         } else if f.field_type == FieldType::Message {
@@ -310,11 +286,7 @@ pub(crate) fn emit_write_text(src: &mut String, desc: &MessageDescriptor) {
             let _ = writeln!(src, "        }}");
         } else {
             let _ = writeln!(src, "        if {} {{", typed_present_expr(f, &getter));
-            let _ = writeln!(
-                src,
-                "            {};",
-                text_write_named(f, &name, &getter, false)
-            );
+            let _ = writeln!(src, "            {};", text_write_named(f, &name, &getter));
             let _ = writeln!(src, "        }}");
         }
     }

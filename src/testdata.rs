@@ -3,7 +3,19 @@
 macro_rules! impl_message {
     ($Owned:ident, $View:ident, $Mut:ident) => {
         impl $crate::internal::SealedInternal for $Owned {}
-        impl $crate::message::MessageType for $Owned {}
+        impl $crate::__internal::EntityType for $Owned {
+            type Tag = $crate::__internal::entity_tag::MessageTag;
+        }
+        impl $crate::IntoProxied<$Owned> for $View<'_> {
+            fn into_proxied(self, _: $crate::__internal::Private) -> $Owned {
+                self.0.clone()
+            }
+        }
+        impl $crate::IntoProxied<$Owned> for $Mut<'_> {
+            fn into_proxied(self, _: $crate::__internal::Private) -> $Owned {
+                self.0.clone()
+            }
+        }
         impl $crate::proxied::Proxied for $Owned {
             type View<'msg> = $View<'msg>;
         }

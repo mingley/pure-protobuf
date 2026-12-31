@@ -389,19 +389,19 @@ fn repeated_bool_enum_message() {
     assert_eq!(b.iter().collect::<Vec<_>>(), vec![false, true, false]);
 
     let mut e = msg.repeated_nested_enum_mut();
-    e.push(i32::from(test_all_types::NestedEnum::Foo));
-    e.set(0, i32::from(test_all_types::NestedEnum::Bar));
-    e.push(i32::from(test_all_types::NestedEnum::Baz));
+    e.push(test_all_types::NestedEnum::Foo);
+    e.set(0, test_all_types::NestedEnum::Bar);
+    e.push(test_all_types::NestedEnum::Baz);
     assert_eq!(
         e.iter().collect::<Vec<_>>(),
         vec![
-            i32::from(test_all_types::NestedEnum::Bar),
-            i32::from(test_all_types::NestedEnum::Baz)
+            test_all_types::NestedEnum::Bar,
+            test_all_types::NestedEnum::Baz
         ]
     );
     msg.set_repeated_nested_enum([
-        i32::from(test_all_types::NestedEnum::Foo),
-        i32::from(test_all_types::NestedEnum::Bar),
+        test_all_types::NestedEnum::Foo,
+        test_all_types::NestedEnum::Bar,
     ]);
     assert_eq!(msg.repeated_nested_enum().len(), 2);
 
@@ -450,7 +450,7 @@ fn maps_insert_get_keys() {
 
     assert!(
         msg.map_int32_enum_mut()
-            .insert(1, i32::from(map_unittest::MapEnum::Baz))
+            .insert(1, map_unittest::MapEnum::Baz)
     );
 }
 
@@ -673,7 +673,9 @@ fn nested_types_accessible() {
 fn child_parent_serialize() {
     assert!(parent::Parent::new().serialize().unwrap().is_empty());
     assert!(child::Child::new().serialize().unwrap().is_empty());
-    let _same: child::Parent = parent::Parent::new();
+    // Each fixture emits its own dependencies, so `v4_parity` checks that the
+    // re-exported type is the same one.
+    let _exported = child::Parent::new();
 }
 
 #[test]
@@ -689,7 +691,7 @@ fn threading_send() {
 
     let mut msg = Proto2::default();
     std::thread::scope(|scope| {
-        let child = msg.optional_nested_message_mut();
+        let mut child = msg.optional_nested_message_mut();
         scope.spawn(move || {
             child.set_bb(123);
         });

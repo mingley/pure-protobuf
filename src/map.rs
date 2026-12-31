@@ -360,7 +360,6 @@ macro_rules! indexed_map_key {
         }
     )*};
 }
-pub(crate) use indexed_map_key;
 indexed_map_key!(i32, i64, u32, u64, bool, ProtoString);
 
 /// Key argument for `MapView::get` / `MapMut::{get,insert,remove}`.
@@ -453,7 +452,7 @@ scalar_key_queries!(bool, bool_wire_key);
 macro_rules! string_query_bytes {
     () => {
         fn hash_key<H: core::hash::Hasher>(&self, state: &mut H) {
-            // `ProtoString` and `LazyStr` both hash their bytes.
+            // `ProtoString` hashes its bytes.
             core::hash::Hash::hash(self.as_bytes(), state);
         }
         fn key_bytes(&self) -> Vec<u8> {
@@ -465,8 +464,6 @@ macro_rules! string_query_bytes {
         }
     };
 }
-
-pub(crate) use string_query_bytes;
 
 macro_rules! string_key_queries {
     ($key:ty) => {
@@ -495,7 +492,6 @@ macro_rules! string_key_queries {
     };
 }
 string_key_queries!(ProtoString);
-string_key_queries!(crate::lazy::LazyStr);
 
 impl MapQuery<ProtoString> for ProtoString {
     fn eq_key(&self, k: &ProtoString) -> bool {

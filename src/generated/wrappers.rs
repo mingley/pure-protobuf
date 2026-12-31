@@ -73,6 +73,10 @@ mod __gen_google_protobuf_wrappers_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -455,6 +459,11 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> BoolValueView<'msg> {
+        pub fn value(self) -> bool {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut => from {
         value: from.value,
     });
@@ -798,6 +807,11 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> BytesValueView<'msg> {
+        pub fn value(self) -> &'msg [u8] {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len @single(value, 10, ::pbrs::rt::LazyBytes::from_borrowed, false));
     /// Wrapper message for `double`.
     ///
@@ -1137,6 +1151,11 @@ mod __gen_google_protobuf_wrappers_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> DoubleValueView<'msg> {
+        pub fn value(self) -> f64 {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut => from {
@@ -1480,6 +1499,11 @@ mod __gen_google_protobuf_wrappers_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> FloatValueView<'msg> {
+        pub fn value(self) -> f32 {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut => from {
@@ -1826,6 +1850,11 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> Int32ValueView<'msg> {
+        pub fn value(self) -> i32 {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut => from {
         value: from.value != 0,
     });
@@ -2170,6 +2199,11 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> Int64ValueView<'msg> {
+        pub fn value(self) -> i64 {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut => from {
         value: from.value != 0,
     });
@@ -2507,6 +2541,11 @@ mod __gen_google_protobuf_wrappers_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> StringValueView<'msg> {
+        pub fn value(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut @single(value, 10, ::pbrs::rt::LazyStr::from_bytes, true));
@@ -2851,6 +2890,11 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> UInt32ValueView<'msg> {
+        pub fn value(self) -> u32 {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut => from {
         value: from.value != 0,
     });
@@ -3193,6 +3237,11 @@ mod __gen_google_protobuf_wrappers_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> UInt64ValueView<'msg> {
+        pub fn value(self) -> u64 {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut => from {

@@ -390,7 +390,7 @@ impl WorkerService for WorkerServiceImpl {
                 .await;
                 return;
             }
-            if let Some(option) = unsupported_server_option(cfg) {
+            if let Some(option) = unsupported_server_option(&cfg) {
                 tx.fail(Status::invalid_argument(format!(
                     "unsupported server config option {option}"
                 )))

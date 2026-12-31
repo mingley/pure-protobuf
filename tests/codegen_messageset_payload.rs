@@ -128,7 +128,7 @@ fn bundled_messageset_handlers_keep_the_first_payload() {
     macro_rules! check {
         ($root:ty) => {{
             let root = <$root>::new();
-            let mut parsed = root.message_set_correct().clone();
+            let mut parsed = root.message_set_correct().to_owned();
             parsed.clear_and_parse(&duplicated).unwrap();
             assert_eq!(parsed.serialize().unwrap(), expected);
             assert!(parsed.clear_and_parse(&malformed).is_err());

@@ -73,6 +73,10 @@ mod __gen_google_protobuf_field_mask_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -360,10 +364,11 @@ mod __gen_google_protobuf_field_mask_proto {
         /// Sets the value of `paths`.
         pub fn set_paths(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.paths = v.into_iter().collect();
+            self.paths = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -562,7 +567,7 @@ mod __gen_google_protobuf_field_mask_proto {
         pub fn to_json_value(
             &self,
         ) -> ::core::result::Result<::pbrs::json::Json, ::pbrs::SerializeError> {
-            ::pbrs::json::field_mask(self.paths().iter().map(|p| p.0.as_bytes()))
+            ::pbrs::json::field_mask(self.paths().iter().map(|p| p.as_bytes()))
         }
         pub fn from_json_value(
             v: &::pbrs::json::Json,
@@ -656,6 +661,11 @@ mod __gen_google_protobuf_field_mask_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> FieldMaskView<'msg> {
+        pub fn paths(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.paths()
         }
     }
     ::pbrs::impl_typed_message!(FieldMask, FieldMaskView, FieldMaskMut);

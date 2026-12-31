@@ -97,7 +97,7 @@ fn assert_status(got: &Status, expected_code: Code, expected_message: &str) -> R
 }
 
 fn assert_payload_len(resp: &crate::testing::SimpleResponse, n: i32) -> Result<(), Status> {
-    assert_zero_payload(resp.payload(), n)
+    assert_zero_payload(&resp.payload(), n)
 }
 
 /// Run one official uncompressed or gzip `_TEST_CASES` name.
@@ -186,7 +186,7 @@ pub async fn server_streaming(client: &TestServiceClient) -> Result<(), Status> 
                 "server_streaming: received more messages than requested",
             ));
         }
-        assert_zero_payload(m.payload(), expected.get(count).copied().unwrap_or(0))?;
+        assert_zero_payload(&m.payload(), expected.get(count).copied().unwrap_or(0))?;
         count += 1;
     }
     if count != expected.len() {
@@ -216,7 +216,7 @@ pub async fn ping_pong(client: &TestServiceClient) -> Result<(), Status> {
         .message()
         .await?
         .ok_or_else(|| Status::internal("missing ping_pong reply"))?;
-    assert_zero_payload(got.payload(), first_resp)?;
+    assert_zero_payload(&got.payload(), first_resp)?;
     for &(resp_size, req_size) in &rest {
         let mut m = StreamingOutputCallRequest::new();
         let mut p = crate::testing::ResponseParameters::new();
@@ -228,7 +228,7 @@ pub async fn ping_pong(client: &TestServiceClient) -> Result<(), Status> {
             .message()
             .await?
             .ok_or_else(|| Status::internal("missing ping_pong reply"))?;
-        assert_zero_payload(got.payload(), resp_size)?;
+        assert_zero_payload(&got.payload(), resp_size)?;
     }
     tx.close();
     if inbound.message().await?.is_some() {
@@ -390,7 +390,7 @@ pub async fn custom_metadata(client: &TestServiceClient) -> Result<(), Status> {
     let mut inbound = resp.into_inner();
     let mut count = 0;
     while let Some(msg) = inbound.message().await? {
-        assert_zero_payload(msg.payload(), LARGE_RESP)?;
+        assert_zero_payload(&msg.payload(), LARGE_RESP)?;
         count += 1;
     }
     if count != 1 {
@@ -635,8 +635,8 @@ pub async fn server_compressed_streaming(client: &TestServiceClient) -> Result<(
     if !first.compressed || second.compressed {
         return Err(Status::internal("compressed flags"));
     }
-    assert_zero_payload(first.message.payload(), 31415)?;
-    assert_zero_payload(second.message.payload(), 92653)?;
+    assert_zero_payload(&first.message.payload(), 31415)?;
+    assert_zero_payload(&second.message.payload(), 92653)?;
     Ok(())
 }
 

@@ -528,7 +528,25 @@ mod dynamic_support {
             }
 
             impl $crate::__internal::SealedInternal for $Owned {}
-            impl $crate::MessageType for $Owned {}
+            impl $crate::__internal::EntityType for $Owned {
+                type Tag = $crate::__internal::entity_tag::MessageTag;
+            }
+            impl $crate::__internal::EntityType for $View<'_> {
+                type Tag = $crate::__internal::entity_tag::ViewProxyTag;
+            }
+            impl $crate::__internal::EntityType for $Mut<'_> {
+                type Tag = $crate::__internal::entity_tag::MutProxyTag;
+            }
+            impl $crate::IntoProxied<$Owned> for $View<'_> {
+                fn into_proxied(self, _: $crate::__internal::Private) -> $Owned {
+                    self.0.clone()
+                }
+            }
+            impl $crate::IntoProxied<$Owned> for $Mut<'_> {
+                fn into_proxied(self, _: $crate::__internal::Private) -> $Owned {
+                    self.0.clone()
+                }
+            }
             impl $crate::MessageName for $Owned {
                 const FULL_NAME: &'static str = $Owned::FULL_NAME;
             }
@@ -843,15 +861,35 @@ pub fn serialize_nonempty(
     Ok(out.0)
 }
 
+/// Equal encodings are equal messages. Maps keep insertion order, so two
+/// equal maps can encode differently and need the field-wise comparison.
+#[doc(hidden)]
+pub fn message_eq<T: crate::Serialize + PartialEq>(a: &T, b: &T) -> bool {
+    match (a.serialize(), b.serialize()) {
+        (Ok(x), Ok(y)) => x == y || (x.len() == y.len() && a == b),
+        _ => false,
+    }
+}
+
 /// Trait impls for field-wise generated messages (`merge_bytes` / `write_to` / `compute_size`).
 #[macro_export]
 macro_rules! impl_typed_message {
     ($Owned:ident, $View:ident, $Mut:ident $(, $prevalidated:ident)? $(; $shared_len:ident)?
         $(=> $from:ident { $($field:ident: $present:expr,)+ })?
         $(@single($slot:ident, $tag:literal, $parse:path, $verify:literal))?) => {
-        #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
+        #[derive(::core::clone::Clone, ::core::marker::Copy)]
         pub struct $View<'msg>(pub &'msg $Owned);
         pub struct $Mut<'msg>(pub &'msg mut $Owned);
+        impl ::core::fmt::Debug for $View<'_> {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                ::core::fmt::Debug::fmt(self.0, f)
+            }
+        }
+        impl ::core::fmt::Debug for $Mut<'_> {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                ::core::fmt::Debug::fmt(&*self.0, f)
+            }
+        }
         impl ::core::ops::Deref for $View<'_> {
             type Target = $Owned;
             fn deref(&self) -> &Self::Target {
@@ -869,8 +907,90 @@ macro_rules! impl_typed_message {
                 self.0
             }
         }
+        impl $Owned {
+            /// Borrows this message as a view.
+            pub fn as_view(&self) -> $View<'_> {
+                $View(self)
+            }
+            /// Borrows this message mutably.
+            pub fn as_mut(&mut self) -> $Mut<'_> {
+                $Mut(self)
+            }
+        }
+        impl<'msg> $View<'msg> {
+            /// Returns this view.
+            pub fn as_view(&self) -> $View<'msg> {
+                *self
+            }
+            /// Copies the message.
+            pub fn to_owned(&self) -> $Owned {
+                ::core::clone::Clone::clone(self.0)
+            }
+        }
+        impl $Mut<'_> {
+            /// Borrows this message as a view.
+            pub fn as_view(&self) -> $View<'_> {
+                $View(self.0)
+            }
+            /// Reborrows this message mutably.
+            pub fn as_mut(&mut self) -> $Mut<'_> {
+                $Mut(self.0)
+            }
+            /// Copies the message.
+            pub fn to_owned(&self) -> $Owned {
+                ::core::clone::Clone::clone(&*self.0)
+            }
+        }
         impl $crate::__internal::SealedInternal for $Owned {}
-        impl $crate::MessageType for $Owned {}
+        impl $crate::__internal::EntityType for $Owned {
+            type Tag = $crate::__internal::entity_tag::MessageTag;
+        }
+        impl $crate::__internal::EntityType for $View<'_> {
+            type Tag = $crate::__internal::entity_tag::ViewProxyTag;
+        }
+        impl $crate::__internal::EntityType for $Mut<'_> {
+            type Tag = $crate::__internal::entity_tag::MutProxyTag;
+        }
+        impl ::core::cmp::PartialEq for $View<'_> {
+            fn eq(&self, other: &Self) -> bool {
+                self.0 == other.0
+            }
+        }
+        impl ::core::cmp::PartialEq<$Owned> for $View<'_> {
+            fn eq(&self, other: &$Owned) -> bool {
+                self.0 == other
+            }
+        }
+        impl ::core::cmp::PartialEq<$View<'_>> for $Owned {
+            fn eq(&self, other: &$View<'_>) -> bool {
+                self == other.0
+            }
+        }
+        impl $crate::IntoProxied<$Owned> for $View<'_> {
+            fn into_proxied(self, _: $crate::__internal::Private) -> $Owned {
+                ::core::clone::Clone::clone(self.0)
+            }
+        }
+        impl $crate::IntoProxied<$Owned> for $Mut<'_> {
+            fn into_proxied(self, _: $crate::__internal::Private) -> $Owned {
+                ::core::clone::Clone::clone(&*self.0)
+            }
+        }
+        impl $crate::__internal::MatcherEq for $Owned {
+            fn matches(&self, other: &Self) -> bool {
+                $crate::message_eq(self, other)
+            }
+        }
+        impl $crate::__internal::MatcherEq for $View<'_> {
+            fn matches(&self, other: &Self) -> bool {
+                $crate::message_eq(self.0, other.0)
+            }
+        }
+        impl $crate::__internal::MatcherEq for $Mut<'_> {
+            fn matches(&self, other: &Self) -> bool {
+                $crate::message_eq(&*self.0, &*other.0)
+            }
+        }
         impl $crate::MessageName for $Owned {
             const FULL_NAME: &'static str = $Owned::FULL_NAME;
         }
@@ -974,6 +1094,10 @@ macro_rules! impl_typed_message {
         impl $crate::Serialize for $Owned {
             const ENCODE_APPEND_ONLY: bool = true;
 
+            fn __message_eq(&self, other: &Self) -> bool {
+                $crate::gen_support::message_eq(self, other)
+            }
+
             #[inline]
             fn serialize(&self) -> ::core::result::Result<$crate::__alloc::vec::Vec<u8>, $crate::SerializeError> {
                 let size = self.compute_size();
@@ -1004,6 +1128,10 @@ macro_rules! impl_typed_message {
         impl $crate::Serialize for $View<'_> {
             const ENCODE_APPEND_ONLY: bool = <$Owned as $crate::Serialize>::ENCODE_APPEND_ONLY;
 
+            fn __message_eq(&self, other: &Self) -> bool {
+                $crate::gen_support::message_eq::<$Owned>(self.0, other.0)
+            }
+
             fn serialize(&self) -> ::core::result::Result<$crate::__alloc::vec::Vec<u8>, $crate::SerializeError> {
                 $crate::Serialize::serialize(self.0)
             }
@@ -1023,6 +1151,10 @@ macro_rules! impl_typed_message {
         }
         impl $crate::Serialize for $Mut<'_> {
             const ENCODE_APPEND_ONLY: bool = <$Owned as $crate::Serialize>::ENCODE_APPEND_ONLY;
+
+            fn __message_eq(&self, other: &Self) -> bool {
+                $crate::gen_support::message_eq::<$Owned>(self.0, other.0)
+            }
 
             fn serialize(&self) -> ::core::result::Result<$crate::__alloc::vec::Vec<u8>, $crate::SerializeError> {
                 $crate::Serialize::serialize(self.0)
@@ -1199,11 +1331,6 @@ macro_rules! impl_typed_message {
         }
         impl<'msg> $crate::MessageMut<'msg> for $Mut<'msg> {
             type Message = $Owned;
-        }
-        impl ::core::fmt::Debug for $Mut<'_> {
-            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                ::core::fmt::Debug::fmt(self.0, f)
-            }
         }
     };
 }

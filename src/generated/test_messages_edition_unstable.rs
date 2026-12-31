@@ -73,6 +73,10 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -559,6 +563,17 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> ComplexMessageView<'msg> {
+        pub fn has_d(self) -> bool {
+            self.0.has_d()
+        }
+        pub fn d(self) -> i32 {
+            self.0.d()
+        }
+        pub fn d_opt(self) -> ::core::option::Option<i32> {
+            self.0.d_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(ComplexMessage, ComplexMessageView, ComplexMessageMut);
     /// The `protobuf_test_messages.edition_unstable.ForeignMessageEditionUnstable` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
@@ -924,6 +939,17 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> ForeignMessageEditionUnstableView<'msg> {
+        pub fn has_c(self) -> bool {
+            self.0.has_c()
+        }
+        pub fn c(self) -> i32 {
+            self.0.c()
+        }
+        pub fn c_opt(self) -> ::core::option::Option<i32> {
+            self.0.c_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(
         ForeignMessageEditionUnstable,
         ForeignMessageEditionUnstableView,
@@ -935,12 +961,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         recursive_message: ::pbrs::rt::LazyMsg<TestAllTypesEditionUnstable>,
         repeated_int32: ::pbrs::rt::PackedSfx32,
         repeated_foreign_message: ::pbrs::Repeated<ForeignMessageEditionUnstable>,
-        repeated_foreign_enum: ::pbrs::rt::PackedI32,
+        repeated_foreign_enum: ::pbrs::rt::PackedEnum<ForeignEnumEditionUnstable>,
         map_int32_int32: ::pbrs::Map<i32, i32>,
         map_bool_bool: ::pbrs::Map<bool, bool>,
         map_string_string: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>,
         map_string_foreign_message: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageEditionUnstable>,
-        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
+        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnumEditionUnstable>,
         optional_bytes: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyBytes>>,
         repeated_bytes: ::pbrs::Repeated<::pbrs::rt::LazyBytes>,
         map_string_bytes: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>,
@@ -1052,35 +1078,37 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Field `optional_foreign_message` (number 2).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_foreign_message(&self) -> &ForeignMessageEditionUnstable {
-            static DEFAULT: ::std::sync::OnceLock<ForeignMessageEditionUnstable> =
-                ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_foreign_message.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_foreign_message(&self) -> ForeignMessageEditionUnstableView<'_> {
+            self.optional_foreign_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_foreign_message` is set, or `None` if unset.
         pub fn optional_foreign_message_opt(
             &self,
-        ) -> ::core::option::Option<&ForeignMessageEditionUnstable> {
+        ) -> ::core::option::Option<ForeignMessageEditionUnstableView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_foreign_message.as_deref())
+                .map(ForeignMessageEditionUnstableView)
         }
         /// Returns a view of field `optional_foreign_message`.
         pub fn optional_foreign_message_view(&self) -> ForeignMessageEditionUnstableView<'_> {
-            ForeignMessageEditionUnstableView(self.optional_foreign_message())
+            self.optional_foreign_message()
         }
         /// Sets the value of `optional_foreign_message`.
-        pub fn set_optional_foreign_message(&mut self, v: ForeignMessageEditionUnstable) {
+        pub fn set_optional_foreign_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<ForeignMessageEditionUnstable>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
-        pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessageEditionUnstable {
+        pub fn optional_foreign_message_mut(&mut self) -> ForeignMessageEditionUnstableMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_foreign_message.get_or_insert()
+            ForeignMessageEditionUnstableMut(
+                self.cold_mut().optional_foreign_message.get_or_insert(),
+            )
         }
         /// Clears field `optional_foreign_message`, marking it unset.
         pub fn clear_optional_foreign_message(&mut self) {
@@ -1105,9 +1133,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                 .map(|v| ForeignEnumEditionUnstable(v))
         }
         /// Sets the value of `optional_foreign_enum`.
-        pub fn set_optional_foreign_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_foreign_enum(&mut self, v: ForeignEnumEditionUnstable) {
             self.cached_size.dirty();
-            self.optional_foreign_enum = ::core::option::Option::Some(v.into());
+            self.optional_foreign_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `optional_foreign_enum`, marking it unset.
         pub fn clear_optional_foreign_enum(&mut self) {
@@ -1123,35 +1151,35 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Field `recursive_message` (number 4).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn recursive_message(&self) -> &TestAllTypesEditionUnstable {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesEditionUnstable> =
-                ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.recursive_message.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn recursive_message(&self) -> TestAllTypesEditionUnstableView<'_> {
+            self.recursive_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `recursive_message` is set, or `None` if unset.
         pub fn recursive_message_opt(
             &self,
-        ) -> ::core::option::Option<&TestAllTypesEditionUnstable> {
+        ) -> ::core::option::Option<TestAllTypesEditionUnstableView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.recursive_message.as_deref())
+                .map(TestAllTypesEditionUnstableView)
         }
         /// Returns a view of field `recursive_message`.
         pub fn recursive_message_view(&self) -> TestAllTypesEditionUnstableView<'_> {
-            TestAllTypesEditionUnstableView(self.recursive_message())
+            self.recursive_message()
         }
         /// Sets the value of `recursive_message`.
-        pub fn set_recursive_message(&mut self, v: TestAllTypesEditionUnstable) {
+        pub fn set_recursive_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<TestAllTypesEditionUnstable>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
-        pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesEditionUnstable {
+        pub fn recursive_message_mut(&mut self) -> TestAllTypesEditionUnstableMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().recursive_message.get_or_insert()
+            TestAllTypesEditionUnstableMut(self.cold_mut().recursive_message.get_or_insert())
         }
         /// Clears field `recursive_message`, marking it unset.
         pub fn clear_recursive_message(&mut self) {
@@ -1175,13 +1203,13 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
-        pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_foreign_message` (number 6).
         ///
@@ -1204,36 +1232,44 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Sets the value of `repeated_foreign_message`.
         pub fn set_repeated_foreign_message(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ForeignMessageEditionUnstable>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignMessageEditionUnstable>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_message = v.into_iter().collect();
+            self.cold_mut().repeated_foreign_message = v;
         }
         /// Field `repeated_foreign_enum` (number 7).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn repeated_foreign_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn repeated_foreign_enum(
+            &self,
+        ) -> ::pbrs::RepeatedView<'_, ForeignEnumEditionUnstable> {
             self.cold
                 .as_ref()
                 .map(|c| c.repeated_foreign_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `repeated_foreign_enum`.
-        pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn repeated_foreign_enum_mut(
+            &mut self,
+        ) -> ::pbrs::RepeatedMut<'_, ForeignEnumEditionUnstable> {
             self.cached_size.dirty();
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
         pub fn set_repeated_foreign_enum(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = i32>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignEnumEditionUnstable>>,
         ) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Map
         ///
@@ -1252,9 +1288,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             self.cold_mut().map_int32_int32.as_mut()
         }
         /// Sets the value of `map_int32_int32`.
-        pub fn set_map_int32_int32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
             self.cached_size.dirty();
-            self.cold_mut().map_int32_int32 = v;
+            self.cold_mut().map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_bool_bool` (number 9).
         ///
@@ -1271,9 +1307,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             self.cold_mut().map_bool_bool.as_mut()
         }
         /// Sets the value of `map_bool_bool`.
-        pub fn set_map_bool_bool(&mut self, v: ::pbrs::Map<bool, bool>) {
+        pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
             self.cached_size.dirty();
-            self.cold_mut().map_bool_bool = v;
+            self.cold_mut().map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_string` (number 10).
         ///
@@ -1296,10 +1332,10 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Sets the value of `map_string_string`.
         pub fn set_map_string_string(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().map_string_string = v;
+            self.cold_mut().map_string_string = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_message` (number 11).
         ///
@@ -1322,15 +1358,18 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Sets the value of `map_string_foreign_message`.
         pub fn set_map_string_foreign_message(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageEditionUnstable>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessageEditionUnstable>>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().map_string_foreign_message = v;
+            self.cold_mut().map_string_foreign_message =
+                v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_enum` (number 12).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `i32`. Empty by default.
-        pub fn map_string_foreign_enum(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, i32> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `ForeignEnumEditionUnstable`. Empty by default.
+        pub fn map_string_foreign_enum(
+            &self,
+        ) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, ForeignEnumEditionUnstable> {
             self.cold
                 .as_ref()
                 .map(|c| c.map_string_foreign_enum.as_view())
@@ -1339,14 +1378,17 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Returns a mutable view of field `map_string_foreign_enum`.
         pub fn map_string_foreign_enum_mut(
             &mut self,
-        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, i32> {
+        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ForeignEnumEditionUnstable> {
             self.cached_size.dirty();
             self.cold_mut().map_string_foreign_enum.as_mut()
         }
         /// Sets the value of `map_string_foreign_enum`.
-        pub fn set_map_string_foreign_enum(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, i32>) {
+        pub fn set_map_string_foreign_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnumEditionUnstable>>,
+        ) {
             self.cached_size.dirty();
-            self.cold_mut().map_string_foreign_enum = v;
+            self.cold_mut().map_string_foreign_enum = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Returns `true` if field `optional_bytes` is set.
         pub fn has_optional_bytes(&self) -> bool {
@@ -1403,10 +1445,14 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Sets the value of `repeated_bytes`.
         pub fn set_repeated_bytes(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_bytes = v.into_iter().collect();
+            self.cold_mut().repeated_bytes = v;
         }
         /// Field `map_string_bytes` (number 15).
         ///
@@ -1429,10 +1475,10 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Sets the value of `map_string_bytes`.
         pub fn set_map_string_bytes(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().map_string_bytes = v;
+            self.cold_mut().map_string_bytes = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Returns `true` if field `extension_int32` is set.
         pub fn has_extension_int32(&self) -> bool {
@@ -1853,7 +1899,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     ::pbrs::rt::WIRE_VARINT => {
                         self.cold_mut()
                             .repeated_foreign_enum
-                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                            .push(ForeignEnumEditionUnstable(
+                                ::pbrs::rt::decode_varint(data, pos)? as i32,
+                            ));
                         let rest = data.len().saturating_sub(*pos);
                         if rest > 2 {
                             self.cold_mut().repeated_foreign_enum.reserve(rest / 3);
@@ -1864,7 +1912,10 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                             *pos += 1;
                             self.cold_mut()
                                 .repeated_foreign_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(ForeignEnumEditionUnstable(::pbrs::rt::decode_varint(
+                                    data, pos,
+                                )?
+                                    as i32));
                         }
                     }
                     _ => self
@@ -2163,7 +2214,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     5 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -2185,7 +2236,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     7 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<ForeignEnumEditionUnstable>>::validate_bytes(
+                                &data[s..e],
+                            )?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -2483,7 +2536,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     for (k, v) in c.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         n += ::pbrs::rt::key_len_value_len(12, inner);
                     }
                 }
@@ -2637,12 +2690,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     for (k, v) in c.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 12, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if let ::core::option::Option::Some(s) = &c.optional_bytes {
@@ -2756,6 +2809,116 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> TestAllTypesEditionUnstableView<'msg> {
+        pub fn has_optional_int32(self) -> bool {
+            self.0.has_optional_int32()
+        }
+        pub fn optional_int32(self) -> i32 {
+            self.0.optional_int32()
+        }
+        pub fn optional_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.optional_int32_opt()
+        }
+        pub fn has_optional_foreign_message(self) -> bool {
+            self.0.has_optional_foreign_message()
+        }
+        pub fn optional_foreign_message(self) -> ForeignMessageEditionUnstableView<'msg> {
+            self.0.optional_foreign_message()
+        }
+        pub fn optional_foreign_message_opt(
+            self,
+        ) -> ::core::option::Option<ForeignMessageEditionUnstableView<'msg>> {
+            self.0.optional_foreign_message_opt()
+        }
+        pub fn optional_foreign_message_view(self) -> ForeignMessageEditionUnstableView<'msg> {
+            self.0.optional_foreign_message_view()
+        }
+        pub fn has_optional_foreign_enum(self) -> bool {
+            self.0.has_optional_foreign_enum()
+        }
+        pub fn optional_foreign_enum(self) -> ForeignEnumEditionUnstable {
+            self.0.optional_foreign_enum()
+        }
+        pub fn optional_foreign_enum_opt(
+            self,
+        ) -> ::core::option::Option<ForeignEnumEditionUnstable> {
+            self.0.optional_foreign_enum_opt()
+        }
+        pub fn has_recursive_message(self) -> bool {
+            self.0.has_recursive_message()
+        }
+        pub fn recursive_message(self) -> TestAllTypesEditionUnstableView<'msg> {
+            self.0.recursive_message()
+        }
+        pub fn recursive_message_opt(
+            self,
+        ) -> ::core::option::Option<TestAllTypesEditionUnstableView<'msg>> {
+            self.0.recursive_message_opt()
+        }
+        pub fn recursive_message_view(self) -> TestAllTypesEditionUnstableView<'msg> {
+            self.0.recursive_message_view()
+        }
+        pub fn repeated_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_int32()
+        }
+        pub fn repeated_foreign_message(
+            self,
+        ) -> ::pbrs::RepeatedView<'msg, ForeignMessageEditionUnstable> {
+            self.0.repeated_foreign_message()
+        }
+        pub fn repeated_foreign_enum(
+            self,
+        ) -> ::pbrs::RepeatedView<'msg, ForeignEnumEditionUnstable> {
+            self.0.repeated_foreign_enum()
+        }
+        pub fn map_int32_int32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_int32_int32()
+        }
+        pub fn map_bool_bool(self) -> ::pbrs::MapView<'msg, bool, bool> {
+            self.0.map_bool_bool()
+        }
+        pub fn map_string_string(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr> {
+            self.0.map_string_string()
+        }
+        pub fn map_string_foreign_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignMessageEditionUnstable> {
+            self.0.map_string_foreign_message()
+        }
+        pub fn map_string_foreign_enum(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignEnumEditionUnstable> {
+            self.0.map_string_foreign_enum()
+        }
+        pub fn has_optional_bytes(self) -> bool {
+            self.0.has_optional_bytes()
+        }
+        pub fn optional_bytes(self) -> &'msg [u8] {
+            self.0.optional_bytes()
+        }
+        pub fn optional_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.optional_bytes_opt()
+        }
+        pub fn repeated_bytes(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyBytes> {
+            self.0.repeated_bytes()
+        }
+        pub fn map_string_bytes(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes> {
+            self.0.map_string_bytes()
+        }
+        pub fn has_extension_int32(self) -> bool {
+            self.0.has_extension_int32()
+        }
+        pub fn extension_int32(self) -> i32 {
+            self.0.extension_int32()
+        }
+        pub fn extension_int32_opt(self) -> ::core::option::Option<i32> {
+            self.0.extension_int32_opt()
+        }
+    }
     ::pbrs::impl_typed_message!(TestAllTypesEditionUnstable, TestAllTypesEditionUnstableView, TestAllTypesEditionUnstableMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     fn decode_map_entry_TestAllTypesEditionUnstable_map_int32_int32_8(
         parent_data: &[u8],
@@ -2771,7 +2934,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -2797,7 +2960,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         let data = &parent_data[start..end];
         let mut key = bool::default();
-        let mut val = bool::default();
+        let mut val = <bool>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -2828,7 +2991,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyStr::default();
+        let mut val = <::pbrs::rt::LazyStr>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -2921,7 +3084,8 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, i32), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, ForeignEnumEditionUnstable), ::pbrs::ParseError>
+    {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -2929,7 +3093,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = i32::default();
+        let mut val = <ForeignEnumEditionUnstable>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -2945,7 +3109,9 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     );
                 }
                 (2, ::pbrs::rt::WIRE_VARINT) => {
-                    val = ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    val = ForeignEnumEditionUnstable(
+                        ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    )
                 }
                 _ => ::pbrs::rt::skip_field_with_number_and_depth(data, &mut pos, n, w, depth)?,
             }
@@ -2967,7 +3133,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyBytes::default();
+        let mut val = <::pbrs::rt::LazyBytes>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;

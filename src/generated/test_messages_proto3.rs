@@ -73,6 +73,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         reason = "generated items are re-exported at module level"
     )]
     #![allow(
+        deprecated,
+        reason = "generated code uses the items that the schema deprecates"
+    )]
+    #![allow(
         unsafe_code,
         reason = "generated deserialization and transmutes use unsafe for performance"
     )]
@@ -973,6 +977,14 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> AnyView<'msg> {
+        pub fn type_url(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.type_url()
+        }
+        pub fn value(self) -> &'msg [u8] {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(Any, AnyView, AnyMut; __pbrs_shared_bytes_len);
     /// Wrapper message for `bool`.
     ///
@@ -1313,6 +1325,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> BoolValueView<'msg> {
+        pub fn value(self) -> bool {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut => from {
@@ -1658,6 +1675,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> BytesValueView<'msg> {
+        pub fn value(self) -> &'msg [u8] {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len @single(value, 10, ::pbrs::rt::LazyBytes::from_borrowed, false));
     /// Wrapper message for `double`.
     ///
@@ -1997,6 +2019,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> DoubleValueView<'msg> {
+        pub fn value(self) -> f64 {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut => from {
@@ -2450,6 +2477,14 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> DurationView<'msg> {
+        pub fn seconds(self) -> i64 {
+            self.0.seconds()
+        }
+        pub fn nanos(self) -> i32 {
+            self.0.nanos()
         }
     }
     ::pbrs::impl_typed_message!(Duration, DurationView, DurationMut => from {
@@ -2975,10 +3010,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `paths`.
         pub fn set_paths(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.paths = v.into_iter().collect();
+            self.paths = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -3177,7 +3213,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn to_json_value(
             &self,
         ) -> ::core::result::Result<::pbrs::json::Json, ::pbrs::SerializeError> {
-            ::pbrs::json::field_mask(self.paths().iter().map(|p| p.0.as_bytes()))
+            ::pbrs::json::field_mask(self.paths().iter().map(|p| p.as_bytes()))
         }
         pub fn from_json_value(
             v: &::pbrs::json::Json,
@@ -3271,6 +3307,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> FieldMaskView<'msg> {
+        pub fn paths(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.paths()
         }
     }
     ::pbrs::impl_typed_message!(FieldMask, FieldMaskView, FieldMaskMut);
@@ -3612,6 +3653,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> FloatValueView<'msg> {
+        pub fn value(self) -> f32 {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut => from {
@@ -3958,6 +4004,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> Int32ValueView<'msg> {
+        pub fn value(self) -> i32 {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut => from {
         value: from.value != 0,
     });
@@ -4302,6 +4353,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> Int64ValueView<'msg> {
+        pub fn value(self) -> i64 {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut => from {
         value: from.value != 0,
     });
@@ -4353,9 +4409,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.values.as_mut()
         }
         /// Sets the value of `values`.
-        pub fn set_values(&mut self, v: impl ::core::iter::IntoIterator<Item = PbValue>) {
+        pub fn set_values(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<PbValue>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.values = v.into_iter().collect();
+            self.values = v;
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -4691,6 +4748,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             let b = ::pbrs::Serialize::serialize(&d)
                 .map_err(|e| ::pbrs::ParseError::owned(e.to_string()))?;
             <Self as ::pbrs::Parse>::parse(&b)
+        }
+    }
+    impl<'msg> ListValueView<'msg> {
+        pub fn values(self) -> ::pbrs::RepeatedView<'msg, PbValue> {
+            self.0.values()
         }
     }
     ::pbrs::impl_typed_message!(ListValue, ListValueView, ListValueMut; __pbrs_shared_bytes_len);
@@ -5030,6 +5092,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> StringValueView<'msg> {
+        pub fn value(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut @single(value, 10, ::pbrs::rt::LazyStr::from_bytes, true));
     /// Represents a JSON object.
     ///
@@ -5091,9 +5158,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.fields.as_mut()
         }
         /// Sets the value of `fields`.
-        pub fn set_fields(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, PbValue>) {
+        pub fn set_fields(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, PbValue>>,
+        ) {
             self.cached_size.dirty();
-            self.fields = v;
+            self.fields = v.into_proxied(::pbrs::__internal::Private);
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -5416,6 +5486,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             let b = ::pbrs::Serialize::serialize(&d)
                 .map_err(|e| ::pbrs::ParseError::owned(e.to_string()))?;
             <Self as ::pbrs::Parse>::parse(&b)
+        }
+    }
+    impl<'msg> StructView<'msg> {
+        pub fn fields(self) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, PbValue> {
+            self.0.fields()
         }
     }
     ::pbrs::impl_typed_message!(Struct, StructView, StructMut; __pbrs_shared_bytes_len);
@@ -5950,6 +6025,14 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> TimestampView<'msg> {
+        pub fn seconds(self) -> i64 {
+            self.0.seconds()
+        }
+        pub fn nanos(self) -> i32 {
+            self.0.nanos()
+        }
+    }
     ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut => from {
         seconds: from.seconds != 0,
         nanos: from.nanos != 0,
@@ -6293,6 +6376,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
             }
             ::core::result::Result::Ok(msg)
+        }
+    }
+    impl<'msg> UInt32ValueView<'msg> {
+        pub fn value(self) -> u32 {
+            self.0.value()
         }
     }
     ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut => from {
@@ -6639,6 +6727,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> UInt64ValueView<'msg> {
+        pub fn value(self) -> u64 {
+            self.0.value()
+        }
+    }
     ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut => from {
         value: from.value != 0,
     });
@@ -6749,14 +6842,14 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         /// Sets the value of `null_value`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_null_value(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_null_value(&mut self, v: NullValue) {
             self.cached_size.dirty();
             self.number_value = ::core::option::Option::None;
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().struct_value = ::core::default::Default::default();
             self.cold_mut().list_value = ::core::default::Default::default();
-            self.null_value = ::core::option::Option::Some(v.into());
+            self.null_value = ::core::option::Option::Some(v.0);
         }
         /// Clears field `null_value`, marking it unset.
         pub fn clear_null_value(&mut self) {
@@ -6887,24 +6980,24 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn struct_value(&self) -> &Struct {
-            static DEFAULT: ::std::sync::OnceLock<Struct> = ::std::sync::OnceLock::new();
+        pub fn struct_value(&self) -> StructView<'_> {
+            self.struct_value_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `struct_value` is set, or `None` if unset.
+        pub fn struct_value_opt(&self) -> ::core::option::Option<StructView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.struct_value.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `struct_value` is set, or `None` if unset.
-        pub fn struct_value_opt(&self) -> ::core::option::Option<&Struct> {
-            self.cold.as_ref().and_then(|c| c.struct_value.as_deref())
+                .map(StructView)
         }
         /// Returns a view of field `struct_value`.
         pub fn struct_value_view(&self) -> StructView<'_> {
-            StructView(self.struct_value())
+            self.struct_value()
         }
         /// Sets the value of `struct_value`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_struct_value(&mut self, v: Struct) {
+        pub fn set_struct_value(&mut self, v: impl ::pbrs::IntoProxied<Struct>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
@@ -6914,14 +7007,14 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().struct_value.set_owned(v);
         }
         /// Returns a mutable reference to `struct_value`, initializing it with default values if unset.
-        pub fn struct_value_mut(&mut self) -> &mut Struct {
+        pub fn struct_value_mut(&mut self) -> StructMut<'_> {
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().list_value = ::core::default::Default::default();
-            self.cold_mut().struct_value.get_or_insert()
+            StructMut(self.cold_mut().struct_value.get_or_insert())
         }
         /// Clears field `struct_value`, marking it unset.
         pub fn clear_struct_value(&mut self) {
@@ -6938,24 +7031,24 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn list_value(&self) -> &ListValue {
-            static DEFAULT: ::std::sync::OnceLock<ListValue> = ::std::sync::OnceLock::new();
+        pub fn list_value(&self) -> ListValueView<'_> {
+            self.list_value_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `list_value` is set, or `None` if unset.
+        pub fn list_value_opt(&self) -> ::core::option::Option<ListValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.list_value.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `list_value` is set, or `None` if unset.
-        pub fn list_value_opt(&self) -> ::core::option::Option<&ListValue> {
-            self.cold.as_ref().and_then(|c| c.list_value.as_deref())
+                .map(ListValueView)
         }
         /// Returns a view of field `list_value`.
         pub fn list_value_view(&self) -> ListValueView<'_> {
-            ListValueView(self.list_value())
+            self.list_value()
         }
         /// Sets the value of `list_value`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_list_value(&mut self, v: ListValue) {
+        pub fn set_list_value(&mut self, v: impl ::pbrs::IntoProxied<ListValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
@@ -6965,19 +7058,63 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().list_value.set_owned(v);
         }
         /// Returns a mutable reference to `list_value`, initializing it with default values if unset.
-        pub fn list_value_mut(&mut self) -> &mut ListValue {
+        pub fn list_value_mut(&mut self) -> ListValueMut<'_> {
             self.cached_size.dirty();
             self.null_value = ::core::option::Option::None;
             self.number_value = ::core::option::Option::None;
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().struct_value = ::core::default::Default::default();
-            self.cold_mut().list_value.get_or_insert()
+            ListValueMut(self.cold_mut().list_value.get_or_insert())
         }
         /// Clears field `list_value`, marking it unset.
         pub fn clear_list_value(&mut self) {
             self.cached_size.dirty();
             self.cold_mut().list_value.clear();
+        }
+        /// The member of the `kind` oneof that is set.
+        pub fn kind(&self) -> pb_value::KindOneof<'_> {
+            if self.has_null_value() {
+                return pb_value::KindOneof::NullValue(self.null_value());
+            }
+            if self.has_number_value() {
+                return pb_value::KindOneof::NumberValue(self.number_value());
+            }
+            if self.has_string_value() {
+                return pb_value::KindOneof::StringValue(self.string_value());
+            }
+            if self.has_bool_value() {
+                return pb_value::KindOneof::BoolValue(self.bool_value());
+            }
+            if self.has_struct_value() {
+                return pb_value::KindOneof::StructValue(self.struct_value());
+            }
+            if self.has_list_value() {
+                return pb_value::KindOneof::ListValue(self.list_value());
+            }
+            pb_value::KindOneof::not_set(::core::marker::PhantomData)
+        }
+        /// Which member of the `kind` oneof is set.
+        pub fn kind_case(&self) -> pb_value::KindCase {
+            if self.has_null_value() {
+                return pb_value::KindCase::NullValue;
+            }
+            if self.has_number_value() {
+                return pb_value::KindCase::NumberValue;
+            }
+            if self.has_string_value() {
+                return pb_value::KindCase::StringValue;
+            }
+            if self.has_bool_value() {
+                return pb_value::KindCase::BoolValue;
+            }
+            if self.has_struct_value() {
+                return pb_value::KindCase::StructValue;
+            }
+            if self.has_list_value() {
+                return pb_value::KindCase::ListValue;
+            }
+            pb_value::KindCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -7547,6 +7684,74 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             let b = ::pbrs::Serialize::serialize(&d)
                 .map_err(|e| ::pbrs::ParseError::owned(e.to_string()))?;
             <Self as ::pbrs::Parse>::parse(&b)
+        }
+    }
+    impl<'msg> PbValueView<'msg> {
+        pub fn has_null_value(self) -> bool {
+            self.0.has_null_value()
+        }
+        pub fn null_value(self) -> NullValue {
+            self.0.null_value()
+        }
+        pub fn null_value_opt(self) -> ::core::option::Option<NullValue> {
+            self.0.null_value_opt()
+        }
+        pub fn has_number_value(self) -> bool {
+            self.0.has_number_value()
+        }
+        pub fn number_value(self) -> f64 {
+            self.0.number_value()
+        }
+        pub fn number_value_opt(self) -> ::core::option::Option<f64> {
+            self.0.number_value_opt()
+        }
+        pub fn has_string_value(self) -> bool {
+            self.0.has_string_value()
+        }
+        pub fn string_value(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.string_value()
+        }
+        pub fn string_value_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.string_value_opt()
+        }
+        pub fn has_bool_value(self) -> bool {
+            self.0.has_bool_value()
+        }
+        pub fn bool_value(self) -> bool {
+            self.0.bool_value()
+        }
+        pub fn bool_value_opt(self) -> ::core::option::Option<bool> {
+            self.0.bool_value_opt()
+        }
+        pub fn has_struct_value(self) -> bool {
+            self.0.has_struct_value()
+        }
+        pub fn struct_value(self) -> StructView<'msg> {
+            self.0.struct_value()
+        }
+        pub fn struct_value_opt(self) -> ::core::option::Option<StructView<'msg>> {
+            self.0.struct_value_opt()
+        }
+        pub fn struct_value_view(self) -> StructView<'msg> {
+            self.0.struct_value_view()
+        }
+        pub fn has_list_value(self) -> bool {
+            self.0.has_list_value()
+        }
+        pub fn list_value(self) -> ListValueView<'msg> {
+            self.0.list_value()
+        }
+        pub fn list_value_opt(self) -> ::core::option::Option<ListValueView<'msg>> {
+            self.0.list_value_opt()
+        }
+        pub fn list_value_view(self) -> ListValueView<'msg> {
+            self.0.list_value_view()
+        }
+        pub fn kind(self) -> pb_value::KindOneof<'msg> {
+            self.0.kind()
+        }
+        pub fn kind_case(self) -> pb_value::KindCase {
+            self.0.kind_case()
         }
     }
     ::pbrs::impl_typed_message!(PbValue, PbValueView, PbValueMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
@@ -8190,6 +8395,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
+    impl<'msg> ForeignMessageView<'msg> {
+        pub fn c(self) -> i32 {
+            self.0.c()
+        }
+    }
     ::pbrs::impl_typed_message!(ForeignMessage, ForeignMessageView, ForeignMessageMut => from {
         c: from.c != 0,
     });
@@ -8486,8 +8696,8 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         repeated_sint32: ::pbrs::rt::PackedS32,
         repeated_sint64: ::pbrs::rt::PackedS64,
         repeated_bool: ::pbrs::rt::PackedBool,
-        repeated_nested_enum: ::pbrs::rt::PackedI32,
-        repeated_foreign_enum: ::pbrs::rt::PackedI32,
+        repeated_nested_enum: ::pbrs::rt::PackedEnum<NestedEnum>,
+        repeated_foreign_enum: ::pbrs::rt::PackedEnum<ForeignEnum>,
         packed_int32: ::pbrs::rt::PackedI32,
         packed_int64: ::pbrs::rt::PackedI64,
         packed_uint32: ::pbrs::rt::PackedU32,
@@ -8495,7 +8705,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         packed_sint32: ::pbrs::rt::PackedS32,
         packed_sint64: ::pbrs::rt::PackedS64,
         packed_bool: ::pbrs::rt::PackedBool,
-        packed_nested_enum: ::pbrs::rt::PackedI32,
+        packed_nested_enum: ::pbrs::rt::PackedEnum<NestedEnum>,
         unpacked_int32: ::pbrs::Repeated<i32>,
         unpacked_int64: ::pbrs::Repeated<i64>,
         unpacked_uint32: ::pbrs::Repeated<u32>,
@@ -8509,7 +8719,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         unpacked_float: ::pbrs::Repeated<f32>,
         unpacked_double: ::pbrs::Repeated<f64>,
         unpacked_bool: ::pbrs::Repeated<bool>,
-        unpacked_nested_enum: ::pbrs::Repeated<i32>,
+        unpacked_nested_enum: ::pbrs::Repeated<NestedEnum>,
         optional_bool_wrapper: ::pbrs::rt::LazyMsg<BoolValue>,
         optional_int32_wrapper: ::pbrs::rt::LazyMsg<Int32Value>,
         optional_int64_wrapper: ::pbrs::rt::LazyMsg<Int64Value>,
@@ -8599,8 +8809,8 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         map_string_bytes: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>,
         map_string_nested_message: ::pbrs::Map<::pbrs::rt::LazyStr, NestedMessage>,
         map_string_foreign_message: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessage>,
-        map_string_nested_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
-        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
+        map_string_nested_enum: ::pbrs::Map<::pbrs::rt::LazyStr, NestedEnum>,
+        map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnum>,
         packed_fixed32: ::pbrs::rt::PackedFx32,
         packed_fixed64: ::pbrs::rt::PackedFx64,
         packed_sfixed32: ::pbrs::rt::PackedSfx32,
@@ -9199,29 +9409,29 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_nested_message` (number 18).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_nested_message(&self) -> &NestedMessage {
-            static DEFAULT: ::std::sync::OnceLock<NestedMessage> = ::std::sync::OnceLock::new();
-            self.optional_nested_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_nested_message(&self) -> NestedMessageView<'_> {
+            self.optional_nested_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_nested_message` is set, or `None` if unset.
-        pub fn optional_nested_message_opt(&self) -> ::core::option::Option<&NestedMessage> {
-            self.optional_nested_message.as_deref()
+        pub fn optional_nested_message_opt(&self) -> ::core::option::Option<NestedMessageView<'_>> {
+            self.optional_nested_message
+                .as_deref()
+                .map(NestedMessageView)
         }
         /// Returns a view of field `optional_nested_message`.
         pub fn optional_nested_message_view(&self) -> NestedMessageView<'_> {
-            NestedMessageView(self.optional_nested_message())
+            self.optional_nested_message()
         }
         /// Sets the value of `optional_nested_message`.
-        pub fn set_optional_nested_message(&mut self, v: NestedMessage) {
+        pub fn set_optional_nested_message(&mut self, v: impl ::pbrs::IntoProxied<NestedMessage>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_nested_message`, initializing it with default values if unset.
-        pub fn optional_nested_message_mut(&mut self) -> &mut NestedMessage {
+        pub fn optional_nested_message_mut(&mut self) -> NestedMessageMut<'_> {
             self.cached_size.dirty();
-            self.optional_nested_message.get_or_insert()
+            NestedMessageMut(self.optional_nested_message.get_or_insert())
         }
         /// Clears field `optional_nested_message`, marking it unset.
         pub fn clear_optional_nested_message(&mut self) {
@@ -9235,29 +9445,34 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_foreign_message` (number 19).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_foreign_message(&self) -> &ForeignMessage {
-            static DEFAULT: ::std::sync::OnceLock<ForeignMessage> = ::std::sync::OnceLock::new();
-            self.optional_foreign_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_foreign_message(&self) -> ForeignMessageView<'_> {
+            self.optional_foreign_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_foreign_message` is set, or `None` if unset.
-        pub fn optional_foreign_message_opt(&self) -> ::core::option::Option<&ForeignMessage> {
-            self.optional_foreign_message.as_deref()
+        pub fn optional_foreign_message_opt(
+            &self,
+        ) -> ::core::option::Option<ForeignMessageView<'_>> {
+            self.optional_foreign_message
+                .as_deref()
+                .map(ForeignMessageView)
         }
         /// Returns a view of field `optional_foreign_message`.
         pub fn optional_foreign_message_view(&self) -> ForeignMessageView<'_> {
-            ForeignMessageView(self.optional_foreign_message())
+            self.optional_foreign_message()
         }
         /// Sets the value of `optional_foreign_message`.
-        pub fn set_optional_foreign_message(&mut self, v: ForeignMessage) {
+        pub fn set_optional_foreign_message(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<ForeignMessage>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
-        pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessage {
+        pub fn optional_foreign_message_mut(&mut self) -> ForeignMessageMut<'_> {
             self.cached_size.dirty();
-            self.optional_foreign_message.get_or_insert()
+            ForeignMessageMut(self.optional_foreign_message.get_or_insert())
         }
         /// Clears field `optional_foreign_message`, marking it unset.
         pub fn clear_optional_foreign_message(&mut self) {
@@ -9271,9 +9486,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             NestedEnum(self.optional_nested_enum)
         }
         /// Sets the value of `optional_nested_enum`.
-        pub fn set_optional_nested_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_nested_enum(&mut self, v: NestedEnum) {
             self.cached_size.dirty();
-            self.optional_nested_enum = v.into();
+            self.optional_nested_enum = v.0;
         }
         /// Field `optional_foreign_enum` (number 22).
         ///
@@ -9282,9 +9497,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ForeignEnum(self.optional_foreign_enum)
         }
         /// Sets the value of `optional_foreign_enum`.
-        pub fn set_optional_foreign_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_foreign_enum(&mut self, v: ForeignEnum) {
             self.cached_size.dirty();
-            self.optional_foreign_enum = v.into();
+            self.optional_foreign_enum = v.0;
         }
         /// Field `optional_aliased_enum` (number 23).
         ///
@@ -9293,9 +9508,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             AliasedEnum(self.optional_aliased_enum)
         }
         /// Sets the value of `optional_aliased_enum`.
-        pub fn set_optional_aliased_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_aliased_enum(&mut self, v: AliasedEnum) {
             self.cached_size.dirty();
-            self.optional_aliased_enum = v.into();
+            self.optional_aliased_enum = v.0;
         }
         /// Field `optional_string_piece` (number 24).
         ///
@@ -9333,30 +9548,29 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `recursive_message` (number 27).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn recursive_message(&self) -> &TestAllTypesProto3 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto3> =
-                ::std::sync::OnceLock::new();
-            self.recursive_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn recursive_message(&self) -> TestAllTypesProto3View<'_> {
+            self.recursive_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `recursive_message` is set, or `None` if unset.
-        pub fn recursive_message_opt(&self) -> ::core::option::Option<&TestAllTypesProto3> {
-            self.recursive_message.as_deref()
+        pub fn recursive_message_opt(&self) -> ::core::option::Option<TestAllTypesProto3View<'_>> {
+            self.recursive_message
+                .as_deref()
+                .map(TestAllTypesProto3View)
         }
         /// Returns a view of field `recursive_message`.
         pub fn recursive_message_view(&self) -> TestAllTypesProto3View<'_> {
-            TestAllTypesProto3View(self.recursive_message())
+            self.recursive_message()
         }
         /// Sets the value of `recursive_message`.
-        pub fn set_recursive_message(&mut self, v: TestAllTypesProto3) {
+        pub fn set_recursive_message(&mut self, v: impl ::pbrs::IntoProxied<TestAllTypesProto3>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
-        pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesProto3 {
+        pub fn recursive_message_mut(&mut self) -> TestAllTypesProto3Mut<'_> {
             self.cached_size.dirty();
-            self.recursive_message.get_or_insert()
+            TestAllTypesProto3Mut(self.recursive_message.get_or_insert())
         }
         /// Clears field `recursive_message`, marking it unset.
         pub fn clear_recursive_message(&mut self) {
@@ -9380,13 +9594,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().repeated_int32.as_mut()
         }
         /// Sets the value of `repeated_int32`.
-        pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_int64` (number 32).
         ///
@@ -9403,13 +9617,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().repeated_int64.as_mut()
         }
         /// Sets the value of `repeated_int64`.
-        pub fn set_repeated_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_int64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_uint32` (number 33).
         ///
@@ -9426,13 +9640,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().repeated_uint32.as_mut()
         }
         /// Sets the value of `repeated_uint32`.
-        pub fn set_repeated_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_uint64` (number 34).
         ///
@@ -9449,13 +9663,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().repeated_uint64.as_mut()
         }
         /// Sets the value of `repeated_uint64`.
-        pub fn set_repeated_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_uint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sint32` (number 35).
         ///
@@ -9472,13 +9686,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().repeated_sint32.as_mut()
         }
         /// Sets the value of `repeated_sint32`.
-        pub fn set_repeated_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_sint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sint64` (number 36).
         ///
@@ -9495,13 +9709,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().repeated_sint64.as_mut()
         }
         /// Sets the value of `repeated_sint64`.
-        pub fn set_repeated_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_sint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_fixed32` (number 37).
         ///
@@ -9515,9 +9729,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
-        pub fn set_repeated_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_repeated_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_fixed64` (number 38).
         ///
@@ -9531,9 +9746,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
-        pub fn set_repeated_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_repeated_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sfixed32` (number 39).
         ///
@@ -9547,9 +9763,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_sfixed32.as_mut()
         }
         /// Sets the value of `repeated_sfixed32`.
-        pub fn set_repeated_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_repeated_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_sfixed64` (number 40).
         ///
@@ -9563,9 +9783,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_sfixed64.as_mut()
         }
         /// Sets the value of `repeated_sfixed64`.
-        pub fn set_repeated_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_repeated_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_float` (number 41).
         ///
@@ -9579,9 +9803,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
-        pub fn set_repeated_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_repeated_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_float = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_float = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_double` (number 42).
         ///
@@ -9595,9 +9820,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_double.as_mut()
         }
         /// Sets the value of `repeated_double`.
-        pub fn set_repeated_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_repeated_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.repeated_double = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_bool` (number 43).
         ///
@@ -9614,13 +9840,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().repeated_bool.as_mut()
         }
         /// Sets the value of `repeated_bool`.
-        pub fn set_repeated_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_bool = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_bool = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_string` (number 44).
         ///
@@ -9636,10 +9862,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_string`.
         pub fn set_repeated_string(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_string = v.into_iter().collect();
+            self.repeated_string = v;
         }
         /// Field `repeated_bytes` (number 45).
         ///
@@ -9655,10 +9882,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_bytes`.
         pub fn set_repeated_bytes(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyBytes>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_bytes = v.into_iter().collect();
+            self.repeated_bytes = v;
         }
         /// Field `repeated_nested_message` (number 48).
         ///
@@ -9674,10 +9902,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_nested_message`.
         pub fn set_repeated_nested_message(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = NestedMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_nested_message = v.into_iter().collect();
+            self.repeated_nested_message = v;
         }
         /// Field `repeated_foreign_message` (number 49).
         ///
@@ -9693,59 +9922,63 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_foreign_message`.
         pub fn set_repeated_foreign_message(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ForeignMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignMessage>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_foreign_message = v.into_iter().collect();
+            self.repeated_foreign_message = v;
         }
         /// Field `repeated_nested_enum` (number 51).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn repeated_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn repeated_nested_enum(&self) -> ::pbrs::RepeatedView<'_, NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.repeated_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `repeated_nested_enum`.
-        pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn repeated_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().repeated_nested_enum.as_mut()
         }
         /// Sets the value of `repeated_nested_enum`.
-        pub fn set_repeated_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_repeated_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_nested_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_foreign_enum` (number 52).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn repeated_foreign_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn repeated_foreign_enum(&self) -> ::pbrs::RepeatedView<'_, ForeignEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.repeated_foreign_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `repeated_foreign_enum`.
-        pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn repeated_foreign_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignEnum> {
             self.cached_size.dirty();
             self.cold_mut().repeated_foreign_enum.as_mut()
         }
         /// Sets the value of `repeated_foreign_enum`.
         pub fn set_repeated_foreign_enum(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = i32>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ForeignEnum>>,
         ) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `repeated_string_piece` (number 54).
         ///
@@ -9763,10 +9996,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_string_piece`.
         pub fn set_repeated_string_piece(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_string_piece = v.into_iter().collect();
+            self.repeated_string_piece = v;
         }
         /// Field `repeated_cord` (number 55).
         ///
@@ -9782,10 +10016,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_cord`.
         pub fn set_repeated_cord(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<::pbrs::rt::LazyStr>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_cord = v.into_iter().collect();
+            self.repeated_cord = v;
         }
         /// Map
         ///
@@ -9801,9 +10036,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_int32_int32.as_mut()
         }
         /// Sets the value of `map_int32_int32`.
-        pub fn set_map_int32_int32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_int32_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>) {
             self.cached_size.dirty();
-            self.map_int32_int32 = v;
+            self.map_int32_int32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int64_int64` (number 57).
         ///
@@ -9817,9 +10052,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_int64_int64.as_mut()
         }
         /// Sets the value of `map_int64_int64`.
-        pub fn set_map_int64_int64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_int64_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>) {
             self.cached_size.dirty();
-            self.map_int64_int64 = v;
+            self.map_int64_int64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_uint32_uint32` (number 58).
         ///
@@ -9833,9 +10068,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_uint32_uint32.as_mut()
         }
         /// Sets the value of `map_uint32_uint32`.
-        pub fn set_map_uint32_uint32(&mut self, v: ::pbrs::Map<u32, u32>) {
+        pub fn set_map_uint32_uint32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_uint32_uint32 = v;
+            self.map_uint32_uint32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_uint64_uint64` (number 59).
         ///
@@ -9849,9 +10087,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_uint64_uint64.as_mut()
         }
         /// Sets the value of `map_uint64_uint64`.
-        pub fn set_map_uint64_uint64(&mut self, v: ::pbrs::Map<u64, u64>) {
+        pub fn set_map_uint64_uint64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_uint64_uint64 = v;
+            self.map_uint64_uint64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sint32_sint32` (number 60).
         ///
@@ -9865,9 +10106,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_sint32_sint32.as_mut()
         }
         /// Sets the value of `map_sint32_sint32`.
-        pub fn set_map_sint32_sint32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_sint32_sint32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sint32_sint32 = v;
+            self.map_sint32_sint32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sint64_sint64` (number 61).
         ///
@@ -9881,9 +10125,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_sint64_sint64.as_mut()
         }
         /// Sets the value of `map_sint64_sint64`.
-        pub fn set_map_sint64_sint64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_sint64_sint64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sint64_sint64 = v;
+            self.map_sint64_sint64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_fixed32_fixed32` (number 62).
         ///
@@ -9897,9 +10144,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_fixed32_fixed32.as_mut()
         }
         /// Sets the value of `map_fixed32_fixed32`.
-        pub fn set_map_fixed32_fixed32(&mut self, v: ::pbrs::Map<u32, u32>) {
+        pub fn set_map_fixed32_fixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u32, u32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_fixed32_fixed32 = v;
+            self.map_fixed32_fixed32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_fixed64_fixed64` (number 63).
         ///
@@ -9913,9 +10163,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_fixed64_fixed64.as_mut()
         }
         /// Sets the value of `map_fixed64_fixed64`.
-        pub fn set_map_fixed64_fixed64(&mut self, v: ::pbrs::Map<u64, u64>) {
+        pub fn set_map_fixed64_fixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<u64, u64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_fixed64_fixed64 = v;
+            self.map_fixed64_fixed64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sfixed32_sfixed32` (number 64).
         ///
@@ -9929,9 +10182,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_sfixed32_sfixed32.as_mut()
         }
         /// Sets the value of `map_sfixed32_sfixed32`.
-        pub fn set_map_sfixed32_sfixed32(&mut self, v: ::pbrs::Map<i32, i32>) {
+        pub fn set_map_sfixed32_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, i32>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sfixed32_sfixed32 = v;
+            self.map_sfixed32_sfixed32 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_sfixed64_sfixed64` (number 65).
         ///
@@ -9945,9 +10201,12 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_sfixed64_sfixed64.as_mut()
         }
         /// Sets the value of `map_sfixed64_sfixed64`.
-        pub fn set_map_sfixed64_sfixed64(&mut self, v: ::pbrs::Map<i64, i64>) {
+        pub fn set_map_sfixed64_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<i64, i64>>,
+        ) {
             self.cached_size.dirty();
-            self.map_sfixed64_sfixed64 = v;
+            self.map_sfixed64_sfixed64 = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int32_float` (number 66).
         ///
@@ -9961,9 +10220,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_int32_float.as_mut()
         }
         /// Sets the value of `map_int32_float`.
-        pub fn set_map_int32_float(&mut self, v: ::pbrs::Map<i32, f32>) {
+        pub fn set_map_int32_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f32>>) {
             self.cached_size.dirty();
-            self.map_int32_float = v;
+            self.map_int32_float = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_int32_double` (number 67).
         ///
@@ -9977,9 +10236,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_int32_double.as_mut()
         }
         /// Sets the value of `map_int32_double`.
-        pub fn set_map_int32_double(&mut self, v: ::pbrs::Map<i32, f64>) {
+        pub fn set_map_int32_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<i32, f64>>) {
             self.cached_size.dirty();
-            self.map_int32_double = v;
+            self.map_int32_double = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_bool_bool` (number 68).
         ///
@@ -9993,9 +10252,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.map_bool_bool.as_mut()
         }
         /// Sets the value of `map_bool_bool`.
-        pub fn set_map_bool_bool(&mut self, v: ::pbrs::Map<bool, bool>) {
+        pub fn set_map_bool_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Map<bool, bool>>) {
             self.cached_size.dirty();
-            self.map_bool_bool = v;
+            self.map_bool_bool = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_string` (number 69).
         ///
@@ -10015,10 +10274,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `map_string_string`.
         pub fn set_map_string_string(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_string = v;
+            self.map_string_string = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_bytes` (number 70).
         ///
@@ -10038,10 +10297,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `map_string_bytes`.
         pub fn set_map_string_bytes(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_bytes = v;
+            self.map_string_bytes = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_nested_message` (number 71).
         ///
@@ -10061,10 +10320,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `map_string_nested_message`.
         pub fn set_map_string_nested_message(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, NestedMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, NestedMessage>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_nested_message = v;
+            self.map_string_nested_message = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_message` (number 72).
         ///
@@ -10084,46 +10343,56 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `map_string_foreign_message`.
         pub fn set_map_string_foreign_message(
             &mut self,
-            v: ::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessage>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignMessage>>,
         ) {
             self.cached_size.dirty();
-            self.map_string_foreign_message = v;
+            self.map_string_foreign_message = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_nested_enum` (number 73).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `i32`. Empty by default.
-        pub fn map_string_nested_enum(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, i32> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `NestedEnum`. Empty by default.
+        pub fn map_string_nested_enum(
+            &self,
+        ) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, NestedEnum> {
             self.map_string_nested_enum.as_view()
         }
         /// Returns a mutable view of field `map_string_nested_enum`.
         pub fn map_string_nested_enum_mut(
             &mut self,
-        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, i32> {
+        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, NestedEnum> {
             self.cached_size.dirty();
             self.map_string_nested_enum.as_mut()
         }
         /// Sets the value of `map_string_nested_enum`.
-        pub fn set_map_string_nested_enum(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, i32>) {
+        pub fn set_map_string_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, NestedEnum>>,
+        ) {
             self.cached_size.dirty();
-            self.map_string_nested_enum = v;
+            self.map_string_nested_enum = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Field `map_string_foreign_enum` (number 74).
         ///
-        /// Map field with key `::pbrs::rt::LazyStr` and value `i32`. Empty by default.
-        pub fn map_string_foreign_enum(&self) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, i32> {
+        /// Map field with key `::pbrs::rt::LazyStr` and value `ForeignEnum`. Empty by default.
+        pub fn map_string_foreign_enum(
+            &self,
+        ) -> ::pbrs::MapView<'_, ::pbrs::rt::LazyStr, ForeignEnum> {
             self.map_string_foreign_enum.as_view()
         }
         /// Returns a mutable view of field `map_string_foreign_enum`.
         pub fn map_string_foreign_enum_mut(
             &mut self,
-        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, i32> {
+        ) -> ::pbrs::MapMut<'_, ::pbrs::rt::LazyStr, ForeignEnum> {
             self.cached_size.dirty();
             self.map_string_foreign_enum.as_mut()
         }
         /// Sets the value of `map_string_foreign_enum`.
-        pub fn set_map_string_foreign_enum(&mut self, v: ::pbrs::Map<::pbrs::rt::LazyStr, i32>) {
+        pub fn set_map_string_foreign_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Map<::pbrs::rt::LazyStr, ForeignEnum>>,
+        ) {
             self.cached_size.dirty();
-            self.map_string_foreign_enum = v;
+            self.map_string_foreign_enum = v.into_proxied(::pbrs::__internal::Private);
         }
         /// Packed
         ///
@@ -10142,13 +10411,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().packed_int32.as_mut()
         }
         /// Sets the value of `packed_int32`.
-        pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_int64` (number 76).
         ///
@@ -10165,13 +10434,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().packed_int64.as_mut()
         }
         /// Sets the value of `packed_int64`.
-        pub fn set_packed_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_uint32` (number 77).
         ///
@@ -10188,13 +10457,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().packed_uint32.as_mut()
         }
         /// Sets the value of `packed_uint32`.
-        pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_uint64` (number 78).
         ///
@@ -10211,13 +10480,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().packed_uint64.as_mut()
         }
         /// Sets the value of `packed_uint64`.
-        pub fn set_packed_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sint32` (number 79).
         ///
@@ -10234,13 +10503,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().packed_sint32.as_mut()
         }
         /// Sets the value of `packed_sint32`.
-        pub fn set_packed_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sint64` (number 80).
         ///
@@ -10257,13 +10526,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().packed_sint64.as_mut()
         }
         /// Sets the value of `packed_sint64`.
-        pub fn set_packed_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_fixed32` (number 81).
         ///
@@ -10277,9 +10546,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.packed_fixed32.as_mut()
         }
         /// Sets the value of `packed_fixed32`.
-        pub fn set_packed_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_packed_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_fixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_fixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_fixed64` (number 82).
         ///
@@ -10293,9 +10563,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.packed_fixed64.as_mut()
         }
         /// Sets the value of `packed_fixed64`.
-        pub fn set_packed_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_packed_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_fixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_fixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sfixed32` (number 83).
         ///
@@ -10309,9 +10580,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.packed_sfixed32.as_mut()
         }
         /// Sets the value of `packed_sfixed32`.
-        pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_packed_sfixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_sfixed64` (number 84).
         ///
@@ -10325,9 +10597,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.packed_sfixed64.as_mut()
         }
         /// Sets the value of `packed_sfixed64`.
-        pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_packed_sfixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_float` (number 85).
         ///
@@ -10341,9 +10614,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.packed_float.as_mut()
         }
         /// Sets the value of `packed_float`.
-        pub fn set_packed_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_packed_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_float = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_float = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_double` (number 86).
         ///
@@ -10357,9 +10631,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.packed_double.as_mut()
         }
         /// Sets the value of `packed_double`.
-        pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_packed_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.packed_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.packed_double = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -10376,36 +10651,39 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().packed_bool.as_mut()
         }
         /// Sets the value of `packed_bool`.
-        pub fn set_packed_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Field `packed_nested_enum` (number 88).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
-        pub fn packed_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn packed_nested_enum(&self) -> ::pbrs::RepeatedView<'_, NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.packed_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `packed_nested_enum`.
-        pub fn packed_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn packed_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().packed_nested_enum.as_mut()
         }
         /// Sets the value of `packed_nested_enum`.
-        pub fn set_packed_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
+        pub fn set_packed_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
                 return;
             }
             self.cached_size.dirty();
-            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
+            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(v);
         }
         /// Unpacked
         ///
@@ -10424,9 +10702,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_int32.as_mut()
         }
         /// Sets the value of `unpacked_int32`.
-        pub fn set_unpacked_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_int32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_int32 = v.into_iter().collect();
+            self.cold_mut().unpacked_int32 = v;
         }
         /// Field `unpacked_int64` (number 90).
         ///
@@ -10443,9 +10725,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_int64.as_mut()
         }
         /// Sets the value of `unpacked_int64`.
-        pub fn set_unpacked_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_int64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_int64 = v.into_iter().collect();
+            self.cold_mut().unpacked_int64 = v;
         }
         /// Field `unpacked_uint32` (number 91).
         ///
@@ -10462,9 +10748,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_uint32.as_mut()
         }
         /// Sets the value of `unpacked_uint32`.
-        pub fn set_unpacked_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_unpacked_uint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_uint32 = v.into_iter().collect();
+            self.cold_mut().unpacked_uint32 = v;
         }
         /// Field `unpacked_uint64` (number 92).
         ///
@@ -10481,9 +10771,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_uint64.as_mut()
         }
         /// Sets the value of `unpacked_uint64`.
-        pub fn set_unpacked_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_unpacked_uint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_uint64 = v.into_iter().collect();
+            self.cold_mut().unpacked_uint64 = v;
         }
         /// Field `unpacked_sint32` (number 93).
         ///
@@ -10500,9 +10794,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_sint32.as_mut()
         }
         /// Sets the value of `unpacked_sint32`.
-        pub fn set_unpacked_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_sint32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sint32 = v.into_iter().collect();
+            self.cold_mut().unpacked_sint32 = v;
         }
         /// Field `unpacked_sint64` (number 94).
         ///
@@ -10519,9 +10817,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_sint64.as_mut()
         }
         /// Sets the value of `unpacked_sint64`.
-        pub fn set_unpacked_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_sint64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sint64 = v.into_iter().collect();
+            self.cold_mut().unpacked_sint64 = v;
         }
         /// Field `unpacked_fixed32` (number 95).
         ///
@@ -10538,9 +10840,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_fixed32.as_mut()
         }
         /// Sets the value of `unpacked_fixed32`.
-        pub fn set_unpacked_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+        pub fn set_unpacked_fixed32(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_fixed32 = v.into_iter().collect();
+            self.cold_mut().unpacked_fixed32 = v;
         }
         /// Field `unpacked_fixed64` (number 96).
         ///
@@ -10557,9 +10863,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_fixed64.as_mut()
         }
         /// Sets the value of `unpacked_fixed64`.
-        pub fn set_unpacked_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+        pub fn set_unpacked_fixed64(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<u64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_fixed64 = v.into_iter().collect();
+            self.cold_mut().unpacked_fixed64 = v;
         }
         /// Field `unpacked_sfixed32` (number 97).
         ///
@@ -10576,9 +10886,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_sfixed32.as_mut()
         }
         /// Sets the value of `unpacked_sfixed32`.
-        pub fn set_unpacked_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_sfixed32(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i32>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sfixed32 = v.into_iter().collect();
+            self.cold_mut().unpacked_sfixed32 = v;
         }
         /// Field `unpacked_sfixed64` (number 98).
         ///
@@ -10595,9 +10912,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_sfixed64.as_mut()
         }
         /// Sets the value of `unpacked_sfixed64`.
-        pub fn set_unpacked_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+        pub fn set_unpacked_sfixed64(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<i64>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_sfixed64 = v.into_iter().collect();
+            self.cold_mut().unpacked_sfixed64 = v;
         }
         /// Field `unpacked_float` (number 99).
         ///
@@ -10614,9 +10938,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_float.as_mut()
         }
         /// Sets the value of `unpacked_float`.
-        pub fn set_unpacked_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+        pub fn set_unpacked_float(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f32>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_float = v.into_iter().collect();
+            self.cold_mut().unpacked_float = v;
         }
         /// Field `unpacked_double` (number 100).
         ///
@@ -10633,9 +10961,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_double.as_mut()
         }
         /// Sets the value of `unpacked_double`.
-        pub fn set_unpacked_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+        pub fn set_unpacked_double(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<f64>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_double = v.into_iter().collect();
+            self.cold_mut().unpacked_double = v;
         }
         /// Field `unpacked_bool` (number 101).
         ///
@@ -10652,28 +10984,39 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.cold_mut().unpacked_bool.as_mut()
         }
         /// Sets the value of `unpacked_bool`.
-        pub fn set_unpacked_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
+        pub fn set_unpacked_bool(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<bool>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_bool = v.into_iter().collect();
+            self.cold_mut().unpacked_bool = v;
         }
         /// Field `unpacked_nested_enum` (number 102).
         ///
         /// Repeated field of `i32`. Empty by default.
-        pub fn unpacked_nested_enum(&self) -> ::pbrs::RepeatedView<'_, i32> {
+        pub fn unpacked_nested_enum(&self) -> ::pbrs::RepeatedView<'_, NestedEnum> {
             self.cold
                 .as_ref()
                 .map(|c| c.unpacked_nested_enum.as_view())
                 .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
         }
         /// Returns a mutable view of field `unpacked_nested_enum`.
-        pub fn unpacked_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
+        pub fn unpacked_nested_enum_mut(&mut self) -> ::pbrs::RepeatedMut<'_, NestedEnum> {
             self.cached_size.dirty();
             self.cold_mut().unpacked_nested_enum.as_mut()
         }
         /// Sets the value of `unpacked_nested_enum`.
-        pub fn set_unpacked_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+        pub fn set_unpacked_nested_enum(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<NestedEnum>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
+            if v.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().unpacked_nested_enum = v.into_iter().collect();
+            self.cold_mut().unpacked_nested_enum = v;
         }
         /// Returns `true` if field `oneof_uint32` is set.
         pub fn has_oneof_uint32(&self) -> bool {
@@ -10718,23 +11061,21 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
         /// Part of a oneof: setting this field clears other fields in the oneof.
-        pub fn oneof_nested_message(&self) -> &NestedMessage {
-            static DEFAULT: ::std::sync::OnceLock<NestedMessage> = ::std::sync::OnceLock::new();
-            self.oneof_nested_message
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn oneof_nested_message(&self) -> NestedMessageView<'_> {
+            self.oneof_nested_message_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `oneof_nested_message` is set, or `None` if unset.
-        pub fn oneof_nested_message_opt(&self) -> ::core::option::Option<&NestedMessage> {
-            self.oneof_nested_message.as_deref()
+        pub fn oneof_nested_message_opt(&self) -> ::core::option::Option<NestedMessageView<'_>> {
+            self.oneof_nested_message.as_deref().map(NestedMessageView)
         }
         /// Returns a view of field `oneof_nested_message`.
         pub fn oneof_nested_message_view(&self) -> NestedMessageView<'_> {
-            NestedMessageView(self.oneof_nested_message())
+            self.oneof_nested_message()
         }
         /// Sets the value of `oneof_nested_message`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_oneof_nested_message(&mut self, v: NestedMessage) {
+        pub fn set_oneof_nested_message(&mut self, v: impl ::pbrs::IntoProxied<NestedMessage>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_string = ::core::option::Option::None;
@@ -10748,7 +11089,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.oneof_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
-        pub fn oneof_nested_message_mut(&mut self) -> &mut NestedMessage {
+        pub fn oneof_nested_message_mut(&mut self) -> NestedMessageMut<'_> {
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_string = ::core::option::Option::None;
@@ -10759,7 +11100,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.oneof_double = ::core::option::Option::None;
             self.oneof_enum = ::core::option::Option::None;
             self.oneof_null_value = ::core::option::Option::None;
-            self.oneof_nested_message.get_or_insert()
+            NestedMessageMut(self.oneof_nested_message.get_or_insert())
         }
         /// Clears field `oneof_nested_message`, marking it unset.
         pub fn clear_oneof_nested_message(&mut self) {
@@ -11003,7 +11344,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         /// Sets the value of `oneof_enum`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_oneof_enum(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_oneof_enum(&mut self, v: NestedEnum) {
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_nested_message = ::core::default::Default::default();
@@ -11014,7 +11355,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
             self.oneof_null_value = ::core::option::Option::None;
-            self.oneof_enum = ::core::option::Option::Some(v.into());
+            self.oneof_enum = ::core::option::Option::Some(v.0);
         }
         /// Clears field `oneof_enum`, marking it unset.
         pub fn clear_oneof_enum(&mut self) {
@@ -11038,7 +11379,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         /// Sets the value of `oneof_null_value`.
         /// Part of a oneof: clears any other set field in the oneof.
-        pub fn set_oneof_null_value(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_oneof_null_value(&mut self, v: NullValue) {
             self.cached_size.dirty();
             self.oneof_uint32 = ::core::option::Option::None;
             self.oneof_nested_message = ::core::default::Default::default();
@@ -11049,7 +11390,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
             self.oneof_enum = ::core::option::Option::None;
-            self.oneof_null_value = ::core::option::Option::Some(v.into());
+            self.oneof_null_value = ::core::option::Option::Some(v.0);
         }
         /// Clears field `oneof_null_value`, marking it unset.
         pub fn clear_oneof_null_value(&mut self) {
@@ -11067,32 +11408,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_bool_wrapper` (number 201).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_bool_wrapper(&self) -> &BoolValue {
-            static DEFAULT: ::std::sync::OnceLock<BoolValue> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_bool_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_bool_wrapper(&self) -> BoolValueView<'_> {
+            self.optional_bool_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_bool_wrapper` is set, or `None` if unset.
-        pub fn optional_bool_wrapper_opt(&self) -> ::core::option::Option<&BoolValue> {
+        pub fn optional_bool_wrapper_opt(&self) -> ::core::option::Option<BoolValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_bool_wrapper.as_deref())
+                .map(BoolValueView)
         }
         /// Returns a view of field `optional_bool_wrapper`.
         pub fn optional_bool_wrapper_view(&self) -> BoolValueView<'_> {
-            BoolValueView(self.optional_bool_wrapper())
+            self.optional_bool_wrapper()
         }
         /// Sets the value of `optional_bool_wrapper`.
-        pub fn set_optional_bool_wrapper(&mut self, v: BoolValue) {
+        pub fn set_optional_bool_wrapper(&mut self, v: impl ::pbrs::IntoProxied<BoolValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_bool_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_bool_wrapper`, initializing it with default values if unset.
-        pub fn optional_bool_wrapper_mut(&mut self) -> &mut BoolValue {
+        pub fn optional_bool_wrapper_mut(&mut self) -> BoolValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_bool_wrapper.get_or_insert()
+            BoolValueMut(self.cold_mut().optional_bool_wrapper.get_or_insert())
         }
         /// Clears field `optional_bool_wrapper`, marking it unset.
         pub fn clear_optional_bool_wrapper(&mut self) {
@@ -11108,32 +11447,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_int32_wrapper` (number 202).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_int32_wrapper(&self) -> &Int32Value {
-            static DEFAULT: ::std::sync::OnceLock<Int32Value> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_int32_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_int32_wrapper(&self) -> Int32ValueView<'_> {
+            self.optional_int32_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_int32_wrapper` is set, or `None` if unset.
-        pub fn optional_int32_wrapper_opt(&self) -> ::core::option::Option<&Int32Value> {
+        pub fn optional_int32_wrapper_opt(&self) -> ::core::option::Option<Int32ValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_int32_wrapper.as_deref())
+                .map(Int32ValueView)
         }
         /// Returns a view of field `optional_int32_wrapper`.
         pub fn optional_int32_wrapper_view(&self) -> Int32ValueView<'_> {
-            Int32ValueView(self.optional_int32_wrapper())
+            self.optional_int32_wrapper()
         }
         /// Sets the value of `optional_int32_wrapper`.
-        pub fn set_optional_int32_wrapper(&mut self, v: Int32Value) {
+        pub fn set_optional_int32_wrapper(&mut self, v: impl ::pbrs::IntoProxied<Int32Value>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_int32_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_int32_wrapper`, initializing it with default values if unset.
-        pub fn optional_int32_wrapper_mut(&mut self) -> &mut Int32Value {
+        pub fn optional_int32_wrapper_mut(&mut self) -> Int32ValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_int32_wrapper.get_or_insert()
+            Int32ValueMut(self.cold_mut().optional_int32_wrapper.get_or_insert())
         }
         /// Clears field `optional_int32_wrapper`, marking it unset.
         pub fn clear_optional_int32_wrapper(&mut self) {
@@ -11149,32 +11486,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_int64_wrapper` (number 203).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_int64_wrapper(&self) -> &Int64Value {
-            static DEFAULT: ::std::sync::OnceLock<Int64Value> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_int64_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_int64_wrapper(&self) -> Int64ValueView<'_> {
+            self.optional_int64_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_int64_wrapper` is set, or `None` if unset.
-        pub fn optional_int64_wrapper_opt(&self) -> ::core::option::Option<&Int64Value> {
+        pub fn optional_int64_wrapper_opt(&self) -> ::core::option::Option<Int64ValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_int64_wrapper.as_deref())
+                .map(Int64ValueView)
         }
         /// Returns a view of field `optional_int64_wrapper`.
         pub fn optional_int64_wrapper_view(&self) -> Int64ValueView<'_> {
-            Int64ValueView(self.optional_int64_wrapper())
+            self.optional_int64_wrapper()
         }
         /// Sets the value of `optional_int64_wrapper`.
-        pub fn set_optional_int64_wrapper(&mut self, v: Int64Value) {
+        pub fn set_optional_int64_wrapper(&mut self, v: impl ::pbrs::IntoProxied<Int64Value>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_int64_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_int64_wrapper`, initializing it with default values if unset.
-        pub fn optional_int64_wrapper_mut(&mut self) -> &mut Int64Value {
+        pub fn optional_int64_wrapper_mut(&mut self) -> Int64ValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_int64_wrapper.get_or_insert()
+            Int64ValueMut(self.cold_mut().optional_int64_wrapper.get_or_insert())
         }
         /// Clears field `optional_int64_wrapper`, marking it unset.
         pub fn clear_optional_int64_wrapper(&mut self) {
@@ -11190,32 +11525,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_uint32_wrapper` (number 204).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_uint32_wrapper(&self) -> &UInt32Value {
-            static DEFAULT: ::std::sync::OnceLock<UInt32Value> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_uint32_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_uint32_wrapper(&self) -> UInt32ValueView<'_> {
+            self.optional_uint32_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_uint32_wrapper` is set, or `None` if unset.
-        pub fn optional_uint32_wrapper_opt(&self) -> ::core::option::Option<&UInt32Value> {
+        pub fn optional_uint32_wrapper_opt(&self) -> ::core::option::Option<UInt32ValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_uint32_wrapper.as_deref())
+                .map(UInt32ValueView)
         }
         /// Returns a view of field `optional_uint32_wrapper`.
         pub fn optional_uint32_wrapper_view(&self) -> UInt32ValueView<'_> {
-            UInt32ValueView(self.optional_uint32_wrapper())
+            self.optional_uint32_wrapper()
         }
         /// Sets the value of `optional_uint32_wrapper`.
-        pub fn set_optional_uint32_wrapper(&mut self, v: UInt32Value) {
+        pub fn set_optional_uint32_wrapper(&mut self, v: impl ::pbrs::IntoProxied<UInt32Value>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_uint32_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_uint32_wrapper`, initializing it with default values if unset.
-        pub fn optional_uint32_wrapper_mut(&mut self) -> &mut UInt32Value {
+        pub fn optional_uint32_wrapper_mut(&mut self) -> UInt32ValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_uint32_wrapper.get_or_insert()
+            UInt32ValueMut(self.cold_mut().optional_uint32_wrapper.get_or_insert())
         }
         /// Clears field `optional_uint32_wrapper`, marking it unset.
         pub fn clear_optional_uint32_wrapper(&mut self) {
@@ -11231,32 +11564,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_uint64_wrapper` (number 205).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_uint64_wrapper(&self) -> &UInt64Value {
-            static DEFAULT: ::std::sync::OnceLock<UInt64Value> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_uint64_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_uint64_wrapper(&self) -> UInt64ValueView<'_> {
+            self.optional_uint64_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_uint64_wrapper` is set, or `None` if unset.
-        pub fn optional_uint64_wrapper_opt(&self) -> ::core::option::Option<&UInt64Value> {
+        pub fn optional_uint64_wrapper_opt(&self) -> ::core::option::Option<UInt64ValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_uint64_wrapper.as_deref())
+                .map(UInt64ValueView)
         }
         /// Returns a view of field `optional_uint64_wrapper`.
         pub fn optional_uint64_wrapper_view(&self) -> UInt64ValueView<'_> {
-            UInt64ValueView(self.optional_uint64_wrapper())
+            self.optional_uint64_wrapper()
         }
         /// Sets the value of `optional_uint64_wrapper`.
-        pub fn set_optional_uint64_wrapper(&mut self, v: UInt64Value) {
+        pub fn set_optional_uint64_wrapper(&mut self, v: impl ::pbrs::IntoProxied<UInt64Value>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_uint64_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_uint64_wrapper`, initializing it with default values if unset.
-        pub fn optional_uint64_wrapper_mut(&mut self) -> &mut UInt64Value {
+        pub fn optional_uint64_wrapper_mut(&mut self) -> UInt64ValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_uint64_wrapper.get_or_insert()
+            UInt64ValueMut(self.cold_mut().optional_uint64_wrapper.get_or_insert())
         }
         /// Clears field `optional_uint64_wrapper`, marking it unset.
         pub fn clear_optional_uint64_wrapper(&mut self) {
@@ -11272,32 +11603,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_float_wrapper` (number 206).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_float_wrapper(&self) -> &FloatValue {
-            static DEFAULT: ::std::sync::OnceLock<FloatValue> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_float_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_float_wrapper(&self) -> FloatValueView<'_> {
+            self.optional_float_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_float_wrapper` is set, or `None` if unset.
-        pub fn optional_float_wrapper_opt(&self) -> ::core::option::Option<&FloatValue> {
+        pub fn optional_float_wrapper_opt(&self) -> ::core::option::Option<FloatValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_float_wrapper.as_deref())
+                .map(FloatValueView)
         }
         /// Returns a view of field `optional_float_wrapper`.
         pub fn optional_float_wrapper_view(&self) -> FloatValueView<'_> {
-            FloatValueView(self.optional_float_wrapper())
+            self.optional_float_wrapper()
         }
         /// Sets the value of `optional_float_wrapper`.
-        pub fn set_optional_float_wrapper(&mut self, v: FloatValue) {
+        pub fn set_optional_float_wrapper(&mut self, v: impl ::pbrs::IntoProxied<FloatValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_float_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_float_wrapper`, initializing it with default values if unset.
-        pub fn optional_float_wrapper_mut(&mut self) -> &mut FloatValue {
+        pub fn optional_float_wrapper_mut(&mut self) -> FloatValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_float_wrapper.get_or_insert()
+            FloatValueMut(self.cold_mut().optional_float_wrapper.get_or_insert())
         }
         /// Clears field `optional_float_wrapper`, marking it unset.
         pub fn clear_optional_float_wrapper(&mut self) {
@@ -11313,32 +11642,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_double_wrapper` (number 207).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_double_wrapper(&self) -> &DoubleValue {
-            static DEFAULT: ::std::sync::OnceLock<DoubleValue> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_double_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_double_wrapper(&self) -> DoubleValueView<'_> {
+            self.optional_double_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_double_wrapper` is set, or `None` if unset.
-        pub fn optional_double_wrapper_opt(&self) -> ::core::option::Option<&DoubleValue> {
+        pub fn optional_double_wrapper_opt(&self) -> ::core::option::Option<DoubleValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_double_wrapper.as_deref())
+                .map(DoubleValueView)
         }
         /// Returns a view of field `optional_double_wrapper`.
         pub fn optional_double_wrapper_view(&self) -> DoubleValueView<'_> {
-            DoubleValueView(self.optional_double_wrapper())
+            self.optional_double_wrapper()
         }
         /// Sets the value of `optional_double_wrapper`.
-        pub fn set_optional_double_wrapper(&mut self, v: DoubleValue) {
+        pub fn set_optional_double_wrapper(&mut self, v: impl ::pbrs::IntoProxied<DoubleValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_double_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_double_wrapper`, initializing it with default values if unset.
-        pub fn optional_double_wrapper_mut(&mut self) -> &mut DoubleValue {
+        pub fn optional_double_wrapper_mut(&mut self) -> DoubleValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_double_wrapper.get_or_insert()
+            DoubleValueMut(self.cold_mut().optional_double_wrapper.get_or_insert())
         }
         /// Clears field `optional_double_wrapper`, marking it unset.
         pub fn clear_optional_double_wrapper(&mut self) {
@@ -11354,32 +11681,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_string_wrapper` (number 208).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_string_wrapper(&self) -> &StringValue {
-            static DEFAULT: ::std::sync::OnceLock<StringValue> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_string_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_string_wrapper(&self) -> StringValueView<'_> {
+            self.optional_string_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_string_wrapper` is set, or `None` if unset.
-        pub fn optional_string_wrapper_opt(&self) -> ::core::option::Option<&StringValue> {
+        pub fn optional_string_wrapper_opt(&self) -> ::core::option::Option<StringValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_string_wrapper.as_deref())
+                .map(StringValueView)
         }
         /// Returns a view of field `optional_string_wrapper`.
         pub fn optional_string_wrapper_view(&self) -> StringValueView<'_> {
-            StringValueView(self.optional_string_wrapper())
+            self.optional_string_wrapper()
         }
         /// Sets the value of `optional_string_wrapper`.
-        pub fn set_optional_string_wrapper(&mut self, v: StringValue) {
+        pub fn set_optional_string_wrapper(&mut self, v: impl ::pbrs::IntoProxied<StringValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_string_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_string_wrapper`, initializing it with default values if unset.
-        pub fn optional_string_wrapper_mut(&mut self) -> &mut StringValue {
+        pub fn optional_string_wrapper_mut(&mut self) -> StringValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_string_wrapper.get_or_insert()
+            StringValueMut(self.cold_mut().optional_string_wrapper.get_or_insert())
         }
         /// Clears field `optional_string_wrapper`, marking it unset.
         pub fn clear_optional_string_wrapper(&mut self) {
@@ -11395,32 +11720,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_bytes_wrapper` (number 209).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_bytes_wrapper(&self) -> &BytesValue {
-            static DEFAULT: ::std::sync::OnceLock<BytesValue> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_bytes_wrapper.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_bytes_wrapper(&self) -> BytesValueView<'_> {
+            self.optional_bytes_wrapper_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_bytes_wrapper` is set, or `None` if unset.
-        pub fn optional_bytes_wrapper_opt(&self) -> ::core::option::Option<&BytesValue> {
+        pub fn optional_bytes_wrapper_opt(&self) -> ::core::option::Option<BytesValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_bytes_wrapper.as_deref())
+                .map(BytesValueView)
         }
         /// Returns a view of field `optional_bytes_wrapper`.
         pub fn optional_bytes_wrapper_view(&self) -> BytesValueView<'_> {
-            BytesValueView(self.optional_bytes_wrapper())
+            self.optional_bytes_wrapper()
         }
         /// Sets the value of `optional_bytes_wrapper`.
-        pub fn set_optional_bytes_wrapper(&mut self, v: BytesValue) {
+        pub fn set_optional_bytes_wrapper(&mut self, v: impl ::pbrs::IntoProxied<BytesValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_bytes_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_bytes_wrapper`, initializing it with default values if unset.
-        pub fn optional_bytes_wrapper_mut(&mut self) -> &mut BytesValue {
+        pub fn optional_bytes_wrapper_mut(&mut self) -> BytesValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_bytes_wrapper.get_or_insert()
+            BytesValueMut(self.cold_mut().optional_bytes_wrapper.get_or_insert())
         }
         /// Clears field `optional_bytes_wrapper`, marking it unset.
         pub fn clear_optional_bytes_wrapper(&mut self) {
@@ -11441,10 +11764,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_bool_wrapper`.
         pub fn set_repeated_bool_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = BoolValue>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<BoolValue>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_bool_wrapper = v.into_iter().collect();
+            self.repeated_bool_wrapper = v;
         }
         /// Field `repeated_int32_wrapper` (number 212).
         ///
@@ -11460,10 +11784,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_int32_wrapper`.
         pub fn set_repeated_int32_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = Int32Value>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Int32Value>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_int32_wrapper = v.into_iter().collect();
+            self.repeated_int32_wrapper = v;
         }
         /// Field `repeated_int64_wrapper` (number 213).
         ///
@@ -11479,10 +11804,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_int64_wrapper`.
         pub fn set_repeated_int64_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = Int64Value>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Int64Value>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_int64_wrapper = v.into_iter().collect();
+            self.repeated_int64_wrapper = v;
         }
         /// Field `repeated_uint32_wrapper` (number 214).
         ///
@@ -11498,10 +11824,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_uint32_wrapper`.
         pub fn set_repeated_uint32_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = UInt32Value>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<UInt32Value>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_uint32_wrapper = v.into_iter().collect();
+            self.repeated_uint32_wrapper = v;
         }
         /// Field `repeated_uint64_wrapper` (number 215).
         ///
@@ -11517,10 +11844,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_uint64_wrapper`.
         pub fn set_repeated_uint64_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = UInt64Value>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<UInt64Value>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_uint64_wrapper = v.into_iter().collect();
+            self.repeated_uint64_wrapper = v;
         }
         /// Field `repeated_float_wrapper` (number 216).
         ///
@@ -11536,10 +11864,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_float_wrapper`.
         pub fn set_repeated_float_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = FloatValue>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<FloatValue>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_float_wrapper = v.into_iter().collect();
+            self.repeated_float_wrapper = v;
         }
         /// Field `repeated_double_wrapper` (number 217).
         ///
@@ -11555,10 +11884,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_double_wrapper`.
         pub fn set_repeated_double_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = DoubleValue>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<DoubleValue>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_double_wrapper = v.into_iter().collect();
+            self.repeated_double_wrapper = v;
         }
         /// Field `repeated_string_wrapper` (number 218).
         ///
@@ -11574,10 +11904,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_string_wrapper`.
         pub fn set_repeated_string_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = StringValue>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<StringValue>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_string_wrapper = v.into_iter().collect();
+            self.repeated_string_wrapper = v;
         }
         /// Field `repeated_bytes_wrapper` (number 219).
         ///
@@ -11593,10 +11924,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_bytes_wrapper`.
         pub fn set_repeated_bytes_wrapper(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = BytesValue>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<BytesValue>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_bytes_wrapper = v.into_iter().collect();
+            self.repeated_bytes_wrapper = v;
         }
         /// Returns `true` if field `optional_duration` is set.
         pub fn has_optional_duration(&self) -> bool {
@@ -11607,32 +11939,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_duration` (number 301).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_duration(&self) -> &Duration {
-            static DEFAULT: ::std::sync::OnceLock<Duration> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_duration.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_duration(&self) -> DurationView<'_> {
+            self.optional_duration_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_duration` is set, or `None` if unset.
-        pub fn optional_duration_opt(&self) -> ::core::option::Option<&Duration> {
+        pub fn optional_duration_opt(&self) -> ::core::option::Option<DurationView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_duration.as_deref())
+                .map(DurationView)
         }
         /// Returns a view of field `optional_duration`.
         pub fn optional_duration_view(&self) -> DurationView<'_> {
-            DurationView(self.optional_duration())
+            self.optional_duration()
         }
         /// Sets the value of `optional_duration`.
-        pub fn set_optional_duration(&mut self, v: Duration) {
+        pub fn set_optional_duration(&mut self, v: impl ::pbrs::IntoProxied<Duration>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_duration.set_owned(v);
         }
         /// Returns a mutable reference to `optional_duration`, initializing it with default values if unset.
-        pub fn optional_duration_mut(&mut self) -> &mut Duration {
+        pub fn optional_duration_mut(&mut self) -> DurationMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_duration.get_or_insert()
+            DurationMut(self.cold_mut().optional_duration.get_or_insert())
         }
         /// Clears field `optional_duration`, marking it unset.
         pub fn clear_optional_duration(&mut self) {
@@ -11648,32 +11978,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_timestamp` (number 302).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_timestamp(&self) -> &Timestamp {
-            static DEFAULT: ::std::sync::OnceLock<Timestamp> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_timestamp.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_timestamp(&self) -> TimestampView<'_> {
+            self.optional_timestamp_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_timestamp` is set, or `None` if unset.
-        pub fn optional_timestamp_opt(&self) -> ::core::option::Option<&Timestamp> {
+        pub fn optional_timestamp_opt(&self) -> ::core::option::Option<TimestampView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_timestamp.as_deref())
+                .map(TimestampView)
         }
         /// Returns a view of field `optional_timestamp`.
         pub fn optional_timestamp_view(&self) -> TimestampView<'_> {
-            TimestampView(self.optional_timestamp())
+            self.optional_timestamp()
         }
         /// Sets the value of `optional_timestamp`.
-        pub fn set_optional_timestamp(&mut self, v: Timestamp) {
+        pub fn set_optional_timestamp(&mut self, v: impl ::pbrs::IntoProxied<Timestamp>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_timestamp.set_owned(v);
         }
         /// Returns a mutable reference to `optional_timestamp`, initializing it with default values if unset.
-        pub fn optional_timestamp_mut(&mut self) -> &mut Timestamp {
+        pub fn optional_timestamp_mut(&mut self) -> TimestampMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_timestamp.get_or_insert()
+            TimestampMut(self.cold_mut().optional_timestamp.get_or_insert())
         }
         /// Clears field `optional_timestamp`, marking it unset.
         pub fn clear_optional_timestamp(&mut self) {
@@ -11689,32 +12017,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_field_mask` (number 303).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_field_mask(&self) -> &FieldMask {
-            static DEFAULT: ::std::sync::OnceLock<FieldMask> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_field_mask.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_field_mask(&self) -> FieldMaskView<'_> {
+            self.optional_field_mask_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_field_mask` is set, or `None` if unset.
-        pub fn optional_field_mask_opt(&self) -> ::core::option::Option<&FieldMask> {
+        pub fn optional_field_mask_opt(&self) -> ::core::option::Option<FieldMaskView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_field_mask.as_deref())
+                .map(FieldMaskView)
         }
         /// Returns a view of field `optional_field_mask`.
         pub fn optional_field_mask_view(&self) -> FieldMaskView<'_> {
-            FieldMaskView(self.optional_field_mask())
+            self.optional_field_mask()
         }
         /// Sets the value of `optional_field_mask`.
-        pub fn set_optional_field_mask(&mut self, v: FieldMask) {
+        pub fn set_optional_field_mask(&mut self, v: impl ::pbrs::IntoProxied<FieldMask>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_field_mask.set_owned(v);
         }
         /// Returns a mutable reference to `optional_field_mask`, initializing it with default values if unset.
-        pub fn optional_field_mask_mut(&mut self) -> &mut FieldMask {
+        pub fn optional_field_mask_mut(&mut self) -> FieldMaskMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_field_mask.get_or_insert()
+            FieldMaskMut(self.cold_mut().optional_field_mask.get_or_insert())
         }
         /// Clears field `optional_field_mask`, marking it unset.
         pub fn clear_optional_field_mask(&mut self) {
@@ -11730,32 +12056,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_struct` (number 304).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_struct(&self) -> &Struct {
-            static DEFAULT: ::std::sync::OnceLock<Struct> = ::std::sync::OnceLock::new();
-            self.cold
-                .as_ref()
-                .and_then(|c| c.optional_struct.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn optional_struct(&self) -> StructView<'_> {
+            self.optional_struct_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `optional_struct` is set, or `None` if unset.
-        pub fn optional_struct_opt(&self) -> ::core::option::Option<&Struct> {
+        pub fn optional_struct_opt(&self) -> ::core::option::Option<StructView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_struct.as_deref())
+                .map(StructView)
         }
         /// Returns a view of field `optional_struct`.
         pub fn optional_struct_view(&self) -> StructView<'_> {
-            StructView(self.optional_struct())
+            self.optional_struct()
         }
         /// Sets the value of `optional_struct`.
-        pub fn set_optional_struct(&mut self, v: Struct) {
+        pub fn set_optional_struct(&mut self, v: impl ::pbrs::IntoProxied<Struct>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_struct.set_owned(v);
         }
         /// Returns a mutable reference to `optional_struct`, initializing it with default values if unset.
-        pub fn optional_struct_mut(&mut self) -> &mut Struct {
+        pub fn optional_struct_mut(&mut self) -> StructMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_struct.get_or_insert()
+            StructMut(self.cold_mut().optional_struct.get_or_insert())
         }
         /// Clears field `optional_struct`, marking it unset.
         pub fn clear_optional_struct(&mut self) {
@@ -11769,30 +12093,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_any` (number 305).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_any(&self) -> &Any {
-            static DEFAULT: ::std::sync::OnceLock<Any> = ::std::sync::OnceLock::new();
+        pub fn optional_any(&self) -> AnyView<'_> {
+            self.optional_any_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `optional_any` is set, or `None` if unset.
+        pub fn optional_any_opt(&self) -> ::core::option::Option<AnyView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_any.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `optional_any` is set, or `None` if unset.
-        pub fn optional_any_opt(&self) -> ::core::option::Option<&Any> {
-            self.cold.as_ref().and_then(|c| c.optional_any.as_deref())
+                .map(AnyView)
         }
         /// Returns a view of field `optional_any`.
         pub fn optional_any_view(&self) -> AnyView<'_> {
-            AnyView(self.optional_any())
+            self.optional_any()
         }
         /// Sets the value of `optional_any`.
-        pub fn set_optional_any(&mut self, v: Any) {
+        pub fn set_optional_any(&mut self, v: impl ::pbrs::IntoProxied<Any>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_any.set_owned(v);
         }
         /// Returns a mutable reference to `optional_any`, initializing it with default values if unset.
-        pub fn optional_any_mut(&mut self) -> &mut Any {
+        pub fn optional_any_mut(&mut self) -> AnyMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_any.get_or_insert()
+            AnyMut(self.cold_mut().optional_any.get_or_insert())
         }
         /// Clears field `optional_any`, marking it unset.
         pub fn clear_optional_any(&mut self) {
@@ -11808,30 +12132,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_value` (number 306).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_value(&self) -> &PbValue {
-            static DEFAULT: ::std::sync::OnceLock<PbValue> = ::std::sync::OnceLock::new();
+        pub fn optional_value(&self) -> PbValueView<'_> {
+            self.optional_value_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `optional_value` is set, or `None` if unset.
+        pub fn optional_value_opt(&self) -> ::core::option::Option<PbValueView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_value.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `optional_value` is set, or `None` if unset.
-        pub fn optional_value_opt(&self) -> ::core::option::Option<&PbValue> {
-            self.cold.as_ref().and_then(|c| c.optional_value.as_deref())
+                .map(PbValueView)
         }
         /// Returns a view of field `optional_value`.
         pub fn optional_value_view(&self) -> PbValueView<'_> {
-            PbValueView(self.optional_value())
+            self.optional_value()
         }
         /// Sets the value of `optional_value`.
-        pub fn set_optional_value(&mut self, v: PbValue) {
+        pub fn set_optional_value(&mut self, v: impl ::pbrs::IntoProxied<PbValue>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_value.set_owned(v);
         }
         /// Returns a mutable reference to `optional_value`, initializing it with default values if unset.
-        pub fn optional_value_mut(&mut self) -> &mut PbValue {
+        pub fn optional_value_mut(&mut self) -> PbValueMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_value.get_or_insert()
+            PbValueMut(self.cold_mut().optional_value.get_or_insert())
         }
         /// Clears field `optional_value`, marking it unset.
         pub fn clear_optional_value(&mut self) {
@@ -11845,9 +12169,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             NullValue(self.optional_null_value)
         }
         /// Sets the value of `optional_null_value`.
-        pub fn set_optional_null_value(&mut self, v: impl ::core::convert::Into<i32>) {
+        pub fn set_optional_null_value(&mut self, v: NullValue) {
             self.cached_size.dirty();
-            self.optional_null_value = v.into();
+            self.optional_null_value = v.0;
         }
         /// Returns `true` if field `optional_empty` is set.
         pub fn has_optional_empty(&self) -> bool {
@@ -11858,30 +12182,30 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `optional_empty` (number 308).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn optional_empty(&self) -> &Empty {
-            static DEFAULT: ::std::sync::OnceLock<Empty> = ::std::sync::OnceLock::new();
+        pub fn optional_empty(&self) -> EmptyView<'_> {
+            self.optional_empty_opt().unwrap_or_default()
+        }
+        /// Returns `Some` if field `optional_empty` is set, or `None` if unset.
+        pub fn optional_empty_opt(&self) -> ::core::option::Option<EmptyView<'_>> {
             self.cold
                 .as_ref()
                 .and_then(|c| c.optional_empty.as_deref())
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
-        }
-        /// Returns `Some` if field `optional_empty` is set, or `None` if unset.
-        pub fn optional_empty_opt(&self) -> ::core::option::Option<&Empty> {
-            self.cold.as_ref().and_then(|c| c.optional_empty.as_deref())
+                .map(EmptyView)
         }
         /// Returns a view of field `optional_empty`.
         pub fn optional_empty_view(&self) -> EmptyView<'_> {
-            EmptyView(self.optional_empty())
+            self.optional_empty()
         }
         /// Sets the value of `optional_empty`.
-        pub fn set_optional_empty(&mut self, v: Empty) {
+        pub fn set_optional_empty(&mut self, v: impl ::pbrs::IntoProxied<Empty>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.cold_mut().optional_empty.set_owned(v);
         }
         /// Returns a mutable reference to `optional_empty`, initializing it with default values if unset.
-        pub fn optional_empty_mut(&mut self) -> &mut Empty {
+        pub fn optional_empty_mut(&mut self) -> EmptyMut<'_> {
             self.cached_size.dirty();
-            self.cold_mut().optional_empty.get_or_insert()
+            EmptyMut(self.cold_mut().optional_empty.get_or_insert())
         }
         /// Clears field `optional_empty`, marking it unset.
         pub fn clear_optional_empty(&mut self) {
@@ -11902,10 +12226,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_duration`.
         pub fn set_repeated_duration(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = Duration>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Duration>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_duration = v.into_iter().collect();
+            self.repeated_duration = v;
         }
         /// Field `repeated_timestamp` (number 312).
         ///
@@ -11921,10 +12246,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_timestamp`.
         pub fn set_repeated_timestamp(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = Timestamp>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Timestamp>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_timestamp = v.into_iter().collect();
+            self.repeated_timestamp = v;
         }
         /// Field `repeated_fieldmask` (number 313).
         ///
@@ -11940,10 +12266,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_fieldmask`.
         pub fn set_repeated_fieldmask(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = FieldMask>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<FieldMask>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_fieldmask = v.into_iter().collect();
+            self.repeated_fieldmask = v;
         }
         /// Field `repeated_any` (number 315).
         ///
@@ -11957,9 +12284,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_any.as_mut()
         }
         /// Sets the value of `repeated_any`.
-        pub fn set_repeated_any(&mut self, v: impl ::core::iter::IntoIterator<Item = Any>) {
+        pub fn set_repeated_any(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Any>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_any = v.into_iter().collect();
+            self.repeated_any = v;
         }
         /// Field `repeated_value` (number 316).
         ///
@@ -11973,9 +12301,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_value.as_mut()
         }
         /// Sets the value of `repeated_value`.
-        pub fn set_repeated_value(&mut self, v: impl ::core::iter::IntoIterator<Item = PbValue>) {
+        pub fn set_repeated_value(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<PbValue>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_value = v.into_iter().collect();
+            self.repeated_value = v;
         }
         /// Field `repeated_list_value` (number 317).
         ///
@@ -11991,10 +12323,11 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Sets the value of `repeated_list_value`.
         pub fn set_repeated_list_value(
             &mut self,
-            v: impl ::core::iter::IntoIterator<Item = ListValue>,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<ListValue>>,
         ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_list_value = v.into_iter().collect();
+            self.repeated_list_value = v;
         }
         /// Field `repeated_empty` (number 318).
         ///
@@ -12008,9 +12341,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_empty.as_mut()
         }
         /// Sets the value of `repeated_empty`.
-        pub fn set_repeated_empty(&mut self, v: impl ::core::iter::IntoIterator<Item = Empty>) {
+        pub fn set_repeated_empty(&mut self, v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Empty>>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_empty = v.into_iter().collect();
+            self.repeated_empty = v;
         }
         /// Field `repeated_struct` (number 324).
         ///
@@ -12024,9 +12358,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             self.repeated_struct.as_mut()
         }
         /// Sets the value of `repeated_struct`.
-        pub fn set_repeated_struct(&mut self, v: impl ::core::iter::IntoIterator<Item = Struct>) {
+        pub fn set_repeated_struct(
+            &mut self,
+            v: impl ::pbrs::IntoProxied<::pbrs::Repeated<Struct>>,
+        ) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
-            self.repeated_struct = v.into_iter().collect();
+            self.repeated_struct = v;
         }
         /// Test field-name-to-JSON-name convention.
         /// (protobuf says names can be any valid C/C++ identifier.)
@@ -12228,6 +12566,78 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn set_Field_name18__(&mut self, v: i32) {
             self.cached_size.dirty();
             self.Field_name18__ = v;
+        }
+        /// The member of the `oneof_field` oneof that is set.
+        pub fn oneof_field(&self) -> test_all_types_proto3::OneofFieldOneof<'_> {
+            if self.has_oneof_uint32() {
+                return test_all_types_proto3::OneofFieldOneof::OneofUint32(self.oneof_uint32());
+            }
+            if self.has_oneof_nested_message() {
+                return test_all_types_proto3::OneofFieldOneof::OneofNestedMessage(
+                    self.oneof_nested_message(),
+                );
+            }
+            if self.has_oneof_string() {
+                return test_all_types_proto3::OneofFieldOneof::OneofString(self.oneof_string());
+            }
+            if self.has_oneof_bytes() {
+                return test_all_types_proto3::OneofFieldOneof::OneofBytes(self.oneof_bytes());
+            }
+            if self.has_oneof_bool() {
+                return test_all_types_proto3::OneofFieldOneof::OneofBool(self.oneof_bool());
+            }
+            if self.has_oneof_uint64() {
+                return test_all_types_proto3::OneofFieldOneof::OneofUint64(self.oneof_uint64());
+            }
+            if self.has_oneof_float() {
+                return test_all_types_proto3::OneofFieldOneof::OneofFloat(self.oneof_float());
+            }
+            if self.has_oneof_double() {
+                return test_all_types_proto3::OneofFieldOneof::OneofDouble(self.oneof_double());
+            }
+            if self.has_oneof_enum() {
+                return test_all_types_proto3::OneofFieldOneof::OneofEnum(self.oneof_enum());
+            }
+            if self.has_oneof_null_value() {
+                return test_all_types_proto3::OneofFieldOneof::OneofNullValue(
+                    self.oneof_null_value(),
+                );
+            }
+            test_all_types_proto3::OneofFieldOneof::not_set(::core::marker::PhantomData)
+        }
+        /// Which member of the `oneof_field` oneof is set.
+        pub fn oneof_field_case(&self) -> test_all_types_proto3::OneofFieldCase {
+            if self.has_oneof_uint32() {
+                return test_all_types_proto3::OneofFieldCase::OneofUint32;
+            }
+            if self.has_oneof_nested_message() {
+                return test_all_types_proto3::OneofFieldCase::OneofNestedMessage;
+            }
+            if self.has_oneof_string() {
+                return test_all_types_proto3::OneofFieldCase::OneofString;
+            }
+            if self.has_oneof_bytes() {
+                return test_all_types_proto3::OneofFieldCase::OneofBytes;
+            }
+            if self.has_oneof_bool() {
+                return test_all_types_proto3::OneofFieldCase::OneofBool;
+            }
+            if self.has_oneof_uint64() {
+                return test_all_types_proto3::OneofFieldCase::OneofUint64;
+            }
+            if self.has_oneof_float() {
+                return test_all_types_proto3::OneofFieldCase::OneofFloat;
+            }
+            if self.has_oneof_double() {
+                return test_all_types_proto3::OneofFieldCase::OneofDouble;
+            }
+            if self.has_oneof_enum() {
+                return test_all_types_proto3::OneofFieldCase::OneofEnum;
+            }
+            if self.has_oneof_null_value() {
+                return test_all_types_proto3::OneofFieldCase::OneofNullValue;
+            }
+            test_all_types_proto3::OneofFieldCase::not_set
         }
         #[inline(always)]
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
@@ -13527,7 +13937,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .repeated_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(NestedEnum(::pbrs::rt::decode_varint(data, pos)? as i32));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().repeated_nested_enum.reserve(rest / 3);
@@ -13538,9 +13948,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 51 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().repeated_nested_enum.push(NestedEnum(
+                                            ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                        ));
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -13571,7 +13981,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .repeated_foreign_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(ForeignEnum(::pbrs::rt::decode_varint(data, pos)? as i32));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().repeated_foreign_enum.reserve(rest / 3);
@@ -13582,9 +13992,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 52 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_foreign_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().repeated_foreign_enum.push(ForeignEnum(
+                                            ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                        ));
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -14736,7 +15146,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .packed_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(NestedEnum(::pbrs::rt::decode_varint(data, pos)? as i32));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().packed_nested_enum.reserve(rest / 3);
@@ -14747,9 +15157,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 88 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .packed_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().packed_nested_enum.push(NestedEnum(
+                                            ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                        ));
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -15372,13 +15782,13 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                             while i < p.len() {
                                 self.cold_mut()
                                     .unpacked_nested_enum
-                                    .push(::pbrs::rt::decode_varint(p, &mut i)? as i32);
+                                    .push(NestedEnum(::pbrs::rt::decode_varint(p, &mut i)? as i32));
                             }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
                                 .unpacked_nested_enum
-                                .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                .push(NestedEnum(::pbrs::rt::decode_varint(data, pos)? as i32));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
                                 self.cold_mut().unpacked_nested_enum.reserve(rest / 3);
@@ -15389,9 +15799,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 102 && w2 == ::pbrs::rt::WIRE_VARINT =>
                                     {
-                                        self.cold_mut()
-                                            .unpacked_nested_enum
-                                            .push(::pbrs::rt::decode_varint(data, pos)? as i32);
+                                        self.cold_mut().unpacked_nested_enum.push(NestedEnum(
+                                            ::pbrs::rt::decode_varint(data, pos)? as i32,
+                                        ));
                                     }
                                     ::core::result::Result::Ok(_) => {
                                         *pos = save;
@@ -18105,7 +18515,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     31 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -18115,7 +18525,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     32 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -18125,7 +18535,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     33 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -18135,7 +18545,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     34 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -18145,7 +18555,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     35 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -18156,7 +18566,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     36 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -18167,7 +18577,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     37 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -18177,7 +18587,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     38 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -18187,7 +18597,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     39 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -18197,7 +18607,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     40 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -18207,7 +18617,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     41 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -18217,7 +18627,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     42 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -18227,7 +18637,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     43 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -18266,7 +18676,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     51 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<NestedEnum>>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -18276,7 +18686,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     52 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<ForeignEnum>>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -18843,7 +19253,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     75 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -18853,7 +19263,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     76 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -18863,7 +19273,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     77 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -18873,7 +19283,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     78 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -18883,7 +19293,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     79 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -18894,7 +19304,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     80 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -18905,7 +19315,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     81 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -18915,7 +19325,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     82 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -18925,7 +19335,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     83 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -18935,7 +19345,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     84 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -18945,7 +19355,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     85 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -18955,7 +19365,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     86 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -18965,7 +19375,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     87 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -18975,7 +19385,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     88 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<NestedEnum>>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -18985,7 +19395,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     89 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -18995,7 +19405,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     90 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedI64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i64;
@@ -19005,7 +19415,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     91 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
@@ -19015,7 +19425,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     92 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedU64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedU64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)?;
@@ -19025,7 +19435,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     93 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -19036,7 +19446,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     94 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedS64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedS64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ =
@@ -19047,7 +19457,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     95 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)?;
@@ -19057,7 +19467,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     96 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedFx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedFx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)?;
@@ -19067,7 +19477,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     97 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = ::pbrs::rt::read_fixed32(data, pos)? as i32;
@@ -19077,7 +19487,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     98 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedSfx64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedSfx64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = ::pbrs::rt::read_fixed64(data, pos)? as i64;
@@ -19087,7 +19497,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     99 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF32>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             let _ = f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?);
@@ -19097,7 +19507,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     100 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedF64::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedF64>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             let _ = f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?);
@@ -19107,7 +19517,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     101 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedBool::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedBool>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? != 0;
@@ -19117,7 +19527,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     102 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
+                            <::pbrs::rt::PackedEnum<NestedEnum>>::validate_bytes(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
@@ -19862,7 +20272,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 for (k, v) in self.map_string_nested_enum.pairs() {
                     let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                         + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*v) as u64);
+                        + ::pbrs::rt::varint_len(v.0 as u64);
                     n += ::pbrs::rt::key_len_value_len(73, inner);
                 }
             }
@@ -19870,7 +20280,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 for (k, v) in self.map_string_foreign_enum.pairs() {
                     let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                         + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*v) as u64);
+                        + ::pbrs::rt::varint_len(v.0 as u64);
                     n += ::pbrs::rt::key_len_value_len(74, inner);
                 }
             }
@@ -20156,7 +20566,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
                 for t in c.unpacked_nested_enum.iter() {
                     n += ::pbrs::rt::tag_len(102, ::pbrs::rt::WIRE_VARINT)
-                        + ::pbrs::rt::varint_len((*t) as u64);
+                        + ::pbrs::rt::varint_len((t.0) as u64);
                 }
                 if let ::core::option::Option::Some(p) = c.optional_bool_wrapper.wire_bytes() {
                     n += ::pbrs::rt::key_len_value_len(201, p.len() as u64);
@@ -20871,24 +21281,24 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     for (k, v) in self.map_string_nested_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 73, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if !self.map_string_foreign_enum.is_empty() {
                     for (k, v) in self.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 74, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
@@ -20987,7 +21397,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
                 for t in c.unpacked_nested_enum.iter() {
                     ::pbrs::rt::encode_tag(out, 102, ::pbrs::rt::WIRE_VARINT);
-                    ::pbrs::rt::encode_varint(out, *t as u64);
+                    ::pbrs::rt::encode_varint(out, t.0 as u64);
                 }
                 if let ::core::option::Option::Some(v) = self.oneof_uint32 {
                     ::pbrs::rt::encode_tag(out, 111, ::pbrs::rt::WIRE_VARINT);
@@ -21779,24 +22189,24 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     for (k, v) in self.map_string_nested_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 73, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if !self.map_string_foreign_enum.is_empty() {
                     for (k, v) in self.map_string_foreign_enum.pairs() {
                         let inner = ::pbrs::rt::key_len_value_len(1, k.as_bytes().len() as u64)
                             + ::pbrs::rt::tag_len(2, ::pbrs::rt::WIRE_VARINT)
-                            + ::pbrs::rt::varint_len((*v) as u64);
+                            + ::pbrs::rt::varint_len(v.0 as u64);
                         ::pbrs::rt::encode_tag(out, 74, ::pbrs::rt::WIRE_LEN);
                         ::pbrs::rt::encode_varint(out, inner);
                         ::pbrs::rt::encode_len_field(out, 1, k.as_bytes());
                         ::pbrs::rt::encode_tag(out, 2, ::pbrs::rt::WIRE_VARINT);
-                        ::pbrs::rt::encode_varint(out, *v as u64);
+                        ::pbrs::rt::encode_varint(out, v.0 as u64);
                     }
                 }
                 if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
@@ -22086,6 +22496,723 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> TestAllTypesProto3View<'msg> {
+        pub fn optional_int32(self) -> i32 {
+            self.0.optional_int32()
+        }
+        pub fn optional_int64(self) -> i64 {
+            self.0.optional_int64()
+        }
+        pub fn optional_uint32(self) -> u32 {
+            self.0.optional_uint32()
+        }
+        pub fn optional_uint64(self) -> u64 {
+            self.0.optional_uint64()
+        }
+        pub fn optional_sint32(self) -> i32 {
+            self.0.optional_sint32()
+        }
+        pub fn optional_sint64(self) -> i64 {
+            self.0.optional_sint64()
+        }
+        pub fn optional_fixed32(self) -> u32 {
+            self.0.optional_fixed32()
+        }
+        pub fn optional_fixed64(self) -> u64 {
+            self.0.optional_fixed64()
+        }
+        pub fn optional_sfixed32(self) -> i32 {
+            self.0.optional_sfixed32()
+        }
+        pub fn optional_sfixed64(self) -> i64 {
+            self.0.optional_sfixed64()
+        }
+        pub fn optional_float(self) -> f32 {
+            self.0.optional_float()
+        }
+        pub fn optional_double(self) -> f64 {
+            self.0.optional_double()
+        }
+        pub fn optional_bool(self) -> bool {
+            self.0.optional_bool()
+        }
+        pub fn optional_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_string()
+        }
+        pub fn optional_bytes(self) -> &'msg [u8] {
+            self.0.optional_bytes()
+        }
+        pub fn has_optional_nested_message(self) -> bool {
+            self.0.has_optional_nested_message()
+        }
+        pub fn optional_nested_message(self) -> NestedMessageView<'msg> {
+            self.0.optional_nested_message()
+        }
+        pub fn optional_nested_message_opt(
+            self,
+        ) -> ::core::option::Option<NestedMessageView<'msg>> {
+            self.0.optional_nested_message_opt()
+        }
+        pub fn optional_nested_message_view(self) -> NestedMessageView<'msg> {
+            self.0.optional_nested_message_view()
+        }
+        pub fn has_optional_foreign_message(self) -> bool {
+            self.0.has_optional_foreign_message()
+        }
+        pub fn optional_foreign_message(self) -> ForeignMessageView<'msg> {
+            self.0.optional_foreign_message()
+        }
+        pub fn optional_foreign_message_opt(
+            self,
+        ) -> ::core::option::Option<ForeignMessageView<'msg>> {
+            self.0.optional_foreign_message_opt()
+        }
+        pub fn optional_foreign_message_view(self) -> ForeignMessageView<'msg> {
+            self.0.optional_foreign_message_view()
+        }
+        pub fn optional_nested_enum(self) -> NestedEnum {
+            self.0.optional_nested_enum()
+        }
+        pub fn optional_foreign_enum(self) -> ForeignEnum {
+            self.0.optional_foreign_enum()
+        }
+        pub fn optional_aliased_enum(self) -> AliasedEnum {
+            self.0.optional_aliased_enum()
+        }
+        pub fn optional_string_piece(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_string_piece()
+        }
+        pub fn optional_cord(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.optional_cord()
+        }
+        pub fn has_recursive_message(self) -> bool {
+            self.0.has_recursive_message()
+        }
+        pub fn recursive_message(self) -> TestAllTypesProto3View<'msg> {
+            self.0.recursive_message()
+        }
+        pub fn recursive_message_opt(self) -> ::core::option::Option<TestAllTypesProto3View<'msg>> {
+            self.0.recursive_message_opt()
+        }
+        pub fn recursive_message_view(self) -> TestAllTypesProto3View<'msg> {
+            self.0.recursive_message_view()
+        }
+        pub fn repeated_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_int32()
+        }
+        pub fn repeated_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_int64()
+        }
+        pub fn repeated_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.repeated_uint32()
+        }
+        pub fn repeated_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.repeated_uint64()
+        }
+        pub fn repeated_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_sint32()
+        }
+        pub fn repeated_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_sint64()
+        }
+        pub fn repeated_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.repeated_fixed32()
+        }
+        pub fn repeated_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.repeated_fixed64()
+        }
+        pub fn repeated_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.repeated_sfixed32()
+        }
+        pub fn repeated_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.repeated_sfixed64()
+        }
+        pub fn repeated_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.repeated_float()
+        }
+        pub fn repeated_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.repeated_double()
+        }
+        pub fn repeated_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.repeated_bool()
+        }
+        pub fn repeated_string(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_string()
+        }
+        pub fn repeated_bytes(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyBytes> {
+            self.0.repeated_bytes()
+        }
+        pub fn repeated_nested_message(self) -> ::pbrs::RepeatedView<'msg, NestedMessage> {
+            self.0.repeated_nested_message()
+        }
+        pub fn repeated_foreign_message(self) -> ::pbrs::RepeatedView<'msg, ForeignMessage> {
+            self.0.repeated_foreign_message()
+        }
+        pub fn repeated_nested_enum(self) -> ::pbrs::RepeatedView<'msg, NestedEnum> {
+            self.0.repeated_nested_enum()
+        }
+        pub fn repeated_foreign_enum(self) -> ::pbrs::RepeatedView<'msg, ForeignEnum> {
+            self.0.repeated_foreign_enum()
+        }
+        pub fn repeated_string_piece(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_string_piece()
+        }
+        pub fn repeated_cord(self) -> ::pbrs::RepeatedView<'msg, ::pbrs::rt::LazyStr> {
+            self.0.repeated_cord()
+        }
+        pub fn map_int32_int32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_int32_int32()
+        }
+        pub fn map_int64_int64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_int64_int64()
+        }
+        pub fn map_uint32_uint32(self) -> ::pbrs::MapView<'msg, u32, u32> {
+            self.0.map_uint32_uint32()
+        }
+        pub fn map_uint64_uint64(self) -> ::pbrs::MapView<'msg, u64, u64> {
+            self.0.map_uint64_uint64()
+        }
+        pub fn map_sint32_sint32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_sint32_sint32()
+        }
+        pub fn map_sint64_sint64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_sint64_sint64()
+        }
+        pub fn map_fixed32_fixed32(self) -> ::pbrs::MapView<'msg, u32, u32> {
+            self.0.map_fixed32_fixed32()
+        }
+        pub fn map_fixed64_fixed64(self) -> ::pbrs::MapView<'msg, u64, u64> {
+            self.0.map_fixed64_fixed64()
+        }
+        pub fn map_sfixed32_sfixed32(self) -> ::pbrs::MapView<'msg, i32, i32> {
+            self.0.map_sfixed32_sfixed32()
+        }
+        pub fn map_sfixed64_sfixed64(self) -> ::pbrs::MapView<'msg, i64, i64> {
+            self.0.map_sfixed64_sfixed64()
+        }
+        pub fn map_int32_float(self) -> ::pbrs::MapView<'msg, i32, f32> {
+            self.0.map_int32_float()
+        }
+        pub fn map_int32_double(self) -> ::pbrs::MapView<'msg, i32, f64> {
+            self.0.map_int32_double()
+        }
+        pub fn map_bool_bool(self) -> ::pbrs::MapView<'msg, bool, bool> {
+            self.0.map_bool_bool()
+        }
+        pub fn map_string_string(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyStr> {
+            self.0.map_string_string()
+        }
+        pub fn map_string_bytes(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ::pbrs::rt::LazyBytes> {
+            self.0.map_string_bytes()
+        }
+        pub fn map_string_nested_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, NestedMessage> {
+            self.0.map_string_nested_message()
+        }
+        pub fn map_string_foreign_message(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignMessage> {
+            self.0.map_string_foreign_message()
+        }
+        pub fn map_string_nested_enum(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, NestedEnum> {
+            self.0.map_string_nested_enum()
+        }
+        pub fn map_string_foreign_enum(
+            self,
+        ) -> ::pbrs::MapView<'msg, ::pbrs::rt::LazyStr, ForeignEnum> {
+            self.0.map_string_foreign_enum()
+        }
+        pub fn packed_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_int32()
+        }
+        pub fn packed_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_int64()
+        }
+        pub fn packed_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.packed_uint32()
+        }
+        pub fn packed_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.packed_uint64()
+        }
+        pub fn packed_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_sint32()
+        }
+        pub fn packed_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_sint64()
+        }
+        pub fn packed_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.packed_fixed32()
+        }
+        pub fn packed_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.packed_fixed64()
+        }
+        pub fn packed_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.packed_sfixed32()
+        }
+        pub fn packed_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.packed_sfixed64()
+        }
+        pub fn packed_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.packed_float()
+        }
+        pub fn packed_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.packed_double()
+        }
+        pub fn packed_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.packed_bool()
+        }
+        pub fn packed_nested_enum(self) -> ::pbrs::RepeatedView<'msg, NestedEnum> {
+            self.0.packed_nested_enum()
+        }
+        pub fn unpacked_int32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_int32()
+        }
+        pub fn unpacked_int64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_int64()
+        }
+        pub fn unpacked_uint32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.unpacked_uint32()
+        }
+        pub fn unpacked_uint64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.unpacked_uint64()
+        }
+        pub fn unpacked_sint32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_sint32()
+        }
+        pub fn unpacked_sint64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_sint64()
+        }
+        pub fn unpacked_fixed32(self) -> ::pbrs::RepeatedView<'msg, u32> {
+            self.0.unpacked_fixed32()
+        }
+        pub fn unpacked_fixed64(self) -> ::pbrs::RepeatedView<'msg, u64> {
+            self.0.unpacked_fixed64()
+        }
+        pub fn unpacked_sfixed32(self) -> ::pbrs::RepeatedView<'msg, i32> {
+            self.0.unpacked_sfixed32()
+        }
+        pub fn unpacked_sfixed64(self) -> ::pbrs::RepeatedView<'msg, i64> {
+            self.0.unpacked_sfixed64()
+        }
+        pub fn unpacked_float(self) -> ::pbrs::RepeatedView<'msg, f32> {
+            self.0.unpacked_float()
+        }
+        pub fn unpacked_double(self) -> ::pbrs::RepeatedView<'msg, f64> {
+            self.0.unpacked_double()
+        }
+        pub fn unpacked_bool(self) -> ::pbrs::RepeatedView<'msg, bool> {
+            self.0.unpacked_bool()
+        }
+        pub fn unpacked_nested_enum(self) -> ::pbrs::RepeatedView<'msg, NestedEnum> {
+            self.0.unpacked_nested_enum()
+        }
+        pub fn has_oneof_uint32(self) -> bool {
+            self.0.has_oneof_uint32()
+        }
+        pub fn oneof_uint32(self) -> u32 {
+            self.0.oneof_uint32()
+        }
+        pub fn oneof_uint32_opt(self) -> ::core::option::Option<u32> {
+            self.0.oneof_uint32_opt()
+        }
+        pub fn has_oneof_nested_message(self) -> bool {
+            self.0.has_oneof_nested_message()
+        }
+        pub fn oneof_nested_message(self) -> NestedMessageView<'msg> {
+            self.0.oneof_nested_message()
+        }
+        pub fn oneof_nested_message_opt(self) -> ::core::option::Option<NestedMessageView<'msg>> {
+            self.0.oneof_nested_message_opt()
+        }
+        pub fn oneof_nested_message_view(self) -> NestedMessageView<'msg> {
+            self.0.oneof_nested_message_view()
+        }
+        pub fn has_oneof_string(self) -> bool {
+            self.0.has_oneof_string()
+        }
+        pub fn oneof_string(self) -> &'msg ::pbrs::ProtoStr {
+            self.0.oneof_string()
+        }
+        pub fn oneof_string_opt(self) -> ::core::option::Option<&'msg ::pbrs::ProtoStr> {
+            self.0.oneof_string_opt()
+        }
+        pub fn has_oneof_bytes(self) -> bool {
+            self.0.has_oneof_bytes()
+        }
+        pub fn oneof_bytes(self) -> &'msg [u8] {
+            self.0.oneof_bytes()
+        }
+        pub fn oneof_bytes_opt(self) -> ::core::option::Option<&'msg [u8]> {
+            self.0.oneof_bytes_opt()
+        }
+        pub fn has_oneof_bool(self) -> bool {
+            self.0.has_oneof_bool()
+        }
+        pub fn oneof_bool(self) -> bool {
+            self.0.oneof_bool()
+        }
+        pub fn oneof_bool_opt(self) -> ::core::option::Option<bool> {
+            self.0.oneof_bool_opt()
+        }
+        pub fn has_oneof_uint64(self) -> bool {
+            self.0.has_oneof_uint64()
+        }
+        pub fn oneof_uint64(self) -> u64 {
+            self.0.oneof_uint64()
+        }
+        pub fn oneof_uint64_opt(self) -> ::core::option::Option<u64> {
+            self.0.oneof_uint64_opt()
+        }
+        pub fn has_oneof_float(self) -> bool {
+            self.0.has_oneof_float()
+        }
+        pub fn oneof_float(self) -> f32 {
+            self.0.oneof_float()
+        }
+        pub fn oneof_float_opt(self) -> ::core::option::Option<f32> {
+            self.0.oneof_float_opt()
+        }
+        pub fn has_oneof_double(self) -> bool {
+            self.0.has_oneof_double()
+        }
+        pub fn oneof_double(self) -> f64 {
+            self.0.oneof_double()
+        }
+        pub fn oneof_double_opt(self) -> ::core::option::Option<f64> {
+            self.0.oneof_double_opt()
+        }
+        pub fn has_oneof_enum(self) -> bool {
+            self.0.has_oneof_enum()
+        }
+        pub fn oneof_enum(self) -> NestedEnum {
+            self.0.oneof_enum()
+        }
+        pub fn oneof_enum_opt(self) -> ::core::option::Option<NestedEnum> {
+            self.0.oneof_enum_opt()
+        }
+        pub fn has_oneof_null_value(self) -> bool {
+            self.0.has_oneof_null_value()
+        }
+        pub fn oneof_null_value(self) -> NullValue {
+            self.0.oneof_null_value()
+        }
+        pub fn oneof_null_value_opt(self) -> ::core::option::Option<NullValue> {
+            self.0.oneof_null_value_opt()
+        }
+        pub fn has_optional_bool_wrapper(self) -> bool {
+            self.0.has_optional_bool_wrapper()
+        }
+        pub fn optional_bool_wrapper(self) -> BoolValueView<'msg> {
+            self.0.optional_bool_wrapper()
+        }
+        pub fn optional_bool_wrapper_opt(self) -> ::core::option::Option<BoolValueView<'msg>> {
+            self.0.optional_bool_wrapper_opt()
+        }
+        pub fn optional_bool_wrapper_view(self) -> BoolValueView<'msg> {
+            self.0.optional_bool_wrapper_view()
+        }
+        pub fn has_optional_int32_wrapper(self) -> bool {
+            self.0.has_optional_int32_wrapper()
+        }
+        pub fn optional_int32_wrapper(self) -> Int32ValueView<'msg> {
+            self.0.optional_int32_wrapper()
+        }
+        pub fn optional_int32_wrapper_opt(self) -> ::core::option::Option<Int32ValueView<'msg>> {
+            self.0.optional_int32_wrapper_opt()
+        }
+        pub fn optional_int32_wrapper_view(self) -> Int32ValueView<'msg> {
+            self.0.optional_int32_wrapper_view()
+        }
+        pub fn has_optional_int64_wrapper(self) -> bool {
+            self.0.has_optional_int64_wrapper()
+        }
+        pub fn optional_int64_wrapper(self) -> Int64ValueView<'msg> {
+            self.0.optional_int64_wrapper()
+        }
+        pub fn optional_int64_wrapper_opt(self) -> ::core::option::Option<Int64ValueView<'msg>> {
+            self.0.optional_int64_wrapper_opt()
+        }
+        pub fn optional_int64_wrapper_view(self) -> Int64ValueView<'msg> {
+            self.0.optional_int64_wrapper_view()
+        }
+        pub fn has_optional_uint32_wrapper(self) -> bool {
+            self.0.has_optional_uint32_wrapper()
+        }
+        pub fn optional_uint32_wrapper(self) -> UInt32ValueView<'msg> {
+            self.0.optional_uint32_wrapper()
+        }
+        pub fn optional_uint32_wrapper_opt(self) -> ::core::option::Option<UInt32ValueView<'msg>> {
+            self.0.optional_uint32_wrapper_opt()
+        }
+        pub fn optional_uint32_wrapper_view(self) -> UInt32ValueView<'msg> {
+            self.0.optional_uint32_wrapper_view()
+        }
+        pub fn has_optional_uint64_wrapper(self) -> bool {
+            self.0.has_optional_uint64_wrapper()
+        }
+        pub fn optional_uint64_wrapper(self) -> UInt64ValueView<'msg> {
+            self.0.optional_uint64_wrapper()
+        }
+        pub fn optional_uint64_wrapper_opt(self) -> ::core::option::Option<UInt64ValueView<'msg>> {
+            self.0.optional_uint64_wrapper_opt()
+        }
+        pub fn optional_uint64_wrapper_view(self) -> UInt64ValueView<'msg> {
+            self.0.optional_uint64_wrapper_view()
+        }
+        pub fn has_optional_float_wrapper(self) -> bool {
+            self.0.has_optional_float_wrapper()
+        }
+        pub fn optional_float_wrapper(self) -> FloatValueView<'msg> {
+            self.0.optional_float_wrapper()
+        }
+        pub fn optional_float_wrapper_opt(self) -> ::core::option::Option<FloatValueView<'msg>> {
+            self.0.optional_float_wrapper_opt()
+        }
+        pub fn optional_float_wrapper_view(self) -> FloatValueView<'msg> {
+            self.0.optional_float_wrapper_view()
+        }
+        pub fn has_optional_double_wrapper(self) -> bool {
+            self.0.has_optional_double_wrapper()
+        }
+        pub fn optional_double_wrapper(self) -> DoubleValueView<'msg> {
+            self.0.optional_double_wrapper()
+        }
+        pub fn optional_double_wrapper_opt(self) -> ::core::option::Option<DoubleValueView<'msg>> {
+            self.0.optional_double_wrapper_opt()
+        }
+        pub fn optional_double_wrapper_view(self) -> DoubleValueView<'msg> {
+            self.0.optional_double_wrapper_view()
+        }
+        pub fn has_optional_string_wrapper(self) -> bool {
+            self.0.has_optional_string_wrapper()
+        }
+        pub fn optional_string_wrapper(self) -> StringValueView<'msg> {
+            self.0.optional_string_wrapper()
+        }
+        pub fn optional_string_wrapper_opt(self) -> ::core::option::Option<StringValueView<'msg>> {
+            self.0.optional_string_wrapper_opt()
+        }
+        pub fn optional_string_wrapper_view(self) -> StringValueView<'msg> {
+            self.0.optional_string_wrapper_view()
+        }
+        pub fn has_optional_bytes_wrapper(self) -> bool {
+            self.0.has_optional_bytes_wrapper()
+        }
+        pub fn optional_bytes_wrapper(self) -> BytesValueView<'msg> {
+            self.0.optional_bytes_wrapper()
+        }
+        pub fn optional_bytes_wrapper_opt(self) -> ::core::option::Option<BytesValueView<'msg>> {
+            self.0.optional_bytes_wrapper_opt()
+        }
+        pub fn optional_bytes_wrapper_view(self) -> BytesValueView<'msg> {
+            self.0.optional_bytes_wrapper_view()
+        }
+        pub fn repeated_bool_wrapper(self) -> ::pbrs::RepeatedView<'msg, BoolValue> {
+            self.0.repeated_bool_wrapper()
+        }
+        pub fn repeated_int32_wrapper(self) -> ::pbrs::RepeatedView<'msg, Int32Value> {
+            self.0.repeated_int32_wrapper()
+        }
+        pub fn repeated_int64_wrapper(self) -> ::pbrs::RepeatedView<'msg, Int64Value> {
+            self.0.repeated_int64_wrapper()
+        }
+        pub fn repeated_uint32_wrapper(self) -> ::pbrs::RepeatedView<'msg, UInt32Value> {
+            self.0.repeated_uint32_wrapper()
+        }
+        pub fn repeated_uint64_wrapper(self) -> ::pbrs::RepeatedView<'msg, UInt64Value> {
+            self.0.repeated_uint64_wrapper()
+        }
+        pub fn repeated_float_wrapper(self) -> ::pbrs::RepeatedView<'msg, FloatValue> {
+            self.0.repeated_float_wrapper()
+        }
+        pub fn repeated_double_wrapper(self) -> ::pbrs::RepeatedView<'msg, DoubleValue> {
+            self.0.repeated_double_wrapper()
+        }
+        pub fn repeated_string_wrapper(self) -> ::pbrs::RepeatedView<'msg, StringValue> {
+            self.0.repeated_string_wrapper()
+        }
+        pub fn repeated_bytes_wrapper(self) -> ::pbrs::RepeatedView<'msg, BytesValue> {
+            self.0.repeated_bytes_wrapper()
+        }
+        pub fn has_optional_duration(self) -> bool {
+            self.0.has_optional_duration()
+        }
+        pub fn optional_duration(self) -> DurationView<'msg> {
+            self.0.optional_duration()
+        }
+        pub fn optional_duration_opt(self) -> ::core::option::Option<DurationView<'msg>> {
+            self.0.optional_duration_opt()
+        }
+        pub fn optional_duration_view(self) -> DurationView<'msg> {
+            self.0.optional_duration_view()
+        }
+        pub fn has_optional_timestamp(self) -> bool {
+            self.0.has_optional_timestamp()
+        }
+        pub fn optional_timestamp(self) -> TimestampView<'msg> {
+            self.0.optional_timestamp()
+        }
+        pub fn optional_timestamp_opt(self) -> ::core::option::Option<TimestampView<'msg>> {
+            self.0.optional_timestamp_opt()
+        }
+        pub fn optional_timestamp_view(self) -> TimestampView<'msg> {
+            self.0.optional_timestamp_view()
+        }
+        pub fn has_optional_field_mask(self) -> bool {
+            self.0.has_optional_field_mask()
+        }
+        pub fn optional_field_mask(self) -> FieldMaskView<'msg> {
+            self.0.optional_field_mask()
+        }
+        pub fn optional_field_mask_opt(self) -> ::core::option::Option<FieldMaskView<'msg>> {
+            self.0.optional_field_mask_opt()
+        }
+        pub fn optional_field_mask_view(self) -> FieldMaskView<'msg> {
+            self.0.optional_field_mask_view()
+        }
+        pub fn has_optional_struct(self) -> bool {
+            self.0.has_optional_struct()
+        }
+        pub fn optional_struct(self) -> StructView<'msg> {
+            self.0.optional_struct()
+        }
+        pub fn optional_struct_opt(self) -> ::core::option::Option<StructView<'msg>> {
+            self.0.optional_struct_opt()
+        }
+        pub fn optional_struct_view(self) -> StructView<'msg> {
+            self.0.optional_struct_view()
+        }
+        pub fn has_optional_any(self) -> bool {
+            self.0.has_optional_any()
+        }
+        pub fn optional_any(self) -> AnyView<'msg> {
+            self.0.optional_any()
+        }
+        pub fn optional_any_opt(self) -> ::core::option::Option<AnyView<'msg>> {
+            self.0.optional_any_opt()
+        }
+        pub fn optional_any_view(self) -> AnyView<'msg> {
+            self.0.optional_any_view()
+        }
+        pub fn has_optional_value(self) -> bool {
+            self.0.has_optional_value()
+        }
+        pub fn optional_value(self) -> PbValueView<'msg> {
+            self.0.optional_value()
+        }
+        pub fn optional_value_opt(self) -> ::core::option::Option<PbValueView<'msg>> {
+            self.0.optional_value_opt()
+        }
+        pub fn optional_value_view(self) -> PbValueView<'msg> {
+            self.0.optional_value_view()
+        }
+        pub fn optional_null_value(self) -> NullValue {
+            self.0.optional_null_value()
+        }
+        pub fn has_optional_empty(self) -> bool {
+            self.0.has_optional_empty()
+        }
+        pub fn optional_empty(self) -> EmptyView<'msg> {
+            self.0.optional_empty()
+        }
+        pub fn optional_empty_opt(self) -> ::core::option::Option<EmptyView<'msg>> {
+            self.0.optional_empty_opt()
+        }
+        pub fn optional_empty_view(self) -> EmptyView<'msg> {
+            self.0.optional_empty_view()
+        }
+        pub fn repeated_duration(self) -> ::pbrs::RepeatedView<'msg, Duration> {
+            self.0.repeated_duration()
+        }
+        pub fn repeated_timestamp(self) -> ::pbrs::RepeatedView<'msg, Timestamp> {
+            self.0.repeated_timestamp()
+        }
+        pub fn repeated_fieldmask(self) -> ::pbrs::RepeatedView<'msg, FieldMask> {
+            self.0.repeated_fieldmask()
+        }
+        pub fn repeated_any(self) -> ::pbrs::RepeatedView<'msg, Any> {
+            self.0.repeated_any()
+        }
+        pub fn repeated_value(self) -> ::pbrs::RepeatedView<'msg, PbValue> {
+            self.0.repeated_value()
+        }
+        pub fn repeated_list_value(self) -> ::pbrs::RepeatedView<'msg, ListValue> {
+            self.0.repeated_list_value()
+        }
+        pub fn repeated_empty(self) -> ::pbrs::RepeatedView<'msg, Empty> {
+            self.0.repeated_empty()
+        }
+        pub fn repeated_struct(self) -> ::pbrs::RepeatedView<'msg, Struct> {
+            self.0.repeated_struct()
+        }
+        pub fn fieldname1(self) -> i32 {
+            self.0.fieldname1()
+        }
+        pub fn field_name2(self) -> i32 {
+            self.0.field_name2()
+        }
+        pub fn _field_name3(self) -> i32 {
+            self.0._field_name3()
+        }
+        pub fn field__name4_(self) -> i32 {
+            self.0.field__name4_()
+        }
+        pub fn field0name5(self) -> i32 {
+            self.0.field0name5()
+        }
+        pub fn field_0_name6(self) -> i32 {
+            self.0.field_0_name6()
+        }
+        pub fn fieldName7(self) -> i32 {
+            self.0.fieldName7()
+        }
+        pub fn FieldName8(self) -> i32 {
+            self.0.FieldName8()
+        }
+        pub fn field_Name9(self) -> i32 {
+            self.0.field_Name9()
+        }
+        pub fn Field_Name10(self) -> i32 {
+            self.0.Field_Name10()
+        }
+        pub fn FIELD_NAME11(self) -> i32 {
+            self.0.FIELD_NAME11()
+        }
+        pub fn FIELD_name12(self) -> i32 {
+            self.0.FIELD_name12()
+        }
+        pub fn __field_name13(self) -> i32 {
+            self.0.__field_name13()
+        }
+        pub fn __Field_name14(self) -> i32 {
+            self.0.__Field_name14()
+        }
+        pub fn field__name15(self) -> i32 {
+            self.0.field__name15()
+        }
+        pub fn field__Name16(self) -> i32 {
+            self.0.field__Name16()
+        }
+        pub fn field_name17__(self) -> i32 {
+            self.0.field_name17__()
+        }
+        pub fn Field_name18__(self) -> i32 {
+            self.0.Field_name18__()
+        }
+        pub fn oneof_field(self) -> test_all_types_proto3::OneofFieldOneof<'msg> {
+            self.0.oneof_field()
+        }
+        pub fn oneof_field_case(self) -> test_all_types_proto3::OneofFieldCase {
+            self.0.oneof_field_case()
+        }
+    }
     ::pbrs::impl_typed_message!(TestAllTypesProto3, TestAllTypesProto3View, TestAllTypesProto3Mut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     fn decode_map_entry_TestAllTypesProto3_map_int32_int32_56(
         parent_data: &[u8],
@@ -22101,7 +23228,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22131,7 +23258,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22161,7 +23288,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u32::default();
-        let mut val = u32::default();
+        let mut val = <u32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22191,7 +23318,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u64::default();
-        let mut val = u64::default();
+        let mut val = <u64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22217,7 +23344,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22247,7 +23374,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22277,7 +23404,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u32::default();
-        let mut val = u32::default();
+        let mut val = <u32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22303,7 +23430,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = u64::default();
-        let mut val = u64::default();
+        let mut val = <u64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22329,7 +23456,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = i32::default();
+        let mut val = <i32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22355,7 +23482,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i64::default();
-        let mut val = i64::default();
+        let mut val = <i64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22381,7 +23508,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = f32::default();
+        let mut val = <f32>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22411,7 +23538,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = i32::default();
-        let mut val = f64::default();
+        let mut val = <f64>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22441,7 +23568,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = bool::default();
-        let mut val = bool::default();
+        let mut val = <bool>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22472,7 +23599,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyStr::default();
+        let mut val = <::pbrs::rt::LazyStr>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22517,7 +23644,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = ::pbrs::rt::LazyBytes::default();
+        let mut val = <::pbrs::rt::LazyBytes>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22657,7 +23784,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, i32), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, NestedEnum), ::pbrs::ParseError> {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -22665,7 +23792,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = i32::default();
+        let mut val = <NestedEnum>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22681,7 +23808,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     );
                 }
                 (2, ::pbrs::rt::WIRE_VARINT) => {
-                    val = ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    val = NestedEnum(::pbrs::rt::decode_varint(data, &mut pos)? as i32)
                 }
                 _ => ::pbrs::rt::skip_field_with_number_and_depth(data, &mut pos, n, w, depth)?,
             }
@@ -22694,7 +23821,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         start: usize,
         end: usize,
         depth: u32,
-    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, i32), ::pbrs::ParseError> {
+    ) -> ::core::result::Result<(::pbrs::rt::LazyStr, ForeignEnum), ::pbrs::ParseError> {
         if depth > ::pbrs::RECURSION_LIMIT {
             return ::core::result::Result::Err(::pbrs::ParseError::new(
                 "recursion limit exceeded",
@@ -22702,7 +23829,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         }
         let data = &parent_data[start..end];
         let mut key = ::pbrs::rt::LazyStr::default();
-        let mut val = i32::default();
+        let mut val = <ForeignEnum>::default();
         let mut pos = 0;
         while pos < data.len() {
             let (n, w) = ::pbrs::rt::decode_tag(data, &mut pos)?;
@@ -22718,7 +23845,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     );
                 }
                 (2, ::pbrs::rt::WIRE_VARINT) => {
-                    val = ::pbrs::rt::decode_varint(data, &mut pos)? as i32
+                    val = ForeignEnum(::pbrs::rt::decode_varint(data, &mut pos)? as i32)
                 }
                 _ => ::pbrs::rt::skip_field_with_number_and_depth(data, &mut pos, n, w, depth)?,
             }
@@ -22779,30 +23906,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         /// Field `corecursive` (number 2).
         ///
         /// Message field with explicit presence. Returns a reference to the message, or the default instance if unset.
-        pub fn corecursive(&self) -> &TestAllTypesProto3 {
-            static DEFAULT: ::std::sync::OnceLock<TestAllTypesProto3> =
-                ::std::sync::OnceLock::new();
-            self.corecursive
-                .as_deref()
-                .unwrap_or_else(|| ::pbrs::gen_support::default_instance(&DEFAULT))
+        pub fn corecursive(&self) -> TestAllTypesProto3View<'_> {
+            self.corecursive_opt().unwrap_or_default()
         }
         /// Returns `Some` if field `corecursive` is set, or `None` if unset.
-        pub fn corecursive_opt(&self) -> ::core::option::Option<&TestAllTypesProto3> {
-            self.corecursive.as_deref()
+        pub fn corecursive_opt(&self) -> ::core::option::Option<TestAllTypesProto3View<'_>> {
+            self.corecursive.as_deref().map(TestAllTypesProto3View)
         }
         /// Returns a view of field `corecursive`.
         pub fn corecursive_view(&self) -> TestAllTypesProto3View<'_> {
-            TestAllTypesProto3View(self.corecursive())
+            self.corecursive()
         }
         /// Sets the value of `corecursive`.
-        pub fn set_corecursive(&mut self, v: TestAllTypesProto3) {
+        pub fn set_corecursive(&mut self, v: impl ::pbrs::IntoProxied<TestAllTypesProto3>) {
+            let v = v.into_proxied(::pbrs::__internal::Private);
             self.cached_size.dirty();
             self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
-        pub fn corecursive_mut(&mut self) -> &mut TestAllTypesProto3 {
+        pub fn corecursive_mut(&mut self) -> TestAllTypesProto3Mut<'_> {
             self.cached_size.dirty();
-            self.corecursive.get_or_insert()
+            TestAllTypesProto3Mut(self.corecursive.get_or_insert())
         }
         /// Clears field `corecursive`, marking it unset.
         pub fn clear_corecursive(&mut self) {
@@ -23179,9 +24303,60 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             <Self as ::pbrs::Parse>::parse(&b)
         }
     }
+    impl<'msg> NestedMessageView<'msg> {
+        pub fn a(self) -> i32 {
+            self.0.a()
+        }
+        pub fn has_corecursive(self) -> bool {
+            self.0.has_corecursive()
+        }
+        pub fn corecursive(self) -> TestAllTypesProto3View<'msg> {
+            self.0.corecursive()
+        }
+        pub fn corecursive_opt(self) -> ::core::option::Option<TestAllTypesProto3View<'msg>> {
+            self.0.corecursive_opt()
+        }
+        pub fn corecursive_view(self) -> TestAllTypesProto3View<'msg> {
+            self.0.corecursive_view()
+        }
+    }
     ::pbrs::impl_typed_message!(NestedMessage, NestedMessageView, NestedMessageMut, __pbrs_merge_prevalidated; __pbrs_shared_bytes_len);
     pub mod enum_only_proto3 {
         pub use super::Bool;
+    }
+    pub mod pb_value {
+        /// Value of the `kind` oneof.
+        #[non_exhaustive]
+        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+        #[repr(u32)]
+        pub enum KindOneof<'msg> {
+            NullValue(super::NullValue) = 1,
+            NumberValue(f64) = 2,
+            StringValue(&'msg ::pbrs::ProtoStr) = 3,
+            BoolValue(bool) = 4,
+            StructValue(super::StructView<'msg>) = 5,
+            ListValue(super::ListValueView<'msg>) = 6,
+            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+        }
+        /// Member of the `kind` oneof.
+        #[non_exhaustive]
+        #[derive(
+            ::core::fmt::Debug,
+            ::core::clone::Clone,
+            ::core::marker::Copy,
+            ::core::cmp::PartialEq,
+            ::core::cmp::Eq,
+        )]
+        #[repr(C)]
+        pub enum KindCase {
+            NullValue = 1,
+            NumberValue = 2,
+            StringValue = 3,
+            BoolValue = 4,
+            StructValue = 5,
+            ListValue = 6,
+            not_set = 0,
+        }
     }
     pub mod test_all_types_proto3 {
         pub use super::AliasedEnum;
@@ -23189,6 +24364,46 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub use super::NestedMessage;
         pub use super::NestedMessageMut;
         pub use super::NestedMessageView;
+        /// Value of the `oneof_field` oneof.
+        #[non_exhaustive]
+        #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+        #[repr(u32)]
+        pub enum OneofFieldOneof<'msg> {
+            OneofUint32(u32) = 111,
+            OneofNestedMessage(super::NestedMessageView<'msg>) = 112,
+            OneofString(&'msg ::pbrs::ProtoStr) = 113,
+            OneofBytes(&'msg [u8]) = 114,
+            OneofBool(bool) = 115,
+            OneofUint64(u64) = 116,
+            OneofFloat(f32) = 117,
+            OneofDouble(f64) = 118,
+            OneofEnum(super::NestedEnum) = 119,
+            OneofNullValue(super::NullValue) = 120,
+            not_set(::core::marker::PhantomData<&'msg ()>) = 0,
+        }
+        /// Member of the `oneof_field` oneof.
+        #[non_exhaustive]
+        #[derive(
+            ::core::fmt::Debug,
+            ::core::clone::Clone,
+            ::core::marker::Copy,
+            ::core::cmp::PartialEq,
+            ::core::cmp::Eq,
+        )]
+        #[repr(C)]
+        pub enum OneofFieldCase {
+            OneofUint32 = 111,
+            OneofNestedMessage = 112,
+            OneofString = 113,
+            OneofBytes = 114,
+            OneofBool = 115,
+            OneofUint64 = 116,
+            OneofFloat = 117,
+            OneofDouble = 118,
+            OneofEnum = 119,
+            OneofNullValue = 120,
+            not_set = 0,
+        }
     }
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]

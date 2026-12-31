@@ -3,8 +3,8 @@
 use crate::error::{ParseError, SerializeError};
 use crate::internal::SealedInternal;
 use crate::message::{
-    Clear, ClearAndParse, CopyFrom, MergeFrom, Message, MessageMut, MessageName, MessageType,
-    MessageView, Serialize, TakeFrom,
+    Clear, ClearAndParse, CopyFrom, MergeFrom, Message, MessageMut, MessageName, MessageView,
+    Serialize, TakeFrom,
 };
 use crate::proxied::{AsMut, AsView, IntoMut, IntoView, MutProxied, Proxied};
 use crate::string::{ProtoBytes, ProtoString};
@@ -729,6 +729,9 @@ struct PoolInner {
     public_imports: BTreeMap<String, Vec<String>>,
     file_metadata: BTreeMap<String, FileMetadata>,
     symbol_metadata: BTreeMap<String, SymbolMetadata>,
+    /// Message full name -> oneof names by index. The oneof that protoc adds
+    /// for a proto3 `optional` field has an empty name.
+    oneof_names: BTreeMap<String, Vec<String>>,
     /// Only descriptors registered in this pool can own a cached table.
     parse_tables: ParseTableCache,
 }
@@ -744,6 +747,7 @@ impl Clone for PoolInner {
             public_imports: self.public_imports.clone(),
             file_metadata: self.file_metadata.clone(),
             symbol_metadata: self.symbol_metadata.clone(),
+            oneof_names: self.oneof_names.clone(),
             // Copy-on-write shares descriptor allocations but starts with cold tables.
             parse_tables: ParseTableCache::new(&self.messages),
         }
@@ -938,6 +942,16 @@ impl DescriptorPool {
             .messages
             .get(full_name.trim_start_matches('.'))
             .cloned()
+    }
+
+    /// Declared oneof names of a message, by oneof index. Synthetic oneofs
+    /// have an empty name.
+    #[cfg(feature = "codegen")]
+    pub(crate) fn oneof_names(&self, full_name: &str) -> &[String] {
+        self.inner
+            .oneof_names
+            .get(full_name.trim_start_matches('.'))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn get_enum(&self, full_name: &str) -> Option<Arc<EnumDescriptor>> {
@@ -2536,7 +2550,19 @@ pub struct DynamicMessageMut<'msg> {
 }
 
 impl SealedInternal for DynamicMessage {}
-impl MessageType for DynamicMessage {}
+impl crate::internal::EntityType for DynamicMessage {
+    type Tag = crate::internal::entity_tag::MessageTag;
+}
+impl crate::IntoProxied<DynamicMessage> for DynamicMessageView<'_> {
+    fn into_proxied(self, _: crate::__internal::Private) -> DynamicMessage {
+        self.inner.clone()
+    }
+}
+impl crate::IntoProxied<DynamicMessage> for DynamicMessageMut<'_> {
+    fn into_proxied(self, _: crate::__internal::Private) -> DynamicMessage {
+        self.inner.clone()
+    }
+}
 impl Proxied for DynamicMessage {
     type View<'msg> = DynamicMessageView<'msg>;
 }
@@ -4446,6 +4472,7 @@ fn resolve_pool(
     edition2024_files: &BTreeSet<String>,
 ) -> Result<PoolInner, ParseError> {
     // First pass: skeleton descriptors (no nested message arcs).
+    let mut oneof_names = BTreeMap::new();
     let mut skeletons: BTreeMap<String, MessageDescriptor> = BTreeMap::new();
     let mut symbol_metadata = BTreeMap::new();
     for (&name, &raw_msg) in &raw.messages {
@@ -4459,6 +4486,15 @@ fn resolve_pool(
         );
         let mut b = MessageDescriptor::builder(name).map_entry(raw_msg.is_map_entry);
         let mut oneofs: Vec<Vec<u32>> = vec![Vec::new(); raw_msg.oneofs.len()];
+        if !raw_msg.oneofs.is_empty() {
+            let mut names: Vec<String> = raw_msg.oneofs.iter().map(|o| o.name.clone()).collect();
+            for f in raw_msg.fields.iter().filter(|f| f.proto3_optional) {
+                if let Some(name) = f.oneof_index.and_then(|i| names.get_mut(i as usize)) {
+                    name.clear();
+                }
+            }
+            oneof_names.insert(name.to_owned(), names);
+        }
         for f in &raw_msg.fields {
             let fd = raw_field_to_desc(
                 f,
@@ -4676,6 +4712,7 @@ fn resolve_pool(
         public_imports: BTreeMap::new(),
         file_metadata: BTreeMap::new(),
         symbol_metadata,
+        oneof_names,
         parse_tables,
     })
 }

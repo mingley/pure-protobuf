@@ -126,6 +126,8 @@ the unmodified test program matched Google's Rust/upb peer, including skips.
 For application behavior, run `bash scripts/test-rust-out-shared.sh`
 ([21 upstream suites and one regression](codegen-compatibility.md)) or
 `cargo test --test google_shared` ([38 native tests](../tests/google_shared.rs)).
+[`v4_parity`](../v4_parity/README.md) compiles Google's own suites against
+both Google's crate and the native bindings.
 
 <a id="already-matching-rust_upb"></a>
 
@@ -379,8 +381,8 @@ implement `prost::Message`. `compile_protos` requires protoc.
 
 ### Scope
 
-- [Edition 2024](edition-2024.md) supports a qualified native subset. Repeated
-  and map fields with closed enums are rejected.
+- [Edition 2024](edition-2024.md) supports a qualified native subset.
+  Typed extensions cover singular scalars only.
 - JSON and text generation can fall back to binary conversion through
   `DynamicMessage`. Resolve nested types by `type_name` in the descriptor
   pool when the raw descriptor set lacks message links.

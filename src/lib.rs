@@ -100,7 +100,7 @@ pub mod prelude;
 pub mod __internal {
     pub use crate::internal::{
         EntityType, Enum, MatcherEq, Private, SealedInternal, assert_compatible_gencode_version,
-        entity_tag,
+        entity_tag, get_map_default_value, get_repeated_default_value,
     };
     #[cfg(pbrs_std)]
     pub use crate::runtime;
@@ -111,6 +111,7 @@ pub mod codegen;
 pub mod copy_counts;
 #[cfg(feature = "reflect")]
 mod dynamic;
+mod enums;
 mod error;
 mod extension;
 pub mod gen_support;
@@ -133,6 +134,7 @@ mod internal;
 pub mod json;
 mod lazy;
 mod map;
+mod map_convert;
 mod message;
 mod packed;
 mod proxied;

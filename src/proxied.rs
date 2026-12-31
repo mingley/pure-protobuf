@@ -24,7 +24,7 @@ pub trait IntoView<'msg>: SealedInternal + AsView {
         'msg: 'shorter;
 }
 
-pub trait AsMut: SealedInternal {
+pub trait AsMut: SealedInternal + AsView<Proxied = Self::MutProxied> {
     type MutProxied: MutProxied;
     fn as_mut(&mut self) -> Mut<'_, Self::MutProxied>;
 }
@@ -78,16 +78,16 @@ impl_copy_proxied!(i32, i64, u32, u64, f32, f64, bool);
 
 impl<T: Proxied> SealedInternal for &T {}
 impl<T: Proxied> AsView for &T {
-    type Proxied = T;
-    fn as_view(&self) -> View<'_, T> {
+    type Proxied = T::Proxied;
+    fn as_view(&self) -> View<'_, Self::Proxied> {
         (**self).as_view()
     }
 }
 
 impl<T: Proxied> SealedInternal for &mut T {}
 impl<T: Proxied> AsView for &mut T {
-    type Proxied = T;
-    fn as_view(&self) -> View<'_, T> {
+    type Proxied = T::Proxied;
+    fn as_view(&self) -> View<'_, Self::Proxied> {
         (**self).as_view()
     }
 }
@@ -111,8 +111,8 @@ impl<'msg, T: Proxied> IntoView<'msg> for &'msg mut T {
 }
 
 impl<T: MutProxied> AsMut for &mut T {
-    type MutProxied = T;
-    fn as_mut(&mut self) -> Mut<'_, T> {
+    type MutProxied = T::MutProxied;
+    fn as_mut(&mut self) -> Mut<'_, Self::MutProxied> {
         (*self).as_mut()
     }
 }

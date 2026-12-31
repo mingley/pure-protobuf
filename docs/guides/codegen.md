@@ -543,6 +543,27 @@ For `repeated float samples`, use `set_samples` and `samples`. For `double`,
 compare `f64::to_bits`. JSON encodes all NaNs as `"NaN"` and loses their
 payload bits.
 
+## Match on a oneof
+
+Each oneof has an accessor that returns an enum in the module named after
+the message. `not_set` means that no member is set. The enum borrows from the
+message, so it does not copy strings or messages.
+
+```rust,ignore
+// message Event { oneof payload { string text = 1; Image image = 2; } }
+use demo::event::{PayloadCase, PayloadOneof};
+
+match event.payload() {
+    PayloadOneof::Text(text) => println!("{text}"),
+    PayloadOneof::Image(image) => println!("{}", image.url()),
+    _ => println!("empty"),
+}
+assert_eq!(event.payload_case(), PayloadCase::Text);
+```
+
+Both enums are non-exhaustive, so a match needs a `_` arm. Set a member with
+its own setter, such as `set_text`, which clears the others.
+
 ## Extensions and reflection
 
 ### Read and write typed extensions
@@ -825,7 +846,7 @@ suffix in any package. Matching uses whole components, so `field` skips
   `enum_attribute` for just one kind.
 - `field_attribute` applies to private storage, including cold fields.
   Select a oneof member by its field name. Native oneofs have separate
-  fields and no group field or oneof enum.
+  fields and no group field. The [oneof enum](#match-on-a-oneof) is a view.
 - `client_attribute` and `server_attribute` target generated structs by
   service name. `client_mod_attribute` and `server_mod_attribute` are
   aliases because pbrs emits no separate client or server modules.

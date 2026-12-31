@@ -444,8 +444,8 @@ fn main() {
     span.set_trace_id(vec![0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     span.set_span_id(vec![0u8, 16, 17, 18, 19, 20, 21, 22]);
     span.set_name("operation-0");
-    span.set_kind(2);
-    span.status_mut().set_code(1);
+    span.set_kind(2.into());
+    span.status_mut().set_code(1.into());
     ss.spans_mut().push(span);
     rs.scope_spans_mut().push(ss);
     td.resource_spans_mut().push(rs);

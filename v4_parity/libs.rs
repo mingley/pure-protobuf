@@ -1,0 +1,33 @@
+/// Module name, native package path and source files for each proto library.
+/// A library whose files use several packages joins them with `+`.
+/// The names match the imports in Google's `rust/test/shared` suites.
+pub const LIBS: &[(&str, &str, &[&str])] = &[
+    ("bad_names", "r#type::r#type", &["rust/test/bad_names.proto"]),
+    ("child", "child_package", &["rust/test/child.proto"]),
+    ("edition2023", "test", &["rust/test/edition2023.proto"]),
+    ("enums", "enums", &["rust/test/enums.proto"]),
+    ("fields_with_imported_types", "main", &["rust/test/fields_with_imported_types.proto"]),
+    ("imported_types", "imported_types", &["rust/test/imported_types.proto"]),
+    ("import_public_grandparent", "grandparent", &["rust/test/import_public_grandparent.proto"]),
+    ("import_public_non_primary_src1", "non_primary_src_testing_packages", &["rust/test/import_public_non_primary_src1.proto"]),
+    ("import_public_non_primary_src2", "non_primary_src_testing_packages", &["rust/test/import_public_non_primary_src2.proto"]),
+    ("import_public_primary_src", "primary_src_testing_packages", &["rust/test/import_public_primary_src.proto"]),
+    ("import_public", "import_public", &["rust/test/import_public.proto", "rust/test/import_public2.proto"]),
+    ("unittest", "rust_unittest", &["rust/test/unittest.proto"]),
+    ("map_unittest", "rust_unittest", &["rust/test/map_unittest.proto"]),
+    ("nested", "nest", &["rust/test/nested.proto"]),
+    ("no_package_import", "", &["rust/test/no_package_import.proto"]),
+    ("no_package", "", &["rust/test/no_package.proto", "rust/test/no_package_other.proto"]),
+    ("package_import", "testing_packages", &["rust/test/package_import.proto"]),
+    ("package", "testing_packages+testing_other_packages", &["rust/test/package.proto", "rust/test/package_other.proto", "rust/test/package_other_different.proto"]),
+    ("parent", "parent_package", &["rust/test/parent.proto"]),
+    ("unittest_import", "rust_unittest_import", &["rust/test/unittest_import.proto"]),
+    ("unittest_proto3_optional", "rust_unittest_proto3_optional", &["rust/test/unittest_proto3_optional.proto"]),
+    ("unittest_proto3", "rust_proto3_unittest", &["rust/test/unittest_proto3.proto"]),
+    ("descriptor", "google::protobuf", &["google/protobuf/descriptor.proto"]),
+    ("cpp_features", "pb", &["google/protobuf/cpp_features.proto"]),
+    ("parity", "parity", &["parity.proto"]),
+    ("feature_verify", "utf8", &["utf8/feature_verify.proto"]),
+    ("no_features_proto2", "utf8", &["utf8/no_features_proto2.proto"]),
+    ("no_features_proto3", "utf8", &["utf8/no_features_proto3.proto"]),
+];
