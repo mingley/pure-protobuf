@@ -22,6 +22,12 @@ result. **vs Fast** is how many times faster pbrs is than FASTTABLE. It is the
 median of ratios taken within each block, so dividing two displayed medians
 can give a different answer. Above 1× favors pbrs.
 
+**The peer is C upb v35.1 built with gcc 13.** Newer versions built with
+clang are faster. In a preliminary check on another machine, the previous
+pbrs kernel led 275 of 310 cases against this peer. Against the best of
+several builds for each case, including 36.2 and upb main, it led 231. The
+published tables do not cover those builds yet.
+
 <a id="google-wire-kernel"></a>
 
 ## All 310 cases

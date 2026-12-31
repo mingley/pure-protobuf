@@ -73,7 +73,9 @@ often slower.**
 
 **Where we lose:** seven of ten cases that change every part, five of ten that
 read one field through mutable access, eight of 22 scans, and edits of
-tiny messages and short lists. Clones win by the most
+tiny messages and short lists. The peer is C upb v35.1. Newer versions and
+clang builds are [faster](google-kernel.md#terms), and pbrs leads fewer cases against
+them. Clones win by the most
 because pbrs shares the data and upb copies it. Without the 94 clone cases,
 pbrs leads 184 of 216. [Full tables](google-kernel.md) ·
 [Cause of each loss](../evidence/kernel-short-20261231/#what-c-upb-still-wins)
