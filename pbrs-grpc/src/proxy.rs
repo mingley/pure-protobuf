@@ -346,6 +346,37 @@ pub(crate) fn set_user_timeout(
     Ok(())
 }
 
+/// Set how much input must be waiting before the kernel reports the socket
+/// readable. End of stream and errors are always reported.
+#[cfg(target_os = "linux")]
+#[allow(
+    unsafe_code,
+    reason = "raw SO_RCVLOWAT setsockopt; socket2 exposes no public API"
+)]
+pub(crate) fn set_receive_low_water(tcp: &TcpStream, bytes: u32) -> std::io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    let bytes = libc::c_int::try_from(bytes).unwrap_or(libc::c_int::MAX);
+    // SAFETY: same borrowing discipline as `set_user_timeout`.
+    let ret = unsafe {
+        libc::setsockopt(
+            tcp.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVLOWAT,
+            &bytes as *const _ as *const libc::c_void,
+            C_UINT_LEN,
+        )
+    };
+    if ret != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn set_receive_low_water(_tcp: &TcpStream, _bytes: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Read back `TCP_USER_TIMEOUT` (Linux test verification).
 #[cfg(all(target_os = "linux", test))]
 #[allow(

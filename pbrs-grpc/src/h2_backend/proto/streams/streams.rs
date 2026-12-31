@@ -2522,6 +2522,20 @@ impl<B> StreamRef<B> {
             .poll_capacity(cx, &mut stream, &mut me.counts)
     }
 
+    /// Wait until the local queue can take `want` more bytes.
+    pub(crate) fn poll_room(
+        &mut self,
+        cx: &Context,
+        want: usize,
+    ) -> Poll<Option<Result<(), Error>>> {
+        let mut me = self.opaque.inner.lock().unwrap();
+        let me = &mut *me;
+        let mut stream = me.store.resolve(self.opaque.key);
+        me.actions
+            .send
+            .poll_room(cx, want, &mut stream, &mut me.counts)
+    }
+
     /// Wait for outbound DATA to drain, failing on reset or disconnect.
     pub(crate) fn poll_send_drained(
         &mut self,

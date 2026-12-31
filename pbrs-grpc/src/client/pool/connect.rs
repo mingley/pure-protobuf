@@ -102,7 +102,10 @@ async fn finish_tcp(
         .map(crate::channelz::EndpointAddr::Tcp);
     let peer_addr = tcp.peer_addr().ok();
     let mut dialed = match tls {
-        None => finish_h2_with_executor(config, tcp, executor).await?,
+        None => {
+            let io = crate::bulk_read::BulkTcp::new(tcp, config.base.steady_receive_window());
+            finish_h2_with_executor(config, io, executor).await?
+        }
         Some(tls) => {
             let tls_stream = tls.connect(tcp).await?;
             finish_h2_with_executor(config, tls_stream, executor)

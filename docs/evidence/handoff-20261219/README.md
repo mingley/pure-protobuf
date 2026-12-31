@@ -55,13 +55,17 @@ extension registration, the recommended run also fails UTF-8 extension 133.
 
 ## Next experiment · server streaming
 
+Senders now [wait for room for a whole message](../bulk-data-20261231/README.md).
+Messages of 1 MiB still trail Tonic. The rest of this section describes the
+original trial.
+
 The [copy counts](reassembly.csv) come from a
 single diagnostic per cell on shared Linux loopback. Each cell ran 36 native
 RPCs with Prost, one plaintext connection, two workers per endpoint and no
 compression. With 64 KiB replies, waiting for room for one message lowered
 client reassembly copies from 76,948,656 to 1,114,253 bytes. With 128 KiB
 replies, the counts were 120,986,875 and 1,179,720 bytes. Scheduling affects
-the counts. Throughput and latency remain unmeasured for this change.
+the counts.
 
 Use a separate checkout at the handoff revision for the original experiment. The replay uses the full benchmark
 driver and writes `copies.csv` and per-process logs into a new directory.

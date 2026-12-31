@@ -509,6 +509,48 @@ async fn buffered_data_uses_the_connections_actual_limit() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_full_queue_keeps_each_message_in_one_data_frame() {
+    // Ten bytes of queue hold one message and part of the next. A peer
+    // window below one message must still split it to make progress.
+    for (window, whole) in [(1024, true), (5, false)] {
+        let mut peer = Peer::with_send_buffer(window, 10).await;
+        let (response, mut respond) = peer.open().await;
+        let mut send = respond.send_response(headers(None), false).unwrap();
+        let writer = async {
+            for i in 0..6_u8 {
+                let message = Bytes::from(vec![i; 7]);
+                bounded(crate::wire::send::send_bytes(
+                    &mut send,
+                    message,
+                    i == 5,
+                    10,
+                ))
+                .await
+                .unwrap();
+            }
+        };
+        let reader = async {
+            let mut body = bounded(response).await.unwrap().into_body();
+            let mut chunks = Vec::new();
+            while let Some(chunk) = bounded(body.data()).await {
+                let chunk = chunk.unwrap();
+                body.flow_control().release_capacity(chunk.len()).unwrap();
+                chunks.push(chunk);
+            }
+            chunks
+        };
+        let ((), chunks) = tokio::join!(writer, reader);
+        let expected: Vec<u8> = (0..6).flat_map(|i| [i; 7]).collect();
+        assert_eq!(chunks.concat(), expected);
+        if whole {
+            assert!(chunks.iter().all(|chunk| chunk.len() == 7), "{chunks:?}");
+        }
+        drop(send);
+        peer.recover().await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn buffered_data_rejects_zero_connection_limit_despite_positive_override() {
     let mut peer = Peer::with_send_buffer(64, 0).await;
     let (response, mut respond) = peer.open().await;

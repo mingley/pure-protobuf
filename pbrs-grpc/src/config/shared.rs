@@ -358,6 +358,10 @@ both! {
         self.http2.header_table_size
     }
 
+    pub(crate) fn steady_receive_window(&self) -> u32 {
+        self.http2.steady_receive_window()
+    }
+
     /// Shared allowance for small DATA frames. See [`Self::data_frame_budget`].
     #[must_use]
     pub fn data_budget(self) -> usize {

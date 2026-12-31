@@ -410,6 +410,15 @@ impl SendStream {
         self.0.capacity_and_limit()
     }
 
+    /// Wait until the local queue can take `want` more bytes.
+    pub(crate) fn poll_room(
+        &mut self,
+        cx: &Context<'_>,
+        want: usize,
+    ) -> Poll<Option<Result<(), Error>>> {
+        self.0.poll_room(cx, want).map_err(Error)
+    }
+
     #[expect(
         clippy::unreachable,
         reason = "the backend returns the same DATA variant on refusal"

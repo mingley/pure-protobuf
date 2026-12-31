@@ -52,6 +52,25 @@ pub(crate) async fn wait_capacity(
     }
 }
 
+/// Wait until the local queue can hold `len` more bytes. Returns false when
+/// the connection's queue is smaller than that.
+///
+/// Peer credit is not part of the wait. A stream window smaller than one
+/// message still makes progress, since the connection sends what it can.
+async fn wait_room(send: &mut backend::SendStream, len: usize) -> Result<bool, Status> {
+    let (_, limit) = send.capacity_and_limit();
+    if limit == 0 {
+        return Err(zero_send_buffer());
+    }
+    if len > limit {
+        return Ok(false);
+    }
+    match std::future::poll_fn(|cx| send.poll_room(cx, len)).await {
+        Some(room) => room.map(|()| true).map_err(Status::from_h2_send),
+        None => Err(Status::stream_closed()),
+    }
+}
+
 /// Queue one gRPC frame in chunks no larger than the HTTP/2 send budget.
 ///
 /// Try the entire write first. If the local queue is full, make
@@ -77,6 +96,11 @@ pub(crate) async fn send_bytes(
             match send.try_send_data(frame, end) {
                 Ok(result) => return result.map_err(Status::from_h2_send),
                 Err(unsent) => frame = unsent,
+            }
+            // Topping up the queue with a piece of this message would split
+            // it across DATA frames, and then every later message too.
+            if wait_room(send, frame.len()).await? {
+                continue;
             }
         }
         let wanted = frame.len().min(send_buffer);
@@ -154,7 +178,16 @@ pub(crate) async fn send_frame(
         let (first, second) = if is_large_message_pair(&first, second.len(), len) {
             match send.try_send_pair(first, second, end) {
                 Ok(result) => return result.map_err(Status::from_h2_send),
-                Err(pair) => pair,
+                Err((first, second)) => {
+                    if wait_room(send, len).await? {
+                        match send.try_send_pair(first, second, end) {
+                            Ok(result) => return result.map_err(Status::from_h2_send),
+                            Err(pair) => pair,
+                        }
+                    } else {
+                        (first, second)
+                    }
+                }
             }
         } else {
             (first, second)

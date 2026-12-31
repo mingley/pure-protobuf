@@ -311,6 +311,7 @@ pub mod authz;
 mod bdp;
 #[forbid(unsafe_code)]
 pub mod binlog;
+mod bulk_read;
 #[forbid(unsafe_code)]
 mod client;
 
