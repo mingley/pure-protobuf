@@ -292,6 +292,186 @@ impl Shape for records::Page {
     }
 }
 
+#[derive(Clone, PartialEq, prost::Message, FastMessage)]
+struct Str {
+    #[prost(string, tag = "1")]
+    s: String,
+}
+impl Shape for Str {
+    fn build(size: usize) -> Self {
+        Self {
+            s: "x".repeat(size),
+        }
+    }
+    fn read(&self) -> u64 {
+        text(&self.s)
+    }
+}
+
+macro_rules! extra {
+    ($($name:ident { $($(#[$a:meta])* $f:ident: $t:ty = $v:expr,)* })*) => {$(
+        #[derive(Clone, PartialEq, prost::Message, FastMessage)]
+        struct $name { $($(#[$a])* $f: $t,)* }
+        impl Shape for $name {
+            fn build(size: usize) -> Self { let _ = size; Self { $($f: ($v)(size),)* } }
+            fn read(&self) -> u64 { black_box(self); 1 }
+        }
+    )*};
+}
+extra! {
+    Wrap { #[prost(message, optional, tag = "1")] m: Option<cases::Id> = |_| Some(cases::Id { id: 77 }), }
+    OneTag { #[prost(string, repeated, tag = "1")] m: Vec<String> = |_| vec!["one tag".into()], }
+    OneNum { #[prost(int32, repeated, tag = "1")] m: Vec<i32> = |_| vec![300], }
+    OneMsg { #[prost(message, repeated, tag = "1")] m: Vec<cases::Name> = |_| vec![cases::Name { name: "one tag".into() }], }
+    Kv { #[prost(map = "string, string", tag = "1")] m: HashMap<String, String> = |_| [("key".to_owned(), "value".to_owned())].into(), }
+    Pick { #[prost(oneof = "PickKind", tags = "1, 2")] m: Option<PickKind> = |_| Some(PickKind::A(cases::Name { name: "Ada Lovelace".into() })), }
+    BytesId {
+        #[prost(bytes = "bytes", tag = "1")] b: Bytes = |n| vec![7; n].into(),
+        #[prost(int64, tag = "2")] id: i64 = |_| 123_456,
+    }
+    IdBytes {
+        #[prost(int64, tag = "1")] id: i64 = |_| 123_456,
+        #[prost(bytes = "bytes", tag = "2")] b: Bytes = |n| vec![7; n].into(),
+    }
+    Opts {
+        #[prost(string, optional, tag = "1")] s: Option<String> = |_| Some("Ada".into()),
+        #[prost(int64, optional, tag = "2")] id: Option<i64> = |_| Some(0),
+        #[prost(bool, optional, tag = "3")] b: Option<bool> = |_| None,
+    }
+    Absent {
+        #[prost(string, tag = "1")] a: String = |_| String::new(),
+        #[prost(string, repeated, tag = "2")] b: Vec<String> = |_| vec![],
+        #[prost(message, optional, tag = "3")] c: Option<cases::Id> = |_| None,
+        #[prost(message, repeated, tag = "4")] d: Vec<cases::Id> = |_| vec![],
+        #[prost(int64, tag = "5")] e: i64 = |_| 5,
+        #[prost(int64, repeated, tag = "6")] f: Vec<i64> = |_| vec![],
+        #[prost(string, tag = "7")] g: String = |_| String::new(),
+        #[prost(bool, tag = "8")] h: bool = |_| false,
+        #[prost(string, tag = "9")] i: String = |_| String::new(),
+        #[prost(double, tag = "10")] j: f64 = |_| 0.0,
+    }
+    AllAbsent {
+        #[prost(string, tag = "1")] a: String = |_| String::new(),
+        #[prost(string, repeated, tag = "2")] b: Vec<String> = |_| vec![],
+        #[prost(message, optional, tag = "3")] c: Option<cases::Id> = |_| None,
+    }
+    HasTs {
+        #[prost(message, optional, tag = "1")] a: Option<prost_types::Timestamp> = |_| Some(prost_types::Timestamp { seconds: 1_700_000_000, nanos: 5 }),
+    }
+}
+/// Prost only, as with an `extern_path` type.
+#[derive(Clone, PartialEq, prost::Message)]
+struct Plain0 {
+    #[prost(string, tag = "1")]
+    a: String,
+    #[prost(int64, tag = "2")]
+    b: i64,
+}
+fn plain0() -> Plain0 {
+    Plain0 {
+        a: "Ada".into(),
+        b: 7,
+    }
+}
+extra! {
+    BytesMid {
+        #[prost(string, tag = "1")] a: String = |_| "Ada".into(),
+        #[prost(bytes = "bytes", tag = "2")] b: Bytes = |n| vec![7; n].into(),
+        #[prost(int64, tag = "3")] id: i64 = |_| 123_456,
+    }
+    BytesList { #[prost(bytes = "bytes", repeated, tag = "1")] b: Vec<Bytes> = |n| vec![vec![7; n].into(); 4], }
+    BytesOpt { #[prost(bytes = "bytes", optional, tag = "1")] b: Option<Bytes> = |n| Some(vec![7; n].into()), }
+    HasForeign { #[prost(message, optional, tag = "1")] a: Option<Plain0> = |_| Some(plain0()), }
+    ManyForeign { #[prost(message, repeated, tag = "1")] a: Vec<Plain0> = |_| vec![plain0(); 8], }
+    Tags3 { #[prost(string, repeated, tag = "1")] a: Vec<String> = |n| tags(n), }
+    Ids3 { #[prost(int64, repeated, tag = "1")] a: Vec<i64> = |n| ids(n), }
+    Msgs3 { #[prost(message, repeated, tag = "1")] a: Vec<cases::Meta> = |n| vec![build_meta(); n], }
+    Wide {
+        #[prost(string, tag = "1")] a1: String = |_| String::new(),
+        #[prost(string, tag = "2")] a2: String = |_| String::new(),
+        #[prost(string, tag = "3")] a3: String = |_| String::new(),
+        #[prost(string, tag = "4")] a4: String = |_| String::new(),
+        #[prost(int64, tag = "5")] a5: i64 = |_| 0,
+        #[prost(int64, tag = "6")] a6: i64 = |_| 0,
+        #[prost(int64, tag = "7")] a7: i64 = |_| 0,
+        #[prost(int64, tag = "8")] a8: i64 = |_| 1,
+        #[prost(string, repeated, tag = "9")] b1: Vec<String> = |_| vec![],
+        #[prost(string, repeated, tag = "10")] b2: Vec<String> = |_| vec![],
+        #[prost(message, optional, tag = "11")] b3: Option<cases::Id> = |_| None,
+        #[prost(message, optional, tag = "12")] b4: Option<cases::Id> = |_| None,
+        #[prost(bool, tag = "13")] c1: bool = |_| false,
+        #[prost(bool, tag = "14")] c2: bool = |_| false,
+        #[prost(bool, tag = "15")] c3: bool = |_| false,
+        #[prost(bool, tag = "16")] c4: bool = |_| false,
+        #[prost(double, tag = "17")] d1: f64 = |_| 0.0,
+        #[prost(double, tag = "18")] d2: f64 = |_| 0.0,
+        #[prost(string, tag = "19")] d3: String = |_| String::new(),
+        #[prost(string, tag = "20")] d4: String = |_| "Ada".into(),
+    }
+    Dense {
+        #[prost(string, tag = "1")] a1: String = |_| "Ada Lovelace".into(),
+        #[prost(string, tag = "2")] a2: String = |_| "Ada Lovelace".into(),
+        #[prost(string, tag = "3")] a3: String = |_| "Ada Lovelace".into(),
+        #[prost(string, tag = "4")] a4: String = |_| "Ada Lovelace".into(),
+        #[prost(int64, tag = "5")] a5: i64 = |_| 123_456,
+        #[prost(int64, tag = "6")] a6: i64 = |_| 123_456,
+        #[prost(int64, tag = "7")] a7: i64 = |_| 123_456,
+        #[prost(int64, tag = "8")] a8: i64 = |_| 1,
+        #[prost(string, repeated, tag = "9")] b1: Vec<String> = |_| vec!["tag".into()],
+        #[prost(string, repeated, tag = "10")] b2: Vec<String> = |_| vec!["tag".into()],
+        #[prost(message, optional, tag = "11")] b3: Option<cases::Id> = |_| Some(cases::Id { id: 77 }),
+        #[prost(message, optional, tag = "12")] b4: Option<cases::Id> = |_| Some(cases::Id { id: 77 }),
+        #[prost(bool, tag = "13")] c1: bool = |_| true,
+        #[prost(bool, tag = "14")] c2: bool = |_| true,
+        #[prost(bool, tag = "15")] c3: bool = |_| true,
+        #[prost(bool, tag = "16")] c4: bool = |_| true,
+        #[prost(double, tag = "17")] d1: f64 = |_| 0.5,
+        #[prost(double, tag = "18")] d2: f64 = |_| 0.5,
+        #[prost(string, tag = "19")] d3: String = |_| "Ada Lovelace".into(),
+        #[prost(string, tag = "20")] d4: String = |_| "Ada".into(),
+    }
+    Half {
+        #[prost(string, tag = "1")] a1: String = |_| "Ada".into(),
+        #[prost(string, tag = "2")] a2: String = |_| "Ada".into(),
+        #[prost(string, tag = "3")] a3: String = |_| String::new(),
+        #[prost(string, tag = "4")] a4: String = |_| String::new(),
+        #[prost(int64, tag = "5")] a5: i64 = |_| 123_456,
+        #[prost(int64, tag = "6")] a6: i64 = |_| 123_456,
+        #[prost(int64, tag = "7")] a7: i64 = |_| 0,
+        #[prost(int64, tag = "8")] a8: i64 = |_| 1,
+        #[prost(string, repeated, tag = "9")] b1: Vec<String> = |_| vec![],
+        #[prost(string, repeated, tag = "10")] b2: Vec<String> = |_| vec![],
+        #[prost(message, optional, tag = "11")] b3: Option<cases::Id> = |_| Some(cases::Id { id: 77 }),
+        #[prost(message, optional, tag = "12")] b4: Option<cases::Id> = |_| None,
+        #[prost(bool, tag = "13")] c1: bool = |_| true,
+        #[prost(bool, tag = "14")] c2: bool = |_| true,
+        #[prost(bool, tag = "15")] c3: bool = |_| false,
+        #[prost(bool, tag = "16")] c4: bool = |_| false,
+        #[prost(double, tag = "17")] d1: f64 = |_| 0.0,
+        #[prost(double, tag = "18")] d2: f64 = |_| 0.0,
+        #[prost(string, tag = "19")] d3: String = |_| String::new(),
+        #[prost(string, tag = "20")] d4: String = |_| "Ada".into(),
+    }
+}
+#[derive(Clone, PartialEq, prost::Oneof, FastMessage)]
+enum PickKind {
+    #[prost(message, tag = "1")]
+    A(cases::Name),
+    #[prost(message, tag = "2")]
+    B(cases::Id),
+}
+impl Shape for prost_types::Timestamp {
+    fn build(_: usize) -> Self {
+        Self {
+            seconds: 1_700_000_000,
+            nanos: 5,
+        }
+    }
+    fn read(&self) -> u64 {
+        self.seconds as u64
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Arm {
     Prost,
@@ -310,7 +490,11 @@ const ARMS: [(&str, Arm); 4] = [
 ];
 
 /// `encode` appends to a reused `BytesMut`, as Tonic's encoder does.
-const OPS: [&str; 5] = [
+const OPS: [&str; 9] = [
+    "unary_decode",
+    "unary_encode",
+    "stream_decode",
+    "stream_encode",
     "decode",
     "decode_read_drop",
     "encode",
@@ -360,7 +544,7 @@ fn encode_to_vec<T: Shape>(value: &T, arm: Arm) -> Vec<u8> {
 }
 
 /// Runs one operation `n` times and returns its CPU time.
-fn sample<T: Shape>(size: usize, op: &str, arm: Arm, n: usize) -> u64 {
+fn sample<T: Shape + Send>(size: usize, op: &str, arm: Arm, n: usize) -> u64 {
     let value = T::build(size);
     let wire = Bytes::from(value.encode_to_vec());
     let mut buffer = BytesMut::with_capacity(8 << 10);
@@ -414,8 +598,99 @@ fn sample<T: Shape>(size: usize, op: &str, arm: Arm, n: usize) -> u64 {
             }
             cpu_ns() - start
         }
+        "unary_decode" | "unary_encode" | "stream_decode" | "stream_encode" => match arm {
+            Arm::Fast => framed(size, op, protobuf_tonic::FastProstCodec::<T, T>::default, n),
+            _ => framed(size, op, tonic_prost::ProstCodec::<T, T>::default, n),
+        },
         _ => panic!("unknown operation {op}"),
     }
+}
+
+struct One(Option<Bytes>);
+impl http_body::Body for One {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        std::task::Poll::Ready(self.0.take().map(|b| Ok(http_body::Frame::data(b))))
+    }
+}
+
+fn drain(body: impl http_body::Body<Data = Bytes, Error = tonic::Status>) {
+    let mut body = std::pin::pin!(body);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    while let std::task::Poll::Ready(Some(frame)) = body.as_mut().poll_frame(&mut cx) {
+        drop(black_box(frame.expect("encodes")));
+    }
+}
+
+/// Through tonic's own `EncodeBody` and `Streaming`, values dropped.
+fn framed<T: Shape + Send, C>(size: usize, op: &str, codec: fn() -> C, n: usize) -> u64
+where
+    C: tonic::codec::Codec<Encode = T, Decode = T>,
+    C::Decoder: Send + 'static,
+{
+    use tonic::codec::{EncodeBody, Streaming};
+    let stream = op.starts_with("stream");
+    let value = T::build(size);
+    let wire = value.encode_to_vec();
+    let batch = ((128 << 10) / (wire.len() + 64)).clamp(1, 256).min(n);
+    let per = if stream { batch } else { 1 };
+    let mut body = Vec::new();
+    for _ in 0..per {
+        body.push(0);
+        body.extend((wire.len() as u32).to_be_bytes());
+        body.extend(&wire);
+    }
+    let body = Bytes::from(body);
+    let mut total = 0;
+    let mut done = 0;
+    while done < n {
+        if op.ends_with("decode") {
+            let start = cpu_ns();
+            for _ in 0..batch / per {
+                let mut stream =
+                    Streaming::new_request(codec().decoder(), One(Some(body.clone())), None, None);
+                let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+                loop {
+                    let next = std::pin::pin!(stream.message());
+                    match next.poll(&mut cx) {
+                        std::task::Poll::Ready(Ok(Some(m))) => drop(black_box(m)),
+                        std::task::Poll::Ready(Ok(None)) => break,
+                        _ => panic!("decode"),
+                    }
+                }
+            }
+            total += cpu_ns() - start;
+        } else {
+            let values: Vec<T> = (0..batch).map(|_| T::build(size)).collect();
+            let start = cpu_ns();
+            if stream {
+                let source = tokio_stream::iter(values.into_iter().map(Ok));
+                drain(EncodeBody::new_client(
+                    codec().encoder(),
+                    source,
+                    None,
+                    None,
+                ));
+            } else {
+                for value in values {
+                    let source = tokio_stream::once(Ok(value));
+                    drain(EncodeBody::new_client(
+                        codec().encoder(),
+                        source,
+                        None,
+                        None,
+                    ));
+                }
+            }
+            total += cpu_ns() - start;
+        }
+        done += batch;
+    }
+    total * n as u64 / done as u64
 }
 
 struct Entry {
@@ -425,7 +700,7 @@ struct Entry {
     sample: fn(usize, &str, Arm, usize) -> u64,
 }
 
-const fn entry<T: Shape>(name: &'static str, size: usize) -> Entry {
+const fn entry<T: Shape + Send>(name: &'static str, size: usize) -> Entry {
     Entry {
         name,
         size,
@@ -439,7 +714,50 @@ const SHAPES: &[Entry] = &[
     entry::<cases::Id>("id", 0),
     entry::<cases::Scalars>("scalars", 0),
     entry::<cases::Name>("name", 0),
+    entry::<Str>("str_100", 100),
+    entry::<Str>("str_1k", 1000),
+    entry::<Str>("str_4k", 4096),
+    entry::<Str>("str_64k", 65536),
+    entry::<cases::Blob>("blob_vec_100", 100),
+    entry::<cases::Blob>("blob_vec_1k", 1000),
+    entry::<cases::Blob>("blob_vec_64k", 65536),
+    entry::<ordered::cases::Blob>("blob_bytes_100", 100),
+    entry::<ordered::cases::Blob>("blob_bytes_1k", 1000),
+    entry::<ordered::cases::Blob>("blob_bytes_64k", 65536),
     entry::<cases::Result>("oneof", 0),
+    entry::<Wrap>("wrap_id", 0),
+    entry::<OneTag>("one_tag", 0),
+    entry::<OneNum>("one_num", 0),
+    entry::<OneMsg>("one_msg", 0),
+    entry::<Kv>("kv", 0),
+    entry::<Pick>("oneof_msg", 0),
+    entry::<BytesId>("bytes20_id", 20),
+    entry::<BytesId>("bytes100_id", 100),
+    entry::<BytesId>("bytes4k_id", 4096),
+    entry::<IdBytes>("id_bytes20", 20),
+    entry::<IdBytes>("id_bytes100", 100),
+    entry::<IdBytes>("id_bytes4k", 4096),
+    entry::<Opts>("opts", 0),
+    entry::<Absent>("absent_9of10", 0),
+    entry::<AllAbsent>("all_absent", 0),
+    entry::<HasTs>("has_ts", 0),
+    entry::<BytesMid>("bmid100", 100),
+    entry::<BytesMid>("bmid4k", 4096),
+    entry::<BytesList>("blist100", 100),
+    entry::<BytesList>("blist4k", 4096),
+    entry::<BytesOpt>("bopt100", 100),
+    entry::<HasForeign>("foreign_1", 0),
+    entry::<ManyForeign>("foreign_8", 0),
+    entry::<Tags3>("tags_x3", 3),
+    entry::<Ids3>("ids_x3", 3),
+    entry::<Msgs3>("msgs_x3", 3),
+    entry::<Tags3>("tags_x2", 2),
+    entry::<Ids3>("ids_x2", 2),
+    entry::<Msgs3>("msgs_x2", 2),
+    entry::<Wide>("wide_20", 0),
+    entry::<Dense>("dense_20", 0),
+    entry::<Half>("half_20", 0),
+    entry::<prost_types::Timestamp>("timestamp", 0),
     entry::<cases::Envelope>("envelope", 0),
     entry::<cases::Node>("node_8", 8),
     entry::<cases::Ids>("ids_16", 16),
@@ -459,7 +777,10 @@ fn time(blocks: usize, filter: &str) {
     println!("shape,wire_bytes,op,arm,block,n,ns_per_op");
     for shape in SHAPES.iter().filter(|shape| shape.name.contains(filter)) {
         let bytes = (shape.bytes)(shape.size);
-        for op in OPS {
+        for op in OPS
+            .into_iter()
+            .filter(|op| std::env::var("OPS").map_or(true, |f| f.split(',').any(|f| *op == f)))
+        {
             // One sample takes about a millisecond of Prost's time.
             let mut n = 1;
             while n < 1 << 20 && (shape.sample)(shape.size, op, Arm::Prost, n) < 500_000 {
@@ -489,6 +810,11 @@ fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["time", blocks] => time(blocks.parse().expect("BLOCKS"), ""),
+        ["time", blocks, filter] if filter.contains(',') => {
+            for one in filter.split(',') {
+                time(blocks.parse().expect("BLOCKS"), one);
+            }
+        }
         ["time", blocks, filter] => time(blocks.parse().expect("BLOCKS"), filter),
         ["count", shape, op, arm, n] => {
             let shape = SHAPES.iter().find(|s| s.name == shape).expect("SHAPE");

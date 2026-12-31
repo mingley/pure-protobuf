@@ -13,6 +13,10 @@ OPS = {
     "encode": "Encode into a reused buffer",
     "encode_to_vec": "Encode to a new Vec",
     "build_encode": "Build and encode",
+    "unary_decode": "Decode one message through Tonic's Streaming",
+    "unary_encode": "Encode one message through Tonic's EncodeBody",
+    "stream_decode": "Decode a stream of messages through Tonic's Streaming",
+    "stream_encode": "Encode a stream of messages through Tonic's EncodeBody",
 }
 
 

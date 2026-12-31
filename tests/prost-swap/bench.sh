@@ -40,6 +40,7 @@ if command -v valgrind >/dev/null; then
     echo "shape,op,arm,instructions_per_op" >"$out/instructions.csv"
     "$bench" list | while read -r shape op arm; do
         [ "$arm" = control ] && continue
+        case $op in unary_* | stream_*) continue ;; esac
         n=64
         case $shape in page_10*) n=4 ;; esac
         few=$(instructions "$shape" "$op" "$arm" "$n")
