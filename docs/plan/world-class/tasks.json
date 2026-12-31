@@ -17934,6 +17934,52 @@
    ]
   },
   {
+   "id": "UK-07be",
+   "title": "Test and time kernels against the strongest C upb",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "v4_parity/",
+    "bench/kernel/",
+    "docs/evidence/kernel-newer-upb-20261231/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test and time kernels against the strongest C upb.",
+   "accept": [
+    "Run one set of ownership and memory tests on Google's crate, the kernel and native bindings, and compare with the best C upb build of each case, including different messages, live messages and replies."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07bd"
+   ],
+   "status": "done",
+   "implementer": "Claude / kernel suite",
+   "evidence": [
+    "1d393aaf · python3 bench/tables.py kernel docs/evidence/kernel-newer-upb-20261231/kernel.csv.gz --cases. pbrs led the best of five C builds in 238 of 310 cases.",
+    "v4_parity passed on all three targets: 286 tests on Google's crate, 286 on the kernel and 319 on native bindings.",
+    "docs/evidence/kernel-newer-upb-20261231/README.md"
+   ]
+  },
+  {
    "id": "UK-08",
    "title": "Implement extensions for the official path",
    "lane": "UK",

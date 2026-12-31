@@ -33,7 +33,8 @@ for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed-windows-20261231/$suite.csv" --blocks 8 --cases
 done
 # Google kernel against C upb
-python3 bench/tables.py kernel "$data/kernel-short-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel "$data/kernel-newer-upb-20261231/kernel.csv.gz" --cases
+python3 bench/tables.py kernel-corpus "$data/kernel-newer-upb-20261231/corpus.csv.gz" --cases
 # gRPC against Tonic
 for codec in prost pbrs; do
   python3 bench/tables.py rpc "$data/scheduling-20261219/readers/$codec.csv" --blocks 6
@@ -140,7 +141,7 @@ python3 bench/tables.py kernel "$run/strongest/raw.csv"
 python3 bench/tables.py kernel-corpus "$run/strongest/corpus.csv"
 ```
 
-The tables pick **the fastest C build for each case**: the one with the lowest
+The tables pick **the best C build for each case**: the one with the lowest
 median time there. The ratio is still a median within blocks.
 
 ### How the cases work

@@ -96,7 +96,8 @@ The adapters expose `pbrs` types, so they need new versions too.
   ran 1.13 to 1.63 times as fast. [Fewer allocations](docs/evidence/kernel-mixed-20261231/)
   then added another 5 to 36%. [Lists](docs/evidence/kernel-lists-20261231/) no longer take a
   lock for each edit. [Short lists and small edits](docs/evidence/kernel-short-20261231/) skip
-  most of their allocations.
+  most of their allocations. Measured against [newer and faster C upb builds](docs/evidence/kernel-newer-upb-20261231/),
+  the kernel leads in 238 of 310 cases.
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation

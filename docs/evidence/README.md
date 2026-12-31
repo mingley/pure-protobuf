@@ -80,7 +80,8 @@ with C upb. The current numbers are in the
 
 | Study | Date | Question and answer | Status |
 | --- | --- | --- | --- |
-| [Short lists and small edits](kernel-short-20261231/) | Dec 31 | Can small inputs catch up with C upb? Partly. First edits of short lists got 1.4 to 1.8 times as fast, and pbrs led FASTTABLE in 278 of 310 cases. The study names the cause of each loss. | **Current** |
+| [Against the strongest C upb](kernel-newer-upb-20261231/) | Dec 31 | Does the lead survive newer upb releases and clang 22? Mostly. pbrs led the best of five C builds in 238 of 310 cases. C upb won all scans, nine of ten cases that change every part, and building a reply. | **Current** |
+| [Short lists and small edits](kernel-short-20261231/) | Dec 31 | Can small inputs catch up with C upb? Partly. First edits of short lists got 1.4 to 1.8 times as fast, and pbrs led FASTTABLE in 278 of 310 cases. The study names the cause of each loss. | Superseded |
 | [Lists without locks](kernel-lists-20261231/) | Dec 31 | Where does C upb still win? pbrs led FASTTABLE in 279 of 310 cases. FASTTABLE won seven of ten cases that change every part of a message. | Superseded |
 | [Mixed use](kernel-mixed-20261231/) | Dec 31 | What if a program both forwards and rewrites one message type? Guessing when to decode fully cost at most 1.6% on one thread. | **Current** for mixed use |
 | [Check and build in one pass](kernel-onepass-20261231/) | Dec 31 | Can a message that will change fully be decoded once? Yes, when recent messages of its type predict the next one. | Superseded |

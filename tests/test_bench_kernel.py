@@ -42,16 +42,16 @@ class Inputs(unittest.TestCase):
             self.assertEqual(set(Counter(position).values()), {2})
 
 
-class FastestBuild(unittest.TestCase):
-    def test_each_case_uses_its_own_fastest_build(self):
+class BestBuild(unittest.TestCase):
+    def test_each_case_uses_its_own_best_build(self):
         arms = [{"current": 10, "old": 20, "new": 15, "google": 40}, {"current": 10, "old": 5, "new": 15, "google": 40},
                 {"current": 10, "old": 20, "new": 15, "google": 40}]
         slow = [{"current": 10, "old": 8, "new": 9, "google": 12}] * 3
         data = {("a", "parse"): dict(enumerate(arms)), ("b", "parse"): dict(enumerate(slow))}
-        # One quick sample does not make "old" the fastest build of case a.
-        self.assertEqual(list(tables["fastest_rows"](data, ["old", "new"])),
+        # One quick sample does not make "old" the best build of case a.
+        self.assertEqual(list(tables["best_rows"](data, ["old", "new"])),
                          [["parse", "1/2", "1/2", "2/2", "1/2", "0.80× b (old)"]])
-        cases = list(tables["fastest_cases"](data, ["old", "new"]))
+        cases = list(tables["best_cases"](data, ["old", "new"]))
         self.assertEqual(cases[0], ["a", "parse", "10.0", "20.0", "15.0", "40.0", "new", "1.50×", "4.00×"])
 
 

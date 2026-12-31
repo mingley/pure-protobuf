@@ -143,7 +143,8 @@ For application behavior, run `bash scripts/test-rust-out-shared.sh`
 ([21 upstream suites and one regression](codegen-compatibility.md)) or
 `cargo test --test google_shared` ([38 native tests](../tests/google_shared.rs)).
 [`v4_parity`](../v4_parity/README.md) compiles Google's own suites against
-both Google's crate and the native bindings.
+Google's crate, this kernel and the native bindings. It also lists where
+their behavior and memory use differ.
 
 <a id="already-matching-rust_upb"></a>
 

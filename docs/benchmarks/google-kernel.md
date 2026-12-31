@@ -14,11 +14,12 @@ short version, see [results at a glance](README.md#google-kernel-vs-c-upb).
 | **pbrs** | Google's generated code on the pbrs kernel |
 | **Before** | The same code on the previous pbrs kernel in that study |
 | **Fast**, or FASTTABLE | C upb v35.1 called from C, built with its optional table-driven fast parser |
+| **Best C** | The best of five C upb builds for that case: the two others in this table and 35.1, 36.2 and `main` built with clang 22 |
 | **C** | C upb as shipped in Google's Rust crate 4.35.1, called from C |
 | **Google** | Google's Rust crate with its standard C upb kernel |
 
 **CPU ns** is processor time for one operation, including dropping the
-result. **vs Fast** is how many times faster pbrs is than FASTTABLE. It is the
+result. **vs Fast** and **vs best C** are how many times faster pbrs is than that build. It is the
 median of ratios taken within each block, so dividing two displayed medians
 can give a different answer. Above 1× favors pbrs.
 
@@ -28,50 +29,51 @@ can give a different answer. Above 1× favors pbrs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/kernel-vs-upb-dark.svg">
-  <img src="charts/kernel-vs-upb.svg" width="760" alt="Dot plot of 310 kernel cases against C upb with FASTTABLE. Parsing, writing and copying mostly favor pbrs. Reading through mutable access and editing every part mostly favor C upb.">
+  <img src="charts/kernel-vs-upb.svg" width="760" alt="Dot plot of 310 kernel cases against the best C upb build. Parsing, writing and copying mostly favor pbrs. Reading through mutable access and editing every part mostly favor C upb.">
 </picture>
 
 ### Edits of parsed messages
 
-[Before](https://github.com/mingley/pure-protobuf/commit/8121e57706cb5c24ec36ed27f2b728676845eca5) · [pbrs](https://github.com/mingley/pure-protobuf/commit/5c7fd4764ed32f8be7963b1db7ddcb70bcb5feca) · [Peer versions](../evidence/kernel-short-20261231/kernel-versions.txt) · [15,500 samples](../evidence/kernel-short-20261231/kernel.csv.gz) · [Allocation requests](../evidence/kernel-short-20261231/kernel-alloc.csv)
+[pbrs](https://github.com/mingley/pure-protobuf/commit/1d393aafc8e8b846b9e611b6cb38f0fab93bcaa0) · [Peer versions](../evidence/kernel-newer-upb-20261231/kernel-versions.txt) · [30,380 samples](../evidence/kernel-newer-upb-20261231/kernel.csv.gz) · [Allocation requests](../evidence/kernel-newer-upb-20261231/kernel-alloc.csv)
 
 CPU ns per operation on December 31, 2026, including drop. **Edit** parses,
 changes one field and serializes. **Child** changes a field of a child, or
 appends to a repeated group. **All** changes every child and list and up to
 nine fields. **Tree** reads one nested field after requesting mutable
-access. The [study](../evidence/kernel-short-20261231/) has the
-small messages, where C upb leads more cases. The machine changed speed during
-the run, so trust the ratios over the times.
+access. The [study](../evidence/kernel-newer-upb-20261231/) has the small
+messages, where C upb leads more cases, and work on
+[1,000 different messages](../evidence/kernel-newer-upb-20261231/#a-thousand-different-messages).
 
-| Work | Before | pbrs | Fast | C | Google | vs Before | vs Fast |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GoogleMessage1 proto2 · edit | 543.5 | 486.1 | 1,448 | 1,828 | 2,171 | 1.12× | 2.92× |
-| GoogleMessage1 proto2 · child | 1,068 | 875.6 | 1,940 | 2,365 | 2,887 | 1.19× | 2.23× |
-| GoogleMessage1 proto2 · all | 1,580 | 1,549 | 1,839 | 2,083 | 2,530 | 1.02× | 1.19× |
-| GoogleMessage1 proto2 · tree | 1,001 | 920.5 | 927.3 | 1,290 | 1,603 | 1.09× | 1.01× |
-| GoogleMessage1 proto3 · edit | 528.8 | 483.3 | 1,422 | 1,827 | 2,104 | 1.07× | 2.90× |
-| GoogleMessage1 proto3 · child | 536.6 | 466.9 | 1,105 | 1,409 | 1,643 | 1.15× | 2.35× |
-| GoogleMessage1 proto3 · all | 1,748 | 1,600 | 2,002 | 2,437 | 2,827 | 1.04× | 1.22× |
-| GoogleMessage1 proto3 · tree | 657.1 | 585.1 | 606.9 | 907.6 | 1,174 | 1.12× | 1.05× |
-| GoogleMessage2 · edit | 941.5 | 819.1 | 2,681 | 3,419 | 4,524 | 1.14× | 3.24× |
-| GoogleMessage2 · child | 1,771 | 1,548 | 2,798 | 3,577 | 4,646 | 1.16× | 1.80× |
-| GoogleMessage2 · all | 3,556 | 3,543 | 3,041 | 3,879 | 5,055 | 1.01× | 0.86× |
-| GoogleMessage2 · tree | 1,234 | 1,056 | 1,049 | 1,732 | 2,218 | 1.15× | 1.00× |
-| gRPC request · edit | 216.8 | 202.4 | 572.6 | 600.1 | 960.1 | 1.07× | 2.74× |
-| gRPC request · child | 393.4 | 364.8 | 670.3 | 729.8 | 1,181 | 1.09× | 1.87× |
-| gRPC request · all | 777.8 | 809.5 | 746.7 | 787.9 | 1,236 | 0.96× | 1.00× |
-| gRPC request · tree | 380.2 | 365.4 | 618.1 | 635.3 | 987.9 | 1.03× | 1.69× |
-| gRPC response · edit | 151.9 | 149.6 | 198.5 | 231.3 | 371.1 | 1.01× | 1.32× |
-| gRPC response · child | 251.3 | 237.8 | 193.8 | 232.5 | 363.5 | 1.06× | 0.82× |
-| gRPC response · all | 356.6 | 354.8 | 232.6 | 266.6 | 648.5 | 1.01× | 0.66× |
-| gRPC response · tree | 90.7 | 91.0 | 83.3 | 104.9 | 171.0 | 1.00× | 0.91× |
+| Work | pbrs | Fast | Best C | Build | Google | vs best C |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| GoogleMessage1 proto2 · edit | 631.6 | 1,727 | 1,563 | 35.1 clang | 2,294 | 2.48× |
+| GoogleMessage1 proto2 · child | 787.4 | 1,696 | 1,557 | 35.1 clang | 2,298 | 1.98× |
+| GoogleMessage1 proto2 · all | 1,484 | 1,709 | 1,549 | 35.1 clang | 2,293 | 1.04× |
+| GoogleMessage1 proto2 · tree | 721.4 | 710.5 | 580.4 | 35.1 clang | 1,139 | 0.80× |
+| GoogleMessage1 proto3 · edit | 616.8 | 1,654 | 1,515 | 35.1 clang | 2,156 | 2.45× |
+| GoogleMessage1 proto3 · child | 789.5 | 1,662 | 1,525 | 35.1 clang | 2,170 | 1.93× |
+| GoogleMessage1 proto3 · all | 1,546 | 1,701 | 1,529 | 35.1 clang | 2,246 | 0.99× |
+| GoogleMessage1 proto3 · tree | 1,518 | 1,575 | 1,379 | 35.1 clang | 2,614 | 0.91× |
+| GoogleMessage2 · edit | 672.0 | 2,153 | 2,038 | 35.1 clang | 3,197 | 3.05× |
+| GoogleMessage2 · child | 1,279 | 2,217 | 2,095 | 36.2 clang | 3,387 | 1.63× |
+| GoogleMessage2 · all | 3,036 | 2,326 | 2,192 | 36.2 clang | 3,928 | 0.75× |
+| GoogleMessage2 · tree | 956.3 | 914.9 | 847.3 | 35.1 clang | 1,724 | 0.89× |
+| gRPC request · edit | 326.8 | 879.0 | 622.1 | main clang | 1,316 | 1.91× |
+| gRPC request · child | 476.1 | 892.7 | 628.3 | main clang | 1,415 | 1.32× |
+| gRPC request · all | 1,003 | 967.2 | 693.7 | main clang | 1,546 | 0.70× |
+| gRPC request · tree | 275.6 | 490.0 | 357.9 | main clang | 858.0 | 1.30× |
+| gRPC response · edit | 211.9 | 262.0 | 208.1 | 36.2 clang | 457.4 | 0.98× |
+| gRPC response · child | 346.1 | 263.0 | 210.1 | 36.2 clang | 478.8 | 0.61× |
+| gRPC response · all | 478.2 | 290.4 | 237.5 | 36.2 clang | 800.0 | 0.49× |
+| gRPC response · tree | 139.9 | 134.3 | 96.1 | main clang | 265.9 | 0.70× |
 
 pbrs decodes only the parts that a program reads or changes. Types that a
-program nearly always changes fully are decoded at once. FASTTABLE still
-won seven of ten cases that change every part, one of them by less than 1%. When a program also forwards
+program nearly always changes fully are decoded at once. The best C build
+still won nine of ten cases that change every part, one of them by 1%. When a program also forwards
 the same type, the choice [cost at most 1.6%](../evidence/kernel-mixed-20261231/#programs-that-forward-and-change-one-message-type)
-on one thread. pbrs led FASTTABLE in 278 of 310 cases and Before in 205. The study gives
-[the cause of each loss](../evidence/kernel-short-20261231/#what-c-upb-still-wins).
+on one thread. pbrs led the best C build in 238 of 310 cases and FASTTABLE in 270.
+The study lists [what C upb still wins](../evidence/kernel-newer-upb-20261231/#what-c-upb-still-wins).
+The [study before it](../evidence/kernel-short-20261231/) compares this kernel with its previous version.
 
 ### Previous comparison
 
@@ -163,6 +165,6 @@ Storage changes that did not pay off are in
 
 ## Next steps
 
-- [What C upb still wins, and why](../evidence/kernel-short-20261231/#what-c-upb-still-wins)
+- [What C upb still wins, and why](../evidence/kernel-newer-upb-20261231/#what-c-upb-still-wins)
 - [Reproduce these numbers](running.md#google-wire-kernel)
 - [How the kernel works](../upb.md)

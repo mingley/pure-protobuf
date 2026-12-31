@@ -8,8 +8,8 @@ finding and the remaining check for each item.
 
 ### 1. Change every part of a Google message faster
 
-C upb wins seven of the ten cases that [change all of a message](docs/evidence/kernel-short-20261231/#what-c-upb-still-wins),
-mostly on small messages. Setting and writing tagged slots cost the most there.
+C upb wins nine of the ten cases that [change all of a message](docs/evidence/kernel-newer-upb-20261231/#what-c-upb-still-wins)
+and builds a reply in a third of the time. Setting and writing tagged slots cost the most there.
 Edits inside small messages and short repeated byte lists also trail, by less
 since the [last round](docs/evidence/kernel-short-20261231/). More special cases will not
 close this. Fields at fixed offsets might.

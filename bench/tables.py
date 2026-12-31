@@ -73,13 +73,13 @@ def case_rows(data, candidate, previous, peers):
                *(f"{r:.2f}×" for r in ratios)]
 
 
-def fastest(group, builds):
+def best_build(group, builds):
     """The C build with the lowest median time for one case."""
     return min(builds, key=lambda build: median(arm[build] for arm in group.values()))
 
 
-def fastest_rows(data, builds):
-    """Count wins against each C build, and against the fastest for each case."""
+def best_rows(data, builds):
+    """Count wins against each C build, and against the best for each case."""
     for op in sorted({op for _, op in data}):
         wins, ratios = defaultdict(int), {}
         for (case, work), group in data.items():
@@ -88,7 +88,7 @@ def fastest_rows(data, builds):
             ratio = {ref: median(arm[ref] / arm["current"] for arm in group.values()) for ref in (*builds, "google")}
             for ref, value in ratio.items():
                 wins[ref] += value > 1
-            best = fastest(group, builds)
+            best = best_build(group, builds)
             ratios[case] = ratio[best], best
         case = min(ratios, key=ratios.get)
         yield [op, *(f"{wins[ref]}/{len(ratios)}" for ref in (*builds, "google")),
@@ -96,9 +96,9 @@ def fastest_rows(data, builds):
                f"{ratios[case][0]:.2f}× {case} ({ratios[case][1]})"]
 
 
-def fastest_cases(data, builds):
+def best_cases(data, builds):
     for (case, op), group in sorted(data.items()):
-        best = fastest(group, builds)
+        best = best_build(group, builds)
         times = [median(arm[role] for arm in group.values()) for role in ("current", *builds, "google")]
         ratios = [median(arm[ref] / arm["current"] for arm in group.values()) for ref in (best, "google")]
         yield [case, op, *(f"{t:,.1f}" for t in times), best, *(f"{r:.2f}×" for r in ratios)]
@@ -157,11 +157,11 @@ def cpu(args):
         print(f"\n### {title}\n")
         if not previous:
             if args.cases:
-                table(["Case", "Work", candidate, *builds, "google", "Fastest C", "vs fastest C", "vs Google"],
-                      fastest_cases(group, builds))
+                table(["Case", "Work", candidate, *builds, "google", "Best C", "vs best C", "vs Google"],
+                      best_cases(group, builds))
             else:
-                table(["Work", *(f"vs {ref}" for ref in peers), "vs fastest C", "Lowest pbrs speedup"],
-                      fastest_rows(group, builds))
+                table(["Work", *(f"vs {ref}" for ref in peers), "vs best C", "Lowest pbrs speedup"],
+                      best_rows(group, builds))
             continue
         if args.cases:
             table(["Case", "Work", previous, "pbrs", *peers, "Wins vs before", "vs before",
