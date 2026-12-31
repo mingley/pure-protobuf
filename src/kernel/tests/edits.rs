@@ -3,7 +3,8 @@
 use super::*;
 use crate::kernel::block::Header;
 use crate::kernel::copy;
-use crate::kernel::node::{self, Node, Slot, Str};
+use crate::kernel::list;
+use crate::kernel::node::{self, Node, Slot};
 use crate::kernel::parse::Source;
 use crate::kernel::spec::{FieldSpec, Label, MessageSpec, TableSet, Type};
 use std::sync::Arc;
@@ -166,12 +167,10 @@ unsafe fn change(
                 let v = text(rng);
                 if (*list).len > 0 && rng.one_in(2) {
                     let i = rng.below((*list).len as usize);
-                    node::put(h, (*list).ptr.cast::<Str>().add(i), &v);
+                    list::set_string(h, list, i, &v);
                     model.names[i] = v;
                 } else {
-                    let place = node::push::<Str>(h, list);
-                    place.write(Str::EMPTY);
-                    node::put(h, place, &v);
+                    list::push_string(h, list, &v);
                     model.names.push(v);
                 }
             }
@@ -345,9 +344,7 @@ fn replaced_values_do_not_pile_up() {
                 2 => node::clear(h, m, slot(t, TEXT).1, t),
                 _ => {
                     let list = node::list_mut(m, slot(t, NAMES).0);
-                    let place = node::push::<Str>(h, list);
-                    place.write(Str::EMPTY);
-                    node::put(h, place, &[b'z'; 50]);
+                    list::push_string(h, list, &[b'z'; 50]);
                     if (*list).len > 20 {
                         node::clear(h, m, slot(t, NAMES).1, t);
                     }

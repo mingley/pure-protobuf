@@ -384,7 +384,7 @@ impl Out {
             p.add(n)
         }
     }
-    /// Writes the unknown fields of `m`.
+    /// Writes the extensions and the unknown fields of `m`.
     #[cold]
     #[inline(never)]
     pub unsafe fn unknown(
@@ -396,6 +396,7 @@ impl Out {
     ) -> *mut u8 {
         // SAFETY: by the contract.
         unsafe {
+            p = super::extension::encode_items(p, m, self, room, depth);
             for run in unknown_runs(m) {
                 p = self.put(p, run.as_ptr(), run.len(), room, depth);
             }

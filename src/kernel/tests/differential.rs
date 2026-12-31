@@ -4,6 +4,7 @@ use super::schema::{self, Schema};
 use super::{Message, Rng, parse_all};
 use crate::Serialize;
 use crate::dynamic::{DynamicMessage, FieldValue, Value};
+use crate::kernel::spec::{Label, Type};
 use crate::kernel::{Failure, encode};
 use crate::wire::{self, FieldList, UnknownField};
 
@@ -100,6 +101,48 @@ fn has_map(m: &DynamicMessage) -> bool {
     })
 }
 
+/// Whether some map entry has a field besides its key and its value. For this
+/// crate's reflection it is an entry like others. Here and in upb it is not part
+/// of the map: `tests::maps` checks that.
+fn has_odd_entry(schema: &Schema, wire: &[u8]) -> bool {
+    // (message type, fields)
+    let mut todo = vec![(0, wire)];
+    while let Some((me, wire)) = todo.pop() {
+        let fields = &schema.specs[me].fields;
+        for field in fields_of(wire) {
+            let mut pos = 0;
+            let Ok((number, wire_type)) = wire::decode_tag(field, &mut pos) else {
+                continue;
+            };
+            let Some(f) = fields.iter().find(|f| f.number == number) else {
+                continue;
+            };
+            let (child, body) = match (f.ty, wire_type) {
+                (Type::Message(i), 2) => (i, wire::read_len_bytes(field, &mut pos).unwrap_or(&[])),
+                (Type::Group(i), 3) => {
+                    let mut end = Vec::new();
+                    schema::tag(&mut end, number, 4);
+                    (i, field[pos..].strip_suffix(&end[..]).unwrap_or(&[]))
+                }
+                _ => continue,
+            };
+            if f.label == Label::Map {
+                let known = |field: &&[u8]| {
+                    let tag = wire::decode_tag(field, &mut 0).unwrap_or_default();
+                    let fields = &schema.specs[child].fields;
+                    let mut fields = fields.iter().map(|f| (f.number, schema::wire_type(f.ty)));
+                    fields.any(|f| f == tag)
+                };
+                if !fields_of(body).iter().all(|field| known(field)) {
+                    return true;
+                }
+            }
+            todo.push((child, body));
+        }
+    }
+    false
+}
+
 /// Panics when a parser disagrees with the oracle.
 fn check(rng: &mut Rng, schema: &Schema, wire: &[u8]) {
     // Reflection keeps an implicit zero that a merge brought. Writing drops it.
@@ -125,6 +168,9 @@ fn check(rng: &mut Rng, schema: &Schema, wire: &[u8]) {
         assert_eq!(write_all(&mut rng2, compact), out);
         // Every way to parse gives the same message.
         assert_eq!(*written.get_or_insert_with(|| out.clone()), out);
+        if has_odd_entry(schema, &out) {
+            return;
+        }
         let again = schema.oracle(0, &out).expect("the output is valid");
         if let Some(what) = difference(&again, expected) {
             panic!("{what}\nwrote {out:02x?}");
@@ -189,8 +235,11 @@ fn shrink(wire: Vec<u8>, tries: &mut usize, fails: &dyn Fn(&[u8]) -> bool) -> Ve
     }
     parts.concat()
 }
+fn split(wire: &[u8]) -> Vec<Vec<u8>> {
+    fields_of(wire).into_iter().map(<[u8]>::to_vec).collect()
+}
 /// The fields of a message, or single bytes where it has none.
-fn split(mut wire: &[u8]) -> Vec<Vec<u8>> {
+fn fields_of(mut wire: &[u8]) -> Vec<&[u8]> {
     let mut parts = Vec::new();
     while !wire.is_empty() {
         let mut pos = 0;
@@ -199,7 +248,7 @@ fn split(mut wire: &[u8]) -> Vec<Vec<u8>> {
             wire::skip_field_with_number_and_depth(wire, &mut pos, number, wire_type, 0)
         });
         let (part, rest) = wire.split_at(if end.is_ok() { pos.min(wire.len()) } else { 1 });
-        parts.push(part.to_vec());
+        parts.push(part);
         wire = rest;
     }
     parts

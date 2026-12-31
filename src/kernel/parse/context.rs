@@ -13,10 +13,12 @@
 //! that has no zeroes behind it. A tag, a length and a fixed-width value then
 //! always fit the buffer, and so do 32 bytes from the start of any value.
 use super::super::block::{Header, SLACK, up8};
+use super::super::extension::Registry;
 use super::super::node::Node;
 use super::super::table::{Field, Table};
 use super::super::{DEPTH, Failure};
 use super::New;
+use super::map::Odd;
 use std::cell::Cell;
 use std::mem::MaybeUninit;
 use std::ptr;
@@ -34,6 +36,9 @@ const JOIN: usize = 4096;
 pub(super) const GROUP: u32 = (1 << 29) - 1;
 /// This message or one below it lacked a required field when it ended.
 pub(super) const INCOMPLETE: u32 = 1 << 31;
+/// The message of an item was read, but not the end of the item. Only for the
+/// type MessageSet.
+pub(super) const ITEM: u32 = 1 << 30;
 
 /// A message that waits for its child to end.
 #[derive(Clone, Copy)]
@@ -97,6 +102,11 @@ pub(crate) struct Context {
     pub(super) has: u64,
     parts: Parts,
     cursor: Cursor,
+    pub(super) registry: Option<&'static Registry>,
+    /// Entries of maps that `map::finish` has to look at.
+    pub(super) odd: *mut Odd,
+    /// Stands for an entry while its value is the open message.
+    pub(super) entry: *mut Node,
     pub(super) stack: [MaybeUninit<Frame>; DEPTH],
 }
 
@@ -154,6 +164,9 @@ impl Context {
             has: 0,
             parts,
             cursor: Cursor { part: 0, start: 0 },
+            registry: None,
+            odd: ptr::null_mut(),
+            entry: ptr::null_mut(),
             stack: [const { MaybeUninit::uninit() }; DEPTH],
         }
     }
@@ -172,6 +185,9 @@ impl Context {
             (*h).cur = cur;
             (*h).end = lim;
         }
+    }
+    pub(super) fn fail(&self, reason: Failure) {
+        self.reason.set(reason);
     }
     pub(super) fn failure(&self) -> Failure {
         self.reason.get()
@@ -239,6 +255,16 @@ impl Context {
         self.window = p.wrapping_add(left.min(WINDOW));
         self.set_limit();
     }
+    /// Bytes from `q` to the end of the buffer, or a negative number.
+    #[inline(always)]
+    pub(super) fn bytes_from(&self, q: *const u8) -> isize {
+        self.hard.addr().wrapping_sub(q.addr()) as isize
+    }
+    /// Whether bytes that end at `end` have some readable ones behind them.
+    #[inline(always)]
+    pub(super) fn is_padded(&self, end: *const u8) -> bool {
+        end.addr() <= self.safe.addr()
+    }
     pub(super) fn in_buffer(&self, p: *const u8) -> bool {
         p.addr() < self.safe.addr()
     }
@@ -275,6 +301,9 @@ impl Context {
             (*msg).state |= INCOMPLETE;
             for frame in self.stack[..self.depth].iter().rev() {
                 let m = frame.assume_init_ref().msg;
+                if m == self.entry {
+                    continue;
+                }
                 if (*m).state & INCOMPLETE != 0 {
                     break;
                 }
@@ -292,7 +321,10 @@ impl Context {
     }
     /// The part with the byte at `offset`, which is inside the input.
     unsafe fn seek(&self, offset: usize) -> (Cursor, *const u8, usize) {
-        let mut cursor = self.cursor;
+        // SAFETY: the cursor never passes a position that is still needed.
+        unsafe { self.seek_from(self.cursor, offset) }
+    }
+    unsafe fn seek_from(&self, mut cursor: Cursor, offset: usize) -> (Cursor, *const u8, usize) {
         debug_assert!(cursor.start <= offset && offset < self.total);
         loop {
             // SAFETY: the parts up to the offset exist.
@@ -327,6 +359,21 @@ impl Context {
                 (bytes, len) = self.part(cursor.part);
             }
         }
+    }
+    /// `n` bytes at `q` in one piece like [`take`](Self::take), with some more
+    /// readable ones behind them.
+    #[inline(always)]
+    pub(super) unsafe fn take_padded(
+        &mut self,
+        q: *const u8,
+        n: usize,
+        msg: *mut Node,
+    ) -> *const u8 {
+        if n as isize <= self.safe.addr().wrapping_sub(q.addr()) as isize {
+            return q;
+        }
+        // SAFETY: by the contract of `take`.
+        unsafe { self.take_split(q, n, msg) }
     }
     /// `p` is at the end of the buffer, but not of the input. Goes on in the
     /// next one: the part itself where it is long, else a copy of the bytes
@@ -411,6 +458,10 @@ impl Context {
     #[cold]
     #[inline(never)]
     pub(super) unsafe fn skip_group(&self, q: *const u8, number: u32) -> *const u8 {
+        // SAFETY: by the contract.
+        unsafe { self.skip_group_from(self.cursor, q, number) }
+    }
+    unsafe fn skip_group_from(&self, cursor: Cursor, q: *const u8, number: u32) -> *const u8 {
         let offset = q.addr().wrapping_sub(self.origin);
         let stop = self.end.wrapping_sub(self.origin);
         let mut open = [0u32; DEPTH];
@@ -421,7 +472,7 @@ impl Context {
         open[0] = number;
         // SAFETY: the reader checks every byte against `stop`.
         unsafe {
-            let (cursor, bytes, len) = self.seek(offset);
+            let (cursor, bytes, len) = self.seek_from(cursor, offset);
             let mut r = Reader {
                 cx: self,
                 cursor,
@@ -464,6 +515,79 @@ impl Context {
             q.wrapping_add(r.offset - offset)
         }
     }
+
+    /// Looks through the item of a MessageSet whose fields start at `q`. Null when
+    /// it does not end.
+    pub(super) unsafe fn scan_item(&self, q: *const u8) -> Item {
+        let offset = q.addr().wrapping_sub(self.origin);
+        let stop = self.end.wrapping_sub(self.origin);
+        let mut item = Item {
+            number: None,
+            body: None,
+            end: ptr::null(),
+        };
+        if offset >= stop {
+            return item;
+        }
+        let at = |to: usize| q.wrapping_add(to - offset);
+        // SAFETY: as in `skip_group`.
+        unsafe {
+            let (cursor, bytes, len) = self.seek(offset);
+            let mut r = Reader {
+                cx: self,
+                cursor,
+                bytes,
+                len,
+                offset,
+                stop,
+            };
+            while let Some(tag) = r.varint() {
+                let skipped = match tag {
+                    0x0c => {
+                        item.end = at(r.offset);
+                        return item;
+                    }
+                    0x10 => r.varint().map(|v| {
+                        item.number.get_or_insert(v as u32);
+                    }),
+                    0x1a => {
+                        let n = r.varint().filter(|&n| n <= super::MAX_LEN as u64);
+                        n.and_then(|n| {
+                            item.body.get_or_insert((at(r.offset), n as usize));
+                            r.skip(n as usize)
+                        })
+                    }
+                    _ if tag >> 3 == 0 || tag > u32::MAX as u64 => None,
+                    _ => match tag & 7 {
+                        0 => r.varint().map(|_| ()),
+                        1 => r.skip(8),
+                        2 => r
+                            .varint()
+                            .filter(|&n| n <= super::MAX_LEN as u64)
+                            .and_then(|n| r.skip(n as usize)),
+                        3 => {
+                            let number = (tag >> 3) as u32;
+                            let end = self.skip_group_from(r.cursor, at(r.offset), number);
+                            let n = end.addr().wrapping_sub(at(r.offset).addr());
+                            if end.is_null() { None } else { r.skip(n) }
+                        }
+                        5 => r.skip(4),
+                        _ => None,
+                    },
+                };
+                if skipped.is_none() {
+                    break;
+                }
+            }
+        }
+        item
+    }
+}
+/// What an item of a MessageSet has. Only the first number and body count.
+pub(super) struct Item {
+    pub(super) number: Option<u32>,
+    pub(super) body: Option<(*const u8, usize)>,
+    pub(super) end: *const u8,
 }
 
 /// Reads input that may be split anywhere.

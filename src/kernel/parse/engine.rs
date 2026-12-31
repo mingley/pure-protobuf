@@ -16,13 +16,13 @@
 //! test lies in the buffer (see [`context`](super::context)). `msg` is an open
 //! node of type `t`, and `e` is an entry of `t` for the tag at `p`.
 use super::super::DEPTH;
+use super::super::list::{RUN_HEAD, RUN_MIN};
 use super::super::node::{List, Node, Str, at};
 use super::super::table::{Entry, Field, Kind, Table};
 use super::context::{Context, Frame, GROUP};
-use super::field::{
-    Slow, close_group, open_list, scalars, slow_tag, store_varint, string, strings, value,
-};
+use super::field::{Slow, close_group, open_list, scalars, slow_tag, store_varint, string, value};
 use super::scan::{Base, Cpu, is_short_ascii, load16, load32, load64, varint_long, varint8};
+use super::strings::strings;
 use std::ptr::{null, without_provenance};
 
 type Handler =
@@ -76,6 +76,15 @@ unsafe fn open(m: *mut Node, q: *const u8, len: u32, group: u32) {
         (*m).src_len = len;
         (*m).state = group;
     }
+}
+
+/// Whether the string after the tag at `p` could start an undivided run. Looks at
+/// the last string of the shortest one only.
+#[inline(always)]
+unsafe fn looks_like_run(cx: &Context, p: *const u8, len: usize) -> bool {
+    let last = p.wrapping_add((RUN_MIN - 1) * (len + RUN_HEAD));
+    // SAFETY: a tag and a length can be read there if a field can start there.
+    cx.left(last) > 0 && cx.in_buffer(last) && unsafe { load16(last) == load16(p) }
 }
 
 macro_rules! engine { ($name:ident, $cpu:ty, $tail:literal, $(#[$feature:meta])?) => {
@@ -350,13 +359,17 @@ pub(super) mod $name {
             let len = *q.sub(1) as usize;
             let list = at::<List>(msg, e.offset() as u32);
             let bit = 1u64 << e.bit();
-            if has & bit == 0 && cx.lim.addr() - cx.cur.addr() >= SPACE {
+            let new = has & bit == 0;
+            if new && !(!TWO && looks_like_run(cx, p, len))
+                && cx.lim.addr() - cx.cur.addr() >= SPACE
+            {
                 has |= bit;
                 list.write(List { ptr: cx.cur, len: 0, cap: FIRST as u32 });
                 cx.cur = cx.cur.add(SPACE);
             }
             if has & bit == 0
-                || (*list).len == (*list).cap
+                // The capacity of an undivided run is negative here.
+                || (*list).len as i32 >= (*list).cap as i32
                 || !is_simple::<TEXT>(cx, q, len)
             {
                 return run::<TEXT, false>(cx, p, msg, has, t, e);
@@ -542,6 +555,10 @@ pub(super) mod $name {
             match slow_tag(cx, p, msg, t) {
                 Slow::Bad => BAD,
                 Slow::Next(q) => next(cx, q, msg, (*msg).has, t),
+                Slow::Moved(q) => {
+                    let (msg, t) = (cx.msg, cx.table);
+                    switch(cx, q, msg, (*msg).has, t)
+                }
                 Slow::Known(f, q) => wide_field(cx, p, q, msg, has, t, f),
                 Slow::End(q) => {
                     let number = (*msg).state & GROUP;

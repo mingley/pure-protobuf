@@ -226,7 +226,7 @@ fn depth_and_stack_are_bounded() {
         parse_all(&mut rng, t, &wire, |_| {}).unwrap();
     };
     // 100 levels of the encoder need most of it. Debug builds use much more.
-    let size = if cfg!(debug_assertions) { 512 } else { 96 };
+    let size = if cfg!(debug_assertions) { 1024 } else { 96 };
     let thread = std::thread::Builder::new().stack_size(size << 10);
     thread.spawn(work).unwrap().join().unwrap();
 }

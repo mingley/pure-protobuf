@@ -2,15 +2,8 @@
 //! paths leave out. These functions work on memory only, so that both engines
 //! and both instruction sets use one copy.
 //!
-//! # For `list.rs` and `map.rs`
-//!
-//! [`strings`] and [`scalars`] own a whole run of elements with one tag, know
-//! where the message and the input end, and return the position after the run.
-//! Another representation of a list starts and ends there. Growth is
-//! [`list_grow`]. Entries of a map arrive as a list of messages: resolve keys
-//! when a map is first used, not here. An entry with unknown fields
-//! (`node::UNKNOWN`), such as an unknown value of a closed enum, belongs to the
-//! unknown fields of the parent as a whole.
+//! [`strings`] and [`scalars`] take a whole run of elements with one tag, and
+//! return the position after the run. So does [`map`](super::map).
 //!
 //! # Safety
 //!
@@ -27,6 +20,8 @@ use super::context::{Context, Frame, GROUP, INCOMPLETE, index_of, run_tag};
 use super::scan::{
     Base, is_short_ascii, is_text, length, load16, load32, load64, varint, varint_long,
 };
+use super::strings::strings;
+use super::{extension, map};
 use std::ptr::{self, null};
 
 /// Reads the string at `q` into `place`.
@@ -80,6 +75,19 @@ pub(super) unsafe fn list_grow(
     width: usize,
     p: *const u8,
 ) -> bool {
+    // SAFETY: see the module.
+    unsafe { array_grow(cx, list, extra, width, 0, p) }
+}
+/// The same for an array with `front` bytes before the first element. They are
+/// copied along. The caller fills them in when the array is new.
+pub(super) unsafe fn array_grow(
+    cx: &mut Context,
+    list: *mut List,
+    extra: usize,
+    width: usize,
+    front: usize,
+    p: *const u8,
+) -> bool {
     // SAFETY: the old elements move to space that is large enough.
     unsafe {
         let List { ptr: old, len, cap } = *list;
@@ -98,7 +106,7 @@ pub(super) unsafe fn list_grow(
             .max(4);
         let Some(bytes) = new
             .checked_mul(width)
-            .filter(|&n| n <= isize::MAX as usize - 64)
+            .filter(|&n| n <= isize::MAX as usize - 64 - front)
         else {
             return false;
         };
@@ -109,15 +117,15 @@ pub(super) unsafe fn list_grow(
             (*list).cap = new as u32;
             return true;
         }
-        let to = cx.alloc(bytes);
+        let to = cx.alloc(front + bytes);
         if to.is_null() {
             return false;
         }
-        if len != 0 {
-            ptr::copy_nonoverlapping(old, to, len * width);
+        if cap != 0 {
+            ptr::copy_nonoverlapping(old.sub(front), to, front + len * width);
         }
         list.write(List {
-            ptr: to,
+            ptr: to.add(front),
             len: len as u32,
             cap: new as u32,
         });
@@ -126,7 +134,7 @@ pub(super) unsafe fn list_grow(
 }
 /// Bytes of the tag at `p` if another element of the run follows, else 0.
 #[inline(always)]
-unsafe fn again(cx: &Context, p: *const u8, tag: u16) -> usize {
+pub(super) unsafe fn again(cx: &Context, p: *const u8, tag: u16) -> usize {
     // SAFETY: below the limit a tag can be read.
     unsafe {
         if tag == 0 || p.addr() >= cx.limit.addr() {
@@ -135,36 +143,6 @@ unsafe fn again(cx: &Context, p: *const u8, tag: u16) -> usize {
             (*p as u16 == tag) as usize
         } else {
             2 * (load16(p) == tag) as usize
-        }
-    }
-}
-
-/// Strings of one list, while the tag is `tag`.
-#[inline(never)]
-pub(super) unsafe fn strings<const TEXT: bool>(
-    cx: &mut Context,
-    mut q: *const u8,
-    msg: *mut Node,
-    list: *mut List,
-    tag: u16,
-) -> *const u8 {
-    // SAFETY: see the module.
-    unsafe {
-        loop {
-            if (*list).len == (*list).cap && !list_grow(cx, list, 1, size_of::<Str>(), q) {
-                return null();
-            }
-            let place = (*list).ptr.cast::<Str>().add((*list).len as usize);
-            let p = string::<TEXT>(cx, q, msg, place);
-            if p.is_null() {
-                return p;
-            }
-            (*list).len += 1;
-            let n = again(cx, p, tag);
-            if n == 0 {
-                return p;
-            }
-            q = p.add(n);
         }
     }
 }
@@ -187,7 +165,7 @@ pub(super) unsafe fn store_varint(kind: Kind, to: *mut u8, v: u64) {
 }
 /// Reads one scalar.
 #[inline(always)]
-unsafe fn scalar(kind: Kind, q: *const u8, to: *mut u8) -> *const u8 {
+pub(super) unsafe fn scalar(kind: Kind, q: *const u8, to: *mut u8) -> *const u8 {
     // SAFETY: see the module.
     unsafe {
         match kind {
@@ -291,14 +269,35 @@ unsafe fn scalars_packed(
                 }
             }
             true
-        } else {
+        } else if len < BULK {
             each_varint(bytes, len, |i, v| store_varint(kind, to.add(i * width), v))
+        } else {
+            varints(kind, std::slice::from_raw_parts(bytes, len), to, count)
         };
         if !ok {
             return null();
         }
         (*list).len = (used + count) as u32;
         after
+    }
+}
+/// From this length on, the decoder of [`crate::wire`] is worth its start.
+const BULK: usize = 16;
+/// Decodes a payload of `count` values, whose last byte ends one.
+#[inline(never)]
+unsafe fn varints(kind: Kind, payload: &[u8], to: *mut u8, count: usize) -> bool {
+    use crate::wire::{decode_varints_to, decode_zigzag32, decode_zigzag64};
+    // SAFETY: there is space for `count` values of this kind.
+    unsafe {
+        match kind {
+            Kind::Bool => decode_varints_to::<false, u8>(payload, to, count, |v| (v != 0) as u8),
+            Kind::V32 => decode_varints_to::<true, u32>(payload, to.cast(), count, |v| v as u32),
+            Kind::Z32 => decode_varints_to::<true, i32>(payload, to.cast(), count, decode_zigzag32),
+            Kind::Z64 => {
+                decode_varints_to::<false, i64>(payload, to.cast(), count, decode_zigzag64)
+            }
+            _ => decode_varints_to::<false, u64>(payload, to.cast(), count, |v| v),
+        }
     }
 }
 /// Calls `f` with each varint of a payload whose last byte ends one.
@@ -445,7 +444,12 @@ pub(super) unsafe fn add_unknown(
         end
     }
 }
-unsafe fn add_run(cx: &mut Context, msg: *mut Node, bytes: *const u8, len: usize) -> *const u8 {
+pub(super) unsafe fn add_run(
+    cx: &mut Context,
+    msg: *mut Node,
+    bytes: *const u8,
+    len: usize,
+) -> *const u8 {
     // SAFETY: see the module.
     unsafe {
         if (*msg).has & UNKNOWN != 0 {
@@ -490,7 +494,6 @@ unsafe fn enter(
     // SAFETY: see the module. The new child is linked before it is read.
     unsafe {
         let (index, child_table) = (index_of(t, f), f.table());
-        let depth = cx.depth;
         if !cx.may_nest(0) {
             return null();
         }
@@ -541,19 +544,32 @@ unsafe fn enter(
                 mark(msg, index);
             }
         }
+        push(cx, msg, t, child, child_table, end);
         (*child).state = if f.kind == Kind::Group { f.number } else { 0 };
-        cx.stack[depth].write(Frame {
-            msg,
-            table: t,
-            end: cx.end,
-        });
-        cx.depth = depth + 1;
-        cx.end = end;
-        cx.set_limit();
-        cx.msg = child;
-        cx.table = child_table;
         q
     }
+}
+/// Makes `child` the open message, up to `end`. The caller checked the depth.
+#[inline(always)]
+pub(super) unsafe fn push(
+    cx: &mut Context,
+    msg: *mut Node,
+    t: &'static Table,
+    child: *mut Node,
+    child_table: &'static Table,
+    end: usize,
+) {
+    let depth = cx.depth;
+    cx.stack[depth].write(Frame {
+        msg,
+        table: t,
+        end: cx.end,
+    });
+    cx.depth = depth + 1;
+    cx.end = end;
+    cx.set_limit();
+    cx.msg = child;
+    cx.table = child_table;
 }
 
 /// Reads one value of any kind, or a run of a list. `p` is the start of the tag
@@ -578,6 +594,9 @@ pub(super) unsafe fn value(
         cx.msg = msg;
         cx.table = t;
         if matches!(f.kind, Kind::Msg | Kind::Group) {
+            if f.is(Field::MAP) {
+                return map::entries(cx, p, q, msg, t, f);
+            }
             return enter(cx, q, msg, t, f);
         }
         if f.is(Field::REPEATED) {
@@ -620,6 +639,8 @@ pub(super) unsafe fn value(
 pub(super) enum Slow {
     /// Go on at this position.
     Next(*const u8),
+    /// The same in the message that `Context::msg` is now.
+    Moved(*const u8),
     /// A known field, with its value at this position.
     Known(&'static Field, *const u8),
     /// The end tag of the open group.
@@ -644,6 +665,11 @@ pub(super) unsafe fn slow_tag(
             return Slow::Bad;
         }
         let wire_type = (tag & 7) as u32;
+        if t.message_set {
+            if let Some(slow) = extension::item(cx, p, q, msg, t, tag as u32) {
+                return slow;
+            }
+        }
         if wire_type == 4 {
             let open = (*msg).state & GROUP;
             return if open == number && cx.left(q) >= 0 {
@@ -657,6 +683,13 @@ pub(super) unsafe fn slow_tag(
             let scalar_list = f.is(Field::REPEATED) && f.kind.is_scalar();
             if wire_type == f.kind.wire_type() || scalar_list && wire_type == 2 {
                 return Slow::Known(f, q);
+            }
+        }
+        if let Some(registry) = cx.registry {
+            if let Some(holder) = registry.find(t, number) {
+                if let Some(slow) = extension::field(cx, p, q, msg, t, holder, wire_type) {
+                    return slow;
+                }
             }
         }
         let end = match wire_type {

@@ -262,7 +262,7 @@ fn scalar(rng: &mut Rng, ty: Type, out: &mut Vec<u8>) {
         _ => loose_varint(rng, out, v, 10),
     }
 }
-fn wire_type(ty: Type) -> u32 {
+pub(super) fn wire_type(ty: Type) -> u32 {
     match ty {
         Type::Double | Type::Fixed64 | Type::Sfixed64 => 1,
         Type::Float | Type::Fixed32 | Type::Sfixed32 => 5,

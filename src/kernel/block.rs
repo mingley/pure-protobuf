@@ -10,6 +10,9 @@
 //! are linked behind the header. The input sits at the end, so the bytes after
 //! it also serve as the unused end of the bump space.
 //!
+//! Readers of a shared message can add a chunk too, for something that they
+//! computed: see [`Header::attach`]. Such chunks go behind the first block.
+//!
 //! Joining the memory of a child to its parent links two chains. No bytes
 //! move, so the child keeps its address and its input.
 //!
@@ -21,7 +24,7 @@ use super::node::Node;
 use std::alloc::Layout;
 use std::cell::Cell;
 use std::ptr::{self, NonNull};
-use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU16, AtomicU32, Ordering};
 
 /// Readable bytes after every string and at the end of every chunk, so that
 /// short copies need no branch on the length.
@@ -48,13 +51,14 @@ pub struct Header {
     // Later chunks have only the two fields above.
     pub(super) cur: *mut u8,
     pub(super) end: *mut u8,
-    /// Newest chunk. The first block is always the tail of the chain.
+    /// Newest chunk. The first block comes last, before attached chunks.
     newest: *mut Header,
     refs: AtomicU32,
     /// 0: built by setters. `PINNED`, or the length of the copied input.
     input: u32,
-    /// Bytes in all chunks and bytes known to be garbage, in units of eight.
-    held: u32,
+    /// Bytes in all chunks, in units of eight. Readers may add to it.
+    held: AtomicU32,
+    /// Bytes known to be garbage, in the same units.
     dead: u32,
 }
 pub const HEADER: usize = size_of::<Header>().next_multiple_of(ALIGN);
@@ -166,7 +170,7 @@ impl Header {
                 newest: h,
                 refs: AtomicU32::new(1),
                 input: input as u32,
-                held: units(bytes),
+                held: AtomicU32::new(units(bytes)),
                 dead: 0,
             });
             if input != 0 {
@@ -235,7 +239,7 @@ impl Header {
         // SAFETY: the chunk is fresh and has the size that is recorded.
         unsafe {
             // Half of what the message holds, so that at most a third is idle.
-            let want = ((*h).held as usize * 4).clamp(MIN_CHUNK, MAX_CHUNK) & !7;
+            let want = (Self::held_units(h) as usize * 4).clamp(MIN_CHUNK, MAX_CHUNK) & !7;
             // A large value gets its own chunk. Bumping goes on in the present one.
             let own = n > want / 2;
             let size = if own {
@@ -255,7 +259,7 @@ impl Header {
             (&raw mut (*chunk).size).write(size);
             (&raw mut (*chunk).next).write((*h).newest);
             (*h).newest = chunk;
-            (*h).held = (*h).held.saturating_add(units(size));
+            Self::hold(h, units(size));
             let p = c.add(LINK);
             if !own {
                 Self::waste(h, (*h).end.addr() - (*h).cur.addr());
@@ -270,12 +274,17 @@ impl Header {
     /// input of the donor keep their addresses. Both have a single owner.
     #[inline]
     pub unsafe fn adopt(h: *mut Header, donor: *mut Header) {
-        // SAFETY: both chains are owned. The donor's first block is its tail.
+        // SAFETY: both chains are owned.
         unsafe {
             debug_assert!(!ptr::eq(h, donor) && Self::unique(h) && Self::unique(donor));
-            (*donor).next = (*h).newest;
+            // Attached chunks follow the first block.
+            let mut tail = donor;
+            while !(*tail).next.is_null() {
+                tail = (*tail).next;
+            }
+            (*tail).next = (*h).newest;
             (*h).newest = (*donor).newest;
-            (*h).held = (*h).held.saturating_add((*donor).held);
+            Self::hold(h, Self::held_units(donor));
             // Bumping goes on in one of the two. The rest of the other is lost.
             let left = |x: *mut Header| (*x).end.addr() - (*x).cur.addr();
             let (ours, theirs) = (left(h), left(donor));
@@ -361,7 +370,65 @@ impl Header {
     /// Bytes of all chunks. Pinned input is not included.
     pub unsafe fn held(h: *const Header) -> usize {
         // SAFETY: the header is live.
-        unsafe { (*h).held as usize * 8 }
+        unsafe { Self::held_units(h) as usize * 8 }
+    }
+    #[inline(always)]
+    unsafe fn held_units(h: *const Header) -> u32 {
+        // SAFETY: the header is live.
+        unsafe { (*h).held.load(Ordering::Relaxed) }
+    }
+    #[inline(always)]
+    unsafe fn hold(h: *const Header, more: u32) {
+        // SAFETY: the header is live. A reader that adds at the same time can
+        // get lost here. The number is only used for decisions about space.
+        unsafe {
+            let held = Self::held_units(h).saturating_add(more);
+            (*h).held.store(held, Ordering::Relaxed);
+        }
+    }
+
+    /// `n` bytes for [`attach`](Self::attach) or [`detach`](Self::detach).
+    /// Null when out of memory.
+    pub(super) unsafe fn loose(n: usize) -> *mut u8 {
+        let size = up8(n).saturating_add(LINK + SLACK);
+        let c = allocate(size);
+        if c.is_null() {
+            return c;
+        }
+        // SAFETY: the chunk is fresh.
+        unsafe {
+            (&raw mut (*c.cast::<Header>()).size).write(size);
+            c.add(LINK)
+        }
+    }
+    /// Frees what `loose` returned.
+    pub(super) unsafe fn detach(p: *mut u8) {
+        // SAFETY: `loose` recorded the size.
+        unsafe {
+            let c = p.sub(LINK);
+            let layout = Layout::from_size_align_unchecked((*c.cast::<Header>()).size, ALIGN);
+            std::alloc::dealloc(c, layout);
+        }
+    }
+    /// Gives what `loose` returned to the message, to be freed with it. Works
+    /// while others read the message. `home` is its header, or was that of a
+    /// message which was joined to it: only the link is used.
+    pub(super) unsafe fn attach(home: *mut Header, p: *mut u8) {
+        // SAFETY: first blocks live as long as the message. While it is shared,
+        // their links change only here.
+        unsafe {
+            let c = p.sub(LINK).cast::<Header>();
+            let link = AtomicPtr::from_ptr(&raw mut (*home).next);
+            let mut next = link.load(Ordering::Relaxed);
+            loop {
+                (&raw mut (*c).next).write(next);
+                match link.compare_exchange_weak(next, c, Ordering::Release, Ordering::Relaxed) {
+                    Ok(_) => break,
+                    Err(now) => next = now,
+                }
+            }
+            Self::hold(home, units((*c).size));
+        }
     }
     /// Notes `n` bytes that nothing points to any more.
     #[inline(always)]
@@ -373,7 +440,7 @@ impl Header {
     #[inline(always)]
     pub unsafe fn wasteful(h: *const Header) -> bool {
         // SAFETY: the header is live.
-        unsafe { (*h).dead > 512 && (*h).dead > (*h).held / 2 }
+        unsafe { (*h).dead > 512 && (*h).dead > Self::held_units(h) / 2 }
     }
 }
 
@@ -475,7 +542,7 @@ impl Hints {
             };
             if (*h).size & GREW != 0 {
                 // Do not learn from garbage, and only a bit at a time.
-                let live = (*h).held.saturating_sub((*h).dead) as usize * 8;
+                let live = Header::held_units(h).saturating_sub((*h).dead) as usize * 8;
                 let live = live.saturating_sub(HEADER + size + input + SLACK + left);
                 learn(hint, room, live.min(room * 2 + MIN_CHUNK), true);
             } else if left <= room {
