@@ -621,16 +621,18 @@ pub fn choose_hash(fields: &[Field], group: u32) -> (u32, u32) {
     let mut state = 0x9e37_79b9_u32;
     let mut best = (usize::MAX, 1, 32 - log);
     loop {
+        let mut taken = vec![false; 1 << log];
         for _ in 0..1000 {
             state ^= state << 13;
             state ^= state >> 17;
             state ^= state << 5;
             let (mul, shift) = (state | 1, 32 - log);
-            let mut taken = vec![false; 1 << log];
+            taken.fill(false);
             let lost = tags
                 .iter()
                 .filter(|&&t| std::mem::replace(&mut taken[slot(t, mul, shift)], true));
-            let lost = lost.count();
+            // One that is no better than the best is not worth finishing.
+            let lost = lost.take(best.0).count();
             if lost < best.0 {
                 best = (lost, mul, shift);
             }

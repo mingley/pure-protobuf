@@ -49,7 +49,8 @@ pub(super) fn random(rng: &mut Rng) -> Vec<MessageSpec> {
     let messages = 1 + rng.below(4);
     let mut specs = vec![MessageSpec::default(); messages];
     for me in 0..messages {
-        let count = rng.pick(&[1, 3, 8, 20, 62, 63, 64, 65, 130, 200]);
+        let counts = [1, 3, 8, 20, 64, 65, 62, 63, 130, 200];
+        let count = rng.pick(if cfg!(miri) { &counts[..6] } else { &counts });
         let mut number = 0;
         // 1 to 3 steps keep numbers dense, larger ones reach long tags.
         let step = rng.pick(&[1, 1, 3, 40, 3000, 2_000_000]);
