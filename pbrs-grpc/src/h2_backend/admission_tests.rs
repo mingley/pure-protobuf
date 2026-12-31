@@ -3,6 +3,7 @@ use bytes::Bytes;
 use h2::client::SendRequest;
 use http::Request;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -294,6 +295,118 @@ impl Wake for WakeGuard {
     fn wake(self: Arc<Self>) {
         self.0.fetch_add(1, Ordering::SeqCst);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn waiting_requests_open_streams_in_arrival_order() {
+    let (mut send, driver, mut peer) = connection(Some(1)).await;
+    let mut opened = vec![send.send_request_when_ready(request(), true).await.unwrap()];
+    assert_eq!(headers(&mut peer).await, 1);
+    let mut waiting = Vec::new();
+    for _ in 0..32 {
+        waiting.push(pending_request(&send).await);
+    }
+    for (n, oldest) in waiting.into_iter().enumerate() {
+        let id = u32::try_from(2 * n + 1).unwrap();
+        // A newcomer polled in the same turn as the release cannot jump in.
+        let late = pending_request(&send).await;
+        reset(&mut peer, id).await;
+        assert_eq!(headers(&mut peer).await, id + 2);
+        opened.push(
+            tokio::time::timeout(Duration::from_millis(1), oldest)
+                .await
+                .expect("a later request took the slot")
+                .unwrap()
+                .unwrap(),
+        );
+        assert!(!late.is_finished());
+        late.abort();
+        assert!(late.await.unwrap_err().is_cancelled());
+    }
+    drop(opened);
+    driver.abort();
+}
+
+/// Register with a task that is never scheduled again.
+fn park(pending: Pin<&mut impl Future>) {
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(pending.poll(&mut cx).is_pending());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slot_held_for_an_unpolled_request_passes_on_after_the_grace_period() {
+    let (mut send, driver, mut peer) = connection(Some(1)).await;
+    let first = send.send_request_when_ready(request(), true).await.unwrap();
+    assert_eq!(headers(&mut peer).await, 1);
+    let (mut a, mut b) = (send.clone(), send.clone());
+    let mut parked = Box::pin(a.send_request_when_ready(request(), true));
+    park(parked.as_mut());
+    let mut also_parked = Box::pin(b.send_request_when_ready(request(), true));
+    park(also_parked.as_mut());
+    let live = pending_request(&send).await;
+    let start = tokio::time::Instant::now();
+    reset(&mut peer, 1).await;
+    let next = live.await.unwrap().unwrap();
+    assert_eq!(headers(&mut peer).await, 3);
+    assert!(start.elapsed() < Duration::from_millis(50));
+
+    // Both kept their age. Each precedes a request that queued later.
+    let late = pending_request(&send).await;
+    park(parked.as_mut());
+    reset(&mut peer, 3).await;
+    let resumed = parked.await.unwrap();
+    assert_eq!(headers(&mut peer).await, 5);
+    reset(&mut peer, 5).await;
+    let late = late.await.unwrap().unwrap();
+    assert_eq!(headers(&mut peer).await, 7);
+    drop((first, next, also_parked, resumed, late));
+    driver.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn canceling_a_granted_request_passes_its_slot_on_at_once() {
+    let (mut send, driver, mut peer) = connection(Some(1)).await;
+    let first = send.send_request_when_ready(request(), true).await.unwrap();
+    assert_eq!(headers(&mut peer).await, 1);
+    let mut a = send.clone();
+    let mut parked = Box::pin(a.send_request_when_ready(request(), true));
+    park(parked.as_mut());
+    let live = pending_request(&send).await;
+    reset(&mut peer, 1).await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(!live.is_finished());
+    drop(parked);
+    let next = tokio::time::timeout(Duration::from_millis(1), live)
+        .await
+        .expect("canceled grant held the slot")
+        .unwrap()
+        .unwrap();
+    assert_eq!(headers(&mut peer).await, 3);
+    drop((first, next));
+    driver.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lower_peer_limit_returns_a_granted_request_to_the_front() {
+    let (mut send, driver, mut peer) = connection(Some(1)).await;
+    let first = send.send_request_when_ready(request(), true).await.unwrap();
+    assert_eq!(headers(&mut peer).await, 1);
+    let mut a = send.clone();
+    let mut oldest = Box::pin(a.send_request_when_ready(request(), true));
+    park(oldest.as_mut());
+    let later = pending_request(&send).await;
+    reset(&mut peer, 1).await;
+    settings(&mut peer, 0).await;
+    park(oldest.as_mut());
+    settings(&mut peer, 1).await;
+    let oldest = oldest.await.unwrap();
+    assert_eq!(headers(&mut peer).await, 3);
+    assert!(!later.is_finished());
+    reset(&mut peer, 3).await;
+    let later = later.await.unwrap().unwrap();
+    assert_eq!(headers(&mut peer).await, 5);
+    drop((first, oldest, later));
+    driver.abort();
 }
 
 #[tokio::test(start_paused = true)]

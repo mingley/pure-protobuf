@@ -68,6 +68,10 @@ impl Locked<'_> {
     fn wake_waiters(&mut self) {
         // Take the current registrations before unlocking. A reentrant poll
         // can register another waker or even release and reuse a stream slot.
+        if std::mem::take(&mut self.counts.arm_grace) {
+            let driver = self.actions.task.take();
+            self.counts.wakes.push(driver);
+        }
         let wakes = std::mem::take(&mut self.counts.wakes);
         drop(self.0.take());
         wakes.run();
@@ -704,7 +708,7 @@ where
             let mut inner = self.inner.lock().unwrap();
             inner.actions.ensure_no_conn_error()?;
             let id = inner.actions.send.ensure_next_stream_id()?;
-            if inner.counts.can_reserve_send_stream() {
+            if inner.counts.try_admit(waiter) {
                 break (inner, id);
             }
             if let Some(task) = replacement.take() {
@@ -739,16 +743,27 @@ where
                 std::mem::swap(request.extensions_mut(), &mut deferred_extensions);
                 let protocol = deferred_extensions.remove::<Protocol>();
                 let head = *request.method() == Method::HEAD;
-                let headers = client::Peer::convert_send_message(
+                let headers = match client::Peer::convert_send_message(
                     stream_id,
                     request,
                     protocol,
                     end_of_stream,
-                )?;
+                ) {
+                    Ok(headers) => headers,
+                    Err(err) => {
+                        // This request leaves its slot to the next waiter.
+                        me.counts.offer_send_capacity();
+                        return Poll::Ready(Err(err.into()));
+                    }
+                };
                 (headers, head)
             }
         };
         me.actions.send.commit_open_id(stream_id);
+        if stream_id == StreamId::MAX {
+            // Later requests can only fail. Do not hold them for a slot.
+            me.counts.mark_send_capacity_change();
+        }
         let send_window = me.actions.send.init_window_sz();
         let recv_window = me.actions.recv.init_window_sz();
 
@@ -775,6 +790,7 @@ where
         if let Err(err) = sent {
             stream.unlink();
             stream.remove();
+            me.counts.offer_send_capacity();
             return Poll::Ready(Err(err.into()));
         }
 
@@ -830,6 +846,16 @@ where
             .actions
             .send
             .is_extended_connect_protocol_enabled()
+    }
+
+    /// Set while a freed stream slot is held for a woken request.
+    pub(crate) fn send_grants_live(&self) -> Arc<AtomicBool> {
+        self.inner.lock().unwrap().counts.grants_live_flag()
+    }
+
+    /// End one grace period. Returns true while any slot is still held.
+    pub(crate) fn expire_send_grants(&self) -> bool {
+        self.inner.lock().unwrap().counts.expire_grants()
     }
 
     pub(crate) fn set_tcp_peer(&self, peer: std::net::SocketAddr) {

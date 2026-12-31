@@ -230,6 +230,18 @@ pub struct ReadySendRequest<B: Buf> {
 #[must_use = "futures do nothing unless polled"]
 pub struct Connection<T, B: Buf = Bytes> {
     inner: proto::Connection<T, Peer, B>,
+    grace: SlotGrace,
+}
+
+/// How long a freed stream slot waits for the request it was granted to.
+/// A request that is not polled for one to two periods loses its turn.
+const SLOT_GRACE: Duration = Duration::from_millis(10);
+
+/// Runs only while a slot is held for a request that has not claimed it.
+struct SlotGrace {
+    held: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    timer: Option<Pin<Box<tokio::time::Sleep>>>,
+    armed: bool,
 }
 
 /// Internal notification before a peer GOAWAY makes new streams retry elsewhere.
@@ -1488,7 +1500,14 @@ where
             pending: None,
         };
 
-        let mut connection = Connection { inner };
+        let mut connection = Connection {
+            grace: SlotGrace {
+                held: inner.streams().send_grants_live(),
+                timer: None,
+                armed: false,
+            },
+            inner,
+        };
         if let Some(sz) = builder.initial_target_connection_window_size {
             connection.set_target_window_size(sz);
         }
@@ -1597,7 +1616,46 @@ where
             tracing::trace!("last stream closed during poll, wake again");
             cx.waker().wake_by_ref();
         }
+        if result.is_pending() {
+            self.poll_slot_grace(cx);
+        }
         result
+    }
+}
+
+impl<T, B> Connection<T, B>
+where
+    T: AsyncRead + AsyncWrite + Unpin,
+    B: Buf,
+{
+    #[inline]
+    fn poll_slot_grace(&mut self, cx: &mut Context<'_>) {
+        if self.grace.armed || self.grace.held.load(std::sync::atomic::Ordering::Acquire) {
+            self.run_slot_grace(cx);
+        }
+    }
+
+    #[inline(never)]
+    fn run_slot_grace(&mut self, cx: &mut Context<'_>) {
+        loop {
+            let grace = &mut self.grace;
+            let timer = grace
+                .timer
+                .get_or_insert_with(|| Box::pin(tokio::time::sleep(SLOT_GRACE)));
+            if !grace.armed {
+                timer
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + SLOT_GRACE);
+                grace.armed = true;
+            }
+            if timer.as_mut().poll(cx).is_pending() {
+                return;
+            }
+            grace.armed = false;
+            if !self.inner.streams().expire_send_grants() {
+                return;
+            }
+        }
     }
 }
 

@@ -91,12 +91,125 @@ impl WakeBatch {
     }
 }
 
-// Only the connection inserts or drains. A canceled request can release
-// its slot independently, without taking the connection lock.
+/// End of an intrusive list, or an admission that no longer owns an entry.
+const NIL: usize = usize::MAX;
+
+/// Where a queued request stands.
+#[derive(Debug)]
+enum Turn {
+    /// Linked in `waiting`, oldest first.
+    Waiting(Waker),
+    /// Linked in `granted`. One free stream slot is held for this request.
+    /// The number is the grace tick at which the slot was granted.
+    Granted(u64),
+    /// Unlinked. The request was woken but never came back for its slot.
+    Expired,
+}
+
+#[derive(Debug)]
+struct Entry {
+    turn: Turn,
+    prev: usize,
+    next: usize,
+}
+
+#[derive(Debug)]
+struct List {
+    head: usize,
+    tail: usize,
+}
+
+impl Default for List {
+    fn default() -> Self {
+        List {
+            head: NIL,
+            tail: NIL,
+        }
+    }
+}
+
+impl List {
+    fn push_back(&mut self, slots: &mut slab::Slab<Entry>, index: usize) {
+        slots[index].prev = self.tail;
+        slots[index].next = NIL;
+        match self.tail {
+            NIL => self.head = index,
+            tail => slots[tail].next = index,
+        }
+        self.tail = index;
+    }
+
+    fn push_front(&mut self, slots: &mut slab::Slab<Entry>, index: usize) {
+        slots[index].prev = NIL;
+        slots[index].next = self.head;
+        match self.head {
+            NIL => self.tail = index,
+            head => slots[head].prev = index,
+        }
+        self.head = index;
+    }
+
+    fn unlink(&mut self, slots: &mut slab::Slab<Entry>, index: usize) {
+        let Entry { prev, next, .. } = slots[index];
+        match prev {
+            NIL => self.head = next,
+            prev => slots[prev].next = next,
+        }
+        match next {
+            NIL => self.tail = prev,
+            next => slots[next].prev = prev,
+        }
+    }
+}
+
+/// Requests waiting for a stream slot, served in arrival order.
+///
+/// A freed slot is granted to the oldest waiter and later requests cannot
+/// take it. A grant that is not claimed within the grace period passes to the
+/// next waiter, so a request that is never polled cannot block the others.
+///
+/// Only the connection inserts, grants or drains. A canceled request can
+/// release its entry and pass its grant on without the connection lock.
 #[derive(Debug, Default)]
 struct Waiters {
     round: u64,
-    slots: slab::Slab<Waker>,
+    slots: slab::Slab<Entry>,
+    waiting: List,
+    granted: List,
+    grants: usize,
+    tick: u64,
+}
+
+impl Waiters {
+    /// Hold a slot for the oldest waiter. Returns its task to wake.
+    fn grant_next(&mut self) -> Option<Waker> {
+        let index = self.waiting.head;
+        if index == NIL {
+            return None;
+        }
+        self.waiting.unlink(&mut self.slots, index);
+        let turn = std::mem::replace(&mut self.slots[index].turn, Turn::Granted(self.tick));
+        self.granted.push_back(&mut self.slots, index);
+        self.grants += 1;
+        match turn {
+            Turn::Waiting(task) => Some(task),
+            Turn::Granted(_) | Turn::Expired => unreachable!("only waiting entries are linked"),
+        }
+    }
+
+    fn revoke(&mut self, index: usize) {
+        self.granted.unlink(&mut self.slots, index);
+        self.grants -= 1;
+    }
+
+    fn remove(&mut self, index: usize) -> Turn {
+        match self.slots[index].turn {
+            Turn::Waiting(_) => self.waiting.unlink(&mut self.slots, index),
+            Turn::Granted(_) => self.revoke(index),
+            Turn::Expired => {}
+        }
+        self.slots.remove(index).turn
+    }
 }
 
 type Admissions = std::sync::Mutex<Waiters>;
@@ -112,25 +225,36 @@ impl Admission {
     pub(super) fn will_wake(&self, task: &Waker) -> bool {
         let queue = self.queue.lock().unwrap();
         self.round == queue.round
-            && queue
-                .slots
-                .get(self.index)
-                .is_some_and(|old| old.will_wake(task))
+            && queue.slots.get(self.index).is_some_and(
+                |entry| matches!(&entry.turn, Turn::Waiting(old) if old.will_wake(task)),
+            )
     }
 }
 
 impl Drop for Admission {
     fn drop(&mut self) {
+        if self.index == NIL {
+            return;
+        }
         // A drain retires the entire round. A reused index belongs to
-        // another request. Release the lock before dropping a live task.
-        let task = {
+        // another request. Release the lock before running or dropping a task.
+        let (turn, next) = {
             let mut queue = self.queue.lock().unwrap();
-            if self.round != queue.round {
+            // A queue retired at the last round number keeps it but is empty.
+            if self.round != queue.round || !queue.slots.contains(self.index) {
                 return;
             }
-            queue.slots.try_remove(self.index)
+            let turn = queue.remove(self.index);
+            let next = match turn {
+                Turn::Granted(_) => queue.grant_next(),
+                Turn::Waiting(_) | Turn::Expired => None,
+            };
+            (turn, next)
         };
-        drop(task);
+        drop(turn);
+        if let Some(task) = next {
+            task.wake();
+        }
     }
 }
 
@@ -139,6 +263,11 @@ pub(super) struct Counts {
     pub(super) wakes: WakeBatch,
     send_capacity_waiters: Option<Arc<Admissions>>,
     has_admissions: bool,
+    /// Set while a slot is held for a woken request. The client driver then
+    /// runs the grace timer.
+    grants_live: Arc<AtomicBool>,
+    /// The first grant may come from a caller. Wake the driver to arm its timer.
+    pub(super) arm_grace: bool,
     /// Acting as a client or server. This allows us to track which values to
     /// inc / dec.
     peer: peer::Dyn,
@@ -221,6 +350,8 @@ impl Counts {
             wakes: WakeBatch::default(),
             send_capacity_waiters: None,
             has_admissions: false,
+            grants_live: Arc::new(AtomicBool::new(false)),
+            arm_grace: false,
             peer,
             max_send_streams: config.initial_max_send_streams,
             num_send_streams: 0,
@@ -471,6 +602,50 @@ impl Counts {
         self.num_pending_send_streams -= 1;
     }
 
+    fn free_send_streams(&self) -> usize {
+        self.max_send_streams.saturating_sub(
+            self.num_send_streams
+                .saturating_add(self.num_pending_send_streams),
+        )
+    }
+
+    /// Whether this request may open a stream now. Requests that arrive while
+    /// others wait must queue behind them. Success retires the registration.
+    pub(super) fn try_admit(&mut self, waiter: &mut Option<Admission>) -> bool {
+        if !self.can_reserve_send_stream() {
+            return false;
+        }
+        if !self.has_admissions {
+            return true;
+        }
+        self.offer_send_capacity();
+        let free = self.free_send_streams();
+        let Some(queue) = self.send_capacity_waiters.as_ref() else {
+            return true;
+        };
+        let mut entries = queue.lock().unwrap();
+        let own = waiter
+            .as_mut()
+            .filter(|slot| Arc::ptr_eq(queue, &slot.queue) && slot.round == entries.round);
+        let admitted = match &own {
+            Some(slot) => match entries.slots[slot.index].turn {
+                Turn::Granted(_) => true,
+                // Older than every linked waiter, but its slot was passed on.
+                Turn::Expired => free > entries.grants,
+                Turn::Waiting(_) => false,
+            },
+            None => free > entries.grants && entries.waiting.head == NIL,
+        };
+        if admitted {
+            if let Some(slot) = own {
+                entries.remove(slot.index);
+                slot.index = NIL;
+            }
+            self.has_admissions = !entries.slots.is_empty();
+        }
+        admitted
+    }
+
     // A future only registers on one connection. Canceling a sibling
     // cannot move our slot. A drain invalidates every index in one step.
     // Return the previous task so the caller can drop it after unlocking.
@@ -481,35 +656,115 @@ impl Counts {
         waiter: &mut Option<Admission>,
     ) -> Option<Waker> {
         let queue = self.send_capacity_waiters.get_or_insert_with(Arc::default);
-        let mut entries = queue.lock().unwrap();
-        match waiter.as_mut() {
-            Some(slot) if Arc::ptr_eq(queue, &slot.queue) => {
-                if slot.round == entries.round {
-                    return Some(std::mem::replace(&mut entries.slots[slot.index], task));
-                }
-                slot.index = entries.slots.insert(task);
-                slot.round = entries.round;
-            }
-            _ => {
-                *waiter = Some(Admission {
-                    queue: queue.clone(),
-                    round: entries.round,
-                    index: entries.slots.insert(task),
-                });
-            }
-        }
+        let mut guard = queue.lock().unwrap();
+        let entries = &mut *guard;
         self.has_admissions = true;
+        let registered = waiter
+            .as_ref()
+            .filter(|slot| Arc::ptr_eq(queue, &slot.queue) && slot.round == entries.round);
+        if let Some(slot) = registered {
+            let index = slot.index;
+            let old = std::mem::replace(&mut entries.slots[index].turn, Turn::Waiting(task));
+            return match old {
+                Turn::Waiting(old) => Some(old),
+                // The peer lowered its limit after the grant.
+                Turn::Granted(_) => {
+                    entries.revoke(index);
+                    entries.waiting.push_front(&mut entries.slots, index);
+                    None
+                }
+                Turn::Expired => {
+                    entries.waiting.push_front(&mut entries.slots, index);
+                    None
+                }
+            };
+        }
+        let index = entries.slots.insert(Entry {
+            turn: Turn::Waiting(task),
+            prev: NIL,
+            next: NIL,
+        });
+        entries.waiting.push_back(&mut entries.slots, index);
+        let round = entries.round;
+        drop(guard);
+        // Any previous registration is from a retired round.
+        *waiter = Some(Admission {
+            queue: queue.clone(),
+            round,
+            index,
+        });
         None
     }
 
+    /// Hold each free slot for the oldest request without one.
+    pub(super) fn offer_send_capacity(&mut self) {
+        if !self.has_admissions {
+            return;
+        }
+        let free = self.free_send_streams();
+        let Some(queue) = self.send_capacity_waiters.as_ref() else {
+            return;
+        };
+        let mut entries = queue.lock().unwrap();
+        while free > entries.grants {
+            let Some(task) = entries.grant_next() else {
+                break;
+            };
+            self.wakes.push(Some(task));
+        }
+        if entries.grants != 0 && !self.grants_live.swap(true, Ordering::AcqRel) {
+            self.arm_grace = true;
+            super::clear_buffer_idle(&self.buffer_idle);
+        }
+    }
+
+    pub(super) fn grants_live_flag(&self) -> Arc<AtomicBool> {
+        self.grants_live.clone()
+    }
+
+    /// Advance the grace clock. A request that has left its slot unused for a
+    /// full period loses it to the next waiter. Returns true while any slot
+    /// is still held.
+    pub(super) fn expire_grants(&mut self) -> bool {
+        if let Some(queue) = self.send_capacity_waiters.as_ref() {
+            let mut guard = queue.lock().unwrap();
+            let entries = &mut *guard;
+            entries.tick = entries.tick.wrapping_add(1);
+            // Grants are linked in tick order, so stop at the first live one.
+            while let Some(entry) = entries.slots.get(entries.granted.head) {
+                let index = entries.granted.head;
+                match entry.turn {
+                    Turn::Granted(tick) if entries.tick.wrapping_sub(tick) > 1 => {}
+                    _ => break,
+                }
+                entries.revoke(index);
+                entries.slots[index].turn = Turn::Expired;
+            }
+        }
+        self.offer_send_capacity();
+        let live = self
+            .send_capacity_waiters
+            .as_ref()
+            .is_some_and(|queue| queue.lock().unwrap().grants != 0);
+        self.grants_live.store(live, Ordering::Release);
+        live
+    }
+
+    /// Wake every waiter. For connection errors and stream ID exhaustion,
+    /// which each request must observe for itself.
     pub fn mark_send_capacity_change(&mut self) {
         if !self.has_admissions {
             return;
         }
         self.has_admissions = false;
         let mut entries = self.send_capacity_waiters.as_ref().unwrap().lock().unwrap();
-        for task in entries.slots.drain() {
-            self.wakes.push(Some(task));
+        entries.waiting = List::default();
+        entries.granted = List::default();
+        entries.grants = 0;
+        for entry in entries.slots.drain() {
+            if let Turn::Waiting(task) = entry.turn {
+                self.wakes.push(Some(task));
+            }
         }
         if let Some(next) = entries.round.checked_add(1) {
             entries.round = next;
@@ -598,7 +853,7 @@ impl Counts {
             None if is_initial => self.max_send_streams = usize::MAX,
             None => {}
         }
-        self.mark_send_capacity_change();
+        self.offer_send_capacity();
     }
 
     /// Run a block of code that could potentially transition a stream's state.
@@ -748,7 +1003,7 @@ impl Counts {
             // A queued open can run now. Clear before the connection poll
             // decides to skip the send lock.
             super::clear_buffer_idle(&self.buffer_idle);
-            self.mark_send_capacity_change();
+            self.offer_send_capacity();
         } else {
             assert!(self.num_recv_streams > 0);
             self.num_recv_streams -= 1;
@@ -891,6 +1146,15 @@ mod tests {
 
     #[test]
     fn admission_drain_reuses_slots_without_reusing_registrations() {
+        // Debug builds can give `Waker::noop()` and its clone different
+        // vtables, which `will_wake` compares.
+        struct Task(AtomicBool);
+        impl std::task::Wake for Task {
+            fn wake(self: Arc<Self>) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        let task = Waker::from(Arc::new(Task(AtomicBool::new(false))));
         let mut counts = counts();
         for round in [7, u64::MAX] {
             let queue = counts
@@ -899,18 +1163,18 @@ mod tests {
                 .clone();
             queue.lock().unwrap().round = round;
             let mut stale = None;
-            drop(counts.wait_send_capacity(Waker::noop().clone(), &mut stale));
+            drop(counts.wait_send_capacity(task.clone(), &mut stale));
             counts.mark_send_capacity_change();
             std::mem::take(&mut counts.wakes).run();
 
             let mut next = None;
-            drop(counts.wait_send_capacity(Waker::noop().clone(), &mut next));
+            drop(counts.wait_send_capacity(task.clone(), &mut next));
             let current = next.as_ref().unwrap();
             assert_eq!(current.index, stale.as_ref().unwrap().index);
             assert_eq!(Arc::ptr_eq(&queue, &current.queue), round != u64::MAX);
-            assert!(!stale.as_ref().unwrap().will_wake(Waker::noop()));
+            assert!(!stale.as_ref().unwrap().will_wake(&task));
             drop(stale);
-            assert!(current.will_wake(Waker::noop()));
+            assert!(current.will_wake(&task));
             assert_eq!(current.queue.lock().unwrap().slots.len(), 1);
             counts.mark_send_capacity_change();
             assert_eq!(counts.wakes.len, 1);
