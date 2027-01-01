@@ -122,7 +122,7 @@ Some results differ. For example, a message can be written with 100 nested
 levels instead of 99, and the memory of replaced child messages is given back.
 The [full list](../v4_parity/README.md#differences) compares both kernels with Google's crate. To measure the kernel on
 the [benchmark messages](benchmarks/google-kernel.md), run
-`bash bench/kernel.sh "$PWD/target/fixed" --features fixed-kernel`.
+`bash bench/kernel.sh "$PWD/target/fixed" --fixed-kernel`.
 
 <a id="tests-we-share-with-rust_upb"></a>
 
