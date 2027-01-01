@@ -655,6 +655,26 @@ unsafe fn entry_frame(cx: &mut Context, msg: *mut Node, t: &'static Table, end: 
 }
 
 /// Makes the entry itself the open message, and reserves a place for it.
+///
+/// Example: a map from `int32` to messages is field 5. It gets the entries
+/// `2a 06 12 02 08 05 08 07`, with the value first, and `2a 04 08 07 12 00`.
+///
+/// 1. [`message_entry`] finds a value that ends before the entry does, and calls
+///    this. Place 0 is taken but stays uninitialized, and `pending` is 1. The entry
+///    becomes a message with a key and a value, and an [`Odd`] with `at: 0`.
+/// 2. The second entry is a usual one. `place` must not compare its key to that of
+///    place 0, so it appends while anything is pending. `len` is 2.
+/// 3. [`finish`] moves key 7 and the pointer to the value to place 0. Nothing is
+///    pending now. Both keys are 7, and `settle_small` keeps the later entry.
+///
+/// Had the first entry an unknown field, such as `18 09` at its end, then place 0
+/// would be closed by moving the later entries down. The entry would be encoded
+/// again, as `2a 08 08 07 12 02 08 05 18 09`, and go to the unknown fields of `msg`.
+///
+/// So a place number in an [`Odd`] has to stay right until the end: before that,
+/// entries are only appended or replaced, never moved or removed. And whoever reads
+/// keys looks at `pending` first. The tests
+/// `agrees_with_reflection` and `programs_agree_with_a_hash_map` find both mistakes.
 #[cold]
 #[inline(never)]
 unsafe fn odd_entry(

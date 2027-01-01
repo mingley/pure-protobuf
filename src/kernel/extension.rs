@@ -59,7 +59,8 @@ impl Item {
         self.table.fields[0].number
     }
 }
-/// The first element of the ring of unknown fields, if there are extensions.
+/// The oldest element of the ring of unknown fields, if there are extensions. See
+/// [`Unknown`] for a picture.
 #[repr(C)]
 struct Head {
     link: Unknown,

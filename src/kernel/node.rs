@@ -18,7 +18,7 @@ use std::ptr;
 pub struct Node {
     /// Bit i: field i is present. Bit 63: there are unknown fields or extensions.
     pub has: u64,
-    /// Newest run of unknown fields. The runs form a ring.
+    /// Newest run of unknown fields. The runs form a ring, see [`Unknown`].
     pub unknown: *mut Unknown,
     /// The unchanged body on the wire, or null.
     pub src: *const u8,
@@ -38,8 +38,9 @@ pub struct Str {
 }
 /// A plain array: scalars, [`Str`]s or pointers to nodes.
 ///
-/// A list of strings has a second form, see [`list`](super::list). A map uses
-/// this struct for an array of its entries, see [`map`](super::map).
+/// A list of strings has a second form, for which `cap` has its top bit set: see
+/// [`list`](super::list). A map uses this struct for an array of its entries, see
+/// [`map`](super::map).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct List {
@@ -49,6 +50,29 @@ pub struct List {
 }
 /// Adjacent unknown fields, tags included. The oldest one in the ring can be the
 /// head of the [extensions](super::extension) instead.
+///
+/// Example: fields 20 and 21 are unknown, and a known field is between them. That
+/// makes the runs A, `a0 01 05`, and B, `a8 01 06`:
+///
+/// ```text
+/// Node::unknown ->  B -> A -> B     `next` of the newest is the oldest
+/// then run C:       C -> A -> B -> C
+/// then extensions:  C -> H -> A -> B -> C
+/// only extensions:  H -> H
+/// ```
+///
+/// The node points to the newest run, so adding one and finding the oldest both
+/// take one step. Three things have to stay true:
+///
+/// - Without [`UNKNOWN`] in `has`, `Node::unknown` is not read. The parser leaves it
+///   uninitialized.
+/// - The head H is the oldest, or `extension::head` does not find it. A new run goes
+///   behind the newest, and H goes in front of A without becoming the newest.
+/// - H has no bytes: its `ptr` is null and its `len` is a mark. Read the runs with
+///   `unknown_items`, which leaves it out.
+///
+/// The tests `programs_agree_with_a_plain_struct`, for extensions, and
+/// `agrees_with_reflection` find a broken ring.
 #[repr(C)]
 pub struct Unknown {
     pub next: *mut Unknown,

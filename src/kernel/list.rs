@@ -8,6 +8,21 @@
 //! array. So strings of a list are read with [`string`] and [`strings`], never
 //! through `ptr`.
 //!
+//! `cap` tells the forms apart. Its top bit is set for a run only, because no array
+//! has more than `i32::MAX` elements. For example, 16 times `3a 02 61 62` at address
+//! 1000 is a list of 16 strings `ab` in field 7:
+//!
+//! ```text
+//! List { ptr: 1002, len: 16, cap: 0x8000_0002 }    0x8000_0000 | length 2
+//! string i is at 1002 + 4 * i, all bytes are 1000..1064
+//! ```
+//!
+//! A push compares `len >= cap` as `i32`. The capacity of a run is negative then, so
+//! the list counts as full, and [`reserve`] makes an array of 16 [`Str`]s first. As
+//! `u32` there would seem to be space for two billion more, and the push would write
+//! over the input. The test `equal_strings_are_read_in_all_ways` finds that. Code that
+//! uses `cap` as a number of elements calls `List::capacity`, or has tested `is_run`.
+//!
 //! # Safety
 //!
 //! `list` is the list of a live message, `h` is that message's header, and `T`
@@ -30,7 +45,7 @@ pub use super::node::{push, reserve};
 pub(super) const RUN_MIN: usize = 16;
 /// In `List::cap`, for a run. The low bits are the length of each string.
 const RUN: u32 = 1 << 31;
-/// The run ends less than [`SLACK`] bytes before the end of its buffer.
+/// Fewer than [`SLACK`] bytes may be readable behind the run. See `List::divide`.
 const TIGHT: u32 = 1 << 30;
 /// Bytes before each string of a run: tag and length.
 pub(super) const RUN_HEAD: usize = 2;

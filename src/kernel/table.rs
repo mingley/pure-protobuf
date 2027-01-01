@@ -333,7 +333,7 @@ impl Field {
 
 /// `bit:8 | kind:8 | offset:16 | index:16 | tag:16`. The bit comes first because
 /// shifts on x86 use only the low six bits of a register. Above them is
-/// [`SIGNED`](Entry::SIGNED).
+/// `Entry::SIGNED`.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
 pub struct Entry(u64);

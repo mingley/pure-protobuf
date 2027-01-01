@@ -1,6 +1,6 @@
 //! Maps, behind `MapView` and `MapMut`.
 //!
-//! The kernel stores keys and values by their size: see [`map`](kernel::map).
+//! The kernel stores keys and values by their size: see [`map`](crate::kernel::map).
 //! `stored!` finds these types for the Rust types of a map.
 //!
 //! # Safety

@@ -7,6 +7,33 @@
 //! shifts `origin` and all ends by the same distance. An end can therefore lie
 //! far outside the current buffer, and is only ever compared.
 //!
+//! # Two parts, step by step
+//!
+//! Parts of 600 bytes are at 10000 and 50000. The field at offset 540 is a string,
+//! `0a 64` and 100 bytes, of which 58 are in the first part.
+//!
+//! | | `p` | buffer | `safe` | `origin` | `end` |
+//! |---|---|---|---|---|---|
+//! | 1. start | 64 | none | 64 | 64 | 1264 |
+//! | 2. `refill` | 10000 | 10000..10600 | 10552 | 10000 | 11200 |
+//! | 3. the string | 10540 | | | | |
+//! | 4. after it | 10642 | | | | |
+//! | 5. `refill` | 50042 | 50042..50600 | 50552 | 49400 | 50600 |
+//! | 6. `refill` | 90000 | 90000..90048 | 90048 | 88848 | 90048 |
+//!
+//! In step 3 the tag is below `safe`, so the field is read here. Its bytes pass
+//! the end of the buffer at `hard`, and [`take`](Context::take) joins them in a
+//! copy. The handler goes on at 10642, which is an address in no buffer. It is
+//! not below `limit`, so `refill` runs. That finds offset 642 in the second part,
+//! and adds 39400 to `p`, `origin` and all ends. In step 6, a field starts at
+//! offset 1152. The 48 bytes from there on are too few to read in place, and go to
+//! a new buffer with zeroes behind it. Fields may start up to its end.
+//!
+//! `window` and `limit` are not shifted: [`open_window`](Context::open_window)
+//! sets them for the next chain. Any other address that the context keeps across
+//! fields has to be shifted in `refill`, also in the frames of the parents. The
+//! test `an_extension_can_end_in_another_part` fails otherwise.
+//!
 //! # Safety
 //!
 //! Fields start below `limit`, which is `SLOP` bytes before the end of a part
@@ -288,8 +315,26 @@ impl Context {
     /// The bytes of `msg` and of the messages around it are not what an encoder
     /// may copy: they are not in one place, or not [canonical](super::canonical).
     ///
-    /// Where `src` is null, it already is in all messages around that one. So
-    /// this takes time only once for each message.
+    /// **Invariant:** where the `src` of an open message is null, it is null in all
+    /// messages around that one. The walk stops at the first null, so it takes time
+    /// only once for each message.
+    ///
+    /// Example: field 2 has the type of its own message. `12 04 12 00 12 00` is a
+    /// root R with a child C, which has a child G, twice.
+    ///
+    /// 1. The first `12 00` opens G. All three have a `src`.
+    /// 2. The second one goes on with G. Its bytes are in two places now, so
+    ///    `field::enter` makes its `src` null and detaches C. That clears C and R.
+    /// 3. R is encoded field by field: `12 02 12 00`.
+    ///
+    /// Without detaching C, encoding R would copy its six bytes. No later call for G
+    /// could repair that, because it returns at once.
+    ///
+    /// So whoever opens a child without a `src` detaches the parent. These do:
+    /// `field::enter`, `map::odd_entry` and `extension::item` (twice). Two nodes are
+    /// exempt, since they are never an open message: `entry`, and the holder of an
+    /// extension. The tests `agrees_with_reflection` and
+    /// `random_message_sets_are_stable` find a site that forgets it.
     #[cold]
     #[inline(never)]
     pub(super) unsafe fn detach(&mut self, msg: *mut Node) {
@@ -301,7 +346,7 @@ impl Context {
             (*msg).src = ptr::null();
             for frame in self.stack[..self.depth].iter().rev() {
                 let m = frame.assume_init_ref().msg;
-                // The first may be `msg` itself, which waits for its child.
+                // `entry` never has a `src`. `msg` has no frame in any call so far.
                 if m == self.entry || m == msg {
                     continue;
                 }
@@ -419,7 +464,8 @@ impl Context {
     }
     /// `p` is at the end of the buffer, but not of the input. Goes on in the
     /// next one: the part itself where it is long, else a copy of the bytes
-    /// around the end of a part. Returns the new `p`, or null.
+    /// around the end of a part. Returns the new `p`, or null. See the
+    /// [module](self) for an example.
     #[cold]
     #[inline(never)]
     pub(super) unsafe fn refill(&mut self, p: *const u8, msg: *mut Node) -> *const u8 {

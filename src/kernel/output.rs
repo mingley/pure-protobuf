@@ -6,6 +6,32 @@
 //! once. An outer message is at least as long as an inner one, so each byte
 //! moves at most once for each of the four possible width steps.
 //!
+//! # Widening, step by step
+//!
+//! Message A is field 4 and has message B as field 2, which has a string of 200
+//! bytes as field 3. A dot is a byte of a slot, and the numbers are offsets.
+//!
+//! ```text
+//!                  0  1  2  3  4  5  6  7  8  9
+//! before `long`:   22 .  12 .  1a c8 01              p = 7
+//! after `widen`:   22 .  .  12 .  .  1a c8 01        p = 9
+//! at the end:      22 ce 01 12 cb 01 1a c8 01 78 78 ...
+//! ```
+//!
+//! 1. The body of B starts at 4. It has 3 bytes and gets 200 more. Its length 203
+//!    needs two bytes, and so does that of A around it. Both slots have one.
+//! 2. Two bytes are missing in front of the body of B. It moves from 4 to 6.
+//! 3. The rest of the body of A, `12`, moves from 2 to 3. Now the slots end at 3
+//!    and 6, and are two bytes wide.
+//! 4. The string is written at 9. `close` writes the length of B, `cb 01`, and then
+//!    that of A, `ce 01`.
+//!
+//! So each write with a `depth` may move what was written before. Go on with the
+//! place that it returns, and keep offsets instead of pointers. An offset inside of
+//! an open body also goes stale. Those in `slots` and `pieces` are corrected by
+//! `widen`, and a new kind of offset would have to be as well. The test
+//! `agrees_with_reflection` also cuts the output in pieces, and finds a wrong one.
+//!
 //! # Contract
 //!
 //! `p` is where the next byte goes, always inside the space of `w`. Functions

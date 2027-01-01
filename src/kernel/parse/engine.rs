@@ -10,6 +10,52 @@
 //! Handlers return one plain pointer: a position, or one of the codes below.
 //! With a pair, LLVM keeps ordinary calls instead of jumps.
 //!
+//! # A message, step by step
+//!
+//! A type has a string as field 1, at offset 32, and an `int32` as field 2, at
+//! offset 48. The input `0a 02 68 69 10 96 01` is at address 1000. So the message
+//! ends at 1007, and `limit` is 1007 too.
+//!
+//! | `p` | `has` | `dispatch` finds | and then |
+//! |---|---|---|---|
+//! | 1000 | 0 | `first[0x0a >> 3]`: tag `0a`, `Str`, offset 32, bit 0 | `HANDLERS[1]` is `text`: stores pointer 1002 and length 2 |
+//! | 1004 | 1 | `first[0x10 >> 3]`: tag `10`, `V32`, offset 48, bit 1 | `HANDLERS[3]` is `number`: stores 150 |
+//! | 1007 | 3 | `p` is at the limit | `finish` stores `has` and returns `DONE` |
+//!
+//! The index in `HANDLERS` is the kind of the entry, plus `Entry::ONEOF` or
+//! `Entry::IMPLICIT`. A byte of 128 or more starts a longer tag. Its entry in
+//! `first` is empty, so `dispatch` looks in `second`, and adds 64 to the index. A
+//! tag that differs from the one in the entry goes to `slow`. So does the byte 0:
+//! it equals the tag of an empty entry, whose kind is `Slow`.
+//!
+//! # The chain and the loop
+//!
+//! Each handler ends with a call of the next one, through
+//! `next` in the same message or `switch` in another one. In the tail engine
+//! these calls are jumps. `parse` sees a result only when the chain stops:
+//!
+//! - `BAD`: a handler or a shared function failed. `Context::failure` says why.
+//! - `DONE`: the root ended.
+//! - `MORE`: `p` passed `limit`, but the message goes on. Either the window is
+//!   full or the buffer is at its end. `edge` stored the state, and `parse`
+//!   starts a new chain from `Context::at`.
+//!
+//! In the loop engine `next` returns `p` to `parse`, which finds the next handler.
+//! What was in registers goes through the context: `has` after each field, `msg`
+//! and `table` when `switch` changed them. All else is the same code.
+//!
+//! # What breaks easily
+//!
+//! - While a handler runs, `(*msg).has` is old. Store the word before a call that
+//!   may read or change it, and go on with `(*msg).has` after that. See `run`. The
+//!   test `agrees_with_reflection` crashes when one of these stores is missing.
+//! - A seventh argument, a result of two words or a value to drop after the last
+//!   call turns a jump into a call. Nothing fails then, it is only slower. Run
+//!   `scripts/check-kernel-jumps.sh`.
+//!
+//! Tests run each engine of their build, and without optimization that is only the
+//! loop. `CARGO_PROFILE_TEST_OPT_LEVEL=1` adds the others.
+//!
 //! # Safety
 //!
 //! `p` is below `Context::limit`, so everything that a handler reads without a
@@ -38,7 +84,7 @@ const MORE: *const u8 = without_provenance(2);
 /// Elements in the first array of a list.
 const FIRST: usize = 4;
 
-/// The end of a buffer or a window, or a message that is longer than its parent.
+/// The end of a buffer or a window, or a field that runs past its message.
 #[cold]
 #[inline(never)]
 unsafe fn edge(
@@ -187,7 +233,7 @@ pub(super) mod $name {
         }
     }
 
-    /// The end of a message, or of something else.
+    /// `p` is not below the limit: the end of a message, or what [`edge`] handles.
     $(#[$feature])?
     #[inline(never)]
     unsafe fn finish(
