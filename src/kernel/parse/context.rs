@@ -103,6 +103,8 @@ pub(crate) struct Context {
     parts: Parts,
     cursor: Cursor,
     pub(super) registry: Option<&'static Registry>,
+    /// Required fields may be missing.
+    pub(super) partial: bool,
     /// Entries of maps that `map::finish` has to look at.
     pub(super) odd: *mut Odd,
     /// Stands for an entry while its value is the open message.
@@ -165,6 +167,7 @@ impl Context {
             parts,
             cursor: Cursor { part: 0, start: 0 },
             registry: None,
+            partial: false,
             odd: ptr::null_mut(),
             entry: ptr::null_mut(),
             stack: [const { MaybeUninit::uninit() }; DEPTH],

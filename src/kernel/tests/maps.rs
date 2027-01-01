@@ -602,6 +602,40 @@ fn unusual_entries_do_as_in_upb() {
     }
 }
 
+#[test]
+fn an_unusual_entry_may_lack_required_fields_as_others_may() {
+    let f = |number, ty, label| FieldSpec::new(number, ty, label);
+    let set = TableSet::new(
+        &[
+            vec![f(1, Type::Message(1), Label::Map)],
+            vec![
+                f(1, Type::Int32, Label::Optional),
+                f(2, Type::Message(2), Label::Optional),
+            ],
+            vec![f(1, Type::Int32, Label::Required)],
+        ]
+        .map(|fields| MessageSpec { fields }),
+    )
+    .unwrap();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    for body in [&[8, 1, 18, 0][..], &[8, 1, 18, 0, 24, 9]] {
+        let wire = entry(body);
+        let parse = |partial| {
+            let options = Options {
+                partial,
+                ..Options::default()
+            };
+            Message::parse(t, &wire, options).map(|m| {
+                // SAFETY: the message is live.
+                unsafe { encode::to_vec_partial(m.root(), t) }.unwrap()
+            })
+        };
+        assert_eq!(parse(true), Ok(wire.clone()));
+        assert_eq!(parse(false), Err(Failure::Incomplete));
+    }
+}
+
 /// More entries than are searched one by one, with repeated keys, mixed with
 /// unusual ones: the last one counts in every case.
 #[test]

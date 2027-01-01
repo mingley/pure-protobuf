@@ -235,6 +235,7 @@ unsafe fn run(cx: &mut Context, t: &'static Table, options: Options) -> Result<B
         let h = cx.block();
         let root: *mut Node = Header::root(h);
         cx.registry = options.registry;
+        cx.partial = options.partial;
         let ok = engine::run(cx, root, t) && map::finish(cx);
         cx.leave();
         let failure = if !ok {
