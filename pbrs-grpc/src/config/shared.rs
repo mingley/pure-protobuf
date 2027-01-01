@@ -81,13 +81,15 @@ both! {
 
     /// Enable or disable adaptive HTTP/2 receive windows. Disabled by default.
     ///
-    /// When enabled, the handshake starts at
-    /// [`crate::DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE`] for both stream and connection
-    /// receive windows, then grows both windows from BDP PING samples up to
-    /// [`Self::adaptive_window_max_size`]. This matches tonic/hyper's
-    /// `http2_adaptive_window(true)` behavior and overrides
-    /// [`Self::initial_stream_window_size`] /
-    /// [`Self::initial_connection_window_size`] while enabled.
+    /// Each stream then starts with
+    /// [`crate::DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE`] and grows from BDP PING
+    /// samples to at most half of [`Self::adaptive_window_max_size`], which is
+    /// the window of the connection. This overrides
+    /// [`Self::initial_stream_window_size`] and
+    /// [`Self::initial_connection_window_size`].
+    ///
+    /// A client sends such a PING only after the server sent more data, so
+    /// servers that refuse frequent PINGs accept them.
     #[must_use]
     pub fn adaptive_window(mut self, enable: bool) -> Self {
         self.http2.adaptive_window = enable;
@@ -107,8 +109,9 @@ both! {
 
     /// Adaptive receive-window cap. Default 16 MiB.
     ///
-    /// Only used when [`Self::adaptive_window`] is enabled. This is the
-    /// upper bound on window growth.
+    /// Only used when [`Self::adaptive_window`] is enabled. The connection
+    /// has this window from the start, so that a response nobody reads does
+    /// not stop other calls. The window of each stream grows to half of it.
     #[must_use]
     pub fn adaptive_window_max_size(mut self, bytes: u32) -> Self {
         self.http2.adaptive_max_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
@@ -155,12 +158,13 @@ both! {
         self
     }
 
-    /// Cap remotely reset streams waiting in the accept queue. Default 20.
+    /// Cap remotely reset streams waiting in the accept queue. The default is
+    /// 256, or the stream limit up to 1,024 if that is higher.
     ///
     /// Exceeding the cap closes the connection with `ENHANCE_YOUR_CALM`.
     #[must_use]
     pub fn max_pending_accept_reset_streams(mut self, n: usize) -> Self {
-        self.http2.max_pending_accept_reset_streams = n;
+        self.http2.max_pending_accept_reset_streams = Some(n);
         self
     }
 
@@ -392,7 +396,7 @@ both! {
     /// See [`Self::max_pending_accept_reset_streams`]. Applies to every call shape.
     #[must_use]
     pub fn pending_accept_reset_streams(self) -> usize {
-        self.http2.max_pending_accept_reset_streams
+        self.http2.pending_accept_resets()
     }
 
     /// Locally-reset HTTP/2 streams caused by a peer protocol error.

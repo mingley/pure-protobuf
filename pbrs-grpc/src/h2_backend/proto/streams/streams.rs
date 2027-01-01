@@ -918,6 +918,12 @@ where
     }
 }
 
+#[cold]
+fn too_many_data_frames() -> Error {
+    tracing::debug!("too many small DATA frames");
+    Error::library_go_away_data(Reason::ENHANCE_YOUR_CALM, "too_many_data_frames")
+}
+
 fn receive_headers<B>(
     inner: &Shared,
     peer: peer::Dyn,
@@ -1122,6 +1128,9 @@ impl Inner {
                         // This may be response headers for a stream we've already
                         // forgotten about...
                         if self.actions.may_have_forgotten_stream(peer, id) {
+                            if self.actions.recv.may_have_forgotten_reset(id) {
+                                return Ok(());
+                            }
                             tracing::debug!(
                                 "recv_headers for old stream={:?}, sending STREAM_CLOSED",
                                 id,
@@ -1281,6 +1290,17 @@ impl Inner {
                         let sz = sz as WindowSize;
                         self.actions.recv.ignore_data(sz)?;
 
+                        // Our RST_STREAM is on its way or has arrived. Another
+                        // for each frame would soon reach the limit on resets.
+                        if self.actions.recv.may_have_forgotten_reset(id) {
+                            if !frame.is_end_stream() {
+                                self.counts
+                                    .record_discarded_data_frame(frame.payload().len())
+                                    .map_err(|_| too_many_data_frames())?;
+                            }
+                            return Ok(false);
+                        }
+
                         return Err(Error::library_reset(id, Reason::STREAM_CLOSED));
                     }
 
@@ -1335,13 +1355,7 @@ impl Inner {
                             .record_discarded_data_frame(payload_len)
                             .map(|()| false)
                     };
-                    recorded.map_err(|_| {
-                        tracing::debug!("too many small DATA frames");
-                        Error::library_go_away_data(
-                            Reason::ENHANCE_YOUR_CALM,
-                            "too_many_data_frames",
-                        )
-                    })
+                    recorded.map_err(|_| too_many_data_frames())
                 }
                 Ok(_) => Ok(false),
                 Err(err) => Err(err),
@@ -1471,6 +1485,10 @@ impl Inner {
                     &self.reset_pending,
                     discarded,
                 );
+            } else if id > self.actions.recv.max_stream_id() && !self.counts.peer().is_local_init(id) {
+                // Like HEADERS and DATA above. gRPC C core sends this frame
+                // right after the HEADERS that GOAWAY told us to ignore.
+                tracing::trace!("id ({:?}) > max_stream_id, ignoring WINDOW_UPDATE", id);
             } else {
                 self.actions
                     .ensure_not_idle(self.counts.peer(), id)

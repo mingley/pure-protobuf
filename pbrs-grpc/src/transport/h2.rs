@@ -80,7 +80,7 @@ mod bounded_send_tests {
             let (client, peer) = tokio::io::duplex(16 * 1024);
             let mut builder = super::ClientBuilder::new();
             builder.inner.initial_window_size(1024);
-            builder.adaptive = Some(crate::bdp::Config::new(1024, 2048, None, timeout));
+            builder.adaptive = Some(crate::bdp::Config::new(1024, 4096, None, timeout));
             let (pool, driver) = builder.handshake(client).await.unwrap();
             let task = tokio::spawn(driver);
             let mut peer = h2::server::handshake(peer).await.unwrap();
@@ -889,7 +889,6 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> Future for ClientConnection<IO> {
         if let Some(driver) = &mut self.ping {
             match driver.poll(cx) {
                 Poll::Ready(Ok(bdp::Event::SizeUpdate(window))) => {
-                    self.inner.set_target_window_size(window);
                     if let Err(error) = self.inner.set_initial_window_size(window) {
                         return Poll::Ready(Err(Error(error)));
                     }
@@ -933,7 +932,7 @@ macro_rules! configure_http2 {
         let settings = $settings;
         let adaptive = settings.adaptive_flow_control();
         let (stream_window, connection_window) = match adaptive {
-            Some(config) => (config.initial_window(), config.initial_window()),
+            Some(config) => (config.initial_window(), config.connection_window()),
             None => (
                 settings.initial_stream_window_size,
                 settings.initial_connection_window_size,
@@ -948,7 +947,7 @@ macro_rules! configure_http2 {
             .max_header_list_size(settings.max_header_list_size)
             .header_table_size(settings.header_table_size)
             .data_frame_budget(settings.data_budget())
-            .max_pending_accept_reset_streams(settings.max_pending_accept_reset_streams)
+            .max_pending_accept_reset_streams(settings.pending_accept_resets())
             .max_local_error_reset_streams(Some(settings.max_local_error_reset_streams))
             .max_concurrent_reset_streams(settings.max_concurrent_reset_streams)
             .reset_stream_duration(settings.reset_stream_duration);
@@ -1131,7 +1130,6 @@ impl<IO> ServerConnection<IO> {
         };
         match driver.poll(cx) {
             Poll::Ready(Ok(bdp::Event::SizeUpdate(window))) => {
-                self.inner.set_target_window_size(window);
                 match self.inner.set_initial_window_size(window) {
                     Ok(()) => Poll::Ready(Ok(())),
                     Err(error) => Poll::Ready(Err(Error(error))),
@@ -1294,6 +1292,11 @@ impl super::PingPong for PingPong {
 }
 
 impl PingPong {
+    /// Whether the peer sent DATA after it answered the last PING.
+    pub(crate) fn data_since_pong(&self) -> bool {
+        self.0.data_since_pong()
+    }
+
     pub(crate) fn send_ping(&mut self, ping: Ping) -> Result<(), Error> {
         self.0.send_ping(ping.0).map_err(Error)
     }

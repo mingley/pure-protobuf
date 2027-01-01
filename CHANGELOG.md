@@ -203,6 +203,25 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   `permit_keep_alive_without_calls` before upgrading. PINGs that measure
   bandwidth when a message arrives, as grpc-go sends, stay permitted.
   [Guide](docs/guides/transport-controls.md#limit-the-pings-that-clients-send)
+- Six causes of closed connections and stuck calls with grpc-go, gRPC C core
+  and grpc-js peers are fixed. The
+  [peer stress test](tests/interop/README.md#stress-against-other-implementations)
+  found them:
+  - A client that cancels many calls at once no longer loses its connection to
+    `too_many_resets`. `DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS` is now 256
+    instead of 20, and the default follows a higher stream limit up to 1,024.
+  - Messages that arrive for calls the client already cancelled no longer
+    close the connection with `too_many_internal_resets`.
+  - With connection ages or a graceful shutdown, a server no longer fails the
+    calls it accepted when a C core client starts another one too late.
+  - A call that starts just before a server's GOAWAY arrives now reaches that
+    server. Uploads and two-way calls could fail with `UNAVAILABLE`.
+  - With `adaptive_window`, responses that nobody reads no longer stop other
+    calls on the connection. The connection now has the window of
+    `adaptive_window_max_size` from the start, and each stream grows to half
+    of it.
+  - With `adaptive_window`, a client that reads slowly no longer sends PINGs
+    that grpc-go and C core servers refuse.
 - Connecting over TLS to a server that leaves Nagle's algorithm on no longer
   waits 40 ms for a delayed acknowledgment on Linux.
 - **Client keepalive PINGs now stop while no call is active.** Set
