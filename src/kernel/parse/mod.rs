@@ -29,12 +29,13 @@
 //!
 //! Hostile input can only fail. Messages nest up to [`DEPTH`](super::DEPTH),
 //! and [`Options::budget`] bounds the memory of the message.
-use super::block::{Block, Header};
+use super::block::{Block, HEADER, Header, SLACK, copy_exact};
 use super::extension::Registry;
 use super::node::{Node, clear_node};
 use super::table::Table;
 use super::{Failure, MAX_LEN, copy};
 use context::{Context, Parts};
+use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
 mod canonical;
@@ -244,6 +245,67 @@ unsafe fn run(cx: &mut Context, t: &'static Table, options: &Options) -> Result<
         };
         Header::free(h);
         Err(failure)
+    }
+}
+
+/// Longest input that [`check`] takes.
+pub(super) const TINY: usize = 16;
+/// Enough for the first block of most types, and for some children.
+const SCRATCH: usize = 1024;
+#[repr(C, align(16))]
+struct Scratch([MaybeUninit<u8>; SCRATCH]);
+
+/// Parses `wire` in memory of this function and forgets the message. True when
+/// the input is valid and what an encoder may copy. None when this is not the
+/// way to read it. `also` can look at the message.
+#[inline(never)]
+pub(super) fn check(
+    t: &'static Table,
+    wire: &[u8],
+    partial: bool,
+    also: impl FnOnce(*const Node) -> bool,
+) -> Result<bool, Failure> {
+    let size = t.size as usize;
+    if wire.len() > TINY || HEADER + size + TINY + 2 * SLACK > SCRATCH {
+        return Ok(false);
+    }
+    let options = &Options {
+        partial,
+        ..Options::default()
+    };
+    let mut scratch = Scratch([const { MaybeUninit::uninit() }; SCRATCH]);
+    // SAFETY: the block fits, as checked above, and only this function has it.
+    // All that the parser adds is freed before the block goes away.
+    unsafe {
+        let p = scratch.0.as_mut_ptr().cast::<u8>();
+        let (h, lim) = Header::place(p, SCRATCH, size, wire.len());
+        let root = Header::root(h);
+        let cur = root.cast::<u8>().add(size);
+        let new = New {
+            h,
+            cur,
+            lim,
+            input: lim,
+            options,
+        };
+        clear_node(root, t.words);
+        copy_exact(wire.as_ptr(), lim, wire.len());
+        (*root).src = lim;
+        (*root).src_len = wire.len() as u32;
+        let mut cx = Context::copied(&new, wire.len(), t);
+        let ok = engine::run(&mut cx) && map::finish(&mut cx);
+        cx.leave();
+        let result = if !ok {
+            Err(cx.failure())
+        } else if cx.incomplete && !partial && !copy::complete(root, t) {
+            Err(Failure::Incomplete)
+        } else if !also(root) {
+            Err(Failure::Malformed)
+        } else {
+            Ok(!(*root).src.is_null())
+        };
+        Header::free_later(h);
+        result
     }
 }
 

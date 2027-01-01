@@ -367,7 +367,7 @@ unsafe impl<T: AssociatedMiniTable> Describe for Of<T> {
     }
 }
 
-/// An owned message: one pointer. Clones share the memory until one changes.
+/// An owned message. Clones share the memory until one changes.
 #[repr(transparent)]
 pub struct OwnedMessageInner<T: AssociatedMiniTable>(pub(super) Owned<Of<T>>);
 
@@ -391,12 +391,16 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
         Self(Owned::new(Of(PhantomData)))
     }
     #[inline(always)]
-    pub(super) fn parse(data: &[u8], partial: bool) -> Result<Self, Failure> {
+    pub(super) fn parse(
+        data: &[u8],
+        partial: bool,
+        also: impl Fn(*const Node) -> bool,
+    ) -> Result<Self, Failure> {
         let options = Options {
             partial,
             ..Options::default()
         };
-        Owned::parse(Of(PhantomData), data, options).map(Self)
+        Owned::parse_if(Of(PhantomData), data, options, also).map(Self)
     }
     pub(super) fn parse_parts(data: &[&[u8]], partial: bool) -> Result<Self, Failure> {
         let options = Options {
@@ -433,7 +437,7 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
     pub fn arena(&mut self) -> &Arena {
         self.0.edit_in_place();
         // SAFETY: `Arena` is a transparent wrapper of this pointer.
-        unsafe { &*ptr::from_ref(self.0.block()).cast::<Arena>() }
+        unsafe { &*ptr::from_mut(self.0.block_mut()).cast::<Arena>() }
     }
 
     // What prepare_rust_out adds for the default kernel, in terms of this one.
@@ -441,7 +445,7 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
     /// Replaces the message, and returns whether `data` was valid.
     #[doc(hidden)]
     pub fn try_load_fresh(&mut self, data: &[u8]) -> bool {
-        let parsed = Self::parse(data, false);
+        let parsed = Self::parse(data, false, |_| true);
         parsed.map(|new| *self = new).is_ok()
     }
     #[doc(hidden)]
@@ -451,8 +455,7 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
     /// The bytes that the message was parsed from, unless it changed.
     #[doc(hidden)]
     pub fn verified(&self) -> Option<(MiniTablePtr, &[u8])> {
-        // SAFETY: a shared borrow of a live message.
-        Some((MiniTablePtr::dangling(), unsafe { input(self.0.root()) }?))
+        Some((MiniTablePtr::dangling(), self.0.input()?))
     }
     #[doc(hidden)]
     #[inline(always)]
@@ -527,7 +530,7 @@ impl<'msg, T> MessageMutInner<'msg, T> {
         T: AssociatedMiniTable,
     {
         let (block, node) = owned.0.edit_in_place();
-        Self::new(MessagePtr::new(node, block), Arena(*owned.0.block()))
+        Self::new(MessagePtr::new(node, block), Arena(*owned.0.block_mut()))
     }
     /// The same for a new round of changes. This may move the message, to drop
     /// what earlier changes left behind.
@@ -538,7 +541,7 @@ impl<'msg, T> MessageMutInner<'msg, T> {
         T: AssociatedMiniTable,
     {
         let ptr = owned.ptr_mut();
-        Self::new(ptr, Arena(*owned.0.block()))
+        Self::new(ptr, Arena(*owned.0.block_mut()))
     }
     #[inline(always)]
     pub fn from_parent<P>(parent: MessageMutInner<'msg, P>, child: ChildMutPtr<T>) -> Self {

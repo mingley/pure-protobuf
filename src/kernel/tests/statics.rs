@@ -140,7 +140,7 @@ unsafe impl Describe for Tree {
 
 #[test]
 fn a_static_table_works_like_a_described_one() {
-    assert_eq!(size_of::<Owned<Tree>>(), size_of::<usize>());
+    assert_eq!(size_of::<Owned<Tree>>(), size_of::<usize>() + 16);
     let set = described();
     // SAFETY: every message is dropped before the set.
     let other = unsafe { set.get(0) };

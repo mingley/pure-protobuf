@@ -119,7 +119,8 @@ where
     for<'a> Mut<'a, V>: From<MessageMutInner<'a, V>>,
 {
     unsafe fn store(&self, value: V, place: *mut u8, h: *mut Header) {
-        const { assert!(size_of::<V>() == size_of::<*mut Node>()) };
+        // `width` tells messages and numbers apart by this.
+        const { assert!(size_of::<V>() > size_of::<u64>()) };
         // SAFETY: a message is stored as a pointer to its node.
         unsafe { place.cast::<*mut Node>().write(adopt(h, value)) }
     }
@@ -158,11 +159,14 @@ impl<V> KernelCodec<'_, V> {
 }
 
 /// Bytes of a value in a list. An enum is an `i32` in both forms, and an owned
-/// message is one pointer. `MessageTag` and `EnumTag` check that.
+/// message, which is larger than any number, is stored as one pointer.
+/// `MessageTag` and `EnumTag` check that.
 #[inline(always)]
 pub(super) fn width<T: 'static>() -> usize {
     if is_text::<T>() {
         size_of::<Str>()
+    } else if size_of::<T>() > size_of::<u64>() {
+        size_of::<*mut Node>()
     } else {
         size_of::<T>()
     }

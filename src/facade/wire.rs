@@ -30,18 +30,30 @@ fn serialize_error(failure: Failure) -> SerializeError {
     })
 }
 
+/// The input of a message that did not change. This does not build a tiny one.
+#[inline(always)]
+fn unchanged<T: SealedInternal + UpbGetMessagePtr>(message: &T) -> Option<&[u8]> {
+    // Only an owner has the first one.
+    message.canonical_wire(Private).or_else(|| {
+        // SAFETY: `message` borrows a live message.
+        unsafe { input(message.get_ptr(Private).node) }
+    })
+}
+
 /// As in Google's crate, a message without its required fields can be written.
 impl<T: SealedInternal + UpbGetMessagePtr> Serialize for T {
     #[inline]
     fn serialize(&self) -> Result<Vec<u8>, SerializeError> {
+        if let Some(unchanged) = unchanged(self) {
+            return Ok(unchanged.to_vec());
+        }
         // SAFETY: `self` borrows a live message of this type.
         let bytes =
-            unsafe { encode::to_vec_partial(self.get_ptr(Private).node, table::<T::Msg>()) };
+            unsafe { encode::changed_to_vec(self.get_ptr(Private).node, table::<T::Msg>(), true) };
         bytes.map_err(serialize_error)
     }
     fn encode(&self, out: &mut impl WireOut) -> Result<(), SerializeError> {
-        // SAFETY: as above.
-        if let Some(unchanged) = unsafe { input(self.get_ptr(Private).node) } {
+        if let Some(unchanged) = unchanged(self) {
             out.put_slice(unchanged);
         } else {
             out.put_slice(&self.serialize()?);
@@ -49,6 +61,9 @@ impl<T: SealedInternal + UpbGetMessagePtr> Serialize for T {
         Ok(())
     }
     fn serialized_len(&self) -> usize {
+        if let Some(unchanged) = unchanged(self) {
+            return unchanged.len();
+        }
         // SAFETY: as above.
         let len =
             unsafe { encode::encoded_len_partial(self.get_ptr(Private).node, table::<T::Msg>()) };
@@ -111,27 +126,36 @@ impl Input<'_> {
     }
     fn parse<T: AssociatedMiniTable>(self, partial: bool) -> Result<OwnedMessageInner<T>, Failure> {
         let new = match self {
-            Input::Slice(data) => OwnedMessageInner::parse(data, partial),
+            Input::Slice(data) => return OwnedMessageInner::parse(data, partial, is_valid::<T>),
             Input::Shared(data) if data.len() < PIN_FROM => {
-                OwnedMessageInner::parse(&data, partial)
+                return OwnedMessageInner::parse(&data, partial, is_valid::<T>);
             }
-            Input::Shared(data) => OwnedMessageInner::parse_pinned(data, partial),
-        }?;
-        checked(new)
+            Input::Shared(data) => OwnedMessageInner::<T>::parse_pinned(data, partial)?,
+        };
+        if is_valid::<T>(new.ptr().node) {
+            Ok(new)
+        } else {
+            Err(Failure::Malformed)
+        }
     }
 }
 
-/// Checks the string extensions, which the engine keeps as unknown fields.
+/// Checks the string extensions, which the engine keeps as unknown fields, of a
+/// message that was just parsed.
 #[inline(always)]
-fn checked<T: AssociatedMiniTable>(
-    new: OwnedMessageInner<T>,
-) -> Result<OwnedMessageInner<T>, Failure> {
+#[cfg_attr(
+    not(feature = "rust-out-extensions"),
+    expect(clippy::extra_unused_type_parameters, reason = "for the other case")
+)]
+fn is_valid<T: AssociatedMiniTable>(m: *const Node) -> bool {
     #[cfg(feature = "rust-out-extensions")]
-    // SAFETY: the message is live.
-    if !unsafe { super::extension_text::valid::<T>(new.ptr().node) } {
-        return Err(Failure::Malformed);
+    // SAFETY: the parser passes a live message.
+    return unsafe { super::extension_text::valid::<T>(m) };
+    #[cfg(not(feature = "rust-out-extensions"))]
+    {
+        let _ = m;
+        true
     }
-    Ok(new)
 }
 
 /// Adds input to a message. When it fails, the message is as before, unless
@@ -188,7 +212,7 @@ where
     where
         Self: Default,
     {
-        owner(OwnedMessageInner::parse(data, false).and_then(checked))
+        owner(OwnedMessageInner::parse(data, false, is_valid::<T::Msg>))
     }
     #[inline]
     fn __parse_fresh_shared(data: bytes::Bytes) -> Result<Self, ParseError>

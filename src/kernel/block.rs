@@ -161,7 +161,20 @@ impl Header {
             return (ptr::null_mut(), p);
         }
         // SAFETY: the block has `bytes` bytes, and `fixed + input + SLACK` fit.
+        unsafe { Self::place(p, bytes, size, input) }
+    }
+    /// Makes a block of `bytes` bytes at `p`, for `block_and_end` and for a
+    /// block that is not on the heap. That one needs `free_later`.
+    #[inline(always)]
+    pub(super) unsafe fn place(
+        p: *mut u8,
+        bytes: usize,
+        size: usize,
+        input: usize,
+    ) -> (*mut Header, *mut u8) {
+        // SAFETY: by the contract, all of it fits.
         unsafe {
+            let fixed = HEADER + size;
             let h = p.cast::<Header>();
             let end = p.add(bytes - SLACK - input);
             h.write(Header {
@@ -408,6 +421,20 @@ impl Header {
         }
     }
 
+    /// Frees all chunks but the first block, which the caller placed.
+    #[inline(always)]
+    pub(super) unsafe fn free_later(h: *mut Header) {
+        // SAFETY: as for `free`. Nothing was attached or kept here.
+        unsafe {
+            let mut c = (*h).newest;
+            while !ptr::eq(c, h) {
+                let (next, size) = ((*c).next, (*c).size);
+                std::alloc::dealloc(c.cast(), Layout::from_size_align_unchecked(size, ALIGN));
+                c = next;
+            }
+        }
+    }
+
     #[inline(always)]
     pub unsafe fn unique(h: *const Header) -> bool {
         // SAFETY: the header is live. Acquire pairs with the release in `leave`.
@@ -559,10 +586,16 @@ pub(super) mod scatter {
 /// needs less. A value grows when a message needed a second chunk. It shrinks
 /// by up to a quarter if that is right for one in 16 messages with unused space.
 /// Messages that fit only read it.
+///
+/// They also say whether programs look at tiny messages of this type, see
+/// [`owned`](super::owned).
 pub struct Hints {
     parsed: [AtomicU16; BUCKETS],
     built: AtomicU16,
+    /// From 0, when tiny messages go away unread, to `MOST_READ`.
+    read: AtomicU16,
 }
+const MOST_READ: u16 = 8;
 const BUCKETS: usize = 31;
 /// Hints count in units of 16 bytes.
 const UNIT: usize = 16;
@@ -572,6 +605,7 @@ const FINE: usize = 128;
 thread_local! {
     // Has no destructor, so it works at any time and leaves nothing behind.
     static TICKS: Cell<u8> = const { Cell::new(0) };
+    static DRAWS: Cell<u32> = const { Cell::new(0) };
 }
 
 impl Hints {
@@ -583,6 +617,30 @@ impl Hints {
         Hints {
             parsed: [const { AtomicU16::new(0) }; BUCKETS],
             built: AtomicU16::new(0),
+            read: AtomicU16::new(0),
+        }
+    }
+    /// Whether most tiny messages of this type are read.
+    #[inline(always)]
+    pub(super) fn is_read(&self) -> bool {
+        self.read.load(Ordering::Relaxed) > MOST_READ / 2
+    }
+    /// Whether to build a tiny message at once. Of a type that is read, a few
+    /// still are not, to learn when that changes.
+    #[inline(always)]
+    pub(super) fn build_at_once(&self) -> bool {
+        self.is_read() && !is_drawn(256)
+    }
+    /// Notes what happened to a message that was not built at once. Of a type
+    /// that is not read only some count, so that threads seldom write to the
+    /// same place. Of the others such messages are rare.
+    #[inline(always)]
+    pub(super) fn learn_read(&self, read: bool) {
+        let now = self.read.load(Ordering::Relaxed);
+        let end = if read { MOST_READ } else { 0 };
+        if now != end && (now > MOST_READ / 2 || is_drawn(4)) {
+            let next = if read { now + 1 } else { now - 1 };
+            self.read.store(next, Ordering::Relaxed);
         }
     }
     #[inline(always)]
@@ -667,6 +725,14 @@ impl Hints {
     }
 }
 
+/// True for one in `n` calls on average, a power of two. Calls that take turns
+/// do not get the same answers each time.
+#[inline(always)]
+fn is_drawn(n: u32) -> bool {
+    let next = DRAWS.get().wrapping_mul(0x915f_77f5).wrapping_add(1);
+    DRAWS.set(next);
+    next >> 16 & (n - 1) == 0
+}
 /// True once in 16 calls.
 #[inline(always)]
 fn is_turn() -> bool {

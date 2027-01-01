@@ -58,8 +58,10 @@ unsafe fn to_vec_with(
         changed_to_vec(m, t, partial)
     }
 }
+/// The same for a message that is known to have changed. This also works for
+/// one that did not.
 #[inline(never)]
-unsafe fn changed_to_vec(
+pub unsafe fn changed_to_vec(
     m: *const Node,
     t: &'static Table,
     partial: bool,
