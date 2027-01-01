@@ -22,6 +22,7 @@ transport, status and evidence.
 | Standard gRPC peer interop | `./scripts/grpc-interop.sh` | Native client/server self-test plus the required base-case matrix against pinned `grpc-go`. | Compression is not run against `grpc-go` because that peer ignores compression flags. |
 | [A6 retry and replay](#retry-replay-and-throttling) | `(cd tests/interop/go && go run -mod=readonly ./retry)` | Compare native and grpc-go client attempts on loopback. | Supplemental check outside the stock case counts. |
 | [A8 keepalive limits](#keepalive-limits) | `(cd tests/interop/go && go run -mod=readonly ./keepalive)` | Each side refuses the other's frequent PINGs, and its client recovers. | Supplemental check outside the stock case counts. Takes about a minute. |
+| [Stress](#stress-against-other-implementations) | `python3 scripts/grpc-peer-stress.py --build` | Load, limits, cancellation, slow readers and drains against grpc-go and gRPC C core, both ways. | Supplemental check outside the stock case counts. Needs Python's `grpcio`. |
 | Protobuf conformance | `./scripts/conformance.sh` | Official Protobuf `v35.1` required and recommended conformance behavior through Edition 2023. | It is separate from gRPC transport interop. |
 | Native HTTP/2 server probes | `./scripts/grpc-http2-server-interop.sh` | Local TLS/framing probes plus an attempted original Go probe run against `pbrs-grpc-interop-server`. | Local passes are spec-derived adapters; unavailable original runners are explicit `not_run`, never assumed. |
 | C++ compression peer | `./scripts/grpc-interop-cpp.sh` | Both native/C++ directions for 14 baseline cases plus 4 compression cases. | The C++ peer must be the pinned `grpc/grpc` build and digest-recorded binary. |
@@ -53,6 +54,35 @@ on a new connection. A [native client](../../pbrs-grpc/tests/go_keepalive.rs)
 with 0.4-second PINGs meets a grpc-go server that permits one a second. It
 doubles its interval after each of two refusals, and the third connection
 stays open.
+
+### Stress against other implementations
+
+The official cases make one small call at a time. Bugs in flow control, PINGs
+and connection lifetime need load to show. This check runs grpc-go and Python's
+grpcio, which is gRPC C core, against `pbrs-grpc` in both directions:
+
+```sh
+python3 -m venv target/grpcio
+target/grpcio/bin/pip install grpcio==1.86.1 protobuf==7.37.1
+python3 scripts/grpc-peer-stress.py --build --python target/grpcio/bin/python
+```
+
+The cases cover all call shapes with messages from 0 bytes to over the 4 MiB
+limit, 1,000 calls at once, long and bulk streams in both directions, readers
+that are slow or stop, cancellation, deadlines, early status and metadata. Runs
+repeat them over plaintext, TLS, gzip, adaptive windows, 20 ms of latency, a
+limit of ten streams and frequent keepalives. Others replace connections every
+150 ms under load, or shut the server down during calls.
+
+A relay between the peers counts connections and prints each GOAWAY. A run
+fails on a wrong result, a hang, a GOAWAY with an error, or a connection that
+closes when it should not, even if a retry hides it from the caller. CI runs
+`--quick`, a part that takes two to three minutes. `--only` and `--cases` select
+runs and cases, and `--extra NAME=COMMAND` adds a peer with the arguments of
+[peer_stress.rs](../../pbrs-grpc/examples/peer_stress.rs).
+
+A C core server with a stream limit refuses some calls of clients that stay
+within it, including its own and grpc-go's. Those runs are left out.
 
 ## 1. Pinned Upstream Specifications and Tools
 
