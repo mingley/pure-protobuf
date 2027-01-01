@@ -172,6 +172,11 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   different value for a connection setting such as keepalive; set that on the
   router. Regenerate services to get this.
   [Guide](docs/guides/production-service.md#choose-what-to-expose)
+- `ServiceExt::layer` puts one service inside a Tower layer, and
+  `Router::layer` all of them (`tower` feature).
+  [Guide](docs/grpc.md#tower-and-custom-codecs)
+- Handlers behind `Router::into_tower_service` see the request extensions, peer
+  address and client certificate of the outer HTTP server.
 - Balanced channels accept `https://` endpoints with their own `ClientTls`, and
   `unix://` endpoints. An endpoint with other connection settings or a user
   agent of its own is rejected; they had no effect before.

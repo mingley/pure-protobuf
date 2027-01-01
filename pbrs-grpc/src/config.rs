@@ -905,6 +905,19 @@ impl ServerConfig {
         self
     }
 
+    /// Settings for the in-memory connection of one call inside a Tower layer.
+    /// The real connection keeps the lifetime and keepalive rules.
+    #[cfg(feature = "tower")]
+    pub(crate) fn for_bridge(mut self) -> Self {
+        self.max_connection_age = None;
+        self.max_connection_idle = None;
+        self.max_concurrent_rpcs = None;
+        self.http2.keep_alive_interval = None;
+        // The real connection admitted the headers, and layers may add some.
+        self.http2.max_header_list_size = self.http2.max_header_list_size.max(16 * 1024 * 1024);
+        self
+    }
+
     /// Report that the server has its own executor or byte budget.
     pub(crate) fn with_server_parts(mut self, executor: bool, byte_budget: bool) -> Self {
         if executor {

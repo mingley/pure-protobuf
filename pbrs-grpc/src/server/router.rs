@@ -58,6 +58,11 @@ pub struct Router {
     /// Wraps each route when serving starts, so an unused hook costs nothing.
     trace: Option<Arc<TraceFn>>,
     channelz: Option<crate::channelz::ServerHandle>,
+    #[cfg(feature = "tower")]
+    layer: Option<Arc<super::layer::RouterLayer>>,
+    /// All routes inside `layer`, once serving starts.
+    #[cfg(feature = "tower")]
+    layered: Option<Arc<dyn DynService>>,
 }
 
 type TraceFn = dyn Fn(&Rpc) -> tracing::Span + Send + Sync;
@@ -90,6 +95,10 @@ impl Clone for Router {
             trace: self.trace.clone(),
             // A clone registers its own serving lifetime on startup.
             channelz: None,
+            #[cfg(feature = "tower")]
+            layer: self.layer.clone(),
+            #[cfg(feature = "tower")]
+            layered: None,
         }
     }
 }
@@ -205,6 +214,10 @@ impl Router {
             hooks: Hooks::default(),
             trace: None,
             channelz: None,
+            #[cfg(feature = "tower")]
+            layer: None,
+            #[cfg(feature = "tower")]
+            layered: None,
         }
     }
 
@@ -268,6 +281,11 @@ impl Router {
                     trace: Arc::clone(trace),
                 });
             }
+        }
+        #[cfg(feature = "tower")]
+        if let Some(layer) = &self.layer {
+            let routes = super::layer::Routes(Arc::clone(&self.routes));
+            self.layered = Some(layer(Arc::new(routes)));
         }
         Ok((self, config))
     }
@@ -369,6 +387,34 @@ impl Router {
         self
     }
 
+    /// Run every RPC of this router through a Tower layer, including RPCs for
+    /// services that it does not have.
+    ///
+    /// The first layer added sees a request first. Interceptors of the router
+    /// run before the layers, those of a mounted [`crate::Server`] after them.
+    /// For the layer's requirements and cost, and to wrap only one service,
+    /// see [`crate::ServiceExt::layer`].
+    #[cfg(feature = "tower")]
+    #[must_use]
+    pub fn layer<L, B>(mut self, layer: L) -> Self
+    where
+        L: tower::Layer<crate::RpcService> + Send + Sync + 'static,
+        L::Service: tower::Service<http::Request<crate::RequestBody>, Response = http::Response<B>>
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        <L::Service as tower::Service<http::Request<crate::RequestBody>>>::Future: Send,
+        <L::Service as tower::Service<http::Request<crate::RequestBody>>>::Error:
+            Into<Box<dyn std::error::Error + Send + Sync>>,
+        B: http_body::Body + Send + 'static,
+        B::Data: bytes::Buf + Send,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        self.layer = Some(super::layer::router_layer(layer, self.layer.take()));
+        self
+    }
+
     /// Registered service names and aliases, in unspecified order.
     pub fn service_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.routes.keys().copied()
@@ -397,6 +443,10 @@ impl Dispatch for Router {
         if let Err(status) = self.hooks.prepare(&mut rpc) {
             rpc.reject(status);
             return Handler::Done;
+        }
+        #[cfg(feature = "tower")]
+        if let Some(layered) = &self.layered {
+            return Handler::Call(layered.dispatch(rpc));
         }
         match self.routes.get(rpc.service()) {
             Some(service) => Handler::Call(service.dispatch(rpc)),

@@ -60,7 +60,7 @@ explains the runner's limits and the independent checks. The references are
 | `concurrency_limit_per_connection` | `max_concurrent_streams` | Differs |
 | `load_shed` | `max_concurrent_rpcs` | Differs |
 | `timeout` | `ServerConfig::timeout`, also for one service | Differs |
-| `layer` | Wrap `Router::into_tower_service()` | Differs |
+| `layer` | `Router::layer`, or `ServiceExt::layer` for one service | Differs |
 | `trace_fn` | The same name on `Router`, `Server` or one service | Same |
 | `accept_http1` | Tower and Hyper recipe | Differs |
 
@@ -76,7 +76,8 @@ What differs:
   the excess with `RESOURCE_EXHAUSTED`. Tonic counts per connection.
 - **`timeout`** is a gRPC deadline. The earlier of it and the client's deadline
   applies. Tonic drops the service future.
-- **Layers** wrap the whole router, not one service.
+- **Layers** see `pbrs_grpc::RequestBody` in place of Tonic's body type. Each
+  layered call takes an extra in-memory HTTP/2 stream.
 - **Service settings.** Message limits, timeout, RPC cap, send buffer and
   compression can differ per service. Other settings belong to connections.
   Serving fails if a mounted service has a different value for one.
@@ -93,6 +94,7 @@ Tests: [lifecycle](../pbrs-grpc/tests/lifecycle.rs) ·
 [hostile peers](../pbrs-grpc/tests/hostile.rs) ·
 [adaptive windows](../pbrs-grpc/tests/adaptive_window.rs) ·
 [Tower server](../pbrs-grpc/tests/tower_server.rs) ·
+[Tower layers](../pbrs-grpc/tests/tower_layers.rs) ·
 [service settings](../pbrs-grpc/tests/serving/mounted_settings.rs) ·
 [telemetry](../pbrs-grpc/tests/telemetry.rs) ·
 [generated stubs](../pbrs-grpc/tests/codegen.rs)

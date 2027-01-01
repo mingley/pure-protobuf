@@ -385,8 +385,9 @@ pbrs-grpc = { version = "0.2", features = ["tower"] }
 
 | Tonic | pbrs-grpc |
 | --- | --- |
-| `Server::builder().layer(l)` | Wrap `Router::into_tower_service()` in the layer |
-| `trace_fn` | `Server::observer`, or a Tower tracing layer |
+| `Server::builder().layer(l)` | `Router::new().layer(l)` |
+| `ServiceBuilder::new().layer(l).service(GreeterServer::new(x))` | `GreeterServer::new(x).layer(l)` with `ServiceExt` in scope |
+| `trace_fn` | `Router::trace_fn` |
 | `concurrency_limit_per_connection(n)` | `ServerConfig::max_concurrent_streams(n)` |
 | `load_shed(true)` | `ServerConfig::max_concurrent_rpcs(n)` |
 | `Server::timeout(d)` | `ServerConfig::timeout(d)` |
@@ -395,7 +396,8 @@ pbrs-grpc = { version = "0.2", features = ["tower"] }
 
 Three details matter:
 
-- A layer around the router sees whole HTTP requests, not one method.
+- A server layer handles an `http::Request<pbrs_grpc::RequestBody>`. Make the
+  body type a parameter if your layer names Tonic's.
 - `max_concurrent_rpcs` rejects extra calls with `RESOURCE_EXHAUSTED`. Tonic's
   limits queue them.
 - On streaming calls, the Tower future ends when response headers arrive. A

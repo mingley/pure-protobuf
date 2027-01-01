@@ -615,14 +615,6 @@ server_methods! {
         IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
         let slots = rpc_slots(self.effective_config());
-        self.serve_connection_with_slots(io, slots).await
-    }
-
-    pub(crate) async fn serve_connection_with_slots<IO: crate::rt::Io>(
-        self,
-        io: IO,
-        slots: Option<Arc<tokio::sync::Semaphore>>,
-    ) -> Result<(), Status> {
         let (dispatch, config) = self.into_dispatch()?;
         serve_one(Arc::new(dispatch), io, None, config, slots).await
     }

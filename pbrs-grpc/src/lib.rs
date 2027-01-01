@@ -436,6 +436,8 @@ pub use request::{
     Call, CallHandle, Outgoing, Parts, Request, Response, ResponseParts, TcpConnectInfo,
     TlsConnectInfo,
 };
+#[cfg(feature = "tower")]
+pub use server::layer::{Layered, RequestBody, RpcService};
 pub use server::{
     ConnectionInfo, Incoming, IncomingAccept, PeerCred, Router, Rpc, Server, Service,
 };

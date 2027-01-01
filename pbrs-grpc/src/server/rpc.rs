@@ -52,11 +52,16 @@ impl NativeRequest {
         }
     }
 
-    fn uri(&self) -> &http::Uri {
+    pub(super) fn uri(&self) -> &http::Uri {
         &self.uri
     }
 
-    fn into_body(self) -> RecvStream {
+    #[cfg(feature = "tower")]
+    pub(super) fn uri_mut(&mut self) -> &mut http::Uri {
+        &mut self.uri
+    }
+
+    pub(super) fn into_body(self) -> RecvStream {
         self.recv
     }
 }

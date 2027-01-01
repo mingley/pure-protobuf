@@ -30,6 +30,7 @@ Attach as many as you like. They run in the order you add them. A closure or a
 plain function works for everything except credentials.
 
 To cover one service in a router, call `.intercept()` on that service instead.
+[Tower layers](../grpc.md#tower-and-custom-codecs) can wrap one service too.
 Return `Err(Status)` from any of them to fail the call.
 
 <a id="metadata"></a>
