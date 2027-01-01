@@ -222,8 +222,7 @@ impl Header {
                 return p;
             }
             (*h).size |= GREW;
-            let mut no_limit = usize::MAX;
-            let p = Self::grow(h, n, &mut no_limit);
+            let p = Self::grow(h, n, usize::MAX);
             if p.is_null() {
                 out_of_memory(n);
             }
@@ -231,11 +230,11 @@ impl Header {
         }
     }
 
-    /// Space for `n` bytes from a new chunk. The new bytes come off `budget`.
-    /// Null when that is too small, or when the system is out of memory.
+    /// Space for `n` bytes from a new chunk. The message may hold up to `limit`
+    /// bytes. Null when that is too small, or when the system is out of memory.
     #[cold]
     #[inline(never)]
-    pub unsafe fn grow(h: *mut Header, n: usize, budget: &mut usize) -> *mut u8 {
+    pub unsafe fn grow(h: *mut Header, n: usize, limit: usize) -> *mut u8 {
         // SAFETY: the chunk is fresh and has the size that is recorded.
         unsafe {
             // Half of what the message holds, so that at most a third is idle.
@@ -247,14 +246,13 @@ impl Header {
             } else {
                 want
             };
-            if size > *budget {
+            if limit != usize::MAX && size > limit.saturating_sub(Self::held(h)) {
                 return ptr::null_mut();
             }
             let c = allocate(size);
             if c.is_null() {
                 return c;
             }
-            *budget -= size;
             let chunk = c.cast::<Header>();
             (&raw mut (*chunk).size).write(size);
             (&raw mut (*chunk).next).write((*h).newest);
@@ -518,7 +516,8 @@ impl Hints {
         unsafe {
             let left = (*h).end.addr() - (*h).cur.addr();
             let first = Header::first(h);
-            let grown = Header::held(h) != first;
+            // An owner record also comes before the first block.
+            let grown = !ptr::eq((*h).newest, h) && Header::held(h) != first;
             if grown || left > FINE {
                 let room = first - HEADER - size - Header::input_len(h) - SLACK;
                 let used = (Header::held(h) - first + room).saturating_sub(left);

@@ -260,7 +260,7 @@ unsafe fn varint_of(f: &Field, v: *const u8) -> u64 {
 }
 /// The same for a field that is known by its kind and [`Field::SIGNED`].
 #[inline(always)]
-pub(super) unsafe fn number(kind: Kind, signed: bool, v: *const u8) -> u64 {
+unsafe fn number(kind: Kind, signed: bool, v: *const u8) -> u64 {
     // SAFETY: `v` holds an initialized value of this kind.
     unsafe {
         match kind {

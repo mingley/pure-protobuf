@@ -110,7 +110,7 @@ pub(super) unsafe fn item(
             cx.detach(msg);
             return Some(Slow::Next(item.end));
         };
-        let holder = cx.registry.and_then(|all| all.find(t, number));
+        let holder = cx.registry().and_then(|all| all.find(t, number));
         let is_message = |f: &Field| f.kind == Kind::Msg && !f.is(Field::REPEATED);
         let Some(holder) = holder.filter(|t| is_message(&t.fields[0])) else {
             let end = add_unknown(cx, msg, p, item.end);

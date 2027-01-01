@@ -58,7 +58,7 @@ static ENTRY: Table = Table::new(Layout::EMPTY);
 pub(super) unsafe fn entries(
     cx: &mut Context,
     p: *const u8,
-    mut q: *const u8,
+    q: *const u8,
     msg: *mut Node,
     t: &'static Table,
     f: &'static Field,
@@ -67,12 +67,40 @@ pub(super) unsafe fn entries(
     unsafe {
         let tag = run_tag(p, q);
         let list = open_list(msg, f.offset as usize, index_of(t, f));
+        if !cx.may_nest(0) {
+            return null();
+        }
+        let fields = f.table().fields;
+        // One loop for each of the common types.
+        macro_rules! loops { ($($kind:ident)*) => {
+            match (fields[0].kind, fields[1].kind) {
+                $((Kind::Str, Kind::$kind) =>
+                    short_entries::<{ Kind::$kind as u8 }>(cx, q, msg, t, f, list, tag),)*
+                _ => all_entries(cx, q, msg, t, f, list, tag),
+            }
+        }}
+        loops!(Str F64 V64 V32 Bool)
+    }
+}
+/// The same for entries of any form.
+#[inline(never)]
+unsafe fn all_entries(
+    cx: &mut Context,
+    mut q: *const u8,
+    msg: *mut Node,
+    t: &'static Table,
+    f: &'static Field,
+    list: *mut List,
+    tag: u16,
+) -> *const u8 {
+    // SAFETY: see the module.
+    unsafe {
         let shape = Shape::of(f);
         let depth = cx.depth;
         let mut seen = ((*list).len == 0).then(Seen::default);
         loop {
             let (len, body) = cx.length(q, msg);
-            if body.is_null() || len as isize > cx.left(body) || !cx.may_nest(0) {
+            if body.is_null() || len as isize > cx.left(body) {
                 return null();
             }
             let p = if shape.value_is_message() {
@@ -93,6 +121,93 @@ pub(super) unsafe fn entries(
             }
             q = p.add(n);
         }
+    }
+}
+
+/// The same for keys that are text and values of kind `V`, with short strings and
+/// all in the encoder's form. The first other entry goes on in [`all_entries`].
+#[inline(never)]
+unsafe fn short_entries<const V: u8>(
+    cx: &mut Context,
+    mut q: *const u8,
+    msg: *mut Node,
+    t: &'static Table,
+    f: &'static Field,
+    list: *mut List,
+    tag: u16,
+) -> *const u8 {
+    const KINDS: [Kind; 4] = [Kind::Bool, Kind::V32, Kind::V64, Kind::F64];
+    let kind = KINDS.into_iter().find(|&kind| kind as u8 == V);
+    let kind = kind.unwrap_or(Kind::Str);
+    let (offset, width) = Shape::places(Kind::Str, kind);
+    let text = |ptr: *const u8, len: usize| Str {
+        ptr,
+        len: len as u32,
+        cap: 0,
+    };
+    // SAFETY: an entry that ends before `limit` is in the message and padded.
+    unsafe {
+        let value = &f.table().fields[1];
+        debug_assert!(Shape::of(f).offset == offset && Shape::of(f).width == width);
+        let value_tag = value.tag.bits() as u8;
+        let mut seen = Seen::default();
+        let mut searches = (*list).len != 0;
+        loop {
+            let (len, body) = (*q as usize, q.add(1));
+            let (end, key_len) = (body.wrapping_add(len), *body.add(1) as usize);
+            let room = cx.limit.addr().wrapping_sub(body.addr()) as isize;
+            if len >= 128 || len as isize > room || *body != 0x0a || key_len + 3 > len {
+                break;
+            }
+            let key = body.add(2);
+            let at = key.add(key_len + 1);
+            if *at.sub(1) != value_tag || !is_short_ascii(key, key_len) {
+                break;
+            }
+            let key = text(key, key_len);
+            let (mut string, mut number) = (Str::EMPTY, 0u64);
+            if kind == Kind::Str {
+                let n = *at as usize;
+                string = text(at.add(1), n);
+                if n >= 128 || string.ptr.add(n) != end || !is_short_ascii(string.ptr, n) {
+                    break;
+                }
+            } else {
+                let r = scalar(kind, at, (&raw mut number).cast());
+                if r != end || !is_number(kind, value.is(Field::SIGNED), at, r) {
+                    break;
+                }
+            }
+            let known = !seen.adds(Kind::Str, (&raw const key).cast());
+            let old = (*list).len as usize;
+            let to = if (known || searches) && old <= SMALL {
+                searches = true;
+                place(cx, msg, list, Shape::of(f), (&raw const key).cast(), end)
+            } else if old < (*list).cap as usize {
+                (*list).len = old as u32 + 1;
+                (*list).ptr.add(old * width)
+            } else {
+                append(cx, list, Shape::of(f), end)
+            };
+            if to.is_null() {
+                return null();
+            }
+            to.cast::<Str>().write(key);
+            let to = to.add(offset);
+            let number = (&raw const number).cast::<u8>();
+            match kind.width() {
+                _ if kind == Kind::Str => to.cast::<Str>().write(string),
+                1 => to.write(*number),
+                4 => to.cast::<u32>().write(*number.cast()),
+                _ => to.cast::<u64>().write(*number.cast()),
+            }
+            let n = again(cx, end, tag);
+            if n == 0 {
+                return end;
+            }
+            q = end.add(n);
+        }
+        all_entries(cx, q, msg, t, f, list, tag)
     }
 }
 
@@ -131,7 +246,7 @@ unsafe fn is_canonical(f: &Field, q: *const u8, end: *const u8, v: *const u8) ->
             let n = (*v.cast::<Str>()).len as usize;
             return n + varint_len(n as u64) == len;
         }
-        is_number(f.kind, f.is(Field::SIGNED), q, len, v)
+        is_number(f.kind, f.is(Field::SIGNED), q, end)
     }
 }
 /// The value of a field that is not on the wire.
@@ -221,17 +336,26 @@ unsafe fn append(cx: &mut Context, list: *mut List, shape: Shape, q: *const u8) 
         (*list).ptr.add(len as usize * shape.width)
     }
 }
-#[cold]
 #[inline(never)]
 unsafe fn grow(cx: &mut Context, list: *mut List, shape: Shape, q: *const u8) -> bool {
-    // SAFETY: a new array starts with space for a head.
+    /// Entries in the first array.
+    const FIRST: u32 = 4;
+    // SAFETY: an array starts with space for a head.
     unsafe {
-        let new = (*list).cap == 0;
-        let ok = array_grow(cx, list, 1, shape.width, HEAD, q);
-        if ok && new {
-            write_head((*list).ptr.sub(HEAD), cx.block());
+        if (*list).cap != 0 {
+            return array_grow(cx, list, 1, shape.width, HEAD, q);
         }
-        ok
+        let space = cx.alloc(HEAD + up8(FIRST as usize * shape.width));
+        if space.is_null() {
+            return false;
+        }
+        write_head(space, cx.block());
+        list.write(List {
+            ptr: space.add(HEAD),
+            len: 0,
+            cap: FIRST,
+        });
+        true
     }
 }
 

@@ -29,7 +29,7 @@
 //!
 //! Hostile input can only fail. Messages nest up to [`DEPTH`](super::DEPTH),
 //! and [`Options::budget`] bounds the memory of the message.
-use super::block::{Block, Header, SLACK};
+use super::block::{Block, Header};
 use super::extension::Registry;
 use super::node::{Node, clear_node};
 use super::table::Table;
@@ -52,7 +52,9 @@ pub const PIN_FROM: usize = 16 << 10;
 /// How to parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Options {
-    /// Most bytes that the message may hold. `None` is [`default_budget`].
+    /// Most bytes that the message may hold. `None` is no limit, as in upb: two
+    /// bytes of input can make an empty message, so the most is half the input
+    /// times the size of the largest message type.
     pub budget: Option<usize>,
     /// Accept messages without some of their required fields.
     pub partial: bool,
@@ -60,11 +62,12 @@ pub struct Options {
     pub registry: Option<&'static Registry>,
 }
 
-/// The memory limit without a choice: 64 MiB and 64 times the input. A message
-/// of two bytes can describe a large empty struct, so honest input needs some
-/// of this. Input of 4 MiB can hold 320 MiB at most.
-pub const fn default_budget(input: usize) -> usize {
-    (64usize << 20).saturating_add(input.saturating_mul(64))
+impl Options {
+    /// The budget, or `usize::MAX`. A header counts up to 32 GiB.
+    fn limit(&self) -> usize {
+        const MOST: usize = (u32::MAX as usize).saturating_mul(8);
+        self.budget.map_or(usize::MAX, |limit| limit.min(MOST))
+    }
 }
 
 /// Input that a message can keep.
@@ -102,10 +105,10 @@ unsafe impl Source for Vec<bytes::Bytes> {
 pub fn parse(t: &'static Table, wire: &[u8], options: Options) -> Result<Block, Failure> {
     // SAFETY: `new_block` left space for `wire`.
     unsafe {
-        let new = new_block(t, wire.len(), wire.len(), 0, options)?;
+        let new = new_block(t, wire.len(), wire.len(), 0, &options)?;
         new.input
             .copy_from_nonoverlapping(wire.as_ptr(), wire.len());
-        copied(t, new, wire.len(), options)
+        copied(t, new, wire.len(), &options)
     }
 }
 
@@ -117,13 +120,13 @@ pub fn parse_parts(t: &'static Table, parts: &[&[u8]], options: Options) -> Resu
     let total = total.ok_or(Failure::Malformed)?;
     // SAFETY: `new_block` left space for the sum of all lengths.
     unsafe {
-        let new = new_block(t, total, total, 0, options)?;
+        let new = new_block(t, total, total, 0, &options)?;
         let mut to = new.input;
         for part in parts {
             to.copy_from_nonoverlapping(part.as_ptr(), part.len());
             to = to.add(part.len());
         }
-        copied(t, new, total, options)
+        copied(t, new, total, &options)
     }
 }
 
@@ -145,18 +148,15 @@ pub fn parse_pinned<S: Source>(
     // SAFETY: `new_block` left space for the record. The source goes away with
     // the block, after everything that points into it.
     unsafe {
-        let mut new = new_block(t, total, 0, Header::keep_size::<S>(), options)?;
+        let mut new = new_block(t, total, 0, Header::keep_size::<S>(), &options)?;
         let source = Header::keep(new.h, source);
         new.cur = (*new.h).cur;
         let parts = Parts::new(source.cast(), part::<S>);
-        let mut cx = Context::new(&new, parts, total);
-        run(&mut cx, t, options)
+        let mut cx = Context::new(&new, parts, total, t);
+        run(&mut cx, t, &options)
     }
 }
 
-fn budget(input: usize, options: Options) -> usize {
-    options.budget.unwrap_or(default_budget(input))
-}
 /// A fresh block, with a copy of what its header says. Reading that back right
 /// after it was written would stall.
 struct New {
@@ -164,8 +164,7 @@ struct New {
     cur: *mut u8,
     lim: *mut u8,
     input: *mut u8,
-    /// What later chunks may take.
-    budget: usize,
+    options: *const Options,
 }
 /// The space after the root when the budget is a small one. The parser takes
 /// what is left, if it needs that.
@@ -183,16 +182,14 @@ unsafe fn new_block(
     total: usize,
     copied: usize,
     extra: usize,
-    options: Options,
+    options: &Options,
 ) -> Result<New, Failure> {
     if total > MAX_LEN {
         return Err(Failure::Malformed);
     }
     let mut room = t.hints.parse_room(total) + extra;
-    let budget = budget(total, options);
     let size = t.size as usize;
-    // The default is always enough for the first block.
-    if options.budget.is_some() {
+    if let Some(budget) = options.budget {
         room = small_room(size + copied + extra, room, extra, budget)?;
     }
     // SAFETY: the root is made empty before anyone reads it.
@@ -206,7 +203,7 @@ unsafe fn new_block(
             cur: Header::root(h).cast::<u8>().add(size),
             lim,
             input: lim,
-            budget: budget.saturating_sub(lim.addr() - h.addr() + copied + SLACK),
+            options,
         };
         clear_node(Header::root(h), t.words);
         Ok(new)
@@ -217,26 +214,25 @@ unsafe fn copied(
     t: &'static Table,
     new: New,
     len: usize,
-    options: Options,
+    options: &Options,
 ) -> Result<Block, Failure> {
     // SAFETY: the input is in place, with zeroes behind it.
     unsafe {
         let root = Header::root(new.h);
         (*root).src = new.input;
         (*root).src_len = len as u32;
-        let mut cx = Context::copied(&new, len);
+        let mut cx = Context::copied(&new, len, t);
         run(&mut cx, t, options)
     }
 }
 #[inline(always)]
-unsafe fn run(cx: &mut Context, t: &'static Table, options: Options) -> Result<Block, Failure> {
+unsafe fn run(cx: &mut Context, t: &'static Table, options: &Options) -> Result<Block, Failure> {
     // SAFETY: the block is fresh and owned here. It is freed when parsing
     // fails, and nothing else refers to it.
     unsafe {
         let h = cx.block();
         let root: *mut Node = Header::root(h);
-        cx.registry = options.registry;
-        let ok = engine::run(cx, root, t) && map::finish(cx);
+        let ok = engine::run(cx) && map::finish(cx);
         cx.leave();
         let failure = if !ok {
             cx.failure()

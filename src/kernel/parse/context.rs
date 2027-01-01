@@ -18,9 +18,9 @@ use super::super::node::Node;
 use super::super::output::varint_len;
 use super::super::table::{Field, Table};
 use super::super::{DEPTH, Failure};
-use super::New;
 use super::map::Odd;
 use super::scan::length;
+use super::{New, Options};
 use std::cell::Cell;
 use std::mem::MaybeUninit;
 use std::ptr;
@@ -48,18 +48,20 @@ pub(super) struct Frame {
     pub(super) end: usize,
 }
 
+type GetPart = unsafe fn(*const u8, usize) -> (*const u8, usize);
 /// The parts of the input, behind one function pointer.
 #[derive(Clone, Copy)]
 pub(super) struct Parts {
     source: *const u8,
-    get: unsafe fn(*const u8, usize) -> (*const u8, usize),
+    /// None: `source` is the header of a block with one copied part.
+    get: Option<GetPart>,
 }
 impl Parts {
-    pub(super) fn new(
-        source: *const u8,
-        get: unsafe fn(*const u8, usize) -> (*const u8, usize),
-    ) -> Parts {
-        Parts { source, get }
+    pub(super) fn new(source: *const u8, get: GetPart) -> Parts {
+        Parts {
+            source,
+            get: Some(get),
+        }
     }
 }
 /// A part and the offset of its first byte. Only moves forward, which keeps the
@@ -90,7 +92,7 @@ pub(crate) struct Context {
     origin: usize,
     total: usize,
     h: *mut Header,
-    budget: usize,
+    options: *const Options,
     /// Some message lacked a required field. A later part may have brought it.
     pub(super) incomplete: bool,
     /// Why parsing fails, if it does.
@@ -102,7 +104,6 @@ pub(crate) struct Context {
     pub(super) has: u64,
     parts: Parts,
     cursor: Cursor,
-    pub(super) registry: Option<&'static Registry>,
     /// Entries of maps that `map::finish` has to look at.
     pub(super) odd: *mut Odd,
     /// Stands for an entry while its value is the open message.
@@ -113,62 +114,71 @@ pub(crate) struct Context {
 impl Context {
     /// For input that was copied to `input`, with zeroes behind it.
     #[inline(always)]
-    pub(super) unsafe fn copied(new: &New, len: usize) -> Context {
-        unsafe fn whole(h: *const u8, _: usize) -> (*const u8, usize) {
-            let h = h.cast_mut().cast::<Header>();
-            // SAFETY: this is the header of the block that is being parsed.
-            unsafe { (Header::input(h), Header::input_len(h)) }
-        }
+    pub(super) unsafe fn copied(new: &New, len: usize, t: &'static Table) -> Context {
         // SAFETY: the header is live.
         unsafe {
             let parts = Parts {
                 source: new.h.cast(),
-                get: whole,
+                get: None,
             };
-            let mut cx = Context::new(new, parts, len);
-            let input = new.input;
-            cx.at = input;
-            cx.origin = input.addr();
-            cx.end = input.addr() + len;
-            cx.hard = input.add(len);
+            let mut cx = Context::starting_at(new, parts, len, t, new.input);
+            cx.hard = new.input.add(len);
             cx.safe = cx.hard;
-            cx.start = cx.origin;
             cx
         }
     }
     /// For parts that stay where they are. The first buffer is empty.
     #[inline(always)]
-    pub(super) unsafe fn new(new: &New, parts: Parts, total: usize) -> Context {
+    pub(super) unsafe fn new(new: &New, parts: Parts, total: usize, t: &'static Table) -> Context {
         /// Differs from null and from the codes that handlers return.
         const START: *const u8 = ptr::without_provenance(64);
-        static NONE: Table = Table::new(super::super::table::Layout::EMPTY);
+        // SAFETY: by the contract.
+        unsafe { Context::starting_at(new, parts, total, t, START) }
+    }
+    /// With an empty buffer at `start`. Every field is written once: this is a
+    /// good part of the time for a message of a few bytes.
+    #[inline(always)]
+    unsafe fn starting_at(
+        new: &New,
+        parts: Parts,
+        total: usize,
+        t: &'static Table,
+        start: *const u8,
+    ) -> Context {
         Context {
             cur: new.cur,
             lim: new.lim,
-            limit: START,
-            end: START.addr() + total,
+            limit: start,
+            end: start.addr() + total,
             depth: 0,
-            window: START,
-            safe: START,
-            hard: START,
-            start: START.addr(),
-            origin: START.addr(),
+            window: start,
+            safe: start,
+            hard: start,
+            start: start.addr(),
+            origin: start.addr(),
             total,
             h: new.h,
-            budget: new.budget,
+            options: new.options,
             incomplete: false,
             reason: Cell::new(Failure::Malformed),
-            at: START,
-            msg: ptr::null_mut(),
-            table: &NONE,
+            at: start,
+            // SAFETY: a root follows every header.
+            msg: unsafe { Header::root(new.h) },
+            table: t,
             has: 0,
             parts,
             cursor: Cursor { part: 0, start: 0 },
-            registry: None,
             odd: ptr::null_mut(),
             entry: ptr::null_mut(),
             stack: [const { MaybeUninit::uninit() }; DEPTH],
         }
+    }
+    fn options(&self) -> &Options {
+        // SAFETY: `run` has them until the end.
+        unsafe { &*self.options }
+    }
+    pub(super) fn registry(&self) -> Option<&'static Registry> {
+        self.options().registry
     }
     pub(super) fn block(&self) -> *mut Header {
         self.h
@@ -179,12 +189,8 @@ impl Context {
     /// Gives the bump space back to the header.
     #[inline(always)]
     pub(super) unsafe fn leave(&mut self) {
-        // SAFETY: the header is live.
-        unsafe {
-            let (h, cur, lim) = (self.h, self.cur, self.lim);
-            (*h).cur = cur;
-            (*h).end = lim;
-        }
+        // SAFETY: the header is live. Its end is always `lim`.
+        unsafe { (*self.h).cur = self.cur }
     }
     pub(super) fn fail(&self, reason: Failure) {
         self.reason.set(reason);
@@ -221,7 +227,7 @@ impl Context {
         // SAFETY: the header is live, and the parser is its only user.
         unsafe {
             self.leave();
-            let p = Header::grow(self.h, n, &mut self.budget);
+            let p = Header::grow(self.h, n, self.options().limit());
             self.cur = (*self.h).cur;
             self.lim = (*self.h).end;
             if p.is_null() {
@@ -344,7 +350,12 @@ impl Context {
     #[inline(always)]
     unsafe fn part(&self, i: usize) -> (*const u8, usize) {
         // SAFETY: by the contract of `Parts`.
-        unsafe { (self.parts.get)(self.parts.source, i) }
+        unsafe {
+            match self.parts.get {
+                Some(get) => get(self.parts.source, i),
+                None => (Header::input(self.h), Header::input_len(self.h)),
+            }
+        }
     }
     /// The part with the byte at `offset`, which is inside the input.
     unsafe fn seek(&self, offset: usize) -> (Cursor, *const u8, usize) {

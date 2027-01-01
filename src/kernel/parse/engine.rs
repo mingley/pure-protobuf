@@ -19,10 +19,9 @@ use super::super::DEPTH;
 use super::super::list::{RUN_HEAD, RUN_MIN};
 use super::super::node::{List, Node, Str, at};
 use super::super::table::{Entry, Field, Kind, Table};
-use super::canonical::is_number;
 use super::context::{Context, Frame, GROUP};
 use super::field::{Slow, close_group, open_list, scalars, slow_tag, store_varint, string, value};
-use super::scan::{Base, Cpu, is_short_ascii, load16, load32, load64, varint_long, varint8};
+use super::scan::{Base, Cpu, LOWS, is_short_ascii, load16, load32, load64, varint8};
 use super::strings::strings;
 use std::ptr::{null, without_provenance};
 
@@ -99,14 +98,14 @@ pub(super) mod $name {
             const O: usize = $two as usize * 64 + $one as usize * Entry::ONEOF as usize;
             h[O + Kind::Str as usize] = text::<true, $two, $one>;
             h[O + Kind::Bytes as usize] = text::<false, $two, $one>;
-            h[O + Kind::V32 as usize] = number::<{ Kind::V32 as u8 }, $two, $one>;
-            h[O + Kind::V64 as usize] = number::<{ Kind::V64 as u8 }, $two, $one>;
-            h[O + Kind::Bool as usize] = number::<{ Kind::Bool as u8 }, $two, $one>;
-            h[O + Kind::Z32 as usize] = number::<{ Kind::Z32 as u8 }, $two, $one>;
-            h[O + Kind::Z64 as usize] = number::<{ Kind::Z64 as u8 }, $two, $one>;
-            h[O + Kind::Enum as usize] = number::<{ Kind::Enum as u8 }, $two, $one>;
-            h[O + Kind::F32 as usize] = fixed::<false, $two, $one>;
-            h[O + Kind::F64 as usize] = fixed::<true, $two, $one>;
+            h[O + Kind::Enum as usize] = number::<{ Kind::Enum as u8 }, $two, $one, false>;
+            h[O + Kind::V32 as usize] = number::<{ Kind::V32 as u8 }, $two, $one, false>;
+            h[O + Kind::V64 as usize] = number::<{ Kind::V64 as u8 }, $two, $one, false>;
+            h[O + Kind::Bool as usize] = number::<{ Kind::Bool as u8 }, $two, $one, false>;
+            h[O + Kind::Z32 as usize] = number::<{ Kind::Z32 as u8 }, $two, $one, false>;
+            h[O + Kind::Z64 as usize] = number::<{ Kind::Z64 as u8 }, $two, $one, false>;
+            h[O + Kind::F32 as usize] = fixed::<false, $two, $one, false>;
+            h[O + Kind::F64 as usize] = fixed::<true, $two, $one, false>;
             h[O + Kind::Msg as usize] = message::<false, false, $two, $one>;
             h[O + Kind::Group as usize] = message::<false, true, $two, $one>;
         }}}
@@ -123,6 +122,14 @@ pub(super) mod $name {
             h[O + Kind::BytesList as usize] = text_list::<false, $two>;
             h[O + Kind::Scalars as usize] = scalar_list::<$two>;
             h[O + Kind::Wide as usize] = wide::<$two>;
+            const I: usize = O + Entry::IMPLICIT as usize;
+            h[I + Kind::V32 as usize] = number::<{ Kind::V32 as u8 }, $two, false, true>;
+            h[I + Kind::V64 as usize] = number::<{ Kind::V64 as u8 }, $two, false, true>;
+            h[I + Kind::Bool as usize] = number::<{ Kind::Bool as u8 }, $two, false, true>;
+            h[I + Kind::Z32 as usize] = number::<{ Kind::Z32 as u8 }, $two, false, true>;
+            h[I + Kind::Z64 as usize] = number::<{ Kind::Z64 as u8 }, $two, false, true>;
+            h[I + Kind::F32 as usize] = fixed::<false, $two, false, true>;
+            h[I + Kind::F64 as usize] = fixed::<true, $two, false, true>;
         }}}
         others!(false);
         others!(true);
@@ -167,20 +174,16 @@ pub(super) mod $name {
                 return finish(cx, p, msg, has, t, Entry::EMPTY);
             }
             let b = *p;
-            if b < 128 {
-                let e = t.one_byte(b);
-                if e.tag() as u8 != b {
-                    return slow(cx, p, msg, has, t, e);
-                }
-                HANDLERS.get_unchecked(e.handler())(cx, p, msg, has, t, e)
-            } else {
-                let w = load16(p);
-                let e = t.two_byte(w);
-                if e.tag() != w {
-                    return slow(cx, p, msg, has, t, e);
-                }
-                HANDLERS.get_unchecked(64 + e.handler())(cx, p, msg, has, t, e)
+            let e = t.one_byte(b);
+            if e.tag() as u8 == b {
+                return HANDLERS.get_unchecked(e.handler())(cx, p, msg, has, t, e);
             }
+            let w = load16(p);
+            let e = t.two_byte(w);
+            if e.tag() != w {
+                return slow(cx, p, msg, has, t, e);
+            }
+            HANDLERS.get_unchecked(64 + e.handler())(cx, p, msg, has, t, e)
         }
     }
 
@@ -222,43 +225,67 @@ pub(super) mod $name {
         }
     }
 
-    /// Whether this field, or another member of its oneof, was there before.
-    /// `wide_field` takes it then.
+    /// Goes on after a singular field that is stored. If it was there before, or
+    /// another member of its oneof was, or it is `odd`, then the message is not in
+    /// the encoder's form.
     #[inline(always)]
-    unsafe fn comes_twice<const ONE: bool>(has: u64, t: &'static Table, e: Entry) -> bool {
-        let bits = 1 << e.bit();
-        // SAFETY: as in `with`.
-        has & (bits | if ONE { unsafe { t.fields.get_unchecked(e.bit() as usize) }.others } else { 0 }) != 0
-    }
-    /// The presence word with this field and without others of its oneof.
-    #[inline(always)]
-    unsafe fn with<const ONE: bool>(has: u64, t: &'static Table, e: Entry) -> u64 {
-        let has = has | 1 << e.bit();
-        if !ONE {
-            return has;
+    unsafe fn stored<const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+        odd: bool,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let new = has | 1 << e.bit();
+            if odd || new == has || ONE && has & others(t, e) != 0 {
+                return detached(cx, p, msg, has, t, e);
+            }
+            next(cx, p, msg, new, t)
         }
+    }
+    #[inline(always)]
+    unsafe fn others(t: &'static Table, e: Entry) -> u64 {
         // SAFETY: the bit of an entry is the index of its field.
-        has & !unsafe { t.fields.get_unchecked(e.bit() as usize) }.others
+        unsafe { t.fields.get_unchecked(e.bit() as usize) }.others
+    }
+    #[cold]
+    #[inline(never)]
+    unsafe fn detached(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            cx.detach(msg);
+            next(cx, p, msg, has & !others(t, e) | 1 << e.bit(), t)
+        }
+    }
+
+    /// A singular field of any form.
+    #[inline(never)]
+    unsafe fn any(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe {
+            let q = p.add(if *p < 128 { 1 } else { 2 });
+            wide_field(cx, p, q, msg, has, t, t.fields.get_unchecked(e.bit() as usize))
+        }
     }
 
     $(#[$feature])?
-    unsafe fn fixed<const WIDE: bool, const TWO: bool, const ONE: bool>(
+    unsafe fn fixed<const WIDE: bool, const TWO: bool, const ONE: bool, const IMPLICIT: bool>(
         cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
     ) -> *const u8 {
         // SAFETY: see the module.
         unsafe {
             let q = p.add(1 + TWO as usize);
-            let v = if WIDE { load64(q) } else { load32(q) as u64 };
-            if comes_twice::<ONE>(has, t, e) || v | e.explicit() == 0 {
-                return wide_field(cx, p, q, msg, has, t, t.fields.get_unchecked(e.bit() as usize));
-            }
-            let has = with::<ONE>(has, t, e);
             if WIDE {
+                let v = load64(q);
                 at::<u64>(msg, e.offset() as u32).write(v);
-                next(cx, q.add(8), msg, has, t)
+                stored::<ONE>(cx, q.add(8), msg, has, t, e, IMPLICIT && v == 0)
             } else {
-                at::<u32>(msg, e.offset() as u32).write(v as u32);
-                next(cx, q.add(4), msg, has, t)
+                let v = load32(q);
+                at::<u32>(msg, e.offset() as u32).write(v);
+                stored::<ONE>(cx, q.add(4), msg, has, t, e, IMPLICIT && v == 0)
             }
         }
     }
@@ -272,47 +299,64 @@ pub(super) mod $name {
     /// for all lengths instead of a branch. One byte stays a branch where that is
     /// nearly always right (bool), or where packing the bits is not one
     /// instruction.
+    ///
+    /// The test for the form comes last and uses only the end of the value. With
+    /// more to remember, all handlers would have to save registers.
     $(#[$feature])?
-    unsafe fn number<const K: u8, const TWO: bool, const ONE: bool>(
+    unsafe fn number<const K: u8, const TWO: bool, const ONE: bool, const IMPLICIT: bool>(
         cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
     ) -> *const u8 {
         // SAFETY: see the module.
         unsafe {
             let q = p.add(1 + TWO as usize);
-            if comes_twice::<ONE>(has, t, e) {
-                return wide_field(cx, p, q, msg, has, t, t.fields.get_unchecked(e.bit() as usize));
-            }
-            let (v, n);
+            let place = at::<u8>(msg, e.offset() as u32);
             if K == Kind::Bool as u8 {
-                // 0 or 1, and for fields without presence only 1.
-                (v, n) = (*q as u64, 1);
-                if v ^ 1 > e.explicit() / 64 {
-                    return number_long::<K, TWO, ONE>(cx, p, msg, has, t, e);
+                let v = *q;
+                if v > 1 {
+                    return any(cx, p, msg, has, t, e);
                 }
-            } else if !<$cpu>::FAST && *q < 128 {
-                (v, n) = (*q as u64, 1);
-                if v | e.explicit() == 0 {
-                    return number_long::<K, TWO, ONE>(cx, p, msg, has, t, e);
-                }
+                place.write(v);
+                return stored::<ONE>(cx, q.add(1), msg, has, t, e, IMPLICIT && v == 0);
+            }
+            let (v, last);
+            if !<$cpu>::FAST && *q < 128 {
+                (v, last) = (*q as u64, q);
             } else {
-                (v, n) = varint8::<$cpu>(q, e.explicit());
-                // Upper bits are dropped, or it is a large `uint32`.
-                let large = K != Kind::V64 as u8 && K != Kind::Z64 as u8 && v >> 31 != 0;
-                if n == 0 || large {
+                let Some((value, n)) = varint8::<$cpu>(q, t.tops, t.lows) else {
                     return number_long::<K, TWO, ONE>(cx, p, msg, has, t, e);
+                };
+                (v, last) = (value, q.add(n));
+                // Large: the upper bits are dropped, or it is a `uint32`.
+                let large = K != Kind::V64 as u8 && K != Kind::Z64 as u8 && v > i32::MAX as u64;
+                if large {
+                    return number_large::<K, TWO, ONE>(cx, p, msg, has, t, e);
                 }
             }
             if K == Kind::Enum as u8 {
                 let f = t.fields.get_unchecked(e.bit() as usize);
                 if !f.enum_values().contains(v as i32) {
-                    return wide_field(cx, p, q, msg, has, t, f);
+                    return any(cx, p, msg, has, t, e);
                 }
             }
-            store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
-            next(cx, q.add(n), msg, with::<ONE>(has, t, e), t)
+            store_varint(kind::<K>(), place, v);
+            // A last byte of 0 adds nothing, unless it is the only one.
+            if !IMPLICIT && *last == 0 {
+                return zero::<ONE>(cx, last, msg, has, t, e);
+            }
+            stored::<ONE>(cx, last.add(1), msg, has, t, e, IMPLICIT && *last == 0)
         }
     }
-    /// Any varint: also negative numbers, and those in another form than ours.
+    /// Goes on after a stored number that ends with the byte 0, at `p`. The one
+    /// before it is from the tag or from a number that is too long.
+    #[inline(never)]
+    unsafe fn zero<const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module.
+        unsafe { stored::<ONE>(cx, p.add(1), msg, has, t, e, *p.sub(1) >= 128) }
+    }
+    /// Nine and ten bytes: negative numbers. All that is not in the shortest form,
+    /// or not valid, goes on to `any`.
     $(#[$feature])?
     #[inline(never)]
     unsafe fn number_long<const K: u8, const TWO: bool, const ONE: bool>(
@@ -321,30 +365,51 @@ pub(super) mod $name {
         // SAFETY: see the module.
         unsafe {
             let q = p.add(1 + TWO as usize);
-            let (v, r) = varint_long::<$cpu>(q);
-            if r.is_null() {
-                return BAD;
+            let last = load16(q.add(8));
+            let v = <$cpu>::gather(load64(q), LOWS) | (last as u64 & 127) << 56;
+            let wide = K == Kind::V64 as u8 || K == Kind::Z64 as u8;
+            if last & 0xff80 == 0x0180 {
+                let v = v | 1 << 63;
+                if wide || K == Kind::V32 as u8 && v == v as i32 as u64
+                    && t.fields.get_unchecked(e.bit() as usize).is(Field::SIGNED)
+                {
+                    store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
+                    return stored::<ONE>(cx, q.add(10), msg, has, t, e, false);
+                }
+            } else if wide && matches!(last as u8, 1..128) {
+                store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
+                return stored::<ONE>(cx, q.add(9), msg, has, t, e, false);
             }
-            let f = t.fields.get_unchecked(e.bit() as usize);
-            if K == Kind::Enum as u8 {
-                return wide_field(cx, p, q, msg, has, t, f);
+            any(cx, p, msg, has, t, e)
+        }
+    }
+    /// The upper half of the 32-bit numbers, or a varint that loses bits.
+    $(#[$feature])?
+    #[inline(never)]
+    unsafe fn number_large<const K: u8, const TWO: bool, const ONE: bool>(
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+    ) -> *const u8 {
+        // SAFETY: see the module. The number has at least five bytes.
+        unsafe {
+            let q = p.add(1 + TWO as usize);
+            let signed = K != Kind::Z32 as u8
+                && t.fields.get_unchecked(e.bit() as usize).is(Field::SIGNED);
+            if K == Kind::Enum as u8 || signed || *q.add(4) > 15 {
+                return any(cx, p, msg, has, t, e);
             }
-            let place = at(msg, e.offset() as u32);
-            store_varint(kind::<K>(), place, v);
-            let (signed, len) = (f.is(Field::SIGNED), r.offset_from(q) as usize);
-            if !is_number(kind::<K>(), signed, q, len, place) || v | e.explicit() == 0 {
-                cx.detach(msg);
-            }
-            next(cx, r, msg, with::<ONE>(has, t, e), t)
+            let v = <$cpu>::gather(load64(q) & 0xff_ffff_ffff, LOWS);
+            store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
+            stored::<ONE>(cx, q.add(5), msg, has, t, e, false)
         }
     }
 
-    /// Whether the string of `len` bytes at `q` needs no more than a pointer.
+    /// Whether the string of `len` bytes at `q` needs no more than a pointer. Not
+    /// if it is empty: that can be another form of a missing field.
     #[inline(always)]
     unsafe fn is_simple<const TEXT: bool>(cx: &Context, q: *const u8, len: usize) -> bool {
         // SAFETY: see the module.
         unsafe {
-            len < 128
+            len.wrapping_sub(1) < 127
                 && q <= cx.limit
                 && len <= cx.limit.addr().wrapping_sub(q.addr())
                 && (!TEXT || is_short_ascii(q, len))
@@ -358,16 +423,11 @@ pub(super) mod $name {
         unsafe {
             let q = p.add(2 + TWO as usize);
             let len = *q.sub(1) as usize;
-            if comes_twice::<ONE>(has, t, e) {
-                let f = t.fields.get_unchecked(e.bit() as usize);
-                return wide_field(cx, p, q.sub(1), msg, has, t, f);
-            }
-            let has = with::<ONE>(has, t, e);
-            if len == 0 || !is_simple::<TEXT>(cx, q, len) {
+            if !is_simple::<TEXT>(cx, q, len) {
                 return text_long::<TEXT>(cx, q.sub(1), msg, has, t, e);
             }
             at::<Str>(msg, e.offset() as u32).write(Str { ptr: q, len: len as u32, cap: 0 });
-            next(cx, q.add(len), msg, has, t)
+            stored::<ONE>(cx, q.add(len), msg, has, t, e, false)
         }
     }
     /// Any string. Here `q` is after the tag.
@@ -382,10 +442,9 @@ pub(super) mod $name {
             if r.is_null() {
                 return BAD;
             }
-            if (*place).len as u64 | e.explicit() == 0 {
-                cx.detach(msg);
-            }
-            next(cx, r, msg, has, t)
+            let odd = (*place).len == 0
+                && t.fields.get_unchecked(e.bit() as usize).is(Field::IMPLICIT);
+            stored::<true>(cx, r, msg, has, t, e, odd)
         }
     }
     /// Appends to a list with space. The shared function does the rest.
@@ -484,14 +543,14 @@ pub(super) mod $name {
             if depth == DEPTH
                 || space < size + if LIST { ARRAY } else { 0 }
                 || known && (!LIST || (*list).len == (*list).cap)
-                || ONE && comes_twice::<ONE>(has, t, e)
+                || ONE && has & others(t, e) != 0
             {
                 return wide_field(cx, p, tag_end, msg, has, t, f);
             }
             let mut m = cx.cur;
             if !LIST {
                 place.cast::<*mut u8>().write(m);
-                (*msg).has = with::<ONE>(has, t, e);
+                (*msg).has = has | bit;
             } else if !known {
                 let array = m.cast::<*mut u8>();
                 m = m.add(ARRAY);
@@ -610,12 +669,9 @@ pub(super) mod $name {
         }
     }
 
-    pub(in super::super) unsafe fn parse(
-        cx: &mut Context, root: *mut Node, t: &'static Table,
-    ) -> bool {
+    pub(in super::super) unsafe fn parse(cx: &mut Context) -> bool {
         // SAFETY: the context is at the start of the input.
         unsafe {
-            (cx.msg, cx.table) = (root, t);
             loop {
                 let p = cx.at;
                 cx.open_window(p);
@@ -645,36 +701,36 @@ engine!(tail_v3, super::super::scan::V3, true,
 #[cfg(any(test, not(pbrs_tail_calls)))]
 engine!(looped, Base, false,);
 
-/// Parses the input of `cx` into the empty message `root`. False: see
+/// Parses the input of `cx` into its empty root. False: see
 /// [`Context::failure`].
 #[inline(always)]
-pub(super) unsafe fn run(cx: &mut Context, root: *mut Node, t: &'static Table) -> bool {
+pub(super) unsafe fn run(cx: &mut Context) -> bool {
     // SAFETY: by the contract. The CPU has what the engine needs.
     unsafe {
         #[cfg(test)]
         if let Some(engine) = force::get() {
-            return engine(cx, root, t);
+            return engine(cx);
         }
         #[cfg(all(pbrs_tail_calls, target_arch = "x86_64"))]
         if std::arch::is_x86_feature_detected!("bmi2")
             && std::arch::is_x86_feature_detected!("avx2")
         {
-            return tail_v3::parse(cx, root, t);
+            return tail_v3::parse(cx);
         }
         #[cfg(pbrs_tail_calls)]
-        return tail::parse(cx, root, t);
+        return tail::parse(cx);
         #[cfg(not(pbrs_tail_calls))]
-        looped::parse(cx, root, t)
+        looped::parse(cx)
     }
 }
 
 /// Lets tests choose the engine for their thread.
 #[cfg(test)]
 pub(in super::super) mod force {
-    use super::{Context, Node, Table};
+    use super::Context;
     use std::cell::Cell;
 
-    pub(super) type Engine = unsafe fn(&mut Context, *mut Node, &'static Table) -> bool;
+    pub(super) type Engine = unsafe fn(&mut Context) -> bool;
     thread_local! {
         static ENGINE: Cell<Option<Engine>> = const { Cell::new(None) };
     }

@@ -132,19 +132,24 @@ impl Shape {
         // SAFETY: a map field has the table of its entries, with two fields.
         let fields = unsafe { f.table() }.fields;
         let (key, value) = (&fields[0], &fields[1]);
-        let (k, v) = (key.kind, value.kind);
+        let (offset, width) = Shape::places(key.kind, value.kind);
+        Shape {
+            key,
+            value,
+            offset,
+            width,
+        }
+    }
+    /// Where the value is in an entry of these kinds, and the size of the entry.
+    #[inline(always)]
+    pub(super) const fn places(k: Kind, v: Kind) -> (usize, usize) {
         let offset = k.width().next_multiple_of(v.align());
         let align = if k.align() > v.align() {
             k.align()
         } else {
             v.align()
         };
-        Shape {
-            key,
-            value,
-            offset,
-            width: (offset + v.width()).next_multiple_of(align),
-        }
+        (offset, (offset + v.width()).next_multiple_of(align))
     }
     #[inline(always)]
     pub(super) fn value_is_message(self) -> bool {

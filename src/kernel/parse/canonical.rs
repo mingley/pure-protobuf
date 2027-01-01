@@ -24,79 +24,81 @@
 //!   had them. The last one counts for every reader.
 //!
 //! Bytes of unknown fields are never changed, copied or not.
-use super::super::encode::number;
-use super::super::output::{put_varint, varint_len};
 use super::super::table::{Field, Kind};
+use super::field::each_varint;
+use super::scan::{Base, varint};
 
-/// Whether `len` bytes at `q` are what the encoder writes for the number at `v`,
-/// which was read from them. A field without presence needs one more test.
-///
-/// # Safety
-/// `v` holds a value of this kind, which is a scalar.
+/// Whether the encoder writes the varint `v` as the bytes from `q` to `end`,
+/// which it was read from. A field without presence needs one more test.
 #[inline(always)]
-pub(super) unsafe fn is_number(
+pub(super) unsafe fn is_shortest(
     kind: Kind,
     signed: bool,
+    v: u64,
     q: *const u8,
-    len: usize,
-    v: *const u8,
+    end: *const u8,
 ) -> bool {
+    // SAFETY: the varint ends before `end`.
+    unsafe {
+        let (len, last) = (end.offset_from(q), *end.sub(1));
+        // A last byte of zero adds nothing. Of the tenth byte one bit counts.
+        if len != 1 && (last == 0 || len == 10 && last != 1) {
+            return false;
+        }
+    }
+    // Whether the value lost no bits when it was stored.
+    match kind {
+        Kind::Bool => v < 2,
+        Kind::V32 if !signed => v == v as u32 as u64,
+        Kind::V32 | Kind::Enum => v == v as i32 as u64,
+        Kind::Z32 => v == v as u32 as u64,
+        _ => true,
+    }
+}
+/// The same for any scalar, without its value.
+///
+/// # Safety
+/// A scalar of this kind was read there.
+#[inline(always)]
+pub(super) unsafe fn is_number(kind: Kind, signed: bool, q: *const u8, end: *const u8) -> bool {
     // SAFETY: by the contract.
     unsafe {
+        let len = end.offset_from(q);
         match kind {
             Kind::F32 | Kind::F64 => true,
             Kind::Bool => *q < 2,
-            _ => len == 1 || is_varint(q, len, number(kind, signed, v)),
+            // Up to four bytes no bits are dropped.
+            _ if len < 5 => len == 1 || *end.sub(1) != 0,
+            _ => is_shortest(kind, signed, varint::<Base>(q).0, q, end),
         }
-    }
-}
-/// Whether the varint of `len` bytes at `q` is the shortest one for `v`. That is
-/// what was stored, so bits that were dropped make a difference.
-#[inline(always)]
-unsafe fn is_varint(q: *const u8, len: usize, v: u64) -> bool {
-    // SAFETY: a varint has at most ten bytes, and `put_varint` touches ten.
-    unsafe {
-        // Shorter ones have no bits to drop.
-        if len < 5 {
-            return varint_len(v) == len;
-        }
-        let mut shortest = [0u8; 10];
-        let end = put_varint(shortest.as_mut_ptr(), v);
-        let n = end.offset_from(shortest.as_ptr()) as usize;
-        n == len && shortest[..n] == *std::slice::from_raw_parts(q, n)
     }
 }
 
-/// Whether the encoder writes the `count` values at `v` as `payload`.
-///
-/// # Safety
-/// The values are those of the payload, and `f` is their field.
+/// Whether the encoder writes the `count` varints of `payload` like this.
 #[inline(always)]
-pub(super) unsafe fn is_packed(f: &Field, payload: &[u8], v: *const u8, count: usize) -> bool {
-    // SAFETY: by the contract.
-    unsafe {
-        match f.kind {
-            Kind::F32 | Kind::F64 => true,
-            // One OR over the bytes also finds each that is part of a longer one.
-            Kind::Bool => payload.iter().fold(0, |all, b| all | b) < 2,
-            _ if count == payload.len() => true,
-            _ => is_packed_long(f, payload, v, count),
-        }
+pub(super) fn is_packed(f: &Field, payload: &[u8], count: usize) -> bool {
+    match f.kind {
+        // One OR over the bytes also finds each that is part of a longer one.
+        Kind::Bool => payload.iter().fold(0, |all, b| all | b) < 2,
+        _ if count == payload.len() => true,
+        _ => is_packed_long(f, payload),
     }
 }
 #[inline(never)]
-unsafe fn is_packed_long(f: &Field, payload: &[u8], v: *const u8, count: usize) -> bool {
-    let width = f.kind.width();
+fn is_packed_long(f: &Field, payload: &[u8]) -> bool {
     // Values of four bytes lose bits from five bytes on, others from ten on. The
     // second test sees more than those, which only costs time.
-    let look = if width == 4 { look::<1> } else { look::<2> };
+    let look = if f.kind.width() == 4 {
+        look::<1>
+    } else {
+        look::<2>
+    };
     let mut at = 0;
     while at + WINDOW <= payload.len() {
         match look(&payload[at..at + WINDOW]) {
             Look::Good => at += BLOCK,
             Look::Bad => return false,
-            // SAFETY: by the contract.
-            Look::Long => return unsafe { compare(f, payload, v, count) },
+            Look::Long => return compare(f, payload),
         }
     }
     // The last byte ends a value, so the zeroes behind it are not part of one.
@@ -105,26 +107,20 @@ unsafe fn is_packed_long(f: &Field, payload: &[u8], v: *const u8, count: usize) 
     match (look(&tail[..WINDOW]), look(&tail[BLOCK..])) {
         (Look::Bad, _) | (_, Look::Bad) => false,
         (Look::Good, Look::Good) => true,
-        // SAFETY: by the contract.
-        _ => unsafe { compare(f, payload, v, count) },
+        _ => compare(f, payload),
     }
 }
 /// The same, one value at a time.
-unsafe fn compare(f: &Field, payload: &[u8], v: *const u8, count: usize) -> bool {
-    let (width, signed) = (f.kind.width(), f.is(Field::SIGNED));
-    let mut rest = payload;
-    for i in 0..count {
-        // SAFETY: by the contract of `is_packed`.
-        unsafe {
-            let v = number(f.kind, signed, v.add(i * width));
-            let len = varint_len(v);
-            if len > rest.len() || !is_varint(rest.as_ptr(), len, v) || rest[len - 1] > 127 {
-                return false;
-            }
-            rest = &rest[len..];
-        }
+fn compare(f: &Field, payload: &[u8]) -> bool {
+    let signed = f.is(Field::SIGNED);
+    let mut good = true;
+    // SAFETY: the last byte ends a value, and the closure gets each of them.
+    unsafe {
+        each_varint(payload.as_ptr(), payload.len(), |_, v, q, end| {
+            good &= is_shortest(f.kind, signed, v, q, end);
+        });
     }
-    rest.is_empty()
+    good
 }
 
 /// Bytes that are looked at together.

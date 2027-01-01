@@ -18,7 +18,7 @@ use super::super::node::{
 };
 use super::super::output::varint_len;
 use super::super::table::{Field, Kind, Table, Tag};
-use super::canonical::{is_number, is_packed};
+use super::canonical::{is_number, is_packed, is_shortest};
 use super::context::{Context, Frame, GROUP, index_of, run_tag};
 use super::scan::{
     Base, TOPS, is_short_ascii, is_text, length, load16, load32, load64, varint, varint_long,
@@ -256,11 +256,17 @@ unsafe fn loose(
             } else {
                 wait = if wait == 0 { 8 } else { wait - 1 };
                 (*list).len += 1;
-                let p = scalar(kind, q, to);
-                if p.is_null() {
-                    return p;
-                }
-                if !is_number(kind, signed, q, p.offset_from(q) as usize, to) {
+                let (p, good) = if matches!(kind, Kind::F32 | Kind::F64) {
+                    (scalar(kind, q, to), true)
+                } else {
+                    let (v, p) = varint::<Base>(q);
+                    if p.is_null() {
+                        return p;
+                    }
+                    store_varint(kind, to, v);
+                    (p, is_shortest(kind, signed, v, q, p))
+                };
+                if !good {
                     cx.detach(msg);
                 }
                 p
@@ -332,6 +338,7 @@ unsafe fn scalars_packed(
             return null();
         }
         let to = (*list).ptr.add(used * width);
+        let mut good = true;
         let ok = if matches!(kind, Kind::F32 | Kind::F64) {
             if cfg!(target_endian = "little") {
                 ptr::copy_nonoverlapping(bytes, to, len);
@@ -342,16 +349,27 @@ unsafe fn scalars_packed(
             }
             true
         } else if len < BULK {
-            each_varint(bytes, len, |i, v| store_varint(kind, to.add(i * width), v))
+            // One loop for each kind.
+            macro_rules! loops { ($($kind:ident)*) => {
+                match kind {
+                    $(Kind::$kind => each_varint(bytes, len, |i, v, q, end| {
+                        store_varint(Kind::$kind, to.add(i * Kind::$kind.width()), v);
+                        good &= is_shortest(Kind::$kind, f.is(Field::SIGNED), v, q, end);
+                    }),)*
+                    _ => false,
+                }
+            }}
+            loops!(V32 V64 Z32 Z64 Bool)
         } else {
-            varints(kind, std::slice::from_raw_parts(bytes, len), to, count)
+            let payload = std::slice::from_raw_parts(bytes, len);
+            good = (*msg).src.is_null() || is_packed(f, payload, count);
+            varints(kind, payload, to, count)
         };
         if !ok {
             return null();
         }
         (*list).len = (used + count) as u32;
-        let payload = std::slice::from_raw_parts(bytes, len);
-        if !(*msg).src.is_null() && !is_packed(f, payload, to, count) {
+        if !good {
             cx.detach(msg);
         }
         after
@@ -376,9 +394,14 @@ unsafe fn varints(kind: Kind, payload: &[u8], to: *mut u8, count: usize) -> bool
         }
     }
 }
-/// Calls `f` with each varint of a payload whose last byte ends one.
+/// Calls `f` with each varint of a payload whose last byte ends one: its index,
+/// its value, and where it was read from.
 #[inline(always)]
-unsafe fn each_varint(bytes: *const u8, len: usize, mut f: impl FnMut(usize, u64)) -> bool {
+pub(super) unsafe fn each_varint(
+    bytes: *const u8,
+    len: usize,
+    mut f: impl FnMut(usize, u64, *const u8, *const u8),
+) -> bool {
     /// A varint may be read up to here.
     const READ: usize = 10;
     // SAFETY: the first loop stops where a read could pass the end. The rest is
@@ -391,7 +414,7 @@ unsafe fn each_varint(bytes: *const u8, len: usize, mut f: impl FnMut(usize, u64
                 if r.is_null() {
                     return r;
                 }
-                f(i, v);
+                f(i, v, p, r);
                 i += 1;
                 p = r;
             }
@@ -449,10 +472,7 @@ unsafe fn enums(
                 .add((*list).len as usize)
                 .write(v as i32);
             (*list).len += 1;
-            let place = (&raw const v).cast();
-            if !is_number(Kind::V64, false, q, r.offset_from(q) as usize, place)
-                || v != v as i32 as u64
-            {
+            if !is_shortest(Kind::Enum, true, v, q, r) {
                 cx.detach(msg);
             }
             return r;
@@ -470,12 +490,11 @@ unsafe fn enums(
         if bytes.is_null() || *bytes.add(len - 1) >= 128 {
             return null();
         }
-        let mut ok = true;
-        let mut count = 0;
-        let whole = each_varint(bytes, len, |_, v| {
+        let (mut ok, mut good) = (true, true);
+        let whole = each_varint(bytes, len, |_, v, q, end| {
             if !ok {
             } else if values.contains(v as i32) {
-                count += 1;
+                good &= is_shortest(Kind::Enum, true, v, q, end);
                 let list = open_list(msg, offset, index);
                 ok = (*list).len < (*list).cap || list_grow(cx, list, 1, 4, after);
                 if ok {
@@ -487,18 +506,14 @@ unsafe fn enums(
                     (*list).len += 1;
                 }
             } else {
+                good = false;
                 ok = unknown_enum(cx, msg, f.number, v);
             }
         });
         if !whole || !ok {
             return null();
         }
-        let payload = std::slice::from_raw_parts(bytes, len);
-        let list = at::<List>(msg, f.offset);
-        // After an unknown value there are fewer than in the payload.
-        if payload.iter().filter(|&&b| b < 128).count() != count
-            || !is_packed(f, payload, (*list).ptr, count)
-        {
+        if !good {
             cx.detach(msg);
         }
         after
@@ -736,10 +751,7 @@ pub(super) unsafe fn value(
             return r;
         }
         select(cx, msg, f, index);
-        let written = !f.kind.is_scalar() || {
-            let len = r.addr().wrapping_sub(q.addr());
-            is_number(f.kind, f.is(Field::SIGNED), q, len, place)
-        };
+        let written = !f.kind.is_scalar() || is_number(f.kind, f.is(Field::SIGNED), q, r);
         if !written || f.is(Field::IMPLICIT) && is_zero(f.kind, place) {
             cx.detach(msg);
         }
@@ -803,7 +815,7 @@ pub(super) unsafe fn slow_tag(
                 return Slow::Known(f, q);
             }
         }
-        if let Some(registry) = cx.registry {
+        if let Some(registry) = cx.registry() {
             if let Some(holder) = registry.find(t, number) {
                 if long {
                     cx.detach(msg);

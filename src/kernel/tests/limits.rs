@@ -194,19 +194,29 @@ fn memory_stays_in_the_budget() {
         }
     });
 }
-/// Two bytes make a whole message. The default limit stops that at some point.
+/// Two bytes make a whole message. That is accepted, as in upb, unless there is
+/// a budget.
 #[test]
 #[cfg_attr(miri, ignore = "needs much memory")]
-fn default_budget_stops_large_inputs() {
+fn large_types_need_a_budget() {
     let fields = (1..1000).map(|i| FieldSpec::new(i, Type::Double, Label::Optional));
     let mut fields: Vec<_> = fields.collect();
     fields[0] = FieldSpec::new(1, Type::Message(0), Label::Repeated);
     let set = TableSet::new(&[MessageSpec { fields }]).unwrap();
     // SAFETY: every message is dropped before the set.
     let t = unsafe { set.get(0) };
-    let parse = |n: usize| Message::parse(t, &[0x0a, 0].repeat(n), Options::default());
-    assert!(parse(5000).is_ok());
-    assert_eq!(parse(20_000).err(), Some(Failure::Memory));
+    let wire = [0x0a, 0].repeat(20_000);
+    let parse = |budget: Option<usize>| {
+        let options = Options {
+            budget,
+            ..Options::default()
+        };
+        Message::parse(t, &wire, options).map(|message| message.held())
+    };
+    let held = parse(None).unwrap();
+    assert!(held > 20_000 * 8000, "{held}");
+    assert!(parse(Some(held)).unwrap() <= held);
+    assert_eq!(parse(Some(64 << 20)), Err(Failure::Memory));
 }
 
 /// Nested up to the limit and beyond, on a small stack.

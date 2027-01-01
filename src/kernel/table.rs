@@ -305,32 +305,31 @@ impl Field {
         } else {
             self.kind
         };
-        let one = if self.others != 0 { Entry::ONEOF } else { 0 };
-        Entry::new(
-            tag,
-            self.offset as u16,
-            kind as u8 | one,
-            index as u8
-                | if self.is(Self::IMPLICIT) {
-                    0
-                } else {
-                    Entry::EXPLICIT
-                },
-            0,
-        )
+        let more = if self.others != 0 {
+            assert!(!self.is(Self::IMPLICIT), "a member of a oneof has presence");
+            Entry::ONEOF
+        } else if self.is(Self::IMPLICIT) && self.kind.is_scalar() && !self.is(Self::REPEATED) {
+            if matches!(self.kind, Kind::Enum) {
+                return wide;
+            }
+            Entry::IMPLICIT
+        } else {
+            0
+        };
+        Entry::new(tag, self.offset as u16, kind as u8 + more, index as u8, 0)
     }
 }
 
-/// `bit:6 | explicit:1 | 0:1 | kind:8 | offset:16 | extra:16 | tag:16`. The bit
-/// comes first because shifts on x86 use only the low six bits of a register.
+/// `bit:8 | kind:8 | offset:16 | index:16 | tag:16`. The bit comes first because
+/// shifts on x86 use only the low six bits of a register.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
 pub struct Entry(u64);
 impl Entry {
     /// Added to the kind of a oneof member.
     pub const ONEOF: u8 = 32;
-    /// Added to the bit of a field that is written even if it holds a zero.
-    const EXPLICIT: u8 = 64;
+    /// Added to the kind of a number that is not written if it is zero.
+    pub const IMPLICIT: u8 = 20;
     const fn new(tag: u16, offset: u16, kind: u8, bit: u8, extra: u16) -> Entry {
         let low = bit as u64 | (kind as u64) << 8 | (offset as u64) << 16;
         Entry(low | (extra as u64) << 32 | (tag as u64) << 48)
@@ -352,11 +351,6 @@ impl Entry {
     pub fn bit(self) -> u32 {
         self.0 as u32 & 63
     }
-    /// Not zero if the field is written even if it holds a zero.
-    #[inline(always)]
-    pub fn explicit(self) -> u64 {
-        self.0 & Self::EXPLICIT as u64
-    }
     /// Index of the field for [`Kind::Wide`].
     #[inline(always)]
     pub fn index(self) -> usize {
@@ -370,7 +364,8 @@ pub type EncodeFn =
     unsafe fn(m: *const Node, t: &'static Table, p: *mut u8, w: &mut Out, depth: usize) -> *mut u8;
 
 pub struct Table {
-    first: [Entry; 16],
+    /// Those of 128 and more are empty.
+    first: [Entry; 32],
     second: &'static [Entry],
     mul: u32,
     shift: u32,
@@ -390,6 +385,10 @@ pub struct Table {
     pub fields: &'static [Field],
     required_wide: &'static [u64],
     pub encode: EncodeFn,
+    /// The constants of that name. From memory they need no register, see
+    /// [`varint8`](super::parse::scan::varint8).
+    pub tops: u64,
+    pub lows: u64,
     pub hints: Hints,
 }
 
@@ -451,7 +450,7 @@ impl Table {
             second.len() == 1 << (32 - shift),
             "`second` does not fit the hash"
         );
-        let mut first = [Entry(0); 16];
+        let mut first = [Entry(0); 32];
         let (mut required, mut later) = (0u64, false);
         let mut i = 0;
         while i < fields.len() {
@@ -491,19 +490,17 @@ impl Table {
             required_wide,
             encode,
             message_set,
+            tops: super::parse::scan::TOPS,
+            lows: super::parse::scan::LOWS,
             hints: Hints::new(),
         }
     }
 
-    /// Entry for a one-byte tag `b`. The caller compares the tag.
-    ///
-    /// # Safety
-    /// `b` is below 128.
+    /// Entry for a one-byte tag `b`. The caller compares the tag. It is 0 when `b`
+    /// is the start of a longer tag.
     #[inline(always)]
-    pub unsafe fn one_byte(&self, b: u8) -> Entry {
-        debug_assert!(b < 128);
-        // SAFETY: `b >> 3` is below 16.
-        unsafe { *self.first.get_unchecked((b >> 3) as usize) }
+    pub fn one_byte(&self, b: u8) -> Entry {
+        self.first[(b >> 3) as usize]
     }
     /// Entry for a two-byte tag `w`. The caller compares the tag.
     #[inline(always)]
