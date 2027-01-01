@@ -367,7 +367,10 @@ In `pbrs-grpc/tests/retry_safety.rs`, deterministic test fixtures reproduce this
 `client_streaming` and bidirectional (`bidi`) calls use `open_retrying()`.
 That helper only retries when `open()` fails *before* request `DATA` frames are
 sent. Once `open()` returns, the caller-held `StreamSender` takes over and no
-automatic transport retry is attempted. A [configured policy](#streaming-request-accounting)
+automatic transport retry is attempted, even if the server proves with GOAWAY
+or `REFUSED_STREAM` that it never saw the call. grpc-go does retry then, from a
+buffer. Servers that drain with a PING between two GOAWAY frames, such as
+grpc-go, C core and this crate, do not cause such failures. grpc-js can. A [configured policy](#streaming-request-accounting)
 can separately replay buffered input on a qualifying peer status.
 
 ---

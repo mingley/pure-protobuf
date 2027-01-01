@@ -277,3 +277,30 @@ async fn unread_response_leaves_credit_for_a_sibling() {
     .await
     .expect("a sibling must finish before consuming the slow response");
 }
+
+/// Responses that nobody reads must leave room for other calls.
+#[tokio::test]
+async fn unread_responses_do_not_stop_other_calls() {
+    let (addr, _guard) = spawn(ServerConfig::new()).await;
+    let client = connect(addr, ChannelConfig::new().adaptive_window(true)).await;
+    let mut unread = Vec::new();
+    for _ in 0..3 {
+        let request = Request::new(output_request(20, ONE_MIB_I32 / 8));
+        let response = client.streaming_output_call(request).await.expect("stream");
+        unread.push(response.into_inner());
+    }
+    for _ in 0..20 {
+        let call = client.unary_call(Request::new(unary_request(1000, 10_000)));
+        tokio::time::timeout(Duration::from_secs(10), call)
+            .await
+            .expect("blocked by responses that nobody reads")
+            .expect("unary");
+    }
+    for mut stream in unread {
+        let mut messages = 0;
+        while stream.message().await.expect("message").is_some() {
+            messages += 1;
+        }
+        assert_eq!(messages, 20);
+    }
+}

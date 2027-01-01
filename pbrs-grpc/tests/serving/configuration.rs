@@ -180,7 +180,10 @@ fn http2_tuning_knobs_are_fluent_on_server_and_router() {
     assert!(dbg.contains("7340032"), "{dbg}");
     assert!(dbg.contains("4096"), "{dbg}");
     assert!(dbg.contains("123456"), "{dbg}");
-    assert!(dbg.contains("max_pending_accept_reset_streams: 3"), "{dbg}");
+    assert!(
+        dbg.contains("max_pending_accept_reset_streams: Some(3)"),
+        "{dbg}"
+    );
     assert!(dbg.contains("max_local_error_reset_streams: 7"), "{dbg}");
     assert!(dbg.contains("max_concurrent_reset_streams: 5"), "{dbg}");
     assert!(dbg.contains("reset_stream_duration: 10s"), "{dbg}");

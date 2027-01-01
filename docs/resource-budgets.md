@@ -178,8 +178,9 @@ The default 8 MiB stream window leaves 8 MiB of connection credit for
 other calls if one stream stops reading. Multiple unread streams can
 still exhaust the shared 16 MiB. Released credit can be reused while
 a handler still holds decoded data.
-`adaptive_window(true)` overrides both fixed targets. By default it starts at
-65,535 bytes and grows to at most 16 MiB. Size for `adaptive_window_max_size`.
+`adaptive_window(true)` overrides both fixed targets. The connection then has
+`adaptive_window_max_size`, 16 MiB by default. Each stream starts at 65,535
+bytes and grows to at most half of that.
 HTTP/2 starts each connection with 65,535 bytes of credit even if the configured
 target is smaller.
 

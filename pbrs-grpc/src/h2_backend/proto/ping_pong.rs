@@ -6,7 +6,7 @@ use crate::h2_backend::tracing;
 use atomic_waker::AtomicWaker;
 use bytes::Buf;
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -111,6 +111,8 @@ struct UserPingsInner {
     ping_task: AtomicWaker,
     /// Task to wake up `share::PingPong::poll_pong`.
     pong_task: AtomicWaker,
+    /// DATA arrived after the last PONG.
+    data: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -176,6 +178,10 @@ impl PingPong {
         self.send_idle
     }
 
+    pub(crate) fn has_pending_pong(&self) -> bool {
+        self.pending_pong.is_some()
+    }
+
     fn note_ping_change(&mut self) {
         self.send_idle = self.pending_ping.is_none()
             && self.pending_pong.is_none()
@@ -192,10 +198,19 @@ impl PingPong {
             state: AtomicUsize::new(USER_STATE_EMPTY),
             ping_task: AtomicWaker::new(),
             pong_task: AtomicWaker::new(),
+            data: AtomicBool::new(true),
         });
         self.user_pings = Some(UserPingsRx(user_pings.clone()));
         self.note_ping_change();
         Some(UserPings(user_pings))
+    }
+
+    /// Record that the peer sent DATA. See [`UserPings::data_since_pong`].
+    #[inline]
+    pub(crate) fn note_data(&self) {
+        if let Some(users) = &self.user_pings {
+            users.0.data.store(true, Ordering::Relaxed);
+        }
     }
 
     pub(crate) fn ping_shutdown(&mut self) {
@@ -371,6 +386,13 @@ impl UserPings {
         }
     }
 
+    /// Whether DATA followed the last PONG. The peer wrote it after it read
+    /// the PING before, which resets its count of early PINGs. A server may
+    /// close the connection on PINGs that come more often.
+    pub(crate) fn data_since_pong(&self) -> bool {
+        self.0.data.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn poll_pong(&self, cx: &mut Context) -> Poll<Result<(), proto::Error>> {
         // Must register before checking state, in case state were to change
         // before we could register, and then the ping would just be lost.
@@ -410,6 +432,7 @@ impl UserPingsRx {
             .unwrap_or_else(|v| v);
 
         if prev == USER_STATE_PENDING_PONG {
+            self.0.data.store(false, Ordering::Relaxed);
             self.0.pong_task.wake();
             true
         } else {

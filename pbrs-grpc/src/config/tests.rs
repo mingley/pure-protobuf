@@ -199,6 +199,18 @@ fn server_defaults_are_safe() {
     );
     assert_eq!(
         ServerConfig::new()
+            .max_concurrent_streams(1000)
+            .pending_accept_reset_streams(),
+        1000
+    );
+    assert_eq!(
+        ServerConfig::new()
+            .max_concurrent_streams(u32::MAX)
+            .pending_accept_reset_streams(),
+        1024
+    );
+    assert_eq!(
+        ServerConfig::new()
             .max_pending_accept_reset_streams(5)
             .pending_accept_reset_streams(),
         5

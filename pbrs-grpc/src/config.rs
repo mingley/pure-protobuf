@@ -95,10 +95,12 @@ pub const DEFAULT_MAX_CONNECTION_AGE_GRACE: Duration = Duration::from_secs(10);
 
 /// HTTP/2 rapid-reset cap: remotely-reset streams waiting in the accept queue.
 ///
-/// h2's default, set explicitly. A peer that opens streams and immediately
-/// `RST_STREAM`s them sits in that queue until accepted; exceeding this is
-/// `ENHANCE_YOUR_CALM` and the connection is dropped.
-pub const DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS: usize = 20;
+/// A peer that opens streams and immediately `RST_STREAM`s them sits in that
+/// queue until accepted; exceeding this is `ENHANCE_YOUR_CALM` and the
+/// connection is dropped. A client may cancel every call it has open at once,
+/// so an endpoint that allows more streams than this gets a higher default,
+/// up to 1,024.
+pub const DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS: usize = DEFAULT_MAX_CONCURRENT_STREAMS as usize;
 
 /// HTTP/2 protocol-error RST cap: locally-reset streams after an invalid frame.
 ///
@@ -112,8 +114,8 @@ pub const DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS: usize = 1024;
 /// remembers so late frames are ignored (RFC 9113).
 ///
 /// h2's default, set explicitly. When the cap is reached, the oldest ID
-/// is purged from memory, not `ENHANCE_YOUR_CALM`. Frames on a purged ID
-/// are a connection `PROTOCOL_ERROR`. Distinct from
+/// is purged from memory, not `ENHANCE_YOUR_CALM`. DATA on a purged ID is
+/// dropped. Distinct from
 /// [`DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS`] (rapid reset, remote RSTs)
 /// and [`DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS`] (protocol-error RSTs we
 /// send). Zero is allowed.
@@ -123,8 +125,7 @@ pub const DEFAULT_MAX_CONCURRENT_RESET_STREAMS: usize = 50;
 /// this endpoint remembers so late frames are ignored (RFC 9113).
 ///
 /// h2's default, set explicitly. After this duration the ID is forgotten,
-/// not `ENHANCE_YOUR_CALM`. Frames on a forgotten ID are a connection
-/// `PROTOCOL_ERROR`. Distinct from [`DEFAULT_MAX_CONCURRENT_RESET_STREAMS`]
+/// not `ENHANCE_YOUR_CALM`. DATA on a forgotten ID is dropped. Distinct from [`DEFAULT_MAX_CONCURRENT_RESET_STREAMS`]
 /// (how many IDs). Zero is allowed.
 pub const DEFAULT_RESET_STREAM_DURATION: Duration = Duration::from_secs(1);
 
@@ -162,7 +163,8 @@ pub(crate) struct Http2Settings {
     pub(crate) header_table_size: u32,
     /// `None` derives the budget from the other limits.
     pub(crate) data_frame_budget: Option<usize>,
-    pub(crate) max_pending_accept_reset_streams: usize,
+    /// `None` follows the stream limit.
+    pub(crate) max_pending_accept_reset_streams: Option<usize>,
     pub(crate) max_local_error_reset_streams: usize,
     pub(crate) max_concurrent_reset_streams: usize,
     pub(crate) reset_stream_duration: Duration,
@@ -184,7 +186,7 @@ impl Default for Http2Settings {
             max_header_list_size: DEFAULT_MAX_HEADER_LIST_SIZE,
             header_table_size: DEFAULT_HEADER_TABLE_SIZE,
             data_frame_budget: None,
-            max_pending_accept_reset_streams: DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS,
+            max_pending_accept_reset_streams: None,
             max_local_error_reset_streams: DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
             max_concurrent_reset_streams: DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
             reset_stream_duration: DEFAULT_RESET_STREAM_DURATION,
@@ -194,9 +196,9 @@ impl Default for Http2Settings {
     }
 }
 
-/// Streams counted towards the default framing budget. A configuration that
-/// allows more still shares this allowance.
-const DATA_BUDGET_STREAMS: u32 = 1024;
+/// Streams counted towards the default framing and reset budgets. A
+/// configuration that allows more still shares this allowance.
+const BUDGET_STREAMS: u32 = 1024;
 
 /// Covers the bookkeeping for one queued DATA event.
 const DATA_EVENT_UNITS: usize = 256;
@@ -212,10 +214,18 @@ impl Http2Settings {
             } else {
                 self.initial_connection_window_size
             };
-            let streams = self.max_concurrent_streams.min(DATA_BUDGET_STREAMS);
+            let streams = self.max_concurrent_streams.min(BUDGET_STREAMS);
             DEFAULT_DATA_FRAME_BUDGET
                 .max(window as usize / 2)
                 .max(streams as usize * DATA_EVENT_UNITS)
+        })
+    }
+
+    /// A client that cancels all of its calls must not look like an attack.
+    pub(crate) fn pending_accept_resets(&self) -> usize {
+        self.max_pending_accept_reset_streams.unwrap_or_else(|| {
+            let streams = self.max_concurrent_streams.min(BUDGET_STREAMS);
+            DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS.max(streams as usize)
         })
     }
 

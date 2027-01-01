@@ -635,6 +635,10 @@ impl PingPong {
         })
     }
 
+    pub(crate) fn data_since_pong(&self) -> bool {
+        self.inner.data_since_pong()
+    }
+
     #[doc(hidden)]
     pub fn poll_pong(&mut self, cx: &mut Context) -> Poll<Result<Pong, crate::h2_backend::Error>> {
         ready!(self.inner.poll_pong(cx))?;
