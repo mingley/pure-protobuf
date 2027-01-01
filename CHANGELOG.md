@@ -156,8 +156,13 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
 
 - **`LbPolicy` and `LbPolicyConfig` are now `#[non_exhaustive]`.** Add a
   wildcard arm where you match on them.
-- A 64 KiB message now goes out over TLS in one socket write instead of two.
-  A blocked TLS connection can hold 128 KiB of encrypted output, up from 64.
+- Large messages over TLS are faster. Four concurrent streams of 64 KiB or
+  1 MiB messages with both ends ours now run at
+  [1.11× to 1.38× Tonic](docs/evidence/tls-streams-20270101/README.md). A
+  blocked TLS connection holds about 48 KiB of encrypted output, down from 64,
+  and one that is receiving in bulk uses a 128 KiB buffer until the socket is
+  empty. On Linux the end of a long transfer can arrive about 2 ms later, as
+  over plaintext.
 - **Every `Stream` of connections is now an `Incoming`.** Pass a
   `TcpListenerStream` to `serve_with_incoming` as it is, and handlers see the
   peer address, Unix credentials and client certificate. The server skips
@@ -366,7 +371,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   1,088 KiB so that such a message fits one DATA frame. A message of up to
   three times `max_send_buffer_size`, and at most 1,088 KiB, is now queued
   whole. An active connection may keep up to 4 MiB of released buffers in each
-  direction. One call at a time, TLS and 3 MiB messages still trail Tonic.
+  direction. One call at a time and 3 MiB messages still trail Tonic.
 - A bidirectional stream that is alone on its connection runs on the
   connection's own tasks, and the connection lock retries before it sleeps.
   With idle cores, calls of eight ping-pongs reach

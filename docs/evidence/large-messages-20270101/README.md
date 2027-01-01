@@ -56,7 +56,8 @@ the same cell differ by up to 7 points.
 
 ## What is still slower
 
-- One call at a time, TLS and messages of 3 MiB trail Tonic.
+- One call at a time, TLS and messages of 3 MiB trail Tonic. A
+  [later change](../tls-streams-20270101/README.md) fixed TLS.
 - Our client is level with Tonic's when uploading 1 MiB to a Tonic server.
 - A new client reading 1 MiB replies from an old server gains nothing
   (0.89 against 0.87).

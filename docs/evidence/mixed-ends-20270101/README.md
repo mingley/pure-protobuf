@@ -93,7 +93,8 @@ measured. Samples are in [merged.csv](merged.csv).
 | 4 replies | 1 KiB | 8 | 1.44 → 1.44× (8/8) | 1.05× (7/8) | 1.22× (8/8) |
 | 8 uploads | 1 KiB | 8 | 1.92 → 2.28× (8/8) | 1.09× (8/8) | 1.29× (8/8) |
 
-Replies of 64 KiB over TLS got slower with both ends ours. The cause is open.
+Replies of 64 KiB over TLS got slower with both ends ours. Sharing a write
+caused it, and a [later change](../tls-streams-20270101/README.md) fixed it.
 
 ## Still behind
 
@@ -101,7 +102,8 @@ Replies of 64 KiB over TLS got slower with both ends ours. The cause is open.
   one end is ours.
 - One upload at a time of 64 KiB messages trails with our client (0.93×).
 - Over TLS, uploads of 1 MiB messages (0.92×) and our client on 64 KiB replies
-  (0.95×) trail.
+  (0.95×) trail. The [later change](../tls-streams-20270101/README.md) puts
+  both ahead.
 
 ## Rejected
 
