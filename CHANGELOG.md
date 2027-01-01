@@ -293,7 +293,9 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   it early. It can read JWT files. Tokens are never sent without TLS.
 - The server writes output from concurrently ready streams together. On one
   saturated core this raised throughput for eight ping-pongs per call by
-  [about 46%](docs/evidence/server-gather-20261231/README.md).
+  [about 46%](docs/evidence/server-gather-20261231/README.md). Connections
+  with eight or fewer open streams write at once, which speeds up ping-pongs
+  by 2 to 4% when cores are idle.
 - A client-streaming handler stays on its connection's task until it has
   used 100 µs, then moves to its own task. With idle cores and a Tonic
   client, eight-message uploads went from 0.98× to

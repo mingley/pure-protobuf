@@ -143,6 +143,13 @@ pub(crate) struct OpaqueStreamRef {
 
 const MAX_PENDING_DRAIN_WAKES: usize = 17;
 
+/// With this many open streams or fewer, write ready output at once.
+///
+/// A busy worker saves 1 to 3% by gathering up to eight replies. With spare
+/// cores the wait costs ping-pongs as much, since it makes the streams take
+/// turns in step while the client sits idle.
+const GATHER_STREAMS: usize = 8;
+
 /// Tracks retired outbound DATA frames while their backing buffers drop outside
 /// engine locks, then wakes any parked `poll_send_drained` tasks once the last
 /// in-flight/retiring frame for a stream has finished dropping.
@@ -397,7 +404,7 @@ where
         }
     }
 
-    /// Output is waiting on a connection whose peer has several open streams.
+    /// Output is waiting on a connection whose peer has many open streams.
     /// Returns a mark for [`Self::queued_since`].
     pub(crate) fn output_to_gather(&self) -> Option<u32> {
         // A producer clears this flag before it wakes the connection.
@@ -405,7 +412,7 @@ where
             return None;
         }
         let me = self.inner.lock().unwrap();
-        (me.counts.num_recv_streams() > 1 && !me.actions.send.is_idle())
+        (me.counts.num_recv_streams() > GATHER_STREAMS && !me.actions.send.is_idle())
             .then(|| me.actions.send.frames_queued())
     }
 

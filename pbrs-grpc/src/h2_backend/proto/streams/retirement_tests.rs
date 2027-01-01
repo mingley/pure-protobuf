@@ -1632,8 +1632,8 @@ fn partial_credit_keeps_owner_and_restores_end_stream_only_on_tail() {
 
 /// One message is complete, and credit ends inside the other.
 fn two_streams_in_one_write(reset: bool) {
-    const WHOLE: usize = 20_000;
-    const CUT: usize = 30_000;
+    const WHOLE: usize = 60_000;
+    const CUT: usize = 50_000;
     let (mut streams, mut first, probe, _, output) = setup((WHOLE + CUT) as u32);
     output.vectored.store(true, Ordering::Release);
     let mut codec = Codec::new(Io(Arc::clone(&output)));
@@ -1652,7 +1652,7 @@ fn two_streams_in_one_write(reset: bool) {
     first
         .send_data(Body::tracked(WHOLE, &probe), false)
         .unwrap();
-    second.send_data(Body::tracked(40_000, &probe), true).unwrap();
+    second.send_data(Body::tracked(90_000, &probe), true).unwrap();
 
     output.full.store(true, Ordering::Release);
     let mut cx = Context::from_waker(Waker::noop());
@@ -1679,12 +1679,12 @@ fn two_streams_in_one_write(reset: bool) {
         for id in [0, 3] {
             streams
                 .as_dyn()
-                .recv_window_update(frame::WindowUpdate::new(StreamId::from(id), 10_000))
+                .recv_window_update(frame::WindowUpdate::new(StreamId::from(id), 40_000))
                 .unwrap();
         }
         complete(&mut streams, &mut codec).unwrap();
         observed(&probe, 2);
-        assert_eq!(sizes(), (WHOLE + 40_000, true));
+        assert_eq!(sizes(), (WHOLE + 90_000, true));
     }
     streams.recv_eof(true).unwrap();
 }

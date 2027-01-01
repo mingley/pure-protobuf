@@ -161,6 +161,10 @@ const MAX_CHAINED: usize = 8;
 /// interruptible, so this also bounds the delay of the next control frame.
 const MAX_CHAINED_BYTES: usize = 512 * 1024;
 
+/// Messages below this size are written one at a time. Joining writes of
+/// 32 KiB lost up to 20%: the receiver then waited for each larger write.
+const MIN_JOIN_BYTES: usize = 48 * 1024;
+
 /// Most of one stream's queued DATA to send before another stream has a turn,
 /// unless the peer accepts larger frames than this.
 pub(crate) const MAX_RUN: usize = 128 * 1024;
@@ -559,6 +563,7 @@ where
         self.vectored
             && !self.partial
             && self.chained.len() < MAX_CHAINED
+            && self.chained_bytes >= self.chained.len() * MIN_JOIN_BYTES
             && self.chained_bytes < MAX_CHAINED_BYTES
     }
 
@@ -750,7 +755,7 @@ mod tests {
                     let mut data = frame::Data::new(stream, body);
                     data.set_end_stream(eos);
                     writer.buffer_data(data, false).unwrap();
-                    assert_eq!(writer.has_capacity(), vectored);
+                    assert!(!writer.has_capacity());
                     poll_fn(|cx| writer.flush(cx)).await.unwrap();
                     assert!(
                         !writer
@@ -791,7 +796,7 @@ mod tests {
                 writer.buffer_status(frame::Headers::trailers_boxed(stream, trailers));
                 let head_end = writer.encoder.chained[0].head_end;
                 assert!(writer.encoder.buf.get_ref().len() > head_end);
-                assert_eq!(writer.has_capacity(), vectored);
+                assert!(!writer.has_capacity());
                 poll_fn(|cx| writer.flush(cx)).await.unwrap();
                 assert!(
                     !writer
@@ -831,7 +836,7 @@ mod tests {
             let mut writer = FramedWrite::new(ShortWriter::new(vectored, limit));
             let mut expected = Vec::new();
             let mut sent = 0;
-            for (id, len) in [(1_u32, 65_541), (3, 40), (5, 16_384), (1, 40_000), (7, 31)] {
+            for (id, len) in [(1_u32, 65_541), (3, 40), (5, 60_000), (1, 65_536), (7, 31)] {
                 if !writer.has_capacity() {
                     poll_fn(|cx| writer.flush(cx)).await.unwrap();
                 }
@@ -893,7 +898,11 @@ mod tests {
     #[tokio::test]
     async fn nothing_joins_a_frame_whose_tail_must_come_back() {
         let mut writer = FramedWrite::new(ShortWriter::new(true, 11));
-        let data = || frame::Data::new(1_u32.into(), Bytes::from(vec![0x7b; 16_384]));
+        let data = || frame::Data::new(1_u32.into(), Bytes::from(vec![0x7b; 65_536]));
+        let short = frame::Data::new(1_u32.into(), Bytes::from(vec![0x7b; 16_384]));
+        writer.buffer_data(short, false).unwrap();
+        assert!(!writer.has_capacity(), "too short to share a write");
+        poll_fn(|cx| writer.flush(cx)).await.unwrap();
         writer.buffer_data(data(), false).unwrap();
         assert!(writer.has_capacity());
         writer.buffer_data(data(), true).unwrap();
