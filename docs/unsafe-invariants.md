@@ -305,6 +305,14 @@ the runtime above, and only this section applies to it.
   use `edit_in_place`.
 - A string, list or child that is adopted keeps its block alive through the
   block of its new parent. Never store a pointer without that link.
+- A message may write to a [buffer that it keeps](../src/kernel/block.rs), so it
+  has to be the only owner. Input that others can see is kept for reading only.
+- [Moving a whole message](../src/kernel/take.rs) copies its root and empties the
+  source, so that nothing in the shared block has two owners. The source must be
+  the root of a block without other owners. A block keeps at most one other
+  block, and a block that is kept keeps none. That bounds memory and recursion.
+- Later chunks are freed first. A record that frees something else is in front
+  of the chunk that stores it.
 - Copies of up to 32 bytes read 32. Pass them the stored pointer, not one from
   a slice, and only to memory of a block, which has padding at its end.
 
@@ -519,6 +527,7 @@ PROTOC="$PWD/target/pinned-protoc-build/protoc" \
 PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   cargo miri test --locked --manifest-path v4_parity/rust_out/Cargo.toml \
   --features fixed-kernel --test suites message_copy_merge_test
+cargo miri test --locked -p pbrs --features fixed-kernel --lib kernel::tests::moves
 ```
 
 ## 7. Native gRPC and HTTP/2

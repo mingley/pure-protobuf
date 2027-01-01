@@ -113,6 +113,8 @@ jobs:
             cargo fetch --locked --manifest-path "$manifest"
           done
       - run: cargo clippy --all-targets --all-features -- -D warnings
+      # All features select the fixed kernel, so this is the default one.
+      - run: cargo clippy -p pbrs --all-targets -- -D warnings
       - name: Lint native gRPC, tonic adapter crates, and example targets
         run: cargo clippy --all-targets --all-features -p pbrs-grpc -p protobuf-tonic -p protobuf-tonic-derive -p protobuf-tonic-build -p pbrs-grpc-example-greeter -- -D warnings
       - name: Interop proof and benchmark accounting contracts
@@ -219,6 +221,11 @@ jobs:
           unzip -q "$archive" -d "$RUNNER_TEMP/protoc"
           echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked --manifest-path v4_parity/${{ matrix.kernel }}/Cargo.toml
+      - name: The same on the fixed kernel, and its own tests
+        if: matrix.kernel == 'rust_out'
+        run: |
+          cargo test --locked --manifest-path v4_parity/rust_out/Cargo.toml --features fixed-kernel
+          cargo test --locked -p pbrs --features fixed-kernel --lib --test runtime --test map_views
 
   fuzz-smoke:
     name: HTTP/2 frame fuzz smoke
@@ -385,6 +392,11 @@ jobs:
           key: conformance-runner-${{ runner.os }}-${{ hashFiles('vendor/google/PIN', 'vendor/google/SHA') }}
       - name: Official conformance_test_runner
         run: ./scripts/conformance.sh
+      # Binary, JSON and text of Google-generated messages on the fixed kernel.
+      - name: Conformance and Google's shared suites on the fixed kernel
+        run: |
+          ./scripts/conformance.sh --testee rust-out-formats --fixed-kernel
+          PROTOC="$PWD/target/conformance-build/protoc" ./scripts/test-rust-out-shared.sh --features fixed-kernel
       - name: Check every bundled binding with pinned source and protoc
         run: ./scripts/regen-generated.sh --check
       - name: Check adapter descriptor drift and codegen parity at pinned protoc
