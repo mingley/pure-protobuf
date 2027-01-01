@@ -190,6 +190,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   bootstrap document with that field was an error before.
 - `CrlProvider` supplies certificate revocation lists. `DirectoryCrlProvider`
   follows a directory, and `StaticCrlProvider` takes lists you already have.
+  An issuer can have several lists with different scopes.
 - `observe_handshakes` on `ServerTls` and `ClientTls` also reports failed TLS
   handshakes, and why they failed. `otel::Metrics` can count them as
   `grpc.client.tls.handshakes` and `grpc.server.tls.handshakes`.

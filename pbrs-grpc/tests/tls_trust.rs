@@ -445,6 +445,53 @@ async fn revocation_fails_closed_unless_told_otherwise() {
     assert_eq!(error.code(), Code::InvalidArgument);
 }
 
+/// An issuer may split its list by scope, here into leaves and authorities.
+#[tokio::test]
+async fn lists_of_one_issuer_with_different_scopes_all_count() {
+    macro_rules! part {
+        ($name:literal) => {
+            include_str!(concat!("tls_data/partitioned/", $name))
+        };
+    }
+    let (leaves, authorities) = (part!("leaves.crl"), part!("authorities.crl"));
+    let later = part!("more-leaves.crl");
+    let files = Files::new("scopes");
+    files.write("leaves", leaves);
+    files.write("authorities", authorities);
+    let providers: [Arc<dyn CrlProvider>; 4] = [
+        Arc::new(StaticCrlProvider::new([leaves, authorities]).expect("lists")),
+        Arc::new(StaticCrlProvider::new([authorities, leaves]).expect("lists")),
+        Arc::new(StaticCrlProvider::new([leaves, later]).expect("lists")),
+        Arc::new(
+            DirectoryCrlProvider::builder(files.path(""))
+                .start()
+                .expect("crls"),
+        ),
+    ];
+    let strict = RevocationPolicy::new();
+    for crls in providers {
+        for (policy, certificate, want) in [
+            (strict, part!("good.crt"), OK),
+            (strict, part!("revoked.crt"), REFUSED),
+            (
+                strict.allow_undetermined(true),
+                part!("revoked.crt"),
+                REFUSED,
+            ),
+        ] {
+            let tls = client()
+                .ca(part!("ca.crt"))
+                .crls(Arc::clone(&crls), policy)
+                .build()
+                .await
+                .expect("client");
+            let identity = Identity::from_pem(certificate, part!("leaf.key")).expect("identity");
+            let server = serve(ServerTls::new(identity).expect("server")).await;
+            assert_eq!(call(&server, &tls).await, want, "{policy:?}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_server_checks_revocation_on_every_connection() {
     let files = Files::new("server-crls");

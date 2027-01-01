@@ -17,8 +17,8 @@ use rustls::{
 use std::fmt;
 use std::sync::Arc;
 use webpki::{
-    CertRevocationList, EndEntityCert, ExpirationPolicy, KeyUsage, RevocationCheckDepth,
-    RevocationOptionsBuilder, UnknownStatusPolicy,
+    Cert, CertRevocationList, EndEntityCert, ExpirationPolicy, KeyUsage, RevocationCheckDepth,
+    RevocationOptionsBuilder, UnknownStatusPolicy, VerifiedPath,
 };
 
 /// Which certificates may end a chain.
@@ -115,6 +115,21 @@ impl ChainVerifier {
             // The builder takes no empty set. It is handled below.
             _ => None,
         };
+        // Only the first list that covers a certificate was consulted for it.
+        // Several can, if the certificate does not say which one is its own.
+        let named_by_none = |path: &VerifiedPath<'_>| {
+            let leaf: &Cert<'_> = path.end_entity();
+            for certificate in std::iter::once(leaf).chain(path.intermediate_certificates()) {
+                for list in &lists {
+                    if list.issuer() == certificate.issuer()
+                        && list.find_serial(certificate.serial())?.is_some()
+                    {
+                        return Err(webpki::Error::CertRevoked);
+                    }
+                }
+            }
+            Ok(())
+        };
         certificate
             .verify_for_usage(
                 self.algorithms.all,
@@ -123,7 +138,7 @@ impl ChainVerifier {
                 now,
                 usage,
                 options,
-                None,
+                Some(&named_by_none),
             )
             .map_err(refusal)?;
         let undetermined = lists.is_empty()
@@ -161,7 +176,7 @@ impl ChainVerifier {
 }
 
 impl Revocation {
-    /// One list for each issuer named in what the peer sent. The chain is made
+    /// The lists of every issuer named in what the peer sent. The chain is made
     /// of these certificates, and one that does not parse cannot be part of it.
     fn lists(&self, leaf: &CertificateDer<'_>, others: &[CertificateDer<'_>]) -> Vec<Arc<Crl>> {
         let mut lists: Vec<Arc<Crl>> = Vec::new();
@@ -173,7 +188,7 @@ impl Revocation {
             if lists.iter().any(|crl| crl.issuer() == issuer) {
                 continue;
             }
-            lists.extend(self.provider.crl(&CrlQuery {
+            lists.extend(self.provider.crls(&CrlQuery {
                 certificate,
                 issuer,
             }));
