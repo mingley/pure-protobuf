@@ -918,6 +918,12 @@ impl super::Channel {
         Ok(())
     }
 
+    /// Whether the call can get a connection with TLS. The members of a
+    /// balanced channel can differ, so its attempts check again.
+    fn may_be_secure(&self) -> bool {
+        self.local.https || matches!(self.inner.endpoint, super::pool::Endpoint::Balanced(_))
+    }
+
     /// Fetch this RPC's credentials. Racing the deadline and the cancel signal
     /// keeps a slow token server from outliving the call.
     pub(crate) async fn add_credentials(
@@ -949,7 +955,7 @@ impl super::Channel {
                 &self.local.credentials,
                 self.authority(),
                 path,
-                self.local.https,
+                self.may_be_secure(),
                 metadata,
             ) => match added {
                 Ok(()) => return Ok(()),

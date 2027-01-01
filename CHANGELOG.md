@@ -172,6 +172,15 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   different value for a connection setting such as keepalive; set that on the
   router. Regenerate services to get this.
   [Guide](docs/guides/production-service.md#choose-what-to-expose)
+- Balanced channels accept `https://` endpoints with their own `ClientTls`, and
+  `unix://` endpoints. An endpoint with other connection settings or a user
+  agent of its own is rejected; they had no effect before.
+  [Guide](docs/guides/transport-controls.md#balance-across-a-list-of-endpoints)
+- `Endpoint::tls_config` now also applies over the stream of a custom
+  connector, where it had no effect. Remove it if the connector already does
+  TLS.
+- `Endpoint` has setters for frame, header table, reset and send buffer limits
+  and compression, and `config` to read its settings.
 - `Endpoint` has builder methods for timeouts, TLS, user agent, windows,
   keepalive and TCP options. `connect_with_redial` and
   `connect_with_connector_lazy` call your connector again after a disconnect.

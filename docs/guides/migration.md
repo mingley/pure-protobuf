@@ -365,9 +365,11 @@ extensions. `TlsConnectInfo` is there too when Tonic serves TLS. On the
 | `Channel::balance_list(endpoints)` | `Endpoint::balance_list(endpoints, ChannelConfig::new()).await?` |
 | `Channel::balance_channel(n)` | `Endpoint::balance_channel(rx, ChannelConfig::new()).await?` |
 
-Both balancing functions accept plaintext endpoints only. `rx` is a Tokio
-`watch` receiver of the complete endpoint list, not a stream of changes. For
-DNS or TLS, use `Channel::connect_uri` or `Channel::connect_tls_uri` with a
+Endpoints keep their `tls_config`. Timeouts, windows and other connection
+settings go into the shared `ChannelConfig`, and an endpoint that has its own
+is rejected. `rx` is a Tokio `watch` receiver of the complete endpoint list,
+not a stream of changes. `Endpoint::balance_keyed` takes single changes. To
+follow DNS, use `Channel::connect_uri` or `Channel::connect_tls_uri` with a
 [resolver](../resolver-contract.md).
 
 <a id="tower-middleware-parity"></a>

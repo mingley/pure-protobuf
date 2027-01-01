@@ -106,9 +106,7 @@ pub(crate) async fn apply(
     let call = CallContext { authority, path };
     for hook in hooks {
         if !secure && hook.requires_transport_security() {
-            return Err(Status::unauthenticated(
-                "call credentials need a connection with TLS",
-            ));
+            return Err(needs_tls());
         }
         let added = hook.metadata(&call).await.map_err(local_failure)?;
         for (key, _) in added.iter() {
@@ -125,6 +123,10 @@ pub(crate) async fn apply(
         }
     }
     Ok(())
+}
+
+pub(crate) fn needs_tls() -> Status {
+    Status::unauthenticated("call credentials need a connection with TLS")
 }
 
 /// Codes that would look like the server's answer become INTERNAL (A54).

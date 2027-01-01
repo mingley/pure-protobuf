@@ -363,7 +363,12 @@ async fn balanced_endpoints_come_and_go_by_key() {
     .await
     .expect("the removed endpoint gets no more calls");
     let refused = set
-        .insert(3, Endpoint::from_static("https://a.example").unwrap())
+        .insert(
+            3,
+            Endpoint::from_static("http://a.example")
+                .unwrap()
+                .tcp_nodelay(false),
+        )
         .unwrap_err();
     assert_eq!(refused.code(), Code::InvalidArgument);
     assert_eq!(set.len(), 1);

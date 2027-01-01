@@ -125,8 +125,6 @@ is not finished, and its [support policy](../support-policy.md) is a proposal.
 
 **Load balancing.**
 
-- `Endpoint::balance_list`, `balance_channel` and `balance_keyed` accept plaintext
-  endpoints only. Use `Channel::connect_tls_uri` for balancing over TLS.
 - xDS is optional and has [some limits](xds.md#limits).
 
 **Security.**
@@ -135,9 +133,6 @@ is not finished, and its [support policy](../support-policy.md) is a proposal.
 - Built-in TLS works on x86-64 and AArch64. Other targets need
   [your own rustls configuration](../release-readiness.md#target-portability).
 - Built-in TLS has no post-quantum key exchange.
-
-**Server policing.** The server does not limit how often clients send
-keepalive PINGs.
 
 <a id="6-benchmark-fairness-sb-01"></a>
 

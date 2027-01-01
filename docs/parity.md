@@ -115,7 +115,7 @@ Tests: [lifecycle](../pbrs-grpc/tests/lifecycle.rs) ·
 | Window, frame and header limits | `ChannelConfig` setters | Same |
 | `http2_adaptive_window` | `adaptive_window(true)` | Differs |
 | `user_agent`, `origin` | The same names | Same |
-| `tls_config` | `connect_tls*` with a `ClientTls` | Differs |
+| `tls_config` | The same name on `Endpoint`, or `connect_tls*`, with a `ClientTls` | Differs |
 | `connect_with_connector`, `connect_with_connector_lazy` | `connect_with_redial`, `connect_with_connector_lazy` | Differs |
 | `balance_list`, `balance_channel` | On `Endpoint` | Differs |
 | `executor` | `Endpoint::executor` | Differs |
@@ -134,9 +134,9 @@ What differs:
   calls yours again after a disconnect. `connect_with_connector` uses one
   connection.
 - **Balancing** uses `balance_keyed` for keyed changes, where Tonic uses
-  `balance_channel`. It accepts plaintext endpoints with DNS names or IP addresses. TLS
-  balancing goes through a resolver. All endpoints share one connection
-  configuration.
+  `balance_channel`. Each endpoint has its own TLS settings and executor.
+  Other connection settings are shared, and an endpoint with different ones is
+  rejected.
 - **Executors** run connection tasks and handlers. Tokio still runs I/O,
   timers and helper tasks. See [connection executors](guides/transport-controls.md#connection-executors).
 
@@ -149,7 +149,8 @@ Tests: [connect](../pbrs-grpc/tests/serving/connect.rs) ·
 [keepalive](../pbrs-grpc/src/keepalive.rs) ·
 [policy retries](../pbrs-grpc/tests/policy_retry.rs) ·
 [custom executors](../pbrs-grpc/tests/custom_executor.rs) ·
-[balanced executors](../pbrs-grpc/tests/balance_executors.rs)
+[balanced executors](../pbrs-grpc/tests/balance_executors.rs) ·
+[balanced TLS](../pbrs-grpc/tests/balanced_tls.rs)
 
 <a id="envelopes-metadata-status-streaming-compression-and-codecs"></a>
 
