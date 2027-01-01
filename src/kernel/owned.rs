@@ -1,7 +1,7 @@
 //! The owner of a message.
 //!
 //! [`Owned`] points to the block of its message. It also has space for the input
-//! of a tiny one, up to [`TINY`] bytes:
+//! of a tiny one, up to 16 bytes:
 //!
 //! | `state` | The message |
 //! |---|---|
