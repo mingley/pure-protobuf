@@ -1,5 +1,10 @@
-//! Tests that need more than one module.
+//! Tests that need more than one module. `fuzz/kernel` runs some of them too.
+#![cfg_attr(
+    not(test),
+    allow(dead_code, unused_imports, reason = "the tests are off")
+)]
 use super::Failure;
+use super::block::scatter;
 use super::owned::Owned;
 use super::parse::{Options, engine_each};
 use super::table::Table;
@@ -8,6 +13,8 @@ use bytes::Bytes;
 mod differential;
 mod edits;
 mod extensions;
+#[cfg(fuzzing)]
+pub mod fuzz;
 mod limits;
 mod lists;
 mod maps;
@@ -21,6 +28,10 @@ pub(super) type Message = Owned<&'static Table>;
 pub(super) struct Rng(pub u64);
 impl Rng {
     pub(super) fn next(&mut self) -> u64 {
+        #[cfg(fuzzing)]
+        if let Some(v) = fuzz::next(8) {
+            return v;
+        }
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -29,6 +40,11 @@ impl Rng {
     }
     /// A number below `n`.
     pub(super) fn below(&mut self, n: usize) -> usize {
+        // The input of a fuzzer should decide much with few bytes.
+        #[cfg(fuzzing)]
+        if let Some(v) = fuzz::next(if n <= 256 { 1 } else { 4 }) {
+            return (v % n.max(1) as u64) as usize;
+        }
         (self.next() % n.max(1) as u64) as usize
     }
     pub(super) fn one_in(&mut self, n: usize) -> bool {
@@ -40,6 +56,13 @@ impl Rng {
     pub(super) fn pick_from<'a, T>(&mut self, from: &'a [T]) -> &'a T {
         &from[self.below(from.len())]
     }
+}
+
+/// Runs `f` with values in chunks of their own when `on` is set.
+pub(super) fn scattered(on: bool, f: impl FnOnce()) {
+    scatter::set(on);
+    f();
+    scatter::set(false);
 }
 
 /// `wire` in parts of random length, each in an allocation of its own, so that

@@ -252,5 +252,5 @@ unsafe fn run(cx: &mut Context, t: &'static Table, options: Options) -> Result<B
 
 /// Which engine this build uses, for reports and tests.
 pub const TAIL_CALLS: bool = cfg!(pbrs_tail_calls);
-#[cfg(test)]
+#[cfg(any(test, fuzzing))]
 pub(super) use engine::force::each as engine_each;

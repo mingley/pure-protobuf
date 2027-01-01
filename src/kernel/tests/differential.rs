@@ -1,7 +1,7 @@
 //! Random schemas and damaged input, compared with this crate's reflective
 //! messages: what is accepted, the content, and what is written again.
 use super::schema::{self, Schema};
-use super::{Message, Rng, parse_all_with};
+use super::{Message, Rng, parse_all_with, scattered};
 use crate::Serialize;
 use crate::dynamic::{DynamicMessage, FieldValue, Value};
 use crate::kernel::parse::Options;
@@ -203,7 +203,9 @@ fn check_table(
     }
     // Entries that a later one with the same key replaces are still checked for
     // required fields, as in upb. Reflection has dropped them by then.
-    let replaced = result == Err(Failure::Incomplete) && expected.is_some_and(has_map);
+    // The same goes for entries that became unknown fields.
+    let map = || expected.is_some_and(|m| has_map(m) || has_odd_entry(schema, wire));
+    let replaced = result == Err(Failure::Incomplete) && map();
     assert!(
         result.is_ok() == expected.is_some() || replaced,
         "{result:?}"
@@ -357,6 +359,33 @@ fn round(rng: &mut Rng, schema: &Schema, inputs: usize) {
     }
 }
 
+/// One input for one of 256 schemas. Every choice comes from the fuzzer.
+#[cfg(fuzzing)]
+pub(super) fn any(rng: &mut Rng) {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+    thread_local! {
+        static SCHEMAS: RefCell<HashMap<u64, Rc<Schema>>> =
+            RefCell::default();
+    }
+    let seed = rng.below(256) as u64;
+    let new = || {
+        let specs = super::fuzz::without(|| schema::random(&mut Rng(seed)));
+        Rc::new(Schema::new(specs))
+    };
+    let schema = SCHEMAS.with_borrow_mut(|all| all.entry(seed).or_insert_with(new).clone());
+    let mut wire = match rng.below(3) {
+        // The bytes themselves, with the choices of `check` drawn at random.
+        0 => super::fuzz::rest(),
+        _ => schema::input(rng, &schema.specs, 0, 0, 20, &mut 100),
+    };
+    if rng.one_in(2) {
+        schema::mutate(rng, &mut wire);
+    }
+    check(rng, &schema, &wire);
+}
+
 #[test]
 fn agrees_with_reflection() {
     let (schemas, inputs) = if cfg!(miri) { (5, 2) } else { (250, 60) };
@@ -365,8 +394,8 @@ fn agrees_with_reflection() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(1);
     let mut rng = Rng(seed);
-    for _ in 0..schemas {
+    for i in 0..schemas {
         let schema = Schema::new(schema::random(&mut rng));
-        round(&mut rng, &schema, inputs);
+        scattered(i % 2 == 1, || round(&mut rng, &schema, inputs));
     }
 }

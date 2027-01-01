@@ -5,7 +5,7 @@
 //!
 //! `h` is a live header whose root has the type `t`. Nobody changes the message
 //! during the call.
-use super::block::{HEADER, Header, copy_exact, out_of_memory, up8};
+use super::block::{HEADER, Header, copy_exact, out_of_memory, scatter, up8};
 use super::index::Index;
 use super::list::strings;
 use super::map::{self, Shape};
@@ -362,6 +362,7 @@ pub unsafe fn deep(
     unsafe {
         let size = t.size as usize;
         let input_len = if with_input { Header::input_len(h) } else { 0 };
+        let room = if scatter::on() { 0 } else { room };
         let to = Header::block(size, input_len, room);
         if to.is_null() {
             out_of_memory(HEADER + size + input_len + room);

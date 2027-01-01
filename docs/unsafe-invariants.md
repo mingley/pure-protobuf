@@ -486,6 +486,14 @@ Compatibility requests 300 seconds each. [Full CI](../.github/workflows/ci.yml)
 also runs the HTTP/2 frame smoke test. For a local harness check, use one
 target for at most five minutes, e.g. `./scripts/fuzz-campaign.sh --seconds 60 --target wire`.
 
+The kernel has targets of its own in [`fuzz/kernel`](../fuzz/kernel/Cargo.toml):
+`kernel` runs edits through Google's bindings and the native ones,
+`kernel_parse` compares every parser engine with reflection, and `kernel_edit`
+compares changed messages with plain Rust values. Half of their runs give every
+value an allocation of its own (`kernel::block::scatter`), so that the address
+sanitizer sees accesses that stay inside a chunk. Miri runs the same programs as
+tests.
+
 Record toolchain, seed and actual CPU time per target. Preserve
 `fuzz-campaign-logs` and `fuzz-crashers`. Commit minimized crashers under
 `fuzz/corpus/<target>/` and add deterministic regressions. Triage every
