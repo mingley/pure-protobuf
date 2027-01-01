@@ -21,6 +21,8 @@ struct Output {
     writes: AtomicUsize,
     flushes: AtomicUsize,
     fail: AtomicBool,
+    vectored: AtomicBool,
+    full: AtomicBool,
 }
 struct Io(Arc<Output>);
 impl AsyncRead for Io {
@@ -44,6 +46,23 @@ impl AsyncWrite for Io {
         self.0.writes.fetch_add(1, Ordering::AcqRel);
         self.0.bytes.lock().unwrap().extend_from_slice(bytes);
         Poll::Ready(Ok(bytes.len()))
+    }
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        slices: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        if self.0.full.load(Ordering::Acquire) {
+            return Poll::Pending;
+        }
+        self.0.writes.fetch_add(1, Ordering::AcqRel);
+        let mut bytes = self.0.bytes.lock().unwrap();
+        let before = bytes.len();
+        bytes.extend(slices.iter().flat_map(|slice| slice.iter()));
+        Poll::Ready(Ok(bytes.len() - before))
+    }
+    fn is_write_vectored(&self) -> bool {
+        self.0.vectored.load(Ordering::Acquire)
     }
     fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.0.flushes.fetch_add(1, Ordering::AcqRel);
@@ -1611,6 +1630,75 @@ fn partial_credit_keeps_owner_and_restores_end_stream_only_on_tail() {
     streams.recv_eof(true).unwrap();
 }
 
+/// One message is complete, and credit ends inside the other.
+fn two_streams_in_one_write(reset: bool) {
+    const WHOLE: usize = 20_000;
+    const CUT: usize = 30_000;
+    let (mut streams, mut first, probe, _, output) = setup((WHOLE + CUT) as u32);
+    output.vectored.store(true, Ordering::Release);
+    let mut codec = Codec::new(Io(Arc::clone(&output)));
+    let (mut second, _) = streams
+        .send_request(
+            Request::builder()
+                .uri("http://localhost/second")
+                .body(())
+                .unwrap(),
+            false,
+            None,
+        )
+        .unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    let before = output.writes.load(Ordering::Acquire);
+    first
+        .send_data(Body::tracked(WHOLE, &probe), false)
+        .unwrap();
+    second.send_data(Body::tracked(40_000, &probe), true).unwrap();
+
+    output.full.store(true, Ordering::Release);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(streams.poll_complete(&mut cx, &mut codec, true).is_pending());
+    assert!(first.poll_send_drained(&cx).is_pending());
+    observed(&probe, 0);
+    if reset {
+        second.send_reset(Reason::CANCEL);
+    }
+    output.full.store(false, Ordering::Release);
+    complete(&mut streams, &mut codec).unwrap();
+    assert!(first.poll_send_drained(&cx).is_ready());
+    let sizes = || {
+        let frames = data(&output);
+        let bytes: usize = frames.iter().map(|(_, body)| body.len()).sum();
+        (bytes, frames.iter().any(|(flags, _)| flags & 1 == 1))
+    };
+    assert_eq!(sizes(), (WHOLE + CUT, false));
+    if reset {
+        observed(&probe, 2);
+    } else {
+        observed(&probe, 1);
+        assert_eq!(output.writes.load(Ordering::Acquire), before + 1);
+        for id in [0, 3] {
+            streams
+                .as_dyn()
+                .recv_window_update(frame::WindowUpdate::new(StreamId::from(id), 10_000))
+                .unwrap();
+        }
+        complete(&mut streams, &mut codec).unwrap();
+        observed(&probe, 2);
+        assert_eq!(sizes(), (WHOLE + 40_000, true));
+    }
+    streams.recv_eof(true).unwrap();
+}
+
+#[test]
+fn a_partial_message_resumes_after_sharing_a_write() {
+    two_streams_in_one_write(false);
+}
+
+#[test]
+fn a_reset_drops_only_the_unsent_tail_of_a_shared_write() {
+    two_streams_in_one_write(true);
+}
+
 fn force_postflush(payload: usize, window: u32) {
     let (mut streams, mut send, probe, mut codec, output) = setup(window);
     send.send_data(Body::tracked(payload, &probe), true)
@@ -1640,7 +1728,7 @@ fn force_postflush(payload: usize, window: u32) {
     let mut retired = RetiredData::new();
     let partial = {
         let mut inner = streams.inner.lock().unwrap();
-        inner.reclaim_written_frame(&streams.send_buffer, &mut codec, &mut retired)
+        inner.reclaim_written_frames(&streams.send_buffer, &mut codec, &mut retired)
     };
     assert_eq!(
         partial,

@@ -10,6 +10,7 @@ pub use self::error::{SendError, UserError};
 
 use self::framed_read::FramedRead;
 use self::framed_write::FramedWrite;
+pub(crate) use self::framed_write::MAX_RUN;
 
 use crate::h2_backend::frame::{self, Data, Frame};
 use crate::h2_backend::proto::Error;

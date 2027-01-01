@@ -299,6 +299,11 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   client, eight-message uploads went from 0.98× to
   [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
   server CPU per call fell by half.
+- Large messages that wait for the same connection now share a socket write, up
+  to 512 KiB. A peer with the default 16 KiB frame limit also gets a large
+  message in one write. Streams of 64 KiB messages to a Tonic client or server
+  used to trail Tonic and now lead it.
+  [Measurements](docs/evidence/mixed-ends-20270101/README.md)
 - Streams of 16 and 64 KiB messages over plaintext are faster. On 64 KiB
   messages the client went from 0.81× to
   [1.13× Tonic](docs/evidence/bulk-data-20261231/README.md) receiving
