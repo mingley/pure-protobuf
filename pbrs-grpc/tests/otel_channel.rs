@@ -226,6 +226,53 @@ async fn counts_first_connections_and_why_they_ended() {
     }
 }
 
+/// The peer chooses the code, so it must not be able to add label values.
+#[tokio::test]
+async fn unknown_goaway_codes_share_one_label_value() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let full = Collector::start(&[key::DISCONNECT_ERROR]);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _guard = ServerGuard(tokio::spawn(async move {
+        for code in 0x1000_u32..0x2000 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut preface = [0; 24];
+            socket.read_exact(&mut preface).await.unwrap();
+            let settings = [0, 0, 0, 4, 0, 0, 0, 0, 0];
+            socket.write_all(&settings).await.unwrap();
+            // Answer the first request, so that the connection is in use.
+            let mut head = [0; 9];
+            while head[3] != 1 {
+                socket.read_exact(&mut head).await.unwrap();
+                let length = usize::from(head[1]) << 8 | usize::from(head[2]);
+                socket.read_exact(&mut vec![0; length]).await.unwrap();
+            }
+            let mut goaway = vec![0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            goaway.extend(code.to_be_bytes());
+            socket.write_all(&goaway).await.unwrap();
+            socket.shutdown().await.ok();
+            socket.read_to_end(&mut Vec::new()).await.ok();
+        }
+    }));
+    let channel = Channel::connect(address).await.unwrap();
+    for _ in 0..3 {
+        let call = tokio::time::timeout(Duration::from_secs(10), say(&channel));
+        assert!(call.await.expect("the call ends").is_err());
+    }
+    let target = address.to_string();
+    let mut seen = BTreeMap::new();
+    for _ in 0..500 {
+        seen = full.read(instrument::SUBCHANNEL_DISCONNECTIONS, &target);
+        if seen.values().sum::<f64>() >= 3.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let labels: Vec<_> = seen.keys().map(String::as_str).collect();
+    assert_eq!(labels, ["grpc.disconnect_error=GOAWAY UNKNOWN"]);
+}
+
 #[tokio::test]
 async fn counts_failed_first_connections() {
     let collector = Collector::start(&[]);

@@ -229,7 +229,8 @@ async fn connect() -> Result<Channel, Status> {
 - To tell calls apart by purpose, put a `TelemetryLabel` in the extensions of
   a request. It becomes `grpc.client.call.custom` once that label is on.
 - `grpc.subchannel.disconnections` can say why connections end, with the
-  optional label `grpc.disconnect_error`.
+  optional label `grpc.disconnect_error`. Error codes that HTTP/2 does not
+  define are reported as `GOAWAY UNKNOWN`.
 - A server reports `other` as the method of a call that reached none, so
   callers cannot create new time series with made-up names.
 
