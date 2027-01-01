@@ -103,7 +103,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   a second kernel, which stores each field at a fixed offset. It passes the same
   API suites and conformance cases as the default kernel, which has not
   changed. See [how to try it](docs/upb.md#try-the-next-kernel) and
-  [how fast it is](docs/evidence/kernel-fixed-20270101/README.md).
+  [how fast it is](docs/evidence/kernel-tiny-20270101/README.md).
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation

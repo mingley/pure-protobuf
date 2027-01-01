@@ -57,6 +57,9 @@ known when the program is compiled. It is off until the `fixed-kernel` feature
   [block](../../src/kernel/block.rs) that grows in chunks. Clones share the block
   until one of them changes. A message that is mostly garbage is copied to a new
   block at the next change.
+- **Tiny messages.** An [owner](../../src/kernel/owned.rs) keeps checked input of up
+  to 16 bytes and builds the message on the first look. Types whose tiny
+  messages are mostly read are built at once.
 - **Input.** A parsed string points into a copy of the input. `parse_bytes` keeps
   the caller's buffer instead from 16 KiB on. Below that a copy is cheap, and a
   small message would hold all of a large network buffer.

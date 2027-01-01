@@ -81,10 +81,11 @@ reply and memory. The [main one](../evidence/kernel-peers-20261231/) has the sma
 ### The optional fixed kernel
 
 The [`fixed-kernel` feature](../upb.md#try-the-next-kernel) turns on a second kernel, which leads the best of these C
-builds in 287 of 310 cases. In the same run the default kernel led 240. It
-changes every part of a message 1.5 to 3.2 times as fast as the best C build,
-and is slower than the default kernel for small messages that nobody reads.
-See [the study](../evidence/kernel-fixed-20270101/).
+builds in 290 of 310 cases. In the same run the default kernel led 239. It
+changes every part of a message 1.3 to 2.9 times as fast as the best C build.
+The default kernel holds less memory for messages that nobody changes, and is
+faster when a tiny message is read once.
+See [the study](../evidence/kernel-tiny-20270101/).
 
 ### Edits of parsed messages
 

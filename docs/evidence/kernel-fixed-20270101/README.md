@@ -1,5 +1,7 @@
 # The fixed kernel against the default one and C upb
 
+> Tiny messages have changed since. See the [newer study](../kernel-tiny-20270101/).
+
 The [`fixed-kernel` feature](../../upb.md#try-the-next-kernel) gives each field a fixed place in memory and builds
 a message while it reads the input. This study asks whether that closes the
 gaps that [the default kernel](../kernel-peers-20261231/) has to the newest C upb.

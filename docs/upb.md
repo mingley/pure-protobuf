@@ -102,8 +102,8 @@ Raw kernel users should review the [arena and slot changes](../CHANGELOG.md#unre
 
 A second kernel gives each field a fixed place in memory, as C upb does. It is
 **experimental** and off by default. It leads the best C upb build in
-[287 of 310 cases](evidence/kernel-fixed-20270101/), where the default kernel leads 240, and is slower for small
-messages that nobody reads. To try it, add one feature to the
+[290 of 310 cases](evidence/kernel-tiny-20270101/), where the default kernel leads 239. Parsed
+messages that nobody changes hold more memory. To try it, add one feature to the
 dependency from [the setup above](#prepare-google-generated-bindings), and keep
 the build script.
 
