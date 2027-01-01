@@ -165,6 +165,13 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   timeout, RPC cap and compression: mount
   `Server::new(GreeterServer::new(g)).max_decoding_message_size(n)`, or the
   result of `GreeterServer::new(g).intercept(f)`, which did not compile there.
+- **Settings of a generated server now apply on a `Router`.** They were
+  dropped without notice. `GreeterServer::new(g).max_decoding_message_size(n)`
+  limits that service only, and so do its timeout, RPC cap, send buffer and
+  compression. Serving fails with `FAILED_PRECONDITION` if the service has a
+  different value for a connection setting such as keepalive; set that on the
+  router. Regenerate services to get this.
+  [Guide](docs/guides/production-service.md#choose-what-to-expose)
 - `Endpoint` has builder methods for timeouts, TLS, user agent, windows,
   keepalive and TCP options. `connect_with_redial` and
   `connect_with_connector_lazy` call your connector again after a disconnect.

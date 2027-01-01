@@ -77,6 +77,9 @@ What differs:
 - **`timeout`** is a gRPC deadline. The earlier of it and the client's deadline
   applies. Tonic drops the service future.
 - **Layers** wrap the whole router, not one service.
+- **Service settings.** Message limits, timeout, RPC cap, send buffer and
+  compression can differ per service. Other settings belong to connections.
+  Serving fails if a mounted service has a different value for one.
 - **HTTP/1.1** works for gRPC-Web when you put `tonic_web::GrpcWebLayer`
   around the router. See the [decision](decisions/http1-grpc-web.md) and the
   [Axum example](../examples/axum-cohost/README.md).
@@ -90,6 +93,7 @@ Tests: [lifecycle](../pbrs-grpc/tests/lifecycle.rs) ·
 [hostile peers](../pbrs-grpc/tests/hostile.rs) ·
 [adaptive windows](../pbrs-grpc/tests/adaptive_window.rs) ·
 [Tower server](../pbrs-grpc/tests/tower_server.rs) ·
+[service settings](../pbrs-grpc/tests/serving/mounted_settings.rs) ·
 [telemetry](../pbrs-grpc/tests/telemetry.rs) ·
 [generated stubs](../pbrs-grpc/tests/codegen.rs)
 

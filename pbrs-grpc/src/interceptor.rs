@@ -249,6 +249,10 @@ impl<S: Service, I: Interceptor> Service for Intercepted<S, I> {
     fn mount_config(&self) -> Option<crate::ServerConfig> {
         self.inner.mount_config()
     }
+
+    fn check_members(&self, server: &crate::ServerConfig) -> Result<(), Status> {
+        self.inner.check_members(server)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -405,6 +409,10 @@ where
 
     fn mount_config(&self) -> Option<crate::ServerConfig> {
         self.inner.mount_config()
+    }
+
+    fn check_members(&self, server: &crate::ServerConfig) -> Result<(), Status> {
+        self.inner.check_members(server)
     }
 }
 

@@ -1,6 +1,8 @@
 //! Path routing and service registration.
 
-use super::dispatch::{Dispatch, DynService, Handler, Hooks, Scoped, Service, scope};
+use super::dispatch::{
+    Dispatch, DynService, Handler, Hooks, Scoped, Service, check_mounted, scope,
+};
 use super::rpc::Rpc;
 use crate::config::ServerConfig;
 use crate::limits::ByteBudgetTracker;
@@ -106,8 +108,8 @@ fn path_matches_service_or_alias<S: Service>(path: &str) -> bool {
 }
 
 /// Continue a call to one member of a tuple under its own settings. A tuple
-/// has no place to keep a permit count, so `max_concurrent_rpcs` on a member
-/// needs a [`Router`].
+/// has no place to keep a permit count, so [`check_member`] refuses
+/// `max_concurrent_rpcs` on a member.
 #[inline]
 fn member_scope<S: Service>(service: &S, rpc: Rpc) -> Option<Rpc> {
     match service
@@ -122,10 +124,29 @@ fn member_scope<S: Service>(service: &S, rpc: Rpc) -> Option<Rpc> {
     }
 }
 
+fn check_member<S: Service>(service: &S, server: &ServerConfig) -> Result<(), crate::Status> {
+    service.check_members(server)?;
+    let Some(own) = service.mount_config() else {
+        return Ok(());
+    };
+    if own.caps_rpcs() {
+        return Err(crate::Status::failed_precondition(format!(
+            "{} sets max_concurrent_rpcs, which a tuple cannot apply; mount it on a Router",
+            S::NAME
+        )));
+    }
+    check_mounted(S::NAME, &own, server)
+}
+
 macro_rules! impl_tuple_service {
     ($($idx:tt : $ty:ident => $variant:ident),+ $(,)?) => {
         impl<$($ty: Service),+> Service for ($($ty,)+) {
             const NAME: &'static str = "pbrs_grpc.StaticRouter";
+
+            fn check_members(&self, server: &ServerConfig) -> Result<(), crate::Status> {
+                $(check_member(&self.$idx, server)?;)+
+                Ok(())
+            }
 
             fn call(&self, rpc: Rpc) -> impl Future<Output = ()> + Send {
                 enum Route {
@@ -205,7 +226,23 @@ impl Router {
         rest.starts_with('/')
     }
 
-    pub(super) fn into_dispatch(mut self) -> (Self, ServerConfig) {
+    pub(super) fn effective_config(&self) -> ServerConfig {
+        self.config
+    }
+
+    /// Refuse to serve a setting that would have no effect.
+    pub(crate) fn check(&self) -> Result<(), crate::Status> {
+        // Name the same service each time.
+        let mut scoped: Vec<_> = self.scoped.iter().collect();
+        scoped.sort_unstable_by_key(|(name, _)| **name);
+        for (name, scoped) in scoped {
+            check_mounted(name, scoped.own(), &self.config)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn into_dispatch(mut self) -> Result<(Self, ServerConfig), crate::Status> {
+        self.check()?;
         let config = self.config;
         let mut services: Vec<&str> = self.routes.keys().copied().collect();
         services.sort_unstable();
@@ -218,6 +255,9 @@ impl Router {
         if !self.scoped.is_empty() {
             let routes = Arc::make_mut(&mut self.routes);
             for (name, scoped) in &self.scoped {
+                if !scoped.own().has_rpc_settings() {
+                    continue;
+                }
                 routes.insert(name, Arc::new(scoped.on(config)));
             }
         }
@@ -229,14 +269,15 @@ impl Router {
                 });
             }
         }
-        (self, config)
+        Ok((self, config))
     }
 
     /// Mount [`Service::NAME`] and [`Service::ALIASES`]. The last
     /// registration for each name wins.
     ///
-    /// A [`crate::Server`] can be mounted too. Its interceptors, observers and
-    /// per-RPC settings then apply to that service only:
+    /// Message limits, timeout, RPC cap, send buffer and compression set on a
+    /// generated server apply to that service only. Mount a [`crate::Server`]
+    /// to give it interceptors and observers as well:
     ///
     /// ```
     /// use pbrs_grpc::{Greeter, GreeterServer, Router, Rpc, Server, Status};
@@ -258,6 +299,12 @@ impl Router {
     /// Settings that nobody chose for the service come from the router. A
     /// timeout applies on both levels and the earlier one wins. Refusing
     /// compressed requests on the router refuses them for every service.
+    ///
+    /// Windows, keepalive, connection limits and other transport settings
+    /// belong to connections, which all services share. Set them on the router.
+    /// If a service has a different value, serving fails with
+    /// [`crate::Code::FailedPrecondition`], and so it does if a mounted
+    /// [`crate::Server`] has its own executor or byte budget.
     #[must_use]
     pub fn add_service<S: Service>(self, service: S) -> Self {
         self.add_arc(Arc::new(service))
@@ -287,9 +334,7 @@ impl Router {
     }
 
     pub(crate) fn add_arc<S: Service>(mut self, service: Arc<S>) -> Self {
-        let own = service
-            .mount_config()
-            .filter(ServerConfig::has_rpc_settings);
+        let own = service.mount_config();
         let service: Arc<dyn DynService> = service;
         let scoped = own.map(|own| Scoped::new(Arc::clone(&service), own));
         let routes = Arc::make_mut(&mut self.routes);

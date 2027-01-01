@@ -623,6 +623,10 @@ impl Rpc {
     ///         rpc.metadata_mut().remove("authorization");
     ///         self.inner.call(rpc).await;
     ///     }
+    ///
+    ///     fn mount_config(&self) -> Option<pbrs_grpc::ServerConfig> {
+    ///         self.inner.mount_config()
+    ///     }
     /// }
     /// ```
     pub fn reject(self, status: Status) {
