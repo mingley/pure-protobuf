@@ -230,3 +230,58 @@ async fn client_stream_oversize_send_is_resource_exhausted() {
     let client = GreeterClient::new(ch).max_encoding_message_size(LIMIT);
     oversize_client_stream_send(&client).await;
 }
+
+/// Messages around the DATA frame and send buffer limits arrive intact and in
+/// order, while calls share and reuse the connection's buffers.
+#[tokio::test]
+async fn large_messages_survive_every_way_of_splitting_them() {
+    const MIB: usize = 1024 * 1024;
+    for send_buffer in [100 * 1024, 400 * 1024, MIB] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let server = tokio::spawn(
+            GreeterServer::new(Echo)
+                .max_send_buffer_size(send_buffer)
+                .serve_listener(listener),
+        );
+        let config = pbrs_grpc::ChannelConfig::new().max_send_buffer_size(send_buffer);
+        let channel = Channel::connect_with(addr, config).await.expect("connect");
+        let calls = (0..3_usize).map(|call| {
+            let client = GreeterClient::new(channel.clone());
+            async move {
+                let sizes = [MIB - 8, MIB, 300 * 1024, MIB + 64 * 1024, 3 * MIB + 1, 5];
+                let names: Vec<String> = sizes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, size)| {
+                        let pattern = format!("{call}-{i}-");
+                        pattern.chars().cycle().take(*size).collect()
+                    })
+                    .collect();
+                let (tx, reply) = client.stream_hello(Request::new(()));
+                let send = async {
+                    for name in &names {
+                        tx.send(req(name)).await.expect("send");
+                    }
+                    tx.close();
+                };
+                let receive = async {
+                    let mut replies = reply.await.expect("bidi").into_inner();
+                    for name in &names {
+                        let reply = replies.message().await.expect("reply").expect("message");
+                        assert!(name_of(&reply) == *name, "{} bytes differ", name.len());
+                    }
+                    assert!(replies.message().await.expect("end").is_none());
+                };
+                tokio::join!(send, receive);
+            }
+        });
+        tokio::time::timeout(
+            Duration::from_secs(60),
+            futures_util::future::join_all(calls),
+        )
+        .await
+        .expect("calls finish");
+        server.abort();
+    }
+}

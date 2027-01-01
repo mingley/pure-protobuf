@@ -41,7 +41,8 @@ Blocks vary by 10% or more, so treat small differences as noise.
 
 ## What is still slower
 
-- Messages of 1 MiB trail Tonic, as before. With both ends native, replies
+- Messages of 1 MiB trail Tonic here. A [later change](../large-messages-20270101/README.md)
+  fixed that for concurrent streams. With both ends native, replies
   also trail the old build in each run: 0.88 against 0.94 here.
 - Uploading 64 KiB messages to a Tonic server is level with Tonic. The old
   client led by 9%, in several runs.

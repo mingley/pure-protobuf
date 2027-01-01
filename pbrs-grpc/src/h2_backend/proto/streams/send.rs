@@ -573,23 +573,35 @@ impl Send {
         Poll::Ready(Some(Ok(capacity)))
     }
 
-    /// Wait until the local queue can take `want` more bytes.
+    /// Wait until the local queue can take `want` more bytes without passing
+    /// `limit`, or is empty. A `want` of zero waits until no more than `limit`
+    /// is left, also after the stream ended.
     pub fn poll_room(
         &mut self,
         cx: &Context,
         want: usize,
+        limit: usize,
         stream: &mut store::Ptr,
         counts: &mut Counts,
     ) -> Poll<Option<Result<(), Error>>> {
         if !stream.state.is_send_streaming() {
-            return Poll::Ready(stream.state.send_error().map(Err));
+            let error = stream.state.send_error();
+            // A stream that ended cleanly can still drain its queue.
+            if error.is_some() || want > 0 || stream.state.is_scheduled_reset() {
+                return Poll::Ready(error.map(Err));
+            }
         }
-        let limit = self.max_buffer_size();
-        if stream.buffered_send_data + want <= limit {
+        let limit = limit.min(self.max_buffer_size());
+        if stream.buffered_send_data == 0 || stream.buffered_send_data + want <= limit {
             return Poll::Ready(Some(Ok(())));
         }
-        // Refill in batches, so that a producer does not wake for each frame.
-        stream.wait_send_queue((limit - want.min(limit)).min(limit / 2), cx, counts);
+        let mark = match want {
+            0 => limit,
+            // Refill in batches, so that a producer does not wake for each
+            // frame.
+            _ => (limit - want.min(limit)).min(limit / 2),
+        };
+        stream.wait_send_queue(mark, cx, counts);
         Poll::Pending
     }
 

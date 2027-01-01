@@ -29,8 +29,10 @@ pub const DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE: u32 = 65_535;
 /// Default adaptive-window cap: 16 MiB.
 pub const DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE: u32 = DEFAULT_WINDOW_SIZE;
 
-/// Default HTTP/2 `SETTINGS_MAX_FRAME_SIZE`: 1 MiB.
-pub const DEFAULT_MAX_FRAME_SIZE: u32 = 1024 * 1024;
+/// Default HTTP/2 `SETTINGS_MAX_FRAME_SIZE`: 1 MiB of payload and 64 KiB for
+/// the headers and small fields around it, so that such a message arrives in
+/// one piece.
+pub const DEFAULT_MAX_FRAME_SIZE: u32 = (1024 + 64) * 1024;
 
 /// Default HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`: 256 in-flight RPCs.
 pub const DEFAULT_MAX_CONCURRENT_STREAMS: u32 = 256;

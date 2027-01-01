@@ -350,9 +350,16 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
 - Streams of 16 and 64 KiB messages over plaintext are faster. On 64 KiB
   messages the client went from 0.81× to
   [1.13× Tonic](docs/evidence/bulk-data-20261231/README.md) receiving
-  replies, and the server from 0.81× to 1.14× receiving uploads. Messages of
-  1 MiB still trail Tonic. On Linux the end of a long transfer can arrive
-  about 2 ms later.
+  replies, and the server from 0.81× to 1.14× receiving uploads. On Linux
+  the end of a long transfer can arrive about 2 ms later.
+- Four concurrent streams of 1 MiB messages over plaintext now lead Tonic with
+  both ends ours, at
+  [1.14× for replies and 1.06× for uploads](docs/evidence/large-messages-20270101/README.md).
+  They were at 0.84× and 0.88×. `DEFAULT_MAX_FRAME_SIZE` grew from 1 MiB to
+  1,088 KiB so that such a message fits one DATA frame. A message of up to
+  three times `max_send_buffer_size`, and at most 1,088 KiB, is now queued
+  whole. An active connection may keep up to 4 MiB of released buffers in each
+  direction. One call at a time, TLS and 3 MiB messages still trail Tonic.
 - A bidirectional stream that is alone on its connection runs on the
   connection's own tasks, and the connection lock retries before it sleeps.
   With idle cores, calls of eight ping-pongs reach

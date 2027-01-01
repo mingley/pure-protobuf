@@ -410,13 +410,15 @@ impl SendStream {
         self.0.capacity_and_limit()
     }
 
-    /// Wait until the local queue can take `want` more bytes.
+    /// Wait until the local queue can take `want` more bytes without passing
+    /// `limit`, or is empty.
     pub(crate) fn poll_room(
         &mut self,
         cx: &Context<'_>,
         want: usize,
+        limit: usize,
     ) -> Poll<Option<Result<(), Error>>> {
-        self.0.poll_room(cx, want).map_err(Error)
+        self.0.poll_room(cx, want, limit).map_err(Error)
     }
 
     #[expect(
@@ -436,6 +438,22 @@ impl SendStream {
             Err(DataBuf::Single(_)) => unreachable!("rejected DATA returned its original buffer"),
         }
     }
+
+    /// The connection's reusable output buffers.
+    pub(crate) fn spares(&self) -> std::sync::Arc<crate::wire::spares::Spares> {
+        self.0.spares()
+    }
+
+    /// Queue a prefix and payload even if they exceed the send buffer.
+    pub(crate) fn send_pair(
+        &mut self,
+        prefix: Bytes,
+        payload: Bytes,
+        end_of_stream: bool,
+    ) -> Result<(), Error> {
+        let pair = DataBuf::Pair(Box::new(prefix.chain(payload)));
+        self.0.send_data(pair, end_of_stream).map_err(Error)
+    }
 }
 
 impl fmt::Debug for SendStream {
@@ -445,14 +463,17 @@ impl fmt::Debug for SendStream {
 }
 
 impl super::SendStream for SendStream {
+    #[cfg(test)]
     fn capacity(&self) -> usize {
         self.0.capacity()
     }
 
+    #[cfg(test)]
     fn reserve_capacity(&mut self, capacity: usize) {
         self.0.reserve_capacity(capacity);
     }
 
+    #[cfg(test)]
     fn poll_capacity(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<usize, Error>>> {
         self.0.poll_capacity(cx).map_err(Error)
     }

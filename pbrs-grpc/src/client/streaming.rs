@@ -658,6 +658,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 let Ok(hint) = signals.measure(&item, encoded_len, ready_messages) else {
                     return PumpEnd::cancel(send);
                 };
+                batch.prepare(encoded_len, send);
                 if let Err(status) = encode(&mut batch, item, hint) {
                     return PumpEnd::Failed(status.into_application_error());
                 }
@@ -836,6 +837,7 @@ fn write_closed_upload<T: CodecMessage>(
         let hint = signals
             .measure(&item, encoded_len, ready_messages)
             .map_err(|s| fail(send, s))?;
+        batch.prepare(encoded_len, send);
         if let Err(status) = batch.encode_measured(item, hint) {
             return Err(fail(send, status.into_application_error()));
         }
@@ -856,20 +858,29 @@ fn write_closed_upload<T: CodecMessage>(
     let last = batch
         .take_frame()
         .unwrap_or_else(|| SegFrame::single(Bytes::new()));
-    let segment_count = queued.len() + last.seg_count();
+    let mut left = queued.len() + last.seg_count();
     drop(batch);
-    let mut remaining = queued.into_iter().chain(last.into_segments()).enumerate();
-    while let Some((sent_segments, seg)) = remaining.next() {
+    let mut remaining = queued.into_iter().chain(last.into_segments()).peekable();
+    while let Some(seg) = remaining.next() {
         check(send)?;
+        left -= 1;
+        let payload =
+            remaining.next_if(|next| crate::wire::send::is_large_message_pair(&seg, next.len()));
+        left -= usize::from(payload.is_some());
+        let len = seg.len() + payload.as_ref().map_or(0, Bytes::len);
         // A per-call limit can be smaller than the connection's queue.
-        // Leave oversized segments intact for the flow-controlled writer.
-        let sent = if seg.len() > wire.send_buffer {
+        // Leave oversized messages intact for the flow-controlled writer.
+        let sent = if len > wire.send_buffer {
             if wire.send_buffer == 0 {
                 return Err(fail(send, crate::wire::send::zero_send_buffer()));
             }
-            Err(seg)
+            Err((seg, payload))
+        } else if let Some(payload) = payload {
+            send.try_send_pair(seg, payload, left == 0)
+                .map_err(|(seg, payload)| (seg, Some(payload)))
         } else {
-            send.try_send_data(seg, sent_segments + 1 == segment_count)
+            send.try_send_data(seg, left == 0)
+                .map_err(|seg| (seg, None))
         };
         match sent {
             Ok(Ok(())) => {}
@@ -882,12 +893,13 @@ fn write_closed_upload<T: CodecMessage>(
                     permit,
                 });
             }
-            Err(seg) => {
+            Err((seg, payload)) => {
                 // Rebuild the unsent suffix once, only when the send buffer
                 // blocks. Consuming the queued prefix never shifts segments.
-                let mut rest = Vec::with_capacity(segment_count - sent_segments);
+                let mut rest = Vec::with_capacity(left + 2);
                 rest.push(seg);
-                rest.extend(remaining.map(|(_, segment)| segment));
+                rest.extend(payload);
+                rest.extend(remaining);
                 return Ok(ClosedUpload::Rest(EncodedUpload {
                     segments: rest,
                     permit,
@@ -1315,17 +1327,13 @@ async fn pump_encoded_rest(
     tap: Option<&CallLogger>,
 ) -> PumpEnd {
     let EncodedUpload { segments, permit } = rest;
-    let mut remaining = segments.into_iter();
-    while let Some(segment) = remaining.next() {
-        let end = remaining.len() == 0;
-        if crate::wire::send::send_bytes(send, segment, end, wire.send_buffer)
-            .await
-            .is_err()
-        {
-            drop(permit);
-            send.send_reset(Reason::INTERNAL_ERROR);
-            return PumpEnd::Reset;
-        }
+    if crate::wire::send::send_segments(send, segments, true, wire.send_buffer)
+        .await
+        .is_err()
+    {
+        drop(permit);
+        send.send_reset(Reason::INTERNAL_ERROR);
+        return PumpEnd::Reset;
     }
     drop(permit);
     if let Some(tap) = tap {

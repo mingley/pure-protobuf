@@ -26,8 +26,9 @@ because the transport does nearly all of their work.
 [The study](docs/evidence/tonic-codec-20261231/) has every kind of call.
 
 Prost still builds some messages faster, mostly
-[lists of byte strings](docs/evidence/small-builds-20261231/), and streams of
-1 MiB messages are still faster with Tonic. The [benchmarks](docs/benchmarks/README.md)
+[lists of byte strings](docs/evidence/small-builds-20261231/), and Tonic is
+still faster with 3 MiB messages and with
+[1 MiB messages over TLS](docs/evidence/large-messages-20270101/). The [benchmarks](docs/benchmarks/README.md)
 show the wins, the losses and how to repeat a run.
 
 <a id="support-matrix"></a>

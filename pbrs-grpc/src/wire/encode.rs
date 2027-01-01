@@ -1,5 +1,6 @@
 //! Outbound message framing: length-prefix encoding.
 
+use super::spares::Spares;
 use crate::codec;
 use crate::codec::CodecMessage;
 use crate::compression::CompressionAlgorithm;
@@ -9,6 +10,7 @@ use crate::workspace::RetainedEncodeLease;
 use bytes::{BufMut, Bytes, BytesMut};
 use pbrs::rt::WireOut;
 use std::io::{self, Write};
+use std::sync::Arc;
 
 /// Segmented outbound sink (PK-11): small writes accumulate in `head`;
 /// large shared field buffers handed to `put_shared` become their own
@@ -18,6 +20,8 @@ pub(crate) struct SegSink {
     head: BytesMut,
     // head drops before the charge for its complete original backing.
     head_lease: Option<RetainedEncodeLease>,
+    /// Where the buffer of `head` came from and goes back to.
+    lender: Option<Arc<Spares>>,
     segs: Vec<Bytes>,
     total_len: usize,
     shared_len: usize,
@@ -36,6 +40,7 @@ impl SegSink {
         Self {
             head: BytesMut::new(),
             head_lease: None,
+            lender: None,
             segs: Vec::new(),
             total_len: 0,
             shared_len: 0,
@@ -102,6 +107,14 @@ impl SegSink {
             self.head.capacity(),
             self.head_lease.as_ref().map(RetainedEncodeLease::capacity),
         )
+    }
+
+    /// Start an empty sink in a buffer that `spares` will reuse.
+    pub(crate) fn borrow_head(&mut self, n: usize, spares: &Arc<Spares>) {
+        if self.head.capacity() == 0 {
+            self.head = spares.take(n);
+            self.lender = Some(Arc::clone(spares));
+        }
     }
 
     pub(crate) fn reserve(&mut self, n: usize) {
@@ -188,7 +201,16 @@ impl SegSink {
 
     pub(crate) fn freeze_head(&mut self) {
         if !self.head.is_empty() {
-            self.segs.push(std::mem::take(&mut self.head).freeze());
+            let head = self.take_head();
+            self.segs.push(head);
+        }
+    }
+
+    fn take_head(&mut self) -> Bytes {
+        let head = std::mem::take(&mut self.head);
+        match self.lender.take() {
+            Some(spares) => spares.freeze(head),
+            None => head.freeze(),
         }
     }
 
@@ -196,7 +218,7 @@ impl SegSink {
         if self.segs.is_empty() {
             // Fast path: nothing was ever shared, so the head is the whole
             // frame and no segment Vec was ever allocated.
-            let first = std::mem::take(&mut self.head).freeze();
+            let first = self.take_head();
             let total_len = first.len();
             // `Vec::new` and `BytesMut::new` own no heap. Dropping them is a
             // kind check and a capacity check on every frame.
@@ -632,7 +654,7 @@ const MAX_CLOSED_UPLOAD_HEAD_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Clone, Copy)]
 pub(crate) struct FrameBatchHint {
     pub(crate) encoded_len: usize,
-    shared: usize,
+    pub(super) shared: usize,
     ready_messages: usize,
 }
 
