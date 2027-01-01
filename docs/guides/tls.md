@@ -97,7 +97,8 @@ Every certificate in the peer's chain is checked, except the trusted one it
 ends at. The directory holds CRLs in PEM or DER, under any names. It is read
 on a separate thread, never during a handshake. If a file cannot be read, the
 list it held before stays in use and `on_error` hears about it. A list whose
-file is gone is dropped once every other file can be read.
+file is gone is dropped once every other file can be read. An issuer may split
+its list by scope, such as leaves and CA certificates. All the parts are used.
 
 `RevocationPolicy::new()` refuses a certificate unless a current list says
 that it is good. Two settings relax it:

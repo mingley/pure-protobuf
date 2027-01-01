@@ -160,7 +160,9 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   A blocked TLS connection can hold 128 KiB of encrypted output, up from 64.
 - **Every `Stream` of connections is now an `Incoming`.** Pass a
   `TcpListenerStream` to `serve_with_incoming` as it is, and handlers see the
-  peer address, Unix credentials and client certificate. A type that is a
+  peer address, Unix credentials and client certificate. The server skips
+  I/O errors that concern one connection, such as a reset or a failed TLS
+  handshake, and waits out a shortage of file descriptors. A type that is a
   `Stream` of IO results and also implements `Incoming` itself no longer
   compiles; remove one of the two.
 - `Channel::connect`, `Endpoint` and generated clients take `http://`,
@@ -195,6 +197,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   bootstrap document with that field was an error before.
 - `CrlProvider` supplies certificate revocation lists. `DirectoryCrlProvider`
   follows a directory, and `StaticCrlProvider` takes lists you already have.
+  An issuer can have several lists with different scopes.
 - `observe_handshakes` on `ServerTls` and `ClientTls` also reports failed TLS
   handshakes, and why they failed. `otel::Metrics` can count them as
   `grpc.client.tls.handshakes` and `grpc.server.tls.handshakes`.
@@ -330,7 +333,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   Only a GOAWAY from the server shows that a call was not processed.
 - TCP and Unix servers keep listening when `accept` fails for one
   connection or for lack of file descriptors. They used to stop serving
-  and return the error. A custom `Incoming` still decides for itself.
+  and return the error. A type that implements `Incoming` itself still decides.
 - The default small-DATA budget now follows the connection window and
   stream limit instead of a fixed 25,600 units. Default servers no longer
   close connections from clients with about 105 or more small unread

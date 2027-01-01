@@ -22,10 +22,10 @@ use webpki::{CertRevocationList, OwnedCertRevocationList};
 /// It is called during handshakes, so it must answer from memory. Load lists
 /// elsewhere.
 pub trait CrlProvider: Send + Sync + 'static {
-    /// The list for the issuer of a certificate, or `None` without one. The
-    /// status of the certificate is then undetermined, and
-    /// [`RevocationPolicy`] decides.
-    fn crl(&self, query: &CrlQuery<'_>) -> Option<Arc<Crl>>;
+    /// The current lists of the issuer of a certificate: one, or several if
+    /// the issuer splits its list by scope. If none covers the certificate,
+    /// its status is undetermined, and [`RevocationPolicy`] decides.
+    fn crls(&self, query: &CrlQuery<'_>) -> Vec<Arc<Crl>>;
 }
 
 /// The certificate that a [`CrlProvider`] is asked about. Its chain is not
@@ -163,22 +163,29 @@ impl RevocationPolicy {
     }
 }
 
-/// Lists by issuer. Of two for one issuer, the later wins.
+/// Lists by issuer, the latest first. An issuer may split its list by scope,
+/// such as leaves and CA certificates. Of two with one scope, the later wins.
 #[derive(Clone, Debug, Default)]
-struct Lists(HashMap<Box<[u8]>, Arc<Crl>>);
+struct Lists(HashMap<Box<[u8]>, Vec<Arc<Crl>>>);
 
 impl Lists {
-    fn add(&mut self, crl: Arc<Crl>) {
-        match self.0.get(crl.issuer()) {
-            Some(other) if other.issued > crl.issued => {}
-            _ => {
-                self.0.insert(crl.issuer().into(), crl);
+    fn add(&mut self, mut crl: Arc<Crl>) {
+        let lists = self.0.entry(crl.issuer().into()).or_default();
+        let same = |other: &Arc<Crl>| {
+            other.list.issuing_distribution_point() == crl.list.issuing_distribution_point()
+        };
+        if let Some(index) = lists.iter().position(same) {
+            let other = lists.remove(index);
+            if other.issued > crl.issued {
+                crl = other;
             }
         }
+        let place = lists.partition_point(|other| other.issued > crl.issued);
+        lists.insert(place, crl);
     }
 
-    fn get(&self, query: &CrlQuery<'_>) -> Option<Arc<Crl>> {
-        self.0.get(query.issuer).cloned()
+    fn get(&self, query: &CrlQuery<'_>) -> Vec<Arc<Crl>> {
+        self.0.get(query.issuer).cloned().unwrap_or_default()
     }
 }
 
@@ -207,7 +214,7 @@ impl StaticCrlProvider {
 }
 
 impl CrlProvider for StaticCrlProvider {
-    fn crl(&self, query: &CrlQuery<'_>) -> Option<Arc<Crl>> {
+    fn crls(&self, query: &CrlQuery<'_>) -> Vec<Arc<Crl>> {
         self.lists.get(query)
     }
 }
@@ -270,7 +277,7 @@ impl DirectoryCrlProvider {
 }
 
 impl CrlProvider for DirectoryCrlProvider {
-    fn crl(&self, query: &CrlQuery<'_>) -> Option<Arc<Crl>> {
+    fn crls(&self, query: &CrlQuery<'_>) -> Vec<Arc<Crl>> {
         self.lists.borrow().get(query)
     }
 }
@@ -333,7 +340,11 @@ impl DirectoryCrlProviderBuilder {
             };
             // The unreadable file may have held the latest list of an issuer
             // that has an older one in another file.
-            found.0.into_values().for_each(|crl| next.add(crl));
+            found
+                .0
+                .into_values()
+                .flatten()
+                .for_each(|crl| next.add(crl));
             lists.send_replace(next);
             let Some(error) = error else { return };
             tracing::warn!(%error, "keeping the previous CRLs of unreadable files");
@@ -430,7 +441,7 @@ mod tests {
             .expect("provider");
         let issued = || {
             let lists = provider.lists.borrow();
-            let list = lists.0.values().next().expect("a list");
+            let list = lists.0.values().flatten().next().expect("a list");
             list.issued.clone()
         };
         let newest = issued();

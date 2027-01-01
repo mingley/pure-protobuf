@@ -834,7 +834,13 @@ impl<IO> ClientConnection<IO> {
     {
         use std::io::ErrorKind;
         if let Some(reason) = self.inner.peer_go_away() {
-            return format!("GOAWAY {reason:?}").into();
+            // The peer chooses the code, and this becomes a metric label.
+            const LAST: u32 = 13;
+            return if u32::from(reason) <= LAST {
+                format!("GOAWAY {reason:?}").into()
+            } else {
+                "GOAWAY UNKNOWN".into()
+            };
         }
         if self.timed_out {
             return "connection timed out".into();
