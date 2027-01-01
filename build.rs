@@ -17,6 +17,8 @@ fn main() {
     if explicit_std || !alloc_only {
         println!("cargo:rustc-cfg=pbrs_std");
     }
+    // Set by cargo-fuzz.
+    println!("cargo:rustc-check-cfg=cfg(fuzzing)");
     println!("cargo:rustc-check-cfg=cfg(pbrs_tail_calls)");
     if tail_calls() {
         println!("cargo:rustc-cfg=pbrs_tail_calls");

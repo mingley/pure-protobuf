@@ -500,3 +500,17 @@ fn lists_of_numbers_are_copied_between_messages() {
         assert_eq!(a.repeated_int32().len(), numbers.len());
     }
 }
+
+/// The view of a message that is not set is a small constant, whatever its type.
+#[gtest]
+fn a_message_that_is_not_set_can_be_copied() {
+    let empty = NestedTestAllTypes::new();
+    let mut m = tree(1);
+    m.payload_mut().merge_from(empty.payload());
+    check(m.payload(), 1);
+    m.payload_mut().copy_from(empty.payload());
+    assert_eq!(bytes(&m.payload()), b"");
+    let mut owned = empty.child().payload().to_owned();
+    owned.copy_from(TestAllTypesView::default());
+    assert_eq!(bytes(&owned), b"");
+}

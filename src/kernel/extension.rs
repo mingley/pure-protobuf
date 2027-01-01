@@ -151,12 +151,14 @@ pub unsafe fn find(m: *const Node, holder: &'static Table) -> *const Node {
     unsafe {
         let items = items(m);
         match place(items, holder.fields[0].number) {
-            Ok(i) => items[i].node,
-            Err(_) => unset(),
+            Ok(i) if ptr::eq(items[i].table, holder) => items[i].node,
+            // Also when another extension has this number.
+            _ => unset(),
         }
     }
 }
-/// The holder for changes, added when it is missing. An unknown field with this
+/// The holder for changes, added when it is missing. Panics when the message has
+/// another extension with this number, which no valid schema allows. An unknown field with this
 /// number is not looked at: see [`promote`].
 pub unsafe fn find_mut(
     h: *mut Header,
@@ -174,7 +176,14 @@ pub unsafe fn find_mut(
         }
         let items = &raw mut (*list).items;
         match place((*items).as_slice(), holder.fields[0].number) {
-            Ok(i) => (*items).as_slice::<Item>()[i].node,
+            Ok(i) => {
+                let item = (*items).as_slice::<Item>()[i];
+                assert!(
+                    ptr::eq(item.table, holder),
+                    "two extensions have the same number"
+                );
+                item.node
+            }
             Err(i) => {
                 let node = new_node(h, holder);
                 push::<Item>(h, items);

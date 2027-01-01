@@ -318,8 +318,10 @@ pub(super) unsafe fn array(h: *mut Header, list: *mut List, extra: usize) {
     unsafe {
         let run = *list;
         *list = List::EMPTY;
-        if run.len as usize + extra != 0 {
-            reserve(h, list, run.len as usize + extra, size_of::<Str>());
+        // A sum that is too large panics in `reserve`.
+        let room = (run.len as usize).saturating_add(extra);
+        if room != 0 {
+            reserve(h, list, room, size_of::<Str>());
             run.divide((*list).ptr.cast(), |n| Header::alloc(h, n));
             (*list).len = run.len;
         }

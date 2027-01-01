@@ -36,15 +36,18 @@ static FIELDS: [Field; 7] = [
     Field::new(300, Kind::F64, offset_of!(TreeData, one)).oneof(1 << 3, &[]),
 ];
 static SECOND: [Entry; 2] = second_level(&FIELDS, 0, HASH.0, HASH.1);
-static TREE: Table = Table::new(Layout {
-    size: size_of::<TreeData>(),
-    fields: &FIELDS,
-    second: &SECOND,
-    mul: HASH.0,
-    shift: HASH.1,
-    encode: write_tree,
-    ..Layout::EMPTY
-});
+// SAFETY: the offsets are those of the struct, and the encoder is for it.
+static TREE: Table = unsafe {
+    Table::new(Layout {
+        size: size_of::<TreeData>(),
+        fields: &FIELDS,
+        second: &SECOND,
+        mul: HASH.0,
+        shift: HASH.1,
+        encode: write_tree,
+        ..Layout::EMPTY
+    })
+};
 
 /// SAFETY: this is the contract of `EncodeFn`. A field is read when its bit is
 /// set, and `need` comes before every write.
@@ -270,12 +273,15 @@ fn children_that_are_too_deep_take_no_space() {
         }
         fields
     };
-    static WIDE: Table = Table::new(Layout {
-        size: size_of::<Node>() + COUNT * 8,
-        fields: &CHILDREN,
-        encode: write,
-        ..Layout::EMPTY
-    });
+    // SAFETY: the offsets are those of the struct, and the encoder is for it.
+    static WIDE: Table = unsafe {
+        Table::new(Layout {
+            size: size_of::<Node>() + COUNT * 8,
+            fields: &CHILDREN,
+            encode: write,
+            ..Layout::EMPTY
+        })
+    };
     let mut message = Message::new(&WIDE);
     let (h, mut m) = message.edit();
     // SAFETY: the message is unique, and the slots are those of the fields.

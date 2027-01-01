@@ -178,6 +178,10 @@ impl Header {
             if input != 0 {
                 p.add(bytes - SLACK).write_bytes(0, SLACK);
             }
+            #[cfg(any(test, fuzzing))]
+            if input == 0 {
+                p.add(bytes - SLACK).write_bytes(scatter::MARK, SLACK);
+            }
             (h, end)
         }
     }
@@ -242,7 +246,7 @@ impl Header {
             // Half of what the message holds, so that at most a third is idle.
             let want = (Self::held_units(h) as usize * 4).clamp(MIN_CHUNK, MAX_CHUNK) & !7;
             // A large value gets its own chunk. Bumping goes on in the present one.
-            let own = n > want / 2;
+            let own = n > want / 2 || scatter::on();
             let size = if own {
                 n.saturating_add(LINK + SLACK)
             } else {
@@ -261,6 +265,8 @@ impl Header {
             (*h).newest = chunk;
             Self::hold(h, units(size));
             let p = c.add(LINK);
+            #[cfg(any(test, fuzzing))]
+            c.add(size - SLACK).write_bytes(scatter::MARK, SLACK);
             if !own {
                 Self::waste(h, (*h).end.addr() - (*h).cur.addr());
                 (*h).cur = p.add(n);
@@ -393,6 +399,8 @@ impl Header {
                     ((*owner).release)((*owner).data);
                 } else {
                     let layout = Layout::from_size_align_unchecked(size & !GREW, ALIGN);
+                    #[cfg(any(test, fuzzing))]
+                    scatter::check(c.cast(), size & !GREW);
                     std::alloc::dealloc(c.cast(), layout);
                 }
                 c = next;
@@ -450,6 +458,8 @@ impl Header {
         // SAFETY: the chunk is fresh.
         unsafe {
             (&raw mut (*c.cast::<Header>()).size).write(size);
+            #[cfg(any(test, fuzzing))]
+            c.add(size - SLACK).write_bytes(scatter::MARK, SLACK);
             c.add(LINK)
         }
     }
@@ -505,6 +515,44 @@ impl Header {
     }
 }
 
+/// Gives every value a chunk of its own, so that Miri and the address sanitizer
+/// see accesses that leave a value but not its chunk. Only for tests.
+pub(super) mod scatter {
+    #[cfg(any(test, fuzzing))]
+    thread_local! {
+        static ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    /// What [`SLACK`](super::SLACK) holds, or zeroes after input. It may be read,
+    /// but never written.
+    #[cfg(any(test, fuzzing))]
+    pub(super) const MARK: u8 = 0xa5;
+
+    #[cfg(any(test, fuzzing))]
+    pub(in super::super) fn set(on: bool) {
+        ON.set(on);
+    }
+    #[inline(always)]
+    pub(in super::super) fn on() -> bool {
+        #[cfg(any(test, fuzzing))]
+        return ON.get();
+        #[cfg(not(any(test, fuzzing)))]
+        false
+    }
+    /// # Safety
+    /// `c` is a chunk of `size` bytes.
+    #[cfg(any(test, fuzzing))]
+    pub(super) unsafe fn check(c: *const u8, size: usize) {
+        // SAFETY: the slack was initialized when the chunk was made.
+        let end = unsafe { std::slice::from_raw_parts(c.add(size - super::SLACK), super::SLACK) };
+        let first = end[0];
+        let same = end.iter().all(|&b| b == first);
+        assert!(
+            same && (first == MARK || first == 0),
+            "written after a chunk"
+        );
+    }
+}
+
 /// How much space messages of one type used after the root and the input.
 ///
 /// Parsed messages are grouped by the size of the input, since a small one
@@ -550,6 +598,7 @@ impl Hints {
     #[inline(always)]
     pub fn parse_room(&self, input: usize) -> usize {
         match self.parsed(input).load(Ordering::Relaxed) {
+            _ if scatter::on() => 0,
             0 => (input * 2).clamp(64, 4096),
             n => n as usize * UNIT,
         }
@@ -558,6 +607,7 @@ impl Hints {
     #[inline(always)]
     pub fn build_room(&self) -> usize {
         match self.built.load(Ordering::Relaxed) {
+            _ if scatter::on() => 0,
             0 => 64,
             n => n as usize * UNIT,
         }

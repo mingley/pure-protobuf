@@ -4,7 +4,7 @@
 //!
 //! As in [`field`](super::field).
 use super::super::extension::{END_ITEM, START_ITEM, find_or_add};
-use super::super::node::{Node, UNKNOWN, at, clear_node, has, mark, unknown_runs};
+use super::super::node::{Node, UNKNOWN, at, clear_node, has, mark, unknown_items};
 use super::super::output::varint_len;
 use super::super::table::{Field, Kind, Table};
 use super::context::{Context, Frame, ITEM};
@@ -56,10 +56,12 @@ pub(super) unsafe fn field(
         }
         cx.msg = msg;
         cx.table = t;
+        // `value` only knows the holder.
+        let r = jump(cx, msg, r);
         if (*node).has & UNKNOWN != 0 {
             // Unknown values of a closed enum belong to the message.
-            for run in unknown_runs(node) {
-                if add_run(cx, msg, run.as_ptr(), run.len()).is_null() {
+            for (run, len) in unknown_items(node) {
+                if add_run(cx, msg, run, len).is_null() {
                     return Some(Slow::Bad);
                 }
             }
@@ -67,6 +69,17 @@ pub(super) unsafe fn field(
         }
         Some(Slow::Next(r))
     }
+}
+
+/// Goes on at `to`. If that is in another part of the input, the bytes of `msg`
+/// are not in one piece.
+#[inline(always)]
+unsafe fn jump(cx: &mut Context, msg: *mut Node, to: *const u8) -> *const u8 {
+    if !cx.same_buffer(to) {
+        // SAFETY: see the module.
+        unsafe { cx.detach(msg) };
+    }
+    to
 }
 
 /// Handles the tag of a MessageSet at `p` that starts an item or belongs to one.
@@ -95,7 +108,7 @@ pub(super) unsafe fn item(
             return Some(if end.is_null() {
                 Slow::Bad
             } else {
-                Slow::Next(end)
+                Slow::Next(jump(cx, msg, end))
             });
         }
         if tag != START_ITEM as u32 {
@@ -108,7 +121,7 @@ pub(super) unsafe fn item(
         // As in upb, an item without a type or a message means nothing.
         let (Some(number), Some((body, len))) = (item.number, item.body) else {
             cx.detach(msg);
-            return Some(Slow::Next(item.end));
+            return Some(Slow::Next(jump(cx, msg, item.end)));
         };
         let holder = cx.registry().and_then(|all| all.find(t, number));
         let is_message = |f: &Field| f.kind == Kind::Msg && !f.is(Field::REPEATED);
@@ -117,7 +130,7 @@ pub(super) unsafe fn item(
             return Some(if end.is_null() {
                 Slow::Bad
             } else {
-                Slow::Next(end)
+                Slow::Next(jump(cx, msg, end))
             });
         };
         let node = find_or_add(msg, t, holder, |n| cx.alloc(n));
@@ -141,8 +154,16 @@ pub(super) unsafe fn item(
                 return Some(Slow::Bad);
             }
             clear_node(child, table.words);
-            // One that starts later is read from another buffer.
-            (*child).src = if cx.same_buffer(body) { body } else { null() };
+            // One that starts later is read from another buffer. An empty one at
+            // the very end would have no padding.
+            (*child).src = if cx.in_buffer(body) {
+                body
+            } else {
+                // `detach` relies on this: below a message with bytes of its
+                // own, each open one has them too.
+                cx.detach(msg);
+                null()
+            };
             (*child).src_len = len as u32;
             place.write(child);
             mark(node, 0);

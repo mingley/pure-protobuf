@@ -5,11 +5,13 @@
 //!
 //! `h` is a live header whose root has the type `t`. Nobody changes the message
 //! during the call.
-use super::block::{HEADER, Header, copy_exact, out_of_memory, up8};
+use super::block::{HEADER, Header, copy_exact, out_of_memory, scatter, up8};
 use super::index::Index;
 use super::list::strings;
 use super::map::{self, Shape};
-use super::node::{List, Node, Present, Str, UNKNOWN, Unknown, at, link_unknown, unknown_runs};
+use super::node::{
+    List, Node, Present, Str, UNKNOWN, Unknown, at, clear_node, link_unknown, unknown_runs, unset,
+};
 use super::table::{Field, Kind, Table};
 use super::{extension, list};
 use std::ptr;
@@ -360,6 +362,7 @@ pub unsafe fn deep(
     unsafe {
         let size = t.size as usize;
         let input_len = if with_input { Header::input_len(h) } else { 0 };
+        let room = if scatter::on() { 0 } else { room };
         let to = Header::block(size, input_len, room);
         if to.is_null() {
             out_of_memory(HEADER + size + input_len + room);
@@ -385,12 +388,16 @@ pub unsafe fn deep(
 /// Copies the message `from`, of another block, over the node `m` of `h`.
 ///
 /// When `from` did not change since it was parsed, its input is copied too, in
-/// one piece, and its strings point there.
+/// one piece, and its strings point there. It can also be [`unset`].
 ///
 /// `h` has a single owner. What `m` held before is not looked at.
 pub unsafe fn into(h: *mut Header, m: *mut Node, from: *const Node, t: &'static Table) {
     // SAFETY: by the contract. The copied input is as long as `from` says.
     unsafe {
+        // That one may be shorter than a message of this type.
+        if ptr::eq(from, unset()) {
+            return clear_node(m, t.words);
+        }
         let src = (*from).src;
         let input_len = if src.is_null() {
             0

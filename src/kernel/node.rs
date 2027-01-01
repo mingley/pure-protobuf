@@ -91,11 +91,13 @@ impl List {
     }
 }
 
+/// Bytes behind [`unset`]. No table may need more for its presence words.
+pub(super) const UNSET: usize = 2048;
 #[repr(align(8))]
-struct Zero(#[expect(dead_code, reason = "only its address is used")] [u8; 2048]);
-static ZERO: Zero = Zero([0; 2048]);
+struct Zero(#[expect(dead_code, reason = "only its address is used")] [u8; UNSET]);
+static ZERO: Zero = Zero([0; UNSET]);
 /// Stands for a child that is not set. All presence bits are zero, for up to
-/// 16,000 fields.
+/// 16,000 fields. Only its presence words are there, not its fields.
 #[inline(always)]
 pub fn unset() -> *const Node {
     (&raw const ZERO).cast()

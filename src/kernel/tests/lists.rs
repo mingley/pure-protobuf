@@ -15,7 +15,7 @@ const TEXTS: u32 = 4;
 const KIDS: u32 = 5;
 const CLOSED: u32 = 6;
 
-fn tables() -> TableSet {
+pub(super) fn tables() -> TableSet {
     let f = |number, ty, label| FieldSpec::new(number, ty, label);
     let top = vec![
         f(BOOLS, Type::Bool, Label::Packed),
@@ -231,19 +231,26 @@ fn program<T: Element>(t: &'static Table, number: u32, rng: &mut Rng, steps: usi
     }
 }
 
+/// A program for one of the five fields.
+pub(super) fn any(t: &'static Table, field: usize, rng: &mut Rng, steps: usize) {
+    match field {
+        0 => program::<u8>(t, BOOLS, rng, steps),
+        1 => program::<u32>(t, NUMS, rng, steps),
+        2 => program::<u64>(t, LONGS, rng, steps),
+        3 => program::<Str>(t, TEXTS, rng, steps),
+        _ => program::<*mut Node>(t, KIDS, rng, steps),
+    }
+}
+
 #[test]
 fn programs_agree_with_a_vector() {
     let set = tables();
     // SAFETY: every message is dropped before the set.
     let t = unsafe { set.get(0) };
-    let (seeds, steps) = if cfg!(miri) { (1, 50) } else { (30, 500) };
+    let (seeds, steps) = if cfg!(miri) { (2, 50) } else { (30, 500) };
     for seed in 0..seeds {
         let rng = &mut Rng(seed);
-        program::<u8>(t, BOOLS, rng, steps);
-        program::<u32>(t, NUMS, rng, steps);
-        program::<u64>(t, LONGS, rng, steps);
-        program::<Str>(t, TEXTS, rng, steps);
-        program::<*mut Node>(t, KIDS, rng, steps);
+        scattered(seed % 2 == 1, || (0..5).for_each(|i| any(t, i, rng, steps)));
     }
 }
 
@@ -547,4 +554,18 @@ fn packed_lists_of_every_kind_and_length_are_written() {
         }
         assert!(message.encode().unwrap() == wire, "{n} of {bits} bits");
     }
+}
+
+/// Space for too many strings after a run panics, as for any other list.
+#[test]
+#[should_panic(expected = "list is too long")]
+fn no_run_gets_space_for_too_many_strings() {
+    let set = tables();
+    // SAFETY: the message goes first.
+    let t = unsafe { set.get(0) };
+    let wire = [0x22, 1, b'a'].repeat(20);
+    let mut message = Message::parse(t, &wire, Options::default()).unwrap();
+    let (h, m) = message.edit();
+    // SAFETY: the message is unique.
+    unsafe { list::reserve(h, node::list_mut(m, field(t, TEXTS).0), usize::MAX - 5, 16) };
 }

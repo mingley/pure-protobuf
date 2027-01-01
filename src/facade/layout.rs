@@ -145,7 +145,9 @@ pub const fn required_words<const N: usize>(fields: &[Field]) -> [u64; N] {
     words
 }
 
-pub const fn table(
+/// # Safety
+/// As for [`Table::new`]. `fields` are from [`arrange`].
+pub const unsafe fn table(
     fields: &'static [Field],
     second: &'static [Entry],
     required_wide: &'static [u64],
@@ -153,25 +155,28 @@ pub const fn table(
     shift: u32,
     encode: EncodeFn,
 ) -> Table {
-    Table::new(crate::kernel::table::Layout {
-        size: size(fields),
-        words: presence_words(fields.len()),
-        fields,
-        second,
-        mul,
-        shift,
-        // Only makes groups a bit faster. protoc does not say it here.
-        group: 0,
-        required_wide,
-        // Items of a MessageSet stay unknown fields, which reads and writes them.
-        message_set: false,
-        // To look for the few fields that are set is faster in a large type.
-        encode: if fields.len() <= 128 {
-            encode
-        } else {
-            by_table
-        },
-    })
+    // SAFETY: `arrange` gave the fields their places. The rest is in the contract.
+    unsafe {
+        Table::new(crate::kernel::table::Layout {
+            size: size(fields),
+            words: presence_words(fields.len()),
+            fields,
+            second,
+            mul,
+            shift,
+            // Only makes groups a bit faster. protoc does not say it here.
+            group: 0,
+            required_wide,
+            // Items of a MessageSet stay unknown fields, which reads and writes them.
+            message_set: false,
+            // To look for the few fields that are set is faster in a large type.
+            encode: if fields.len() <= 128 {
+                encode
+            } else {
+                by_table
+            },
+        })
+    }
 }
 
 /// The items of `AssociatedMiniTable` for one message, inside its `impl`.
@@ -218,7 +223,8 @@ macro_rules! __message_layout {
             static REQUIRED: [u64; $crate::runtime::layout::presence_words(COUNT)] =
                 $crate::runtime::layout::required_words(FIELDS);
             static TABLE: $crate::runtime::layout::Table =
-                $crate::runtime::layout::table(FIELDS, &SECOND, &REQUIRED, $mul, $shift, encode);
+                // SAFETY: the fields are those of this type, and so is `encode`.
+                unsafe { $crate::runtime::layout::table(FIELDS, &SECOND, &REQUIRED, $mul, $shift, encode) };
             unsafe fn encode(
                 m: *const $crate::runtime::layout::Node,
                 _: &'static $crate::runtime::layout::Table,

@@ -623,9 +623,10 @@ impl<'msg, T> RepeatedMut<'msg, T> {
                 // The message keeps a large buffer instead of copying it.
                 let small = bytes.len() < crate::kernel::node::KEEP_FROM;
                 if small || !value.owns_bytes(private) {
-                    // SAFETY: as in `push_raw`. Only strings lend their bytes.
-                    unsafe { crate::runtime::kernel_array_push_bytes(raw, bytes, arena) };
-                    return;
+                    // SAFETY: as in `push_raw`. False if `T` is not a string.
+                    if unsafe { crate::runtime::kernel_array_push_bytes::<T>(raw, bytes, arena) } {
+                        return;
+                    }
                 }
             }
         }

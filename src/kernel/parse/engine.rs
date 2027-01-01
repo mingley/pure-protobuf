@@ -708,7 +708,7 @@ engine!(tail, Base, true,);
 #[cfg(all(pbrs_tail_calls, target_arch = "x86_64"))]
 engine!(tail_v3, super::super::scan::V3, true,
     #[target_feature(enable = "bmi1,bmi2,lzcnt,popcnt,avx,avx2")]);
-#[cfg(any(test, not(pbrs_tail_calls)))]
+#[cfg(any(test, fuzzing, not(pbrs_tail_calls)))]
 engine!(looped, Base, false,);
 
 /// Parses the input of `cx` into its empty root. False: see
@@ -717,7 +717,7 @@ engine!(looped, Base, false,);
 pub(super) unsafe fn run(cx: &mut Context) -> bool {
     // SAFETY: by the contract. The CPU has what the engine needs.
     unsafe {
-        #[cfg(test)]
+        #[cfg(any(test, fuzzing))]
         if let Some(engine) = force::get() {
             return engine(cx);
         }
@@ -735,7 +735,7 @@ pub(super) unsafe fn run(cx: &mut Context) -> bool {
 }
 
 /// Lets tests choose the engine for their thread.
-#[cfg(test)]
+#[cfg(any(test, fuzzing))]
 pub(in super::super) mod force {
     use super::Context;
     use std::cell::Cell;

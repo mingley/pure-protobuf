@@ -180,6 +180,10 @@ impl Context {
     pub(super) fn registry(&self) -> Option<&'static Registry> {
         self.options().registry
     }
+    /// Whether required fields may be missing.
+    pub(super) fn partial(&self) -> bool {
+        self.options().partial
+    }
     pub(super) fn block(&self) -> *mut Header {
         self.h
     }

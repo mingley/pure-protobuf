@@ -22,12 +22,12 @@ const PARENT: usize = 9;
 
 /// Type 0 has one field. Its extensions are 100 to 103, and those of the
 /// MessageSet 1000 and 5.
-struct Types {
+pub(super) struct Types {
     set: TableSet,
     registry: Registry,
 }
 impl Types {
-    fn new() -> Types {
+    pub(super) fn new() -> Types {
         let one = |number, ty, label| MessageSpec {
             fields: vec![FieldSpec::new(number, ty, label)],
         };
@@ -113,101 +113,105 @@ impl Model {
     }
 }
 
-#[test]
-fn programs_agree_with_a_plain_struct() {
-    let types = Types::new();
+pub(super) fn program(types: &Types, rng: &mut Rng, steps: usize) {
     let t = types.table(0);
-    for seed in 0..if cfg!(miri) { 2 } else { 200 } {
-        let mut rng = Rng(seed);
-        let mut all = vec![(Message::new(t), Model::default())];
-        for _ in 0..if cfg!(miri) { 40 } else { 200 } {
-            let i = rng.below(all.len());
-            match rng.below(10) {
-                0 if all.len() < 4 => {
-                    let (m, model) = &all[i];
-                    let copy = if rng.one_in(2) {
-                        m.clone()
-                    } else {
-                        m.deep_clone()
-                    };
-                    all.push((copy, model.clone()));
-                }
-                1 if all.len() > 1 => drop(all.swap_remove(i)),
-                2 => all[i].0.compact(),
-                3 => {
-                    let wire = all[i].1.wire();
-                    let parts = cut(&mut rng, &wire, 9);
-                    all[i].0 = Message::parse_pinned(t, parts, types.options()).unwrap();
-                }
-                _ => {}
+    let mut all = vec![(Message::new(t), Model::default())];
+    for _ in 0..steps {
+        let i = rng.below(all.len());
+        match rng.below(10) {
+            0 if all.len() < 4 => {
+                let (m, model) = &all[i];
+                let copy = if rng.one_in(2) {
+                    m.clone()
+                } else {
+                    m.deep_clone()
+                };
+                all.push((copy, model.clone()));
             }
-            let i = rng.below(all.len());
-            let (message, model) = &mut all[i];
-            let (h, m) = message.edit();
-            let holder = |i| types.table(i);
-            // SAFETY: the message is unique, and the holders fit.
-            unsafe {
-                let edit = |i| extension::find_mut(h, m, t, holder(i));
-                match rng.below(9) {
-                    0 | 1 => {
-                        let v = rng.next() as i32;
-                        node::set(edit(NUM), slot(holder(NUM)), v);
-                        model.num = Some(v);
-                    }
-                    2 | 3 => {
-                        let v = vec![b'x'; rng.below(40)];
-                        let list = node::list_mut(edit(TEXTS), slot(holder(TEXTS)));
-                        list::push_string(h, list, &v);
-                        model.texts.push(v);
-                    }
-                    4 => {
-                        let inner = holder(INNER);
-                        let c = node::child_mut(h, edit(CHILD), slot(holder(CHILD)), inner);
-                        node::set(c, slot(inner), 7i32);
-                        model.child = Some(7);
-                    }
-                    5 => {
-                        let list = node::list_mut(edit(NUMS), slot(holder(NUMS)));
-                        list::extend(h, list, &[1u32, 300]);
-                        model.nums.extend([1, 300]);
-                    }
-                    6 => {
-                        let i = rng.below(4) + NUM;
-                        extension::clear(h, m, holder(i));
-                        match i {
-                            NUM => model.num = None,
-                            TEXTS => model.texts.clear(),
-                            CHILD => model.child = None,
-                            _ => model.nums.clear(),
-                        }
-                        assert!(std::ptr::eq(extension::find(m, holder(i)), node::unset()));
-                    }
-                    7 => {
-                        number(&mut model.unknown, 90, 5);
-                        node::push_unknown(h, m, &model.unknown[model.unknown.len() - 3..]);
-                    }
-                    _ => {
-                        node::clear_unknown(m);
-                        model.unknown.clear();
-                    }
-                }
+            1 if all.len() > 1 => drop(all.swap_remove(i)),
+            2 => all[i].0.compact(),
+            3 => {
+                let wire = all[i].1.wire();
+                let parts = cut(rng, &wire, 9);
+                all[i].0 = Message::parse_pinned(t, parts, types.options()).unwrap();
             }
-            for (message, model) in &all {
-                assert_eq!(message.encode().unwrap(), model.wire());
-                // SAFETY: the message is live.
-                unsafe {
-                    let m = message.root();
-                    let num = extension::find(m, holder(NUM));
-                    let num = node::get(num, slot(holder(NUM)), -1i32);
-                    assert_eq!(num, model.num.unwrap_or(-1));
-                    let texts = extension::find(m, holder(TEXTS));
-                    let texts = node::list(texts, slot(holder(TEXTS)));
-                    assert!(list::strings(texts).eq(model.texts.iter().map(|v| &v[..])));
-                    let numbers = extension::items(m).iter().map(|item| item.number());
-                    assert!(numbers.is_sorted());
+            _ => {}
+        }
+        let i = rng.below(all.len());
+        let (message, model) = &mut all[i];
+        let (h, m) = message.edit();
+        let holder = |i| types.table(i);
+        // SAFETY: the message is unique, and the holders fit.
+        unsafe {
+            let edit = |i| extension::find_mut(h, m, t, holder(i));
+            match rng.below(9) {
+                0 | 1 => {
+                    let v = rng.next() as i32;
+                    node::set(edit(NUM), slot(holder(NUM)), v);
+                    model.num = Some(v);
+                }
+                2 | 3 => {
+                    let v = vec![b'x'; rng.below(40)];
+                    let list = node::list_mut(edit(TEXTS), slot(holder(TEXTS)));
+                    list::push_string(h, list, &v);
+                    model.texts.push(v);
+                }
+                4 => {
+                    let inner = holder(INNER);
+                    let c = node::child_mut(h, edit(CHILD), slot(holder(CHILD)), inner);
+                    node::set(c, slot(inner), 7i32);
+                    model.child = Some(7);
+                }
+                5 => {
+                    let list = node::list_mut(edit(NUMS), slot(holder(NUMS)));
+                    list::extend(h, list, &[1u32, 300]);
+                    model.nums.extend([1, 300]);
+                }
+                6 => {
+                    let i = rng.below(4) + NUM;
+                    extension::clear(h, m, holder(i));
+                    match i {
+                        NUM => model.num = None,
+                        TEXTS => model.texts.clear(),
+                        CHILD => model.child = None,
+                        _ => model.nums.clear(),
+                    }
+                    assert!(std::ptr::eq(extension::find(m, holder(i)), node::unset()));
+                }
+                7 => {
+                    number(&mut model.unknown, 90, 5);
+                    node::push_unknown(h, m, &model.unknown[model.unknown.len() - 3..]);
+                }
+                _ => {
+                    node::clear_unknown(m);
+                    model.unknown.clear();
                 }
             }
         }
+        for (message, model) in &all {
+            assert_eq!(message.encode().unwrap(), model.wire());
+            // SAFETY: the message is live.
+            unsafe {
+                let m = message.root();
+                let num = extension::find(m, holder(NUM));
+                let num = node::get(num, slot(holder(NUM)), -1i32);
+                assert_eq!(num, model.num.unwrap_or(-1));
+                let texts = extension::find(m, holder(TEXTS));
+                let texts = node::list(texts, slot(holder(TEXTS)));
+                assert!(list::strings(texts).eq(model.texts.iter().map(|v| &v[..])));
+                let numbers = extension::items(m).iter().map(|item| item.number());
+                assert!(numbers.is_sorted());
+            }
+        }
+    }
+}
+
+#[test]
+fn programs_agree_with_a_plain_struct() {
+    let types = Types::new();
+    for seed in 0..if cfg!(miri) { 2 } else { 200 } {
+        let steps = if cfg!(miri) { 40 } else { 200 };
+        scattered(seed % 2 == 1, || program(&types, &mut Rng(seed), steps));
     }
 }
 
@@ -384,10 +388,7 @@ fn message_sets_do_as_in_upb() {
 }
 /// Random items, cut and damaged: all ways to parse agree, and what is written
 /// is read as the same.
-#[test]
-fn random_message_sets_are_stable() {
-    let types = Types::new();
-    let mut rng = Rng(9);
+pub(super) fn message_set(types: &Types, rng: &mut Rng) {
     fn random(rng: &mut Rng, depth: usize) -> Vec<u8> {
         let mut out = Vec::new();
         for _ in 0..rng.below(4) {
@@ -404,19 +405,21 @@ fn random_message_sets_are_stable() {
         }
         out
     }
-    for _ in 0..if cfg!(miri) { 15 } else { 3000 } {
-        let mut wire = random(&mut rng, 3);
-        if !wire.is_empty() && rng.one_in(2) {
-            let at = rng.below(wire.len());
-            wire[at] = rng.pick(&[0, 8, 0x0b, 0x0c, 0x10, 0x1a, 255, rng.0 as u8]);
-        }
-        if let Ok(out) = rewrite(&types, &wire) {
-            assert_eq!(
-                rewrite(&types, &out).as_deref(),
-                Ok(&out[..]),
-                "{wire:02x?}"
-            );
-        }
+    let mut wire = random(rng, 3);
+    if !wire.is_empty() && rng.one_in(2) {
+        let at = rng.below(wire.len());
+        wire[at] = rng.pick(&[0, 8, 0x0b, 0x0c, 0x10, 0x1a, 255, rng.0 as u8]);
+    }
+    if let Ok(out) = rewrite(types, &wire) {
+        assert_eq!(rewrite(types, &out).as_deref(), Ok(&out[..]), "{wire:02x?}");
+    }
+}
+#[test]
+fn random_message_sets_are_stable() {
+    let types = Types::new();
+    let mut rng = Rng(9);
+    for i in 0..if cfg!(miri) { 15 } else { 3000 } {
+        scattered(i % 2 == 1, || message_set(&types, &mut rng));
     }
 }
 

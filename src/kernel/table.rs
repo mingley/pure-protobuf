@@ -13,14 +13,14 @@
 //!     Field::new(2, Kind::V32, offset_of!(PersonData, id)).with(Field::SIGNED),
 //!     Field::new(4, Kind::Msg, offset_of!(PersonData, phones)).with(Field::REPEATED).message(&PHONE),
 //! ];
-//! static PERSON: Table = Table::new(Layout {
+//! static PERSON: Table = unsafe { Table::new(Layout {
 //!     size: size_of::<PersonData>(),
 //!     fields: &PERSON_FIELDS,
 //!     second: &const { second_level::<2>(&PERSON_FIELDS, 0, MUL, SHIFT) },
 //!     mul: MUL,
 //!     shift: SHIFT,
 //!     ..Layout::EMPTY
-//! });
+//! }) };
 //! ```
 //!
 //! `MUL` and `SHIFT` come from [`choose_hash`], which the generator runs.
@@ -44,7 +44,7 @@
 //! A type does not know its extensions. Each has a table of its own, for a
 //! message with that one field. See [`extension`](super::extension).
 use super::block::Hints;
-use super::node::{List, Node, Str};
+use super::node::{List, Node, Str, UNSET};
 use super::output::Out;
 
 /// How a value is stored and read. The parser's handlers are indexed by it.
@@ -448,7 +448,13 @@ pub const fn presence_words(fields: usize) -> usize {
 }
 
 impl Table {
-    pub const fn new(layout: Layout) -> Table {
+    /// # Safety
+    /// Everything that reads or writes a message trusts its table. Each field has
+    /// an offset where its kind fits, inside of `size` bytes and apart from the
+    /// others, unless they are in one oneof. Links to messages and enum values are
+    /// there for the kinds that need them, and live as long as the table.
+    /// `encode` writes messages of this layout.
+    pub const unsafe fn new(layout: Layout) -> Table {
         let Layout {
             size,
             words,
@@ -462,6 +468,10 @@ impl Table {
             message_set,
         } = layout;
         assert!(words == presence_words(fields.len()));
+        assert!(
+            size_of::<Node>() + words * 8 <= UNSET,
+            "a message has too many fields"
+        );
         assert!(!message_set || fields.is_empty());
         assert!(size >= size_of::<Node>() + words * 8 && size <= 1 << 30);
         assert!(

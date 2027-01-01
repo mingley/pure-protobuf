@@ -250,7 +250,8 @@ impl TableSet {
         // address first.
         let blank = specs
             .iter()
-            .map(|_| Table::new(Layout::EMPTY))
+            // SAFETY: it has no fields.
+            .map(|_| unsafe { Table::new(Layout::EMPTY) })
             .collect::<Vec<_>>();
         let mut set = TableSet {
             tables: NonNull::from(Box::leak(blank.into_boxed_slice())).cast(),
@@ -364,18 +365,22 @@ impl TableSet {
         let (mul, shift) = choose_hash(&fields, group);
         let mut second = vec![Entry::EMPTY; 1 << (32 - shift)];
         fill_second(&fields, group, mul, shift, &mut second);
-        Ok(Table::new(Layout {
-            size,
-            words,
-            fields: keep(&mut self.fields, fields),
-            second: keep(&mut self.seconds, second),
-            mul,
-            shift,
-            group,
-            required_wide: keep(&mut self.required, required_wide),
-            encode: by_table,
-            message_set: false,
-        }))
+        // SAFETY: the offsets are from `lay_out`, and all it refers to is kept in
+        // this set.
+        Ok(unsafe {
+            Table::new(Layout {
+                size,
+                words,
+                fields: keep(&mut self.fields, fields),
+                second: keep(&mut self.seconds, second),
+                mul,
+                shift,
+                group,
+                required_wide: keep(&mut self.required, required_wide),
+                encode: by_table,
+                message_set: false,
+            })
+        })
     }
     fn enum_values(&mut self, values: &[i32]) -> &'static EnumValues {
         let (low, mut rest): (Vec<i32>, Vec<i32>) =

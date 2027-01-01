@@ -60,7 +60,9 @@ pub mod table;
 pub mod take;
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
+#[cfg(all(fuzzing, not(test)))]
+pub mod tests;
 
 /// Messages and groups may nest this deep below the root.
 pub const DEPTH: usize = crate::RECURSION_LIMIT as usize;

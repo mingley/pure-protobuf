@@ -1,6 +1,7 @@
 //! Changes, against a plain Rust model of the same message. The model encodes
 //! itself in the one form that the kernel should give, so bytes are compared.
 use super::*;
+use crate::kernel::DEPTH;
 use crate::kernel::block::Header;
 use crate::kernel::copy;
 use crate::kernel::list;
@@ -44,7 +45,7 @@ struct Model {
     unknown: Vec<u8>,
 }
 
-fn tables() -> TableSet {
+pub(super) fn tables() -> TableSet {
     let f = |number, ty| FieldSpec::new(number, ty, Label::Optional);
     let mut fields = vec![
         f(NUM, Type::Int32),
@@ -89,6 +90,20 @@ impl One {
     }
 }
 impl Model {
+    /// How deep messages nest below this one.
+    fn depth(&self) -> usize {
+        let one = match &self.one {
+            One::Child(v) => Some(&**v),
+            _ => None,
+        };
+        let below = self
+            .child
+            .as_deref()
+            .into_iter()
+            .chain(&self.kids)
+            .chain(one);
+        below.map(|v| 1 + v.depth()).max().unwrap_or(0)
+    }
     fn wire(&self) -> Vec<u8> {
         let mut out = Vec::new();
         self.num.iter().for_each(|&v| number(&mut out, NUM, v));
@@ -270,52 +285,60 @@ fn read(rng: &mut Rng, t: &'static Table, wire: &[u8]) -> Message {
     .unwrap()
 }
 
+pub(super) fn program(t: &'static Table, rng: &mut Rng, steps: usize) {
+    let mut all: Vec<(Message, Model)> = vec![(Message::new(t), Model::default())];
+    for step in 0..steps {
+        let i = rng.below(all.len());
+        match rng.below(12) {
+            0 if all.len() < 6 => {
+                let copy = (all[i].0.clone(), all[i].1.clone());
+                all.push(copy);
+            }
+            1 if all.len() < 6 && all[i].1.depth() <= DEPTH => {
+                let model = all[i].1.clone();
+                all.push((read(rng, t, &model.wire()), model));
+            }
+            2 if all.len() < 6 => {
+                let copy = (all[i].0.deep_clone(), all[i].1.clone());
+                all.push(copy);
+            }
+            3 => all[i].0.compact(),
+            4 if all.len() > 1 && rng.one_in(3) => drop(all.swap_remove(i)),
+            _ => {
+                let (mut message, mut model) = all.swap_remove(i);
+                // Models can double when one becomes the child of another.
+                let most = if cfg!(any(miri, fuzzing)) {
+                    1500
+                } else {
+                    40_000
+                };
+                if model.wire().len() > most || model.depth() > DEPTH {
+                    (message, model) = (Message::new(t), Model::default());
+                }
+                let (h, m) = message.edit();
+                // SAFETY: `message` was just made unique.
+                unsafe { change(rng, h, m, t, &mut model, &mut all) };
+                all.push((message, model));
+            }
+        }
+        for (message, model) in &all {
+            // A child that did not change is copied without a look at its depth.
+            let got = message.encode();
+            if got != Err(Failure::Depth) || model.depth() <= DEPTH {
+                assert_eq!(got, Ok(model.wire()), "step {step}");
+            }
+        }
+    }
+}
+
 #[test]
 fn random_changes_agree_with_a_plain_struct() {
     let set = tables();
     // SAFETY: every message is dropped before the set.
     let t = unsafe { set.get(0) };
-    let rounds = if cfg!(miri) { 2 } else { 150 };
-    for seed in 0..rounds {
-        let mut rng = Rng(seed);
-        let mut all: Vec<(Message, Model)> = vec![(Message::new(t), Model::default())];
-        for step in 0..if cfg!(miri) { 60 } else { 400 } {
-            let i = rng.below(all.len());
-            match rng.below(12) {
-                0 if all.len() < 6 => {
-                    let copy = (all[i].0.clone(), all[i].1.clone());
-                    all.push(copy);
-                }
-                1 if all.len() < 6 => {
-                    let model = all[i].1.clone();
-                    all.push((read(&mut rng, t, &model.wire()), model));
-                }
-                2 if all.len() < 6 => {
-                    let copy = (all[i].0.deep_clone(), all[i].1.clone());
-                    all.push(copy);
-                }
-                3 => all[i].0.compact(),
-                4 if all.len() > 1 && rng.one_in(3) => drop(all.swap_remove(i)),
-                _ => {
-                    let (mut message, mut model) = all.swap_remove(i);
-                    // Models can double when one becomes the child of another.
-                    if model.wire().len() > if cfg!(miri) { 1500 } else { 40_000 } {
-                        (message, model) = (Message::new(t), Model::default());
-                    }
-                    let (h, m) = message.edit();
-                    // SAFETY: `message` was just made unique.
-                    unsafe { change(&mut rng, h, m, t, &mut model, &mut all) };
-                    all.push((message, model));
-                }
-            }
-            for (message, model) in &all {
-                assert_eq!(
-                    message.encode().unwrap(),
-                    model.wire(),
-                    "seed {seed} step {step}"
-                );
-            }
-        }
+    for seed in 0..if cfg!(miri) { 2 } else { 150 } {
+        let steps = if cfg!(miri) { 60 } else { 400 };
+        scattered(seed % 2 == 1, || program(t, &mut Rng(seed), steps));
     }
 }
 
@@ -450,4 +473,23 @@ fn shared_messages_are_freed_on_any_thread() {
         }
         drop(message);
     });
+}
+
+/// The place of a message that is not set is smaller than one with many fields.
+#[test]
+fn a_message_that_is_not_set_can_be_copied() {
+    let field = |number| FieldSpec::new(number, Type::String, Label::Optional);
+    let fields = (1..=200).map(field).collect();
+    let set = TableSet::new(&[MessageSpec { fields }]).unwrap();
+    // SAFETY: the message goes first.
+    let t = unsafe { set.get(0) };
+    let mut message = Message::new(t);
+    // SAFETY: the message is unique.
+    unsafe {
+        let (h, m) = message.edit();
+        node::set_bytes(h, m, Slot::of(t, 150), b"text");
+        copy::into(h, m, node::unset(), t);
+        assert!(!node::has(m, 150));
+    }
+    assert_eq!(message.encode().unwrap(), b"");
 }

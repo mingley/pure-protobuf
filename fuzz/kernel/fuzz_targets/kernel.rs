@@ -57,7 +57,7 @@ macro_rules! edits {
                 let (to, from) = (to % 3, to / 3 % 3);
                 let n = i32::from(input.byte());
                 let at = n as usize;
-                match op % 34 {
+                match op % 48 {
                     0 | 1 => {
                         let wire = wire(&mut input);
                         check(wire);
@@ -193,6 +193,118 @@ macro_rules! edits {
                         slots[to]
                             .map_int32_int32_mut()
                             .copy_from(source.map_int32_int32());
+                    }
+                    33 => {
+                        let mut other = std::mem::take(&mut slots[from]);
+                        std::mem::swap(&mut slots[to], &mut other);
+                        slots[from] = other;
+                        bounds.swap(to, from);
+                    }
+                    34 if to != from => {
+                        // Swap a part through a third message.
+                        let mut a = std::mem::take(&mut slots[to]);
+                        let mut spare = <$message>::new();
+                        spare.take_from(a.recursive_message_mut());
+                        a.recursive_message_mut()
+                            .take_from(slots[from].recursive_message_mut());
+                        slots[from]
+                            .recursive_message_mut()
+                            .take_from(spare.as_mut());
+                        slots[to] = a;
+                        bounds[from] += bounds[to];
+                    }
+                    35 if to != from => {
+                        // Only the proxies change places.
+                        let mut a = std::mem::take(&mut slots[to]);
+                        {
+                            let mut x = a.recursive_message_mut();
+                            let mut y = slots[from].recursive_message_mut();
+                            std::mem::swap(&mut x, &mut y);
+                            x.set_optional_int32(n);
+                            y.repeated_string_mut().push(input.text());
+                        }
+                        {
+                            let mut x = a.repeated_string_mut();
+                            let mut y = slots[from].repeated_string_mut();
+                            std::mem::swap(&mut x, &mut y);
+                            x.push("x");
+                            y.push("a longer text for the other one");
+                        }
+                        slots[to] = a;
+                    }
+                    36 => {
+                        let source = slots[from].clone();
+                        slots[to].set_repeated_string(source.repeated_string());
+                        slots[to].set_repeated_int32(source.repeated_int32());
+                    }
+                    37 => {
+                        let source = slots[from].clone();
+                        slots[to].set_map_string_string(source.map_string_string());
+                    }
+                    38 => {
+                        // Views of a clone stay while the original changes.
+                        let source = slots[to].clone();
+                        let before: Vec<String> = source
+                            .repeated_string()
+                            .iter()
+                            .map(|v| v.to_string())
+                            .collect();
+                        let (view, child) = (source.repeated_string(), source.recursive_message());
+                        let had = child.serialize().ok()?;
+                        slots[to].repeated_string_mut().push(input.text());
+                        slots[to].recursive_message_mut().clear();
+                        slots[to].map_int32_int32_mut().insert(n, 1);
+                        assert!(view.iter().map(|v| v.to_string()).eq(before));
+                        // The order in maps depends on the message.
+                        assert_eq!(child.serialize().ok()?.len(), had.len());
+                    }
+                    39 => {
+                        // Enough entries for an index.
+                        let mut map = slots[to].map_int32_int32_mut();
+                        for i in 0..n % 32 {
+                            map.insert(n + i * 3, i);
+                        }
+                    }
+                    40 => {
+                        let map = slots[to].map_int32_int32();
+                        let found = (0..300).filter(|&key| map.get(key).is_some()).count();
+                        slots[to].set_optional_int32(found as i32);
+                    }
+                    41 => {
+                        let key = input.text();
+                        let mut map = slots[to].map_string_nested_message_mut();
+                        if let Some(mut value) = map.get_mut(key.as_str()) {
+                            value.set_a(n);
+                            value.corecursive_mut().repeated_string_mut().push("deep");
+                        }
+                    }
+                    42 => {
+                        // Adopt a parsed message, and then a part of it again.
+                        let child = slots[to].recursive_message().to_owned();
+                        slots[to] = child;
+                    }
+                    43 => {
+                        let child = owned(slots[from].optional_nested_message());
+                        let mut values = slots[to].repeated_nested_message_mut();
+                        if at < values.len() {
+                            values.set(at, child);
+                        }
+                    }
+                    44 => slots[to].set_oneof_bytes(input.bytes()),
+                    45 => {
+                        let source = slots[from].clone();
+                        slots[to].set_repeated_nested_message(source.repeated_nested_message());
+                    }
+                    46 => {
+                        // Shares its memory with a message that goes first.
+                        let source = slots[from].clone();
+                        let mut parent = <$message>::new();
+                        parent.set_recursive_message(source.recursive_message());
+                        parent
+                            .recursive_message_mut()
+                            .merge_from(source.recursive_message());
+                        drop(source);
+                        slots[to] = parent;
                     }
                     _ => {
                         // Fails only for trees deeper than the parse limit.

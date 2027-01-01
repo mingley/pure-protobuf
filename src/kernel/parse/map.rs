@@ -50,7 +50,8 @@ type Any = MaybeUninit<[u64; 2]>;
 const _: () = assert!(size_of::<Str>() <= size_of::<Any>());
 
 /// The type of the frame that stands for an entry. It has no fields.
-static ENTRY: Table = Table::new(Layout::EMPTY);
+// SAFETY: it has no fields.
+static ENTRY: Table = unsafe { Table::new(Layout::EMPTY) };
 
 /// Entries of one map, while the tag stays the same. The first one starts at
 /// `q`. The result is like that of [`value`](super::field::value).
@@ -746,11 +747,18 @@ unsafe fn finish_map(cx: &mut Context, list: *mut List, shape: Shape, odd: &[*co
             // Written anew as in upb, so the bytes do not depend on whether the
             // input was in one piece.
             encode::forget_input(one.entry, one.f.table());
-            let mut body = Vec::new();
-            if let Err(failure) = encode::append(one.entry, one.f.table(), &mut body) {
-                cx.fail(failure);
-                return false;
-            }
+            let body = if cx.partial() {
+                encode::to_vec_partial(one.entry, one.f.table())
+            } else {
+                encode::to_vec(one.entry, one.f.table())
+            };
+            let body = match body {
+                Ok(body) => body,
+                Err(failure) => {
+                    cx.fail(failure);
+                    return false;
+                }
+            };
             if !add_entry(cx, one.msg, one.f, &[&body]) {
                 return false;
             }

@@ -13,7 +13,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 /// The map is field 1 of message 0, and messages in it have type 2.
-fn tables(key: Type, value: Type) -> TableSet {
+pub(super) fn tables(key: Type, value: Type) -> TableSet {
     let f = |number, ty| FieldSpec::new(number, ty, Label::Optional);
     let mut entry = vec![f(1, key), f(2, value)];
     if value == Type::Enum {
@@ -307,11 +307,37 @@ fn programs<K: TestKey, V: TestValue>(key: Type, value: Type) {
     let set = tables(key, value);
     // SAFETY: every message is dropped before the set.
     let t = unsafe { set.get(0) };
-    let (seeds, steps) = if cfg!(miri) { (1, 60) } else { (12, 600) };
+    let (seeds, steps) = if cfg!(miri) { (2, 60) } else { (12, 600) };
     for seed in 0..seeds {
         let mut rng = Rng(seed);
         let range = rng.pick(&[6, 12, 40, 400]);
-        program::<K, V>(t, &mut rng, steps, range);
+        scattered(seed % 2 == 1, || program::<K, V>(t, &mut rng, steps, range));
+    }
+}
+
+/// A short program for map type `which`.
+#[cfg(fuzzing)]
+pub(super) fn any(which: usize, rng: &mut Rng) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    thread_local! {
+        static SETS: RefCell<HashMap<usize, Rc<TableSet>>> = RefCell::default();
+    }
+    fn run<K: TestKey, V: TestValue>(which: usize, rng: &mut Rng, key: Type, value: Type) {
+        let new = || Rc::new(tables(key, value));
+        let set = SETS.with_borrow_mut(|sets| sets.entry(which).or_insert_with(new).clone());
+        let range = rng.pick(&[6, 12, 40, 400]);
+        // SAFETY: every message is dropped before the set.
+        program::<K, V>(unsafe { set.get(0) }, rng, 60, range);
+    }
+    match which % 7 {
+        0 => run::<u32, u32>(0, rng, Type::Int32, Type::Int32),
+        1 => run::<u32, Str>(1, rng, Type::Sint32, Type::String),
+        2 => run::<u64, *mut Node>(2, rng, Type::Sfixed64, Type::Message(2)),
+        3 => run::<u8, u64>(3, rng, Type::Bool, Type::Sint64),
+        4 => run::<Str, u32>(4, rng, Type::String, Type::Enum),
+        5 => run::<Str, Str>(5, rng, Type::String, Type::Bytes),
+        _ => run::<Str, *mut Node>(6, rng, Type::String, Type::Message(2)),
     }
 }
 
@@ -391,6 +417,55 @@ fn readers_build_the_index_together() {
                     }
                 });
             }
+        });
+    }
+}
+/// Some threads build and use the index of a shared map. Others copy, change,
+/// compact and give away their own handle at the same time.
+#[test]
+fn copies_change_while_others_read() {
+    let set = tables(Type::Uint64, Type::Uint64);
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    let n = if cfg!(miri) { 12 } else { 500 };
+    let wire: Vec<u8> = (0..n * 2).flat_map(|i| number_entry(i % n, i)).collect();
+    for round in 0..if cfg!(miri) { 8 } else { 300 } {
+        let message = match round % 2 {
+            0 => Message::parse(t, &wire, Options::default()),
+            _ => Message::parse_pinned(t, Bytes::from(wire.clone()), Options::default()),
+        }
+        .unwrap();
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let (mut message, start) = (message.clone(), &start);
+                scope.spawn(move || {
+                    start.wait();
+                    if thread == 3 {
+                        message.compact();
+                    }
+                    if thread >= 2 {
+                        let to = Map::of(&mut message);
+                        // SAFETY: `to` is unique now.
+                        unsafe {
+                            assert!(map::remove::<u64, u64>(to.h, to.list, 3, to.f).is_some());
+                            assert!(<u64 as TestValue>::insert::<u64>(to, &(9 * n), &1));
+                            assert_eq!(map::len::<u64, u64>(*to.list), n as usize);
+                        }
+                    } else {
+                        let list = list(&message);
+                        // SAFETY: nobody changes this message.
+                        unsafe {
+                            for key in 0..n {
+                                let entry = map::get::<u64, u64>(list, key).unwrap();
+                                assert_eq!(entry.value, key + n);
+                            }
+                            assert!(map::get::<u64, u64>(list, 9 * n).is_none());
+                        }
+                    }
+                });
+            }
+            drop(message);
         });
     }
 }
@@ -524,6 +599,40 @@ fn unusual_entries_do_as_in_upb() {
     // Nothing wrong is accepted.
     for body in [&[8][..], &[0, 1], &[16, 5, 12], &[10, 9, 1]] {
         assert!(numbers(t, &entry(body)).is_err(), "{body:?}");
+    }
+}
+
+#[test]
+fn an_unusual_entry_may_lack_required_fields_as_others_may() {
+    let f = |number, ty, label| FieldSpec::new(number, ty, label);
+    let set = TableSet::new(
+        &[
+            vec![f(1, Type::Message(1), Label::Map)],
+            vec![
+                f(1, Type::Int32, Label::Optional),
+                f(2, Type::Message(2), Label::Optional),
+            ],
+            vec![f(1, Type::Int32, Label::Required)],
+        ]
+        .map(|fields| MessageSpec { fields }),
+    )
+    .unwrap();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    for body in [&[8, 1, 18, 0][..], &[8, 1, 18, 0, 24, 9]] {
+        let wire = entry(body);
+        let parse = |partial| {
+            let options = Options {
+                partial,
+                ..Options::default()
+            };
+            Message::parse(t, &wire, options).map(|m| {
+                // SAFETY: the message is live.
+                unsafe { encode::to_vec_partial(m.root(), t) }.unwrap()
+            })
+        };
+        assert_eq!(parse(true), Ok(wire.clone()));
+        assert_eq!(parse(false), Err(Failure::Incomplete));
     }
 }
 
