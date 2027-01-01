@@ -58,6 +58,9 @@ pub(crate) struct BulkTcp {
     needed: u32,
     /// Allocated the first time the mark is raised.
     quiet: Option<Pin<Box<Sleep>>>,
+    /// Act like a kernel without the option.
+    #[cfg(test)]
+    refuse: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -85,6 +88,8 @@ impl BulkTcp {
             writes: 0,
             needed: MIN_STREAK,
             quiet: None,
+            #[cfg(test)]
+            refuse: false,
         }
     }
 
@@ -93,7 +98,12 @@ impl BulkTcp {
         match self.state {
             State::Normal => {
                 if self.round >= ROUND_BYTES && self.is_bulk() {
-                    self.set_low_water(LOW_WATER_BYTES)?;
+                    if self.set_low_water(LOW_WATER_BYTES).is_err() {
+                        // MPTCP sockets on older kernels and some sandboxes
+                        // refuse the option. Read without it.
+                        self.enabled = false;
+                        return Poll::Pending;
+                    }
                     self.state = State::Raised { wakeups: 0 };
                     self.wait_quiet(cx);
                 }
@@ -194,6 +204,10 @@ impl BulkTcp {
     }
 
     fn set_low_water(&self, bytes: u32) -> io::Result<()> {
+        #[cfg(test)]
+        if self.refuse {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         crate::proxy::set_receive_low_water(&self.tcp, bytes)
     }
 }
@@ -347,6 +361,26 @@ mod tests {
         let mut tail = Vec::new();
         bounded(bulk.read_to_end(&mut tail)).await.unwrap();
         assert_eq!(tail, b"tail");
+    }
+
+    #[tokio::test]
+    async fn a_socket_that_refuses_the_mark_keeps_reading() {
+        let (mut peer, mut bulk) = pair().await;
+        bulk.refuse = true;
+        bulk.needed = 0;
+        let mut buf = vec![0; ROUND_BYTES];
+        for _ in 0..4 {
+            peer.write_all(&buf).await.unwrap();
+            bounded(bulk.read_exact(&mut buf)).await.unwrap();
+            let mut empty = ReadBuf::new(&mut buf);
+            std::future::poll_fn(|cx| {
+                assert!(Pin::new(&mut bulk).poll_read(cx, &mut empty).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+        }
+        assert!(!bulk.enabled);
+        assert!(matches!(bulk.state, State::Normal));
     }
 
     #[tokio::test]
