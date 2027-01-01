@@ -155,9 +155,9 @@ slowest first replies than a Tonic client did.
 **Where we lose:** streams of 1 MiB messages ran at 0.87× to 0.93× Tonic. A
 [later change](../evidence/large-messages-20270101/README.md) took four
 concurrent ones to 1.06× to 1.14×, but TLS and 3 MiB messages still trail. With
-a Tonic client, our server trailed on 64 KiB replies (0.89×) and on long
-ping-pong calls (0.98×). With a Tonic server, our client trailed on 64 KiB
-uploads (0.95×).
+Tonic at the other end, long ping-pong calls are level or up to 2% behind, and
+our client trails on one upload of 64 KiB messages at a time (0.93×). Larger
+loads of 64 KiB messages [now lead](../evidence/mixed-ends-20270101/README.md).
 [Every size, load and TLS](../evidence/endpoints-20261231/README.md) ·
 [Full tables](grpc.md)
 

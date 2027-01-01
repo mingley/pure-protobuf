@@ -341,12 +341,19 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   it early. It can read JWT files. Tokens are never sent without TLS.
 - The server writes output from concurrently ready streams together. On one
   saturated core this raised throughput for eight ping-pongs per call by
-  [about 46%](docs/evidence/server-gather-20261231/README.md).
+  [about 46%](docs/evidence/server-gather-20261231/README.md). Connections
+  with eight or fewer open streams write at once, which speeds up ping-pongs
+  by 2 to 4% when cores are idle.
 - A client-streaming handler stays on its connection's task until it has
   used 100 µs, then moves to its own task. With idle cores and a Tonic
   client, eight-message uploads went from 0.98× to
   [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
   server CPU per call fell by half.
+- Large messages that wait for the same connection now share a socket write, up
+  to 512 KiB. A peer with the default 16 KiB frame limit also gets a large
+  message in one write. Streams of 64 KiB messages to a Tonic client or server
+  used to trail Tonic and now lead it.
+  [Measurements](docs/evidence/mixed-ends-20270101/README.md)
 - Streams of 16 and 64 KiB messages over plaintext are faster. On 64 KiB
   messages the client went from 0.81× to
   [1.13× Tonic](docs/evidence/bulk-data-20261231/README.md) receiving

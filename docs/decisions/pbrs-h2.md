@@ -23,6 +23,10 @@ The registry crate remains useful as an independent peer.
    through a partial write. A short prefix and the final success trailer
    can share a vectored write with the body. An unsent chunk always goes
    before the trailer.
+   Large payloads that are already queued share a write too, up to eight of
+   them or 512 KiB. Waking a receiver that sleeps between writes can cost
+   the sender more than the copy. Nothing waits for more payloads, and
+   nothing joins a message that credit cuts short.
 4. A drain waiter checks resets and queued DATA together. Handing bytes
    to the socket does not confirm application delivery. The
    [retry rules](../retry-contract.md) govern ambiguous failures.

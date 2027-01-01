@@ -143,6 +143,13 @@ pub(crate) struct OpaqueStreamRef {
 
 const MAX_PENDING_DRAIN_WAKES: usize = 17;
 
+/// With this many open streams or fewer, write ready output at once.
+///
+/// A busy worker saves 1 to 3% by gathering up to eight replies. With spare
+/// cores the wait costs ping-pongs as much, since it makes the streams take
+/// turns in step while the client sits idle.
+const GATHER_STREAMS: usize = 8;
+
 /// Tracks retired outbound DATA frames while their backing buffers drop outside
 /// engine locks, then wakes any parked `poll_send_drained` tasks once the last
 /// in-flight/retiring frame for a stream has finished dropping.
@@ -195,7 +202,7 @@ impl<B> Drop for PendingDrainWakes<'_, B> {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         if let Some(mut me) = guard {
-            let in_flight = me.actions.send.in_flight_stream();
+            let me = &mut *me;
             for key in self.keys[..self.len].iter().flatten().copied() {
                 if let Some(stream) = me.store.try_resolve_mut(key) {
                     stream.retiring_data = stream.retiring_data.saturating_sub(1);
@@ -203,7 +210,7 @@ impl<B> Drop for PendingDrainWakes<'_, B> {
                         || (stream.buffered_send_data == 0
                             && stream.pending_send.is_empty()
                             && stream.retiring_data == 0
-                            && in_flight != Some(key));
+                            && !me.actions.send.is_in_flight(key));
                     if drained {
                         if let Some(waker) = stream.drain_task.take() {
                             if let Some(slot) = wakers.get_mut(wake_len) {
@@ -399,7 +406,7 @@ where
         }
     }
 
-    /// Output is waiting on a connection whose peer has several open streams.
+    /// Output is waiting on a connection whose peer has many open streams.
     /// Returns a mark for [`Self::queued_since`].
     pub(crate) fn output_to_gather(&self) -> Option<u32> {
         // A producer clears this flag before it wakes the connection.
@@ -407,7 +414,7 @@ where
             return None;
         }
         let me = self.inner.lock().unwrap();
-        (me.counts.num_recv_streams() > 1 && !me.actions.send.is_idle())
+        (me.counts.num_recv_streams() > GATHER_STREAMS && !me.actions.send.is_idle())
             .then(|| me.actions.send.frames_queued())
     }
 
@@ -533,11 +540,7 @@ where
             let reclaimed = {
                 let mut me = self.inner.lock().unwrap();
                 discarded = me.actions.send.take_discarded_frame(dst);
-                let res = if discarded.is_some() {
-                    false
-                } else {
-                    me.reclaim_written_frame(&self.send_buffer, dst, &mut retired)
-                };
+                let res = me.reclaim_written_frames(&self.send_buffer, dst, &mut retired);
                 if me.actions.send.may_have_drain_waiters() {
                     if let Some(ref frame) = discarded {
                         pending_wakes.note_key(&mut me.store, frame.payload().stream);
@@ -1744,7 +1747,9 @@ impl Inner {
         })
     }
 
-    fn reclaim_written_frame<T, B>(
+    /// Take back every frame the codec has written. Returns whether one of
+    /// them had a tail, which is queued again.
+    fn reclaim_written_frames<T, B>(
         &mut self,
         send_buffer: &SendBuffer<B>,
         dst: &mut Codec<T, Prioritized<B>>,
@@ -1753,21 +1758,22 @@ impl Inner {
     where
         B: Buf,
     {
-        // A fully written frame only clears the in-flight mark. The slab
-        // lock is for the remainder that has to be queued again.
-        let Some(frame) = dst.take_last_data_frame() else {
-            return false;
-        };
-        retired.push(frame);
-        if !retired.has_tail() {
-            self.actions.send.reclaim_consumed(retired);
-            return false;
+        let mut requeued = false;
+        while let Some(frame) = dst.take_last_data_frame() {
+            retired.push(frame);
+            // The slab lock is for a remainder that has to be queued again.
+            if retired.has_tail() {
+                let mut send_buffer = send_buffer.inner.lock().unwrap();
+                requeued |= self.actions.send.reclaim_partial(
+                    &mut send_buffer,
+                    &mut self.store,
+                    retired,
+                );
+            } else {
+                self.actions.send.reclaim_consumed(retired);
+            }
         }
-        let mut send_buffer = send_buffer.inner.lock().unwrap();
-        let send_buffer = &mut *send_buffer;
-        self.actions
-            .send
-            .reclaim_partial(send_buffer, &mut self.store, retired)
+        requeued
     }
 
     fn send_reset<B>(

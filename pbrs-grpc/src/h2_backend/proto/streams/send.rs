@@ -497,20 +497,6 @@ impl Send {
             .buffer_pending(buffer, store, counts, dst, retired, discarded)
     }
 
-    pub fn reclaim_written_frame<T, B>(
-        &mut self,
-        buffer: &mut Buffer<Frame<B>>,
-        store: &mut Store,
-        dst: &mut Codec<T, Prioritized<B>>,
-        retired: &mut RetiredData<B>,
-    ) -> bool
-    where
-        B: Buf,
-    {
-        self.prioritize
-            .reclaim_written_frame(buffer, store, dst, retired)
-    }
-
     pub(super) fn reclaim_consumed<B>(&mut self, retired: &RetiredData<B>)
     where
         B: Buf,
@@ -611,8 +597,8 @@ impl Send {
     }
 
     #[inline]
-    pub(super) fn in_flight_stream(&self) -> Option<store::Key> {
-        self.prioritize.in_flight_stream()
+    pub(super) fn is_in_flight(&self, key: store::Key) -> bool {
+        self.prioritize.is_in_flight(key)
     }
 
     pub(super) fn poll_reset_cause(
@@ -648,7 +634,7 @@ impl Send {
             || (stream.buffered_send_data == 0
                 && stream.pending_send.is_empty()
                 && stream.retiring_data == 0
-                && self.prioritize.in_flight_stream() != Some(stream.key()))
+                && !self.prioritize.is_in_flight(stream.key()))
         {
             return Poll::Ready(Ok(()));
         }
