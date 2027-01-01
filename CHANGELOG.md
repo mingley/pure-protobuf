@@ -317,7 +317,8 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   connection's own tasks, and the connection lock retries before it sleeps.
   With idle cores, calls of eight ping-pongs reach
   [1.65× Tonic](docs/evidence/lone-pingpong-20261231/README.md) one at a time
-  and 1.16× eight at a time.
+  and 1.16× eight at a time. Do not block in such a stream or handler,
+  even with `block_in_place`: it stops the connection.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and

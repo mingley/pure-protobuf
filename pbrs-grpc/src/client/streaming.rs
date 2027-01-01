@@ -2516,6 +2516,11 @@ impl super::Channel {
     /// reply stream is live. Dropping it early cancels the RPC. As with
     /// [`Self::client_streaming_from_stream`], a method retry policy does
     /// not replay this input. Use [`Self::bidi`] for buffered retries.
+    ///
+    /// The connection's own task may poll `request`. A stream that blocks its
+    /// thread, even inside `tokio::task::block_in_place`, stops the
+    /// connection, and waiting there for another RPC on this channel can
+    /// deadlock. Await such work, or produce messages on a task of your own.
     #[must_use = "dropping a bidi Call resets the stream"]
     pub fn bidi_from_stream<Req, Resp, S>(
         &self,
