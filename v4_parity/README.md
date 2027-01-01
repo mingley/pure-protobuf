@@ -68,8 +68,8 @@ input. The test fails if one goes above its limit or far below it.
 | Input | C upb | pbrs kernel | Native | Fixed |
 | --- | ---: | ---: | ---: | ---: |
 | Empty messages in a list | 39 | 94 | 41 | 47 |
-| Empty messages of a type with 70 fields | 303 | 94 | 397 | Error |
-| Map entries with an empty message | 111 | 46 | 233 | Error |
+| Empty messages of a type with 70 fields | 303 | 94 | 397 | 412 |
+| Map entries with an empty message | 111 | 46 | 233 | 143 |
 | Empty strings in a list | 19 | 17 | 33 | 10 |
 | Packed one-byte numbers | 35 | 34 | 19 | 27 |
 | One-byte numbers with their own tags | 11 | 10 | 6 | 6 |
@@ -77,8 +77,9 @@ input. The test fails if one goes above its limit or far below it.
 | Unknown fields | 4 | 32 | 32 | 2 |
 | Changing members of a oneof | 2 | 28 | 0 | 7 |
 
-The fixed kernel refuses input that needs more than 64 bytes for each byte and
-64 MiB on top.
+Two bytes of input can make an empty message, so the most is half the size of
+the largest message type. The fixed kernel refused such input at first, which
+the other kernels accept. Now it has no limit of its own either.
 
 A native list field takes 32 bytes inside its message. It took 8 before
 [small builds got faster](../docs/evidence/small-builds-20261231/), and the

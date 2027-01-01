@@ -275,7 +275,7 @@ fn hostile_input_has_a_price_limit() {
     );
     price(
         "empty large messages",
-        [305, 95, 400, 140],
+        [305, 95, 400, 415],
         cost::<test_parsing_merge::RepeatedFieldsGenerator>(&fill(&[0x1a, 0]), |m| {
             m.field3_mut().get_mut(0).unwrap().set_optional_int32(1)
         }),
