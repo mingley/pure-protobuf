@@ -52,6 +52,7 @@ pub mod merge;
 pub mod node;
 pub mod output;
 pub mod owned;
+mod packed;
 pub mod parse;
 pub mod spec;
 pub mod table;

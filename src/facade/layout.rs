@@ -8,10 +8,10 @@
 //! [`AssociatedMiniTable::IS`]: super::AssociatedMiniTable::IS
 
 use crate::kernel::encode::by_table;
-pub use crate::kernel::encode::{field, last};
+pub use crate::kernel::encode::{field, last, space};
 use crate::kernel::node::List;
 pub use crate::kernel::node::{Node, has};
-pub use crate::kernel::output::{Out, ROOM};
+pub use crate::kernel::output::Out;
 pub use crate::kernel::table::{
     EncodeFn, Entry, EnumValues, Field, Kind, Table, presence_words, second_level,
 };
@@ -228,13 +228,14 @@ macro_rules! __message_layout {
             ) -> *mut u8 {
                 // SAFETY: by the contract of an encoder.
                 unsafe {
-                    let p = w.need(p, $crate::runtime::layout::ROOM);
+                    const SPACE: usize = $crate::runtime::layout::space(FIELDS);
+                    let p = w.need(p, SPACE);
                     let next = 0;
                     $(
                         let (index, next, p) = (next, next + 1, p);
                         let _: u32 = $number;
                         let p = if $crate::runtime::layout::has(m, index) {
-                            $crate::runtime::layout::field(p, m, &FIELDS[index], w, depth)
+                            $crate::runtime::layout::field(p, m, &FIELDS[index], w, SPACE, depth)
                         } else {
                             p
                         };

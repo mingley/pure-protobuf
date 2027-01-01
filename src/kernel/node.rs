@@ -139,26 +139,35 @@ pub unsafe fn has(m: *const Node, index: usize) -> bool {
         }
     }
 }
+/// The presence word with the field at `index`, and its bit.
+#[inline(always)]
+unsafe fn presence(m: *mut Node, index: usize) -> (*mut u64, u64) {
+    // SAFETY: see the module.
+    unsafe {
+        if index < 63 {
+            (&raw mut (*m).has, 1 << index)
+        } else {
+            (word(m, (index - 63) / 64), 1 << ((index - 63) % 64))
+        }
+    }
+}
+/// Volatile, so that it stays a store of the whole word. The compiler would write
+/// only the byte with the bit. The next test of another field then waits until
+/// that byte is in the cache, since a store cannot be forwarded to a wider load.
 #[inline(always)]
 pub(super) unsafe fn mark(m: *mut Node, index: usize) {
     // SAFETY: see the module.
     unsafe {
-        if index < 63 {
-            (*m).has |= 1 << index;
-        } else {
-            *word(m, (index - 63) / 64) |= 1 << ((index - 63) % 64);
-        }
+        let (word, bit) = presence(m, index);
+        word.write_volatile(*word | bit);
     }
 }
 #[inline(always)]
 unsafe fn unmark(m: *mut Node, index: usize) {
     // SAFETY: see the module.
     unsafe {
-        if index < 63 {
-            (*m).has &= !(1 << index);
-        } else {
-            *word(m, (index - 63) / 64) &= !(1 << ((index - 63) % 64));
-        }
+        let (word, bit) = presence(m, index);
+        word.write_volatile(*word & !bit);
     }
 }
 /// The address of a field. Reading it needs presence.
@@ -471,8 +480,15 @@ pub unsafe fn push<T>(h: *mut Header, list: *mut List) -> *mut T {
 /// When the list would have more than `i32::MAX` elements.
 #[inline(never)]
 pub unsafe fn reserve(h: *mut Header, list: *mut List, extra: usize, width: usize) {
+    /// Elements in the first array.
+    const FIRST: usize = 4;
     // SAFETY: the old elements are copied to space that is large enough.
     unsafe {
+        if (*list).cap == 0 && extra <= FIRST {
+            (*list).ptr = Header::alloc(h, up8(FIRST * width));
+            (*list).cap = FIRST as u32;
+            return;
+        }
         if (*list).is_run() {
             return super::list::array(h, list, extra);
         }
@@ -482,7 +498,7 @@ pub unsafe fn reserve(h: *mut Header, list: *mut List, extra: usize, width: usiz
             return;
         }
         let need = len.checked_add(extra).filter(|&n| n <= super::MAX_LEN);
-        let new = need.map(|n| n.max((cap * 2).min(super::MAX_LEN)).max(4));
+        let new = need.map(|n| n.max((cap * 2).min(super::MAX_LEN)).max(FIRST));
         let sizes = new.and_then(|n| Some((n, n.checked_mul(width)?.checked_next_multiple_of(8)?)));
         let Some((new, bytes)) = sizes else {
             capacity_overflow()

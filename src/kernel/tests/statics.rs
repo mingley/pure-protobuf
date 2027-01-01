@@ -60,7 +60,13 @@ unsafe fn write_tree(
         let d = m.cast::<TreeData>();
         let mut p = w.need(p, ROOM);
         if has & 1 != 0 {
-            p = w.string(p, const { Tag::new(1, 2) }, (*d).name, ROOM, depth);
+            p = w.string(
+                p,
+                const { Tag::new(1, 2) },
+                &raw const (*d).name,
+                ROOM,
+                depth,
+            );
         }
         if has & 2 != 0 && (*d).id != 0 {
             p = put_tag(p, const { Tag::new(2, 0) });
@@ -81,7 +87,7 @@ unsafe fn write_tree(
         }
         if has & 16 != 0 {
             p = w.need(p, ROOM);
-            p = encode::repeated(p, &FIELDS[4], (*d).scores, w, depth);
+            p = encode::repeated(p, &FIELDS[4], &raw const (*d).scores, w, ROOM, depth);
         }
         if has & 32 != 0 {
             p = put_tag(p, const { Tag::new(20, 0) });
@@ -225,4 +231,72 @@ fn accessors_read_and_write_a_struct() {
         0x10, 5, 0x1a, 2, 0x10, 1, 0x1a, 2, 0x10, 2, 0x1a, 2, 0x10, 3,
     ];
     assert_eq!(message.encode().unwrap(), want);
+}
+
+/// At the depth limit no child is written, and none may use up the space that the
+/// encoder has for what follows. Nothing stops between two fields here.
+#[test]
+fn children_that_are_too_deep_take_no_space() {
+    unsafe fn write(
+        m: *const Node,
+        t: &'static Table,
+        mut p: *mut u8,
+        w: &mut Out,
+        depth: usize,
+    ) -> *mut u8 {
+        // SAFETY: this is the contract of `EncodeFn`.
+        unsafe {
+            let room = encode::space(t.fields);
+            p = w.need(p, room);
+            for (i, f) in t.fields.iter().enumerate() {
+                if node::has(m, i) {
+                    p = encode::field(p, m, f, w, room, depth);
+                }
+                assert!(w.failed() || w.need(p, ROOM) == p);
+            }
+            p
+        }
+    }
+    // Tags of five bytes, which are in no table.
+    const COUNT: usize = 20;
+    static CHILDREN: [Field; COUNT] = {
+        let mut fields = [Field::new(1, Kind::Msg, 0); COUNT];
+        let mut i = 0;
+        while i < COUNT {
+            let kind = if i % 2 == 0 { Kind::Msg } else { Kind::V64 };
+            let f = Field::new((1 << 28) + i as u32, kind, size_of::<Node>() + i * 8);
+            fields[i] = if i % 2 == 0 { f.message(&WIDE) } else { f };
+            i += 1;
+        }
+        fields
+    };
+    static WIDE: Table = Table::new(Layout {
+        size: size_of::<Node>() + COUNT * 8,
+        fields: &CHILDREN,
+        encode: write,
+        ..Layout::EMPTY
+    });
+    let mut message = Message::new(&WIDE);
+    let (h, mut m) = message.edit();
+    // SAFETY: the message is unique, and the slots are those of the fields.
+    unsafe {
+        for _ in 0..crate::kernel::DEPTH + 1 {
+            let mut first = m;
+            for i in (0..COUNT).rev() {
+                let slot = Slot::of(&WIDE, i);
+                if i % 2 == 0 {
+                    first = node::child_mut(h, m, slot, &WIDE);
+                } else {
+                    node::set(m, slot, u64::MAX);
+                }
+            }
+            m = first;
+        }
+        for start in 0..40 {
+            let mut buffer = vec![1; start];
+            let result = append(message.root(), &WIDE, &mut buffer);
+            assert_eq!(result, Err(Failure::Depth));
+            assert_eq!(buffer, vec![1; start]);
+        }
+    }
 }

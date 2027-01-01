@@ -13,7 +13,7 @@
 //! was written, so that the caller can write small values without a test.
 //! `depth` is the number of open slots.
 use super::block::SLACK;
-use super::node::{List, Node, Str, unknown_items};
+use super::node::{Node, Str, unknown_items};
 use super::table::Tag;
 use super::{DEPTH, Failure};
 use std::mem::MaybeUninit;
@@ -261,7 +261,7 @@ impl Out {
     /// Makes the inner slot wide enough for `more` bytes after `p`, and the
     /// outer ones as wide as that. Widths never shrink outward, so the walk
     /// stops at the first slot that is wide enough.
-    unsafe fn widen(&mut self, p: *mut u8, more: usize, open: usize) -> *mut u8 {
+    pub(super) unsafe fn widen(&mut self, p: *mut u8, more: usize, open: usize) -> *mut u8 {
         if open == 0 {
             return p;
         }
@@ -333,33 +333,40 @@ impl Out {
         &mut self,
         p: *mut u8,
         tag: Tag,
-        s: Str,
+        s: *const Str,
         room: usize,
         depth: usize,
     ) -> *mut u8 {
         // SAFETY: by the contract.
         unsafe {
-            let n = s.len as usize;
+            let n = (*s).len as usize;
             let p = put_tag(p, tag);
             if n >= 128 {
                 return self.long_string(p, s, room, depth);
             }
             *p = n as u8;
             let p = self.need(p.add(1), n + room.max(SLACK));
-            copy(s.ptr, p, n);
+            copy((*s).ptr, p, n);
             p.add(n)
         }
     }
     #[inline(never)]
-    unsafe fn long_string(&mut self, p: *mut u8, s: Str, room: usize, depth: usize) -> *mut u8 {
+    unsafe fn long_string(
+        &mut self,
+        p: *mut u8,
+        s: *const Str,
+        room: usize,
+        depth: usize,
+    ) -> *mut u8 {
         // SAFETY: by the contract.
         unsafe {
-            let p = put_varint(p, s.len as u64);
-            self.long(p, s.ptr, s.len as usize, room, depth)
+            let Str { ptr, len, .. } = *s;
+            let p = put_varint(p, len as u64);
+            self.long(p, ptr, len as usize, room, depth)
         }
     }
     #[inline(never)]
-    unsafe fn long(
+    pub(super) unsafe fn long(
         &mut self,
         p: *mut u8,
         from: *const u8,
@@ -404,42 +411,6 @@ impl Out {
                 p = self.put(p, run, len, room, depth);
             }
             p
-        }
-    }
-    /// Writes a packed list of fixed-width values.
-    #[inline(never)]
-    pub unsafe fn fixed(
-        &mut self,
-        p: *mut u8,
-        tag: Tag,
-        list: List,
-        width: usize,
-        room: usize,
-        depth: usize,
-    ) -> *mut u8 {
-        // SAFETY: by the contract.
-        unsafe {
-            let n = list.len as usize * width;
-            if n == 0 {
-                return self.need(p, room);
-            }
-            let p = put_varint(put_tag(p, tag), n as u64);
-            if cfg!(target_endian = "big") {
-                let p = self.widen(p, n, depth);
-                let p = self.need(p, n + room);
-                for i in 0..n {
-                    // The last byte of a value comes first.
-                    *p.add(i) = *list.ptr.add(i ^ (width - 1));
-                }
-                return p.add(n);
-            }
-            if n < 128 {
-                // A list may be shorter than what `copy` reads.
-                let p = self.need(p, n + room);
-                super::block::copy_exact(list.ptr, p, n);
-                return p.add(n);
-            }
-            self.long(p, list.ptr, n, room, depth)
         }
     }
 }
@@ -491,7 +462,7 @@ pub unsafe fn put_tag(p: *mut u8, tag: Tag) -> *mut u8 {
 }
 /// Gives each group of seven bits, from the low end, a byte of its own.
 #[inline(always)]
-const fn spread(v: u64) -> u64 {
+pub(super) const fn spread(v: u64) -> u64 {
     let x = (v & 0x0fff_ffff) | ((v >> 28 & 0x0fff_ffff) << 32);
     let x = (x & 0x0000_3fff_0000_3fff) | ((x & 0x0fff_c000_0fff_c000) << 2);
     (x & 0x007f_007f_007f_007f) | ((x & 0x3f80_3f80_3f80_3f80) << 1)
@@ -503,6 +474,12 @@ const CONTINUE: u64 = 0x8080_8080_8080_8080;
 /// There is space for ten bytes.
 #[inline(always)]
 pub unsafe fn put_varint(p: *mut u8, v: u64) -> *mut u8 {
+    // SAFETY: by the contract.
+    unsafe { put_varint_with(p, v, spread) }
+}
+/// The same with another way to [`spread`] the bits.
+#[inline(always)]
+pub(super) unsafe fn put_varint_with(p: *mut u8, v: u64, spread: impl Fn(u64) -> u64) -> *mut u8 {
     // SAFETY: by the contract.
     unsafe {
         if v < 128 {
@@ -530,7 +507,7 @@ pub unsafe fn put_varint(p: *mut u8, v: u64) -> *mut u8 {
 }
 /// Copies `n` bytes. If `n` is at most 32, both sides are touched for 32 bytes.
 #[inline(always)]
-unsafe fn copy(from: *const u8, to: *mut u8, n: usize) {
+pub(super) unsafe fn copy(from: *const u8, to: *mut u8, n: usize) {
     type Wide = [MaybeUninit<u64>; 2];
     // SAFETY: by the contract. Longer copies stay inside `n` bytes.
     unsafe {

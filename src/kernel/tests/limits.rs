@@ -102,9 +102,9 @@ fn fastest(mut work: impl FnMut()) -> Duration {
     (0..5).map(one).min().unwrap()
 }
 
-/// Eight times the input takes about eight times as long. Anything quadratic
-/// would take 64 times as long. The smaller input is already too large for most
-/// caches: a message that fits is several times faster per byte.
+/// Eight times the input takes about eight times as long. The larger message may
+/// also need new memory from the system, which takes up to 250 ns for a byte of
+/// input. Anything quadratic takes 64 times as long, which is seconds.
 #[test]
 #[cfg_attr(miri, ignore = "measures time")]
 fn time_is_linear_in_the_input() {
@@ -144,8 +144,9 @@ fn time_is_linear_in_the_input() {
                 };
                 (read, write)
             };
+            let faults = Duration::from_nanos(250 * large.len() as u64);
             let (small, large) = (time(&small), time(&large));
-            let slow = |a: Duration, b: Duration| b > a * 32 + Duration::from_micros(200);
+            let slow = |a: Duration, b: Duration| b > a * 32 + faults;
             assert!(
                 !slow(small.0, large.0) && !slow(small.1, large.1),
                 "{name} in parts of {length}: {small:?} {large:?}"

@@ -20,11 +20,12 @@
 //! # Safety
 //!
 //! Besides that contract: the message is live and nobody changes it.
+use super::copy::all_children;
 use super::map::{Shape, hidden, is_hidden};
 use super::node::{List, Node, Present, Str, UNKNOWN, at, unknown_runs};
-use super::output::{Finished, Out, ROOM, put_tag, put_varint, varint_len};
+use super::output::{Finished, Out, ROOM, copy, put_tag, put_varint, varint_len};
 use super::table::{Field, Kind, Table, Tag};
-use super::{DEPTH, Failure, MAX_LEN, copy, extension};
+use super::{DEPTH, Failure, MAX_LEN, extension, packed};
 use std::mem::MaybeUninit;
 use std::{ptr, slice};
 
@@ -163,7 +164,7 @@ pub unsafe fn to_segments<'a>(
 }
 
 /// The fields of `m`: a copy of the input when it did not change.
-#[inline]
+#[inline(always)]
 pub unsafe fn body(
     m: *const Node,
     t: &'static Table,
@@ -199,12 +200,13 @@ pub unsafe fn message(
 ) -> *mut u8 {
     // SAFETY: by the contract.
     unsafe {
-        let p = put_tag(p, tag);
+        let body = put_tag(p, tag);
         if !(*c).src.is_null() {
-            let p = put_varint(p, (*c).src_len as u64);
+            let p = put_varint(body, (*c).src_len as u64);
             return w.put(p, (*c).src, (*c).src_len as usize, room, depth);
         }
-        let Some((p, start)) = w.open(p, depth) else {
+        let Some((p, start)) = w.open(body, depth) else {
+            // Without the tag, so that the space is still there.
             return p;
         };
         if !t.complete(c) && !w.partial {
@@ -229,9 +231,9 @@ pub unsafe fn group(
 ) -> *mut u8 {
     // SAFETY: by the contract. The end tag differs from the start in one bit.
     unsafe {
-        let p = put_tag(p, tag);
+        let body = put_tag(p, tag);
         let p = if !(*c).src.is_null() {
-            w.put(p, (*c).src, (*c).src_len as usize, room + ROOM, depth)
+            w.put(body, (*c).src, (*c).src_len as usize, room + ROOM, depth)
         } else {
             if depth + w.groups >= DEPTH {
                 w.fail(Failure::Depth);
@@ -241,7 +243,7 @@ pub unsafe fn group(
                 w.fail(Failure::Incomplete);
             }
             w.groups += 1;
-            let p = encode(c, t, p, w, depth);
+            let p = encode(c, t, body, w, depth);
             w.groups -= 1;
             w.need(p, room + ROOM)
         };
@@ -280,10 +282,10 @@ unsafe fn number(kind: Kind, signed: bool, v: *const u8) -> u64 {
     }
 }
 #[inline(always)]
-unsafe fn put_scalar(p: *mut u8, f: &Field, v: *const u8) -> *mut u8 {
+unsafe fn put_scalar(p: *mut u8, kind: Kind, f: &Field, v: *const u8) -> *mut u8 {
     // SAFETY: there are at least ten bytes of space.
     unsafe {
-        match f.kind {
+        match kind {
             Kind::F32 => {
                 p.cast::<u32>().write_unaligned((*v.cast::<u32>()).to_le());
                 p.add(4)
@@ -292,7 +294,7 @@ unsafe fn put_scalar(p: *mut u8, f: &Field, v: *const u8) -> *mut u8 {
                 p.cast::<u64>().write_unaligned((*v.cast::<u64>()).to_le());
                 p.add(8)
             }
-            _ => put_varint(p, varint_of(f, v)),
+            _ => put_varint(p, number(kind, f.is(Field::SIGNED), v)),
         }
     }
 }
@@ -322,7 +324,7 @@ pub unsafe fn by_table(
     unsafe {
         let mut p = w.need(p, ROOM);
         for f in Present::new(m, t) {
-            p = field(p, m, f, w, depth);
+            p = field(p, m, f, w, ROOM, depth);
             if w.failed() {
                 return p;
             }
@@ -341,7 +343,25 @@ pub unsafe fn last(p: *mut u8, m: *const Node, w: &mut Out, depth: usize) -> *mu
         p
     }
 }
-/// Writes a field that is present. Starts and ends with `ROOM` bytes of space.
+/// Most bytes that [`space`] asks for.
+const MOST: usize = 640;
+/// The `room` for an encoder that has a call of [`field`] for each of these:
+/// enough for all numbers at once, if that is not too much. Then there is no test
+/// of the space between them.
+pub const fn space(fields: &[Field]) -> usize {
+    let (mut n, mut i) = (ROOM, 0);
+    while i < fields.len() {
+        if fields[i].kind.is_scalar() && !fields[i].is(Field::REPEATED) {
+            n += fields[i].tag.len() + 10;
+        }
+        i += 1;
+    }
+    if n <= MOST { n } else { ROOM }
+}
+
+/// Writes a field that is present. Starts with `room` bytes of space, less those
+/// of earlier numbers. It ends the same way, with at least `ROOM`. So `room` is
+/// either `ROOM`, or the [`space`] for all fields.
 ///
 /// An encoder that has a call for each field of its type, with `f` as a
 /// constant, turns each into code for that field alone.
@@ -351,93 +371,148 @@ pub unsafe fn field(
     m: *const Node,
     f: &'static Field,
     w: &mut Out,
+    room: usize,
     depth: usize,
 ) -> *mut u8 {
     // SAFETY: a present field is initialized.
     unsafe {
         let v = at::<u8>(m, f.offset);
         if f.is(Field::REPEATED) {
-            return repeated(p, f, *v.cast(), w, depth);
+            return repeated(p, f, v.cast(), w, room, depth);
         }
-        match f.kind {
+        if f.is(Field::IMPLICIT) && is_zero(f.kind, v) {
+            return p;
+        }
+        if f.kind.is_scalar() {
+            let p = put_scalar(put_tag(p, f.tag), f.kind, f, v);
+            return if room > ROOM { p } else { w.need(p, ROOM) };
+        }
+        one(p, f.kind, f, v, w, room, depth)
+    }
+}
+/// Writes one value with its tag. `kind` is that of the field.
+#[inline(always)]
+unsafe fn one(
+    p: *mut u8,
+    kind: Kind,
+    f: &Field,
+    v: *const u8,
+    w: &mut Out,
+    room: usize,
+    depth: usize,
+) -> *mut u8 {
+    // SAFETY: the value is initialized, and there are `ROOM` bytes of space.
+    unsafe {
+        match kind {
             Kind::Msg => {
                 let (c, t) = (*v.cast::<*const Node>(), f.table());
-                message(c, t, t.encode, f.tag, p, w, ROOM, depth)
+                message(c, t, t.encode, f.tag, p, w, room, depth)
             }
             Kind::Group => {
                 let (c, t) = (*v.cast::<*const Node>(), f.table());
-                group(c, t, t.encode, f.tag, p, w, ROOM, depth)
+                group(c, t, t.encode, f.tag, p, w, room, depth)
             }
-            kind if f.is(Field::IMPLICIT) && is_zero(kind, v) => p,
-            Kind::Str | Kind::Bytes => w.string(p, f.tag, *v.cast(), ROOM, depth),
-            _ => w.need(put_scalar(put_tag(p, f.tag), f, v), ROOM),
+            Kind::Str | Kind::Bytes => w.string(p, f.tag, v.cast(), room, depth),
+            _ => w.need(put_scalar(put_tag(p, f.tag), kind, f, v), room),
         }
     }
 }
 
-/// Writes a list, with its tags. Starts and ends with `ROOM` bytes of space.
-#[inline(never)]
+/// Writes a list, with its tags. Starts with `ROOM` bytes of space and ends with
+/// `room`, if the list is not empty. Each kind has a function of its own: with a
+/// constant `f` only a call is left.
+#[inline(always)]
 pub unsafe fn repeated(
-    mut p: *mut u8,
-    f: &Field,
-    list: List,
+    p: *mut u8,
+    f: &'static Field,
+    list: *const List,
     w: &mut Out,
+    room: usize,
     depth: usize,
 ) -> *mut u8 {
-    // SAFETY: the elements are initialized.
+    // SAFETY: the elements are initialized and of this kind.
     unsafe {
-        let len = list.len as usize;
-        match f.kind {
-            _ if len == 0 => {}
-            _ if f.is(Field::MAP) => return map(p, f, list, w, depth),
-            _ if list.is_run() => {
-                // The run starts with its first tag.
-                let (run, len) = (list.ptr.sub(super::list::RUN_HEAD), list.run_bytes().len());
-                return w.put(p, run, len, ROOM, depth);
-            }
-            Kind::Msg => {
-                let t = f.table();
-                for &c in list.as_slice::<*const Node>() {
-                    p = message(c, t, t.encode, f.tag, p, w, ROOM, depth);
-                    if w.failed() {
+        if (*list).len == 0 {
+            return p;
+        }
+        let write = match f.kind {
+            _ if f.is(Field::MAP) => map,
+            Kind::Msg => elements::messages,
+            Kind::Group => elements::groups,
+            Kind::Str | Kind::Bytes => strings,
+            Kind::F32 | Kind::F64 if f.is(Field::PACKED) => packed::fixed,
+            _ if f.is(Field::PACKED) => packed::varints,
+            Kind::F32 => elements::f32,
+            Kind::F64 => elements::f64,
+            Kind::Bool => elements::bool,
+            Kind::V32 => elements::v32,
+            Kind::Enum => elements::enums,
+            Kind::Z32 => elements::z32,
+            Kind::Z64 => elements::z64,
+            _ => elements::v64,
+        };
+        write(p, f, list, w, room, depth)
+    }
+}
+mod elements {
+    use super::*;
+    /// A loop for lists of each kind, where every element has a tag.
+    macro_rules! loops { ($($name:ident: $kind:ident,)*) => {$(
+        #[inline(never)]
+        pub(super) unsafe fn $name(
+            mut p: *mut u8,
+            f: &Field,
+            list: *const List,
+            w: &mut Out,
+            room: usize,
+            depth: usize,
+        ) -> *mut u8 {
+            // SAFETY: as in `repeated`.
+            unsafe {
+                let (from, len) = ((*list).ptr, (*list).len as usize);
+                for i in 0..len {
+                    let v = from.add(i * Kind::$kind.width());
+                    p = one(p, Kind::$kind, f, v, w, room, depth);
+                    if matches!(Kind::$kind, Kind::Msg | Kind::Group) && w.failed() {
                         break;
                     }
                 }
+                p
             }
-            Kind::Group => {
-                let t = f.table();
-                for &c in list.as_slice::<*const Node>() {
-                    p = group(c, t, t.encode, f.tag, p, w, ROOM, depth);
-                    if w.failed() {
-                        break;
-                    }
-                }
-            }
-            Kind::Str | Kind::Bytes => {
-                for &s in list.as_slice::<Str>() {
-                    p = w.string(p, f.tag, s, ROOM, depth);
-                }
-            }
-            Kind::F32 | Kind::F64 if f.is(Field::PACKED) => {
-                p = w.fixed(p, f.tag, list, f.kind.width(), ROOM, depth);
-            }
-            kind if f.is(Field::PACKED) => {
-                // The slot comes after a tag, with or without open messages.
-                let (body, start) = w.slot(put_tag(p, f.tag), depth);
-                p = body;
-                for i in 0..len {
-                    p = w.need(p, ROOM);
-                    p = put_varint(p, varint_of(f, list.ptr.add(i * kind.width())));
-                }
-                p = w.close(p, start, depth);
-                p = w.need(p, ROOM);
-            }
-            kind => {
-                for i in 0..len {
-                    let v = list.ptr.add(i * kind.width());
-                    p = w.need(put_scalar(put_tag(p, f.tag), f, v), ROOM);
-                }
-            }
+        }
+    )*}}
+    loops! {
+        messages: Msg,
+        groups: Group,
+        f32: F32,
+        f64: F64,
+        bool: Bool,
+        v32: V32,
+        enums: Enum,
+        v64: V64,
+        z32: Z32,
+        z64: Z64,
+    }
+}
+#[inline(never)]
+unsafe fn strings(
+    mut p: *mut u8,
+    f: &Field,
+    list: *const List,
+    w: &mut Out,
+    room: usize,
+    depth: usize,
+) -> *mut u8 {
+    // SAFETY: as in `repeated`.
+    unsafe {
+        let list = *list;
+        if list.is_run() {
+            // The run starts with its first tag.
+            let (run, len) = (list.ptr.sub(super::list::RUN_HEAD), list.run_bytes().len());
+            return w.put(p, run, len, room, depth);
+        }
+        for s in list.as_slice::<Str>() {
+            p = w.string(p, f.tag, s, room, depth);
         }
         p
     }
@@ -447,24 +522,69 @@ pub unsafe fn repeated(
 /// parsed and never looked at can have several entries with one key, as the
 /// input had. The last one counts then, too.
 #[inline(never)]
-unsafe fn map(mut p: *mut u8, f: &Field, list: List, w: &mut Out, depth: usize) -> *mut u8 {
+unsafe fn map(
+    p: *mut u8,
+    f: &Field,
+    list: *const List,
+    w: &mut Out,
+    room: usize,
+    depth: usize,
+) -> *mut u8 {
+    // SAFETY: a map field has the table of its entries.
+    unsafe {
+        let fields = f.table().fields;
+        // One loop for each of the common types.
+        macro_rules! loops { ($($kind:ident)*) => {
+            match (fields[0].kind, fields[1].kind) {
+                $((Kind::Str, Kind::$kind) => {
+                    entries(p, f, list, w, room, depth, Some(Kind::$kind))
+                })*
+                _ => entries(p, f, list, w, room, depth, None),
+            }
+        }}
+        loops!(Str F64 V64 V32 Bool)
+    }
+}
+/// `short` is the kind of the values, if the keys are text and the entries may be
+/// short.
+#[inline(always)]
+unsafe fn entries(
+    mut p: *mut u8,
+    f: &Field,
+    list: *const List,
+    w: &mut Out,
+    room: usize,
+    depth: usize,
+    short: Option<Kind>,
+) -> *mut u8 {
     // SAFETY: the entries are initialized. Every step leaves `ROOM` bytes.
     unsafe {
-        let shape = Shape::of(f);
+        let (list, shape) = (*list, Shape::of(f));
         let hidden = hidden(list);
+        // An entry counts as a level. If that is too deep, `entry` says so.
+        let fits = depth + w.groups < DEPTH;
         for i in 0..list.len as usize {
             if is_hidden(hidden, i) {
                 continue;
             }
-            let entry = list.ptr.add(i * shape.width);
-            let Some((body, start)) = w.open(put_tag(p, f.tag), depth) else {
-                return p;
-            };
-            p = w.need(body, ROOM);
-            p = one(p, shape.key, entry, w, depth + 1);
-            p = one(p, shape.value, entry.add(shape.offset), w, depth + 1);
-            p = w.close(p, start, depth);
-            p = w.need(p, ROOM);
+            if let (Some(kind), true) = (short, fits) {
+                let (offset, width) = Shape::places(Kind::Str, kind);
+                let entry = list.ptr.add(i * width);
+                let q = short_entry(p, f.tag, entry, kind, shape.value, offset, w, room);
+                if !q.is_null() {
+                    p = q;
+                    continue;
+                }
+            }
+            p = entry(
+                p,
+                f.tag,
+                list.ptr.add(i * shape.width),
+                shape,
+                w,
+                room,
+                depth,
+            );
             if w.failed() {
                 break;
             }
@@ -472,23 +592,71 @@ unsafe fn map(mut p: *mut u8, f: &Field, list: List, w: &mut Out, depth: usize) 
         p
     }
 }
-/// Writes the key or the value of an entry.
+/// Writes an entry whose length takes one byte, and is known before. Null if it
+/// may be longer.
 #[inline(always)]
-unsafe fn one(p: *mut u8, f: &Field, v: *const u8, w: &mut Out, depth: usize) -> *mut u8 {
-    // SAFETY: as in `map`.
+unsafe fn short_entry(
+    p: *mut u8,
+    tag: Tag,
+    entry: *const u8,
+    kind: Kind,
+    value: &Field,
+    offset: usize,
+    w: &mut Out,
+    room: usize,
+) -> *mut u8 {
+    // SAFETY: as in `entries`. A key and a number take at most 2 + 64 + 11 bytes.
     unsafe {
-        match f.kind {
-            Kind::Msg => {
-                let (c, t) = (*v.cast::<*const Node>(), f.table());
-                message(c, t, t.encode, f.tag, p, w, ROOM, depth)
-            }
-            Kind::Group => {
-                let (c, t) = (*v.cast::<*const Node>(), f.table());
-                group(c, t, t.encode, f.tag, p, w, ROOM, depth)
-            }
-            Kind::Str | Kind::Bytes => w.string(p, f.tag, *v.cast(), ROOM, depth),
-            _ => w.need(put_scalar(put_tag(p, f.tag), f, v), ROOM),
+        let (key, v) = (&*entry.cast::<Str>(), entry.add(offset));
+        let n = key.len as usize;
+        let text = if kind == Kind::Str {
+            (*v.cast::<Str>()).len as usize
+        } else {
+            0
+        };
+        if n > 64 || text > 56 {
+            return ptr::null_mut();
         }
+        let length = put_tag(p, tag);
+        let body = w.need(length.add(1), 128 + room);
+        let length = body.sub(1);
+        body.cast::<[u8; 2]>().write([0x0a, n as u8]);
+        copy(key.ptr, body.add(2), n);
+        let at = body.add(2 + n);
+        *at = value.tag.bits() as u8;
+        let end = if kind == Kind::Str {
+            *at.add(1) = text as u8;
+            copy((*v.cast::<Str>()).ptr, at.add(2), text);
+            at.add(2 + text)
+        } else {
+            put_scalar(at.add(1), kind, value, v)
+        };
+        *length = (end.addr() - body.addr()) as u8;
+        end
+    }
+}
+#[inline(never)]
+unsafe fn entry(
+    p: *mut u8,
+    tag: Tag,
+    entry: *const u8,
+    shape: Shape,
+    w: &mut Out,
+    room: usize,
+    depth: usize,
+) -> *mut u8 {
+    // SAFETY: as in `entries`.
+    unsafe {
+        let Some((body, start)) = w.open(put_tag(p, tag), depth) else {
+            return p;
+        };
+        let (key, value) = (shape.key, shape.value);
+        let p = w.need(body, ROOM);
+        let p = one(p, key.kind, key, entry, w, ROOM, depth + 1);
+        let v = entry.add(shape.offset);
+        let p = one(p, value.kind, value, v, w, ROOM, depth + 1);
+        let p = w.close(p, start, depth);
+        w.need(p, room)
     }
 }
 
@@ -620,7 +788,7 @@ pub unsafe fn forget_input(m: *mut Node, t: &'static Table) {
         // SAFETY: by the contract, with exclusive access.
         unsafe {
             (*m).src = ptr::null();
-            copy::all_children(m, t, &mut todo);
+            all_children(m, t, &mut todo);
         }
     }
 }

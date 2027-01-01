@@ -455,8 +455,8 @@ impl Header {
 ///
 /// Parsed messages are grouped by the size of the input, since a small one
 /// needs less. A value grows when a message needed a second chunk. It shrinks
-/// by a quarter on every 16th wasteful message of a thread. Messages that fit
-/// only read it.
+/// by up to a quarter if that is right for one in 16 messages with unused space.
+/// Messages that fit only read it.
 pub struct Hints {
     parsed: [AtomicU16; BUCKETS],
     built: AtomicU16,
@@ -518,7 +518,7 @@ impl Hints {
             let first = Header::first(h);
             // An owner record also comes before the first block.
             let grown = !ptr::eq((*h).newest, h) && Header::held(h) != first;
-            if grown || left > FINE {
+            if grown || left > FINE && is_turn() {
                 let room = first - HEADER - size - Header::input_len(h) - SLACK;
                 let used = (Header::held(h) - first + room).saturating_sub(left);
                 learn(self.parsed(input), room, used, grown);
@@ -531,7 +531,7 @@ impl Hints {
         // SAFETY: as above, but joined children may have brought chunks.
         unsafe {
             let left = (*h).end.addr().wrapping_sub((*h).cur.addr());
-            if (*h).size & GREW != 0 || (*h).input == 0 && left > FINE {
+            if (*h).size & GREW != 0 || (*h).input == 0 && left > FINE && is_turn() {
                 self.learn_changes(h, size, left);
             }
         }
@@ -560,6 +560,13 @@ impl Hints {
     }
 }
 
+/// True once in 16 calls.
+#[inline(always)]
+fn is_turn() -> bool {
+    let ticks = TICKS.get().wrapping_add(1);
+    TICKS.set(ticks);
+    ticks % 16 == 0
+}
 #[cold]
 #[inline(never)]
 fn learn(hint: &AtomicU16, room: usize, used: usize, grown: bool) {
@@ -571,11 +578,6 @@ fn learn(hint: &AtomicU16, room: usize, used: usize, grown: bool) {
         want.max(now)
     } else {
         if used * 2 > room {
-            return;
-        }
-        let ticks = TICKS.get().wrapping_add(1);
-        TICKS.set(ticks);
-        if ticks % 16 != 0 {
             return;
         }
         want.max(now - now / 4)

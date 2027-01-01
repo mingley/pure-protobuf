@@ -500,3 +500,50 @@ fn memory_of_a_changing_list_is_bounded() {
         assert!(most < 64 << 10, "field {number} holds {most}");
     }
 }
+
+/// The writer looks at eight numbers at once, and has another way for long lists.
+#[test]
+fn packed_lists_of_every_kind_and_length_are_written() {
+    use super::schema::varint;
+    // How each type turns a random number into one on the wire.
+    let kinds: [(Type, fn(u64) -> u64); 7] = [
+        (Type::Uint64, |v| v),
+        (Type::Int64, |v| v),
+        (Type::Sint64, |v| v),
+        (Type::Uint32, |v| v & 0xffff_ffff),
+        (Type::Int32, |v| v as i32 as u64),
+        (Type::Sint32, |v| v & 0xffff_ffff),
+        (Type::Bool, |v| v & 1),
+    ];
+    let fields = (1..).zip(&kinds);
+    let fields = fields.map(|(i, kind)| FieldSpec::new(i, kind.0, Label::Packed));
+    let fields = fields.collect();
+    let set = TableSet::new(&[MessageSpec { fields }]).unwrap();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    let mut rng = Rng(21);
+    for _ in 0..if cfg!(miri) { 20 } else { 3000 } {
+        let n = rng.pick(&[1, 2, 7, 8, 9, 15, 16, 17, 24, 40]);
+        let bits = rng.pick(&[1, 7, 8, 14, 15, 28, 32, 56, 63, 64]);
+        let mut wire = Vec::new();
+        for (i, kind) in kinds.iter().enumerate() {
+            let mut body = Vec::new();
+            for _ in 0..n {
+                // Some are shorter than the others.
+                let bits = if rng.one_in(3) { 5.min(bits) } else { bits };
+                varint(&mut body, kind.1(rng.next() >> (64 - bits)));
+            }
+            wire.push(i as u8 * 8 + 10);
+            varint(&mut wire, body.len() as u64);
+            wire.extend(body);
+        }
+        let mut message = Message::parse(t, &wire, Options::default()).unwrap();
+        let (_, m) = message.edit();
+        // SAFETY: the message is unique.
+        unsafe {
+            assert!(!(*m).src.is_null());
+            crate::kernel::encode::forget_input(m, t);
+        }
+        assert!(message.encode().unwrap() == wire, "{n} of {bits} bits");
+    }
+}
