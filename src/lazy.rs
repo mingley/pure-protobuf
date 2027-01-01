@@ -970,6 +970,16 @@ impl ProtoBytes {
         copy
     }
 
+    /// The contents in a buffer of their own. This is the present one, unless
+    /// someone shares it.
+    #[cfg(feature = "fixed-kernel")]
+    pub(crate) fn into_buffer(self) -> Vec<u8> {
+        match self.0 {
+            BytesRepr::Owned(bytes) => bytes.into(),
+            _ => self.into_vec(),
+        }
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }

@@ -45,9 +45,10 @@ impl ProtoBytes {
 }
 
 macro_rules! set_text {
-    ($($name:ident $t:ty;)*) => { $(
+    ($($name:ident $t:ty, $buffer:ident;)*) => { $(
         /// The value goes straight into the message's memory. It becomes an
-        /// owned string first only when its type cannot lend its bytes.
+        /// owned string first only when its type cannot lend its bytes, or
+        /// when it is so large that the message keeps its buffer.
         ///
         /// # Safety
         /// See the module.
@@ -60,18 +61,24 @@ macro_rules! set_text {
             // SAFETY: see the module.
             unsafe {
                 if let Some(bytes) = value.borrowed_bytes(Private) {
-                    parent.ptr.set_base_field_string_at_index(index, StringView::from(bytes));
-                    return;
+                    if bytes.len() < node::KEEP_FROM || !value.owns_bytes(Private) {
+                        parent.ptr.set_base_field_string_at_index(index, StringView::from(bytes));
+                        return;
+                    }
                 }
                 let value = value.into_proxied(Private);
+                if value.as_bytes().len() >= node::KEEP_FROM {
+                    parent.ptr.set_buffer(index, value.$buffer());
+                    return;
+                }
                 parent.ptr.set_base_field_string_at_index(index, StringView::from(value.as_bytes()));
             }
         }
     )* };
 }
 set_text! {
-    message_set_string_field ProtoString;
-    message_set_bytes_field ProtoBytes;
+    message_set_string_field ProtoString, into_vec;
+    message_set_bytes_field ProtoBytes, into_buffer;
 }
 
 /// The child keeps its address and its memory.
@@ -123,7 +130,7 @@ pub unsafe fn message_set_repeated_field<P, T>(
     // SAFETY: see the module.
     unsafe {
         let mut list = NewList::<T>::new(parent.arena.header(), values.len());
-        values.into_iter().for_each(|value| list.push(value, codec));
+        list.fill(values, codec);
         set_list(parent.ptr, index, list.finish());
     }
 }

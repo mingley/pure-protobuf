@@ -193,10 +193,26 @@ pub(super) unsafe fn store<T: 'static>(
         } else if let Some(bytes) = text(&value) {
             let place = place.cast::<Str>();
             place.write(Str::EMPTY);
-            node::put(h, place, bytes);
+            if bytes.len() < node::KEEP_FROM {
+                node::put(h, place, bytes);
+            } else {
+                node::put_buffer(h, place, buffer(value));
+            }
         } else {
             place.cast::<T>().write(value);
         }
+    }
+}
+/// The bytes of a string, in a buffer for the message to keep.
+pub(super) fn buffer<T: 'static>(value: T) -> Vec<u8> {
+    let mut value = Some(value);
+    let value: &mut dyn Any = &mut value;
+    if let Some(value) = value.downcast_mut::<Option<ProtoString>>() {
+        value.take().map_or(Vec::new(), ProtoString::into_vec)
+    } else if let Some(value) = value.downcast_mut::<Option<ProtoBytes>>() {
+        value.take().map_or(Vec::new(), ProtoBytes::into_buffer)
+    } else {
+        Vec::new()
     }
 }
 /// The bytes of a string.

@@ -371,6 +371,19 @@ pub unsafe fn set_bytes(h: *mut Header, m: *mut Node, s: Slot, v: &[u8]) {
         put(h, place, v);
     }
 }
+/// [`set_bytes`] for a buffer that the message can keep.
+pub unsafe fn set_buffer(h: *mut Header, m: *mut Node, s: Slot, v: Vec<u8>) {
+    // SAFETY: see the module.
+    unsafe {
+        let place = at::<Str>(m, s.offset);
+        if !has(m, s.index as usize) {
+            place.write(Str::EMPTY);
+        }
+        touch(m);
+        mark(m, s.index as usize);
+        put_buffer(h, place, v);
+    }
+}
 /// Replaces a string that is initialized. It keeps its space where `v` fits.
 ///
 /// # Panics
@@ -400,6 +413,36 @@ unsafe fn put_new(h: *mut Header, place: *mut Str, len: usize) {
         };
         (*place).ptr = Header::alloc(h, want);
         (*place).cap = want as u32;
+    }
+}
+
+/// From this length on a buffer that a program gives away is kept instead of
+/// copied.
+pub const KEEP_FROM: usize = 2048;
+/// Whether [`put_buffer`] would keep a buffer. A value that fits the space of
+/// the old one is copied there, so that many changes need no new memory.
+#[inline(always)]
+pub unsafe fn keeps(place: *const Str, len: usize) -> bool {
+    // SAFETY: the string is initialized.
+    unsafe { len >= KEEP_FROM && len > (*place).cap as usize }
+}
+/// [`put`] for a buffer that the message can keep.
+///
+/// # Panics
+/// As `put`.
+pub unsafe fn put_buffer(h: *mut Header, place: *mut Str, v: Vec<u8>) {
+    // SAFETY: as in `put`. The message owns the buffer from here on.
+    unsafe {
+        let (len, capacity) = (v.len(), v.capacity());
+        if !keeps(place, len) || capacity / 2 > len || capacity > super::MAX_LEN {
+            return put(h, place, &v);
+        }
+        Header::waste(h, (*place).cap as usize);
+        *place = Str {
+            ptr: Header::keep_buffer(h, v),
+            len: len as u32,
+            cap: capacity as u32,
+        };
     }
 }
 

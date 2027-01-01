@@ -336,13 +336,19 @@ pub unsafe fn string_array(h: *mut Header, list: *mut List) -> *mut Str {
         (*list).ptr.cast()
     }
 }
+/// String `i`, for [`put`].
 #[inline(always)]
-pub unsafe fn set_string(h: *mut Header, list: *mut List, i: usize, v: &[u8]) {
+pub unsafe fn string_place(h: *mut Header, list: *mut List, i: usize) -> *mut Str {
     // SAFETY: the index is checked.
     unsafe {
         assert!(i < (*list).len as usize, "index {i} of {}", (*list).len);
-        put(h, string_array(h, list).add(i), v);
+        string_array(h, list).add(i)
     }
+}
+#[inline(always)]
+pub unsafe fn set_string(h: *mut Header, list: *mut List, i: usize, v: &[u8]) {
+    // SAFETY: by the contract.
+    unsafe { put(h, string_place(h, list, i), v) }
 }
 #[inline(always)]
 pub unsafe fn push_string(h: *mut Header, list: *mut List, v: &[u8]) {

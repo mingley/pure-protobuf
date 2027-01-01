@@ -37,6 +37,8 @@ const MAX_ROOM: usize = 64 << 10;
 const ALIGN: usize = 8;
 /// Marks a chunk that owns foreign input. Sizes are multiples of eight.
 const OWNER: usize = 1;
+/// Set beside `OWNER` for the memory of another message.
+const MESSAGE: usize = 4;
 /// Marks a first block when changes needed more space than it had.
 const GREW: usize = 2;
 
@@ -297,29 +299,81 @@ impl Header {
         }
     }
 
-    /// Keeps `value` until the message is freed. It is stored in the first
-    /// block, so call this right after `block` with room for it.
+    /// Keeps input until the message is freed. It is stored in the first block,
+    /// so call this right after `block` with room for it.
     pub unsafe fn keep<T: Send + Sync + 'static>(h: *mut Header, value: T) -> *mut T {
+        // SAFETY: the caller left the space.
+        unsafe {
+            debug_assert!((*h).end.addr() - (*h).cur.addr() >= Self::keep_size::<T>());
+            (*h).input = PINNED;
+            Self::own(h, value, OWNER, 0)
+        }
+    }
+    /// Keeps a buffer that a program gave away. Its `capacity` bytes count as
+    /// memory of the message, which may write to them.
+    pub unsafe fn keep_buffer(h: *mut Header, buffer: Vec<u8>) -> *mut u8 {
+        let capacity = buffer.capacity();
+        // SAFETY: by the contract. Moving a vector does not move its bytes.
+        unsafe { (*Self::own(h, buffer, OWNER, capacity)).as_mut_ptr() }
+    }
+    /// Keeps the memory of another message, which has `held` bytes.
+    pub(super) unsafe fn keep_message<T: Send + Sync + 'static>(
+        h: *mut Header,
+        value: T,
+        held: usize,
+    ) {
+        // SAFETY: by the contract.
+        unsafe { Self::own(h, value, OWNER | MESSAGE, held) };
+    }
+    /// Whether [`keep_message`](Self::keep_message) was used, or could have been:
+    /// of many chunks only the newest are looked at.
+    pub(super) unsafe fn may_keep_message(h: *const Header) -> bool {
+        // SAFETY: the caller is the only owner, so the chain does not change.
+        unsafe {
+            let mut c: *const Header = (*h).newest;
+            for _ in 0..64 {
+                if c.is_null() {
+                    return false;
+                }
+                if (*c).size & MESSAGE != 0 {
+                    break;
+                }
+                c = (*c).next;
+            }
+            true
+        }
+    }
+    /// Whether the message keeps its input instead of a copy.
+    pub(super) unsafe fn is_pinned(h: *const Header) -> bool {
+        // SAFETY: the header is live.
+        unsafe { (*h).input == PINNED }
+    }
+    #[inline]
+    unsafe fn own<T: Send + Sync + 'static>(
+        h: *mut Header,
+        value: T,
+        kind: usize,
+        bytes: usize,
+    ) -> *mut T {
         unsafe fn release<T>(p: *mut u8) {
             // SAFETY: `keep` stored a `T` here. It is dropped once.
             unsafe { p.cast::<T>().drop_in_place() }
         }
         const { assert!(align_of::<T>() <= ALIGN) };
-        // SAFETY: the caller left the space. The first block is freed last, so
-        // the record is there when the chain gets to it.
+        // SAFETY: the record goes in front of the chunk that it is in, so it is
+        // still there when the chain gets to it. Joining keeps the order.
         unsafe {
-            debug_assert!((*h).end.addr() - (*h).cur.addr() >= Self::keep_size::<T>());
             let at = Self::alloc(h, size_of::<Owner>()).cast::<Owner>();
             let data = Self::alloc(h, size_of::<T>()).cast::<T>();
             data.write(value);
             at.write(Owner {
                 next: (*h).newest,
-                size: OWNER,
+                size: kind,
                 data: data.cast(),
                 release: release::<T>,
             });
             (*h).newest = at.cast();
-            (*h).input = PINNED;
+            Self::hold(h, units(bytes));
             data
         }
     }
@@ -331,12 +385,12 @@ impl Header {
     #[inline]
     pub unsafe fn free(h: *mut Header) {
         // SAFETY: the caller gives up the only owner. Each chunk is read before
-        // it goes. Owner records live in first blocks, which come later.
+        // it goes. An owner record comes before the chunk that it is in.
         unsafe {
             let mut c = (*h).newest;
             while !c.is_null() {
                 let (next, size) = ((*c).next, (*c).size);
-                if size == OWNER {
+                if size & OWNER != 0 {
                     let owner = c.cast::<Owner>();
                     ((*owner).release)((*owner).data);
                 } else {

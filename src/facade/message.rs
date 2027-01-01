@@ -239,6 +239,15 @@ impl<T: AssociatedMiniTable> MessagePtr<T> {
         }
     }
 
+    /// Keeps the buffer if it is large.
+    pub(super) unsafe fn set_buffer(self, index: u32, value: Vec<u8>) {
+        // SAFETY: see the module.
+        unsafe {
+            self.select(index);
+            node::set_buffer(self.block, self.node, Self::slot(index), value);
+        }
+    }
+
     #[inline(always)]
     pub unsafe fn get_message_at_index<U>(self, index: u32) -> Option<MessagePtr<U>> {
         // SAFETY: see the module.

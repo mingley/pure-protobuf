@@ -251,14 +251,28 @@ pub unsafe fn insert_string<K: Key>(
     q: K::Query<'_>,
     v: &[u8],
 ) -> bool {
+    // SAFETY: by the contract.
+    unsafe {
+        let (place, new) = string_place::<K>(h, list, q);
+        put(h, place, v);
+        new
+    }
+}
+/// The string of a key, for [`put`]. It is empty if the key is new.
+#[inline(always)]
+pub unsafe fn string_place<K: Key>(
+    h: *mut Header,
+    list: *mut List,
+    q: K::Query<'_>,
+) -> (*mut Str, bool) {
     // SAFETY: by the contract. An empty string is valid if `put` panics.
     unsafe {
         let (entry, new) = entry::<K, Str>(h, list, q);
+        let place = &raw mut (*entry).value;
         if new {
-            (&raw mut (*entry).value).write(Str::EMPTY);
+            place.write(Str::EMPTY);
         }
-        put(h, &raw mut (*entry).value, v);
-        new
+        (place, new)
     }
 }
 /// The value for changes. A message counts as changed after this.

@@ -163,9 +163,9 @@ fn a_oneof_message_merges_only_with_itself() {
 
     // The same when the first half is in the message already.
     let mut m = Enums::parse(&one).unwrap();
-    m.merge_from_bytes(&two).unwrap();
+    v4_parity::merge_bytes(&mut m, &two);
     assert_eq!((m.child().has_text(), m.child().open().len()), (true, 1));
-    m.merge_from_bytes(&[field(6, "b"), two].concat()).unwrap();
+    v4_parity::merge_bytes(&mut m, &[field(6, "b"), two].concat());
     assert_eq!((m.child().has_text(), m.child().open().len()), (false, 1));
 }
 
