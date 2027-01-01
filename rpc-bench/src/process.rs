@@ -2837,7 +2837,8 @@ mod fairness_tests {
         // pbrs default change forces a conscious comparability review.
         assert_eq!(DEFAULT_STREAM_WINDOW_SIZE, 8 * 1024 * 1024);
         assert_eq!(DEFAULT_WINDOW_SIZE, 16 * 1024 * 1024);
-        assert_eq!(DEFAULT_MAX_FRAME_SIZE, 1024 * 1024);
+        // Room for a 1 MiB message and its framing. Tonic gets the same limit.
+        assert_eq!(DEFAULT_MAX_FRAME_SIZE, 1088 * 1024);
         assert_eq!(DEFAULT_MAX_CONCURRENT_STREAMS, 256);
         assert_eq!(DEFAULT_MAX_HEADER_LIST_SIZE, 16 * 1024);
         let spec = fairness_spec("tonic", "server");
