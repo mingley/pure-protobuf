@@ -1,6 +1,7 @@
 //! Establish TCP, Unix and TLS connections and drive the HTTP/2 handshake.
 
 use super::*;
+use crate::tls::QuickAck;
 use crate::transport::hosted::Host;
 
 #[cfg(unix)]
@@ -60,7 +61,7 @@ pub(super) async fn dial_tcp(
     finish_tcp(tcp, begun, config, tls, executor).await
 }
 
-async fn handshake_io(
+pub(super) async fn handshake_io(
     endpoint: &Endpoint,
     config: &DialConfig,
     tls: Option<&ClientTls>,
@@ -127,7 +128,7 @@ async fn finish_tcp(
         Some(tls) => {
             let limit = config.base.handshake_timeout();
             let tls_stream = tls.connect_reported(tcp, begun, limit).await?;
-            finish_h2_with_executor(config, tls_stream, executor)
+            finish_h2_with_executor(config, QuickAck::new(tls_stream), executor)
                 .await
                 .map_err(|e| {
                     if e.to_string().contains("connection closed") {

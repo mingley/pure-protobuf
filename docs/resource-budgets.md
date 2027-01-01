@@ -33,9 +33,9 @@ The native [server and channel settings](../pbrs-grpc/src/config.rs) and
 | `max_decoding_message_size` | 4 MiB | Both the received payload and its decompressed size |
 | `max_encoding_message_size` | Unlimited | One serialized message before compression |
 | `byte_budget` | Unlimited | Selected outbound charges across users of one tracker |
-| `max_send_buffer_size` | 1 MiB | Buffered HTTP/2 DATA per stream |
+| `max_send_buffer_size` | 1 MiB | Buffered HTTP/2 DATA per stream, see [larger messages](#queue-room) |
 | `initial_connection_window_size`, `initial_stream_window_size` | 16 MiB, 8 MiB | Receive credit across the connection and on each stream |
-| `max_frame_size` | 1 MiB | One inbound HTTP/2 frame payload |
+| `max_frame_size` | 1,088 KiB | One inbound HTTP/2 frame payload |
 | `max_header_list_size`, `header_table_size` | 16 KiB, 4 KiB | Decoded header list and HPACK dynamic table |
 | `ChannelConfig::stream_buffer` | 16 messages | Outbound client-streaming or bidirectional request queue |
 | `connect_timeout`, `handshake_timeout` | 20 s | Whole client dial, each server TLS and HTTP/2 handshake stage |
@@ -150,20 +150,30 @@ Changing the send buffer preserves any attached tracker and creates no byte
 limit. Set one explicitly if upgrading from a version that inferred it. Allow
 enough charged bytes for whole frames and batches.
 
+<a id="queue-room"></a>
 The transport caps the per-stream queue at 2,147,483,647 bytes. It tries
 to queue a whole write first. If space runs out, the sender waits until the
-queue can hold the whole write. A write larger than the queue goes out in
-pieces as space appears. The peer's window and frame limits can also
-split an accepted write into multiple DATA frames.
+queue can hold the whole write. An empty queue also takes a whole write of up
+to three times its size, or 1,088 KiB if that is less. The writer then keeps
+its byte permit until what is left fits the queue. Larger writes go out in
+pieces. The peer's window and frame limits can also split an accepted write
+into multiple DATA frames.
 
-While a peer sends DATA frames of 16 to 256 KiB, a connection keeps up to four
-released read buffers for reuse, about 1 MiB in total at most. It drops them
-once no streams are open and input stops.
+A connection reuses buffers for large messages:
+
+- While a peer sends DATA frames of 16 KiB to 1,088 KiB, it keeps up to four
+  released read buffers, about 4 MiB in total at most. It drops them once no
+  streams are open and input stops.
+- For uncompressed stream messages of 256 KiB or more, it keeps up to 4 MiB of
+  written output buffers. Once no streams are open it keeps at most one, of up
+  to 1,088 KiB.
 
 On Linux, a plaintext connection that receives in bulk lets up to 128 KiB wait
 in the kernel before it wakes. The last bytes of a long transfer can arrive
-about 2 ms later because of that. Connections with adaptive windows, or with a
-receive window below 1 MiB, never wait.
+about 2 ms later because of that. Inside a DATA frame of 128 KiB or more it
+waits for the rest of the frame, or 512 KiB if that is less. That delays no
+message. Connections with adaptive windows, or with a receive window below
+1 MiB, never wait.
 
 Native send permits can return as soon as HTTP/2 queues data. Native receive
 buffers are uncharged. `allocated()` and `is_quiescent()` report charged bytes.
@@ -178,8 +188,9 @@ The default 8 MiB stream window leaves 8 MiB of connection credit for
 other calls if one stream stops reading. Multiple unread streams can
 still exhaust the shared 16 MiB. Released credit can be reused while
 a handler still holds decoded data.
-`adaptive_window(true)` overrides both fixed targets. By default it starts at
-65,535 bytes and grows to at most 16 MiB. Size for `adaptive_window_max_size`.
+`adaptive_window(true)` overrides both fixed targets. The connection then has
+`adaptive_window_max_size`, 16 MiB by default. Each stream starts at 65,535
+bytes and grows to at most half of that.
 HTTP/2 starts each connection with 65,535 bytes of credit even if the configured
 target is smaller.
 

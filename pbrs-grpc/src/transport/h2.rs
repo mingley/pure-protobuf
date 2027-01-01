@@ -80,7 +80,7 @@ mod bounded_send_tests {
             let (client, peer) = tokio::io::duplex(16 * 1024);
             let mut builder = super::ClientBuilder::new();
             builder.inner.initial_window_size(1024);
-            builder.adaptive = Some(crate::bdp::Config::new(1024, 2048, None, timeout));
+            builder.adaptive = Some(crate::bdp::Config::new(1024, 4096, None, timeout));
             let (pool, driver) = builder.handshake(client).await.unwrap();
             let task = tokio::spawn(driver);
             let mut peer = h2::server::handshake(peer).await.unwrap();
@@ -410,13 +410,15 @@ impl SendStream {
         self.0.capacity_and_limit()
     }
 
-    /// Wait until the local queue can take `want` more bytes.
+    /// Wait until the local queue can take `want` more bytes without passing
+    /// `limit`, or is empty.
     pub(crate) fn poll_room(
         &mut self,
         cx: &Context<'_>,
         want: usize,
+        limit: usize,
     ) -> Poll<Option<Result<(), Error>>> {
-        self.0.poll_room(cx, want).map_err(Error)
+        self.0.poll_room(cx, want, limit).map_err(Error)
     }
 
     #[expect(
@@ -436,6 +438,22 @@ impl SendStream {
             Err(DataBuf::Single(_)) => unreachable!("rejected DATA returned its original buffer"),
         }
     }
+
+    /// The connection's reusable output buffers.
+    pub(crate) fn spares(&self) -> std::sync::Arc<crate::wire::spares::Spares> {
+        self.0.spares()
+    }
+
+    /// Queue a prefix and payload even if they exceed the send buffer.
+    pub(crate) fn send_pair(
+        &mut self,
+        prefix: Bytes,
+        payload: Bytes,
+        end_of_stream: bool,
+    ) -> Result<(), Error> {
+        let pair = DataBuf::Pair(Box::new(prefix.chain(payload)));
+        self.0.send_data(pair, end_of_stream).map_err(Error)
+    }
 }
 
 impl fmt::Debug for SendStream {
@@ -445,14 +463,17 @@ impl fmt::Debug for SendStream {
 }
 
 impl super::SendStream for SendStream {
+    #[cfg(test)]
     fn capacity(&self) -> usize {
         self.0.capacity()
     }
 
+    #[cfg(test)]
     fn reserve_capacity(&mut self, capacity: usize) {
         self.0.reserve_capacity(capacity);
     }
 
+    #[cfg(test)]
     fn poll_capacity(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<usize, Error>>> {
         self.0.poll_capacity(cx).map_err(Error)
     }
@@ -834,7 +855,13 @@ impl<IO> ClientConnection<IO> {
     {
         use std::io::ErrorKind;
         if let Some(reason) = self.inner.peer_go_away() {
-            return format!("GOAWAY {reason:?}").into();
+            // The peer chooses the code, and this becomes a metric label.
+            const LAST: u32 = 13;
+            return if u32::from(reason) <= LAST {
+                format!("GOAWAY {reason:?}").into()
+            } else {
+                "GOAWAY UNKNOWN".into()
+            };
         }
         if self.timed_out {
             return "connection timed out".into();
@@ -889,7 +916,6 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> Future for ClientConnection<IO> {
         if let Some(driver) = &mut self.ping {
             match driver.poll(cx) {
                 Poll::Ready(Ok(bdp::Event::SizeUpdate(window))) => {
-                    self.inner.set_target_window_size(window);
                     if let Err(error) = self.inner.set_initial_window_size(window) {
                         return Poll::Ready(Err(Error(error)));
                     }
@@ -933,7 +959,7 @@ macro_rules! configure_http2 {
         let settings = $settings;
         let adaptive = settings.adaptive_flow_control();
         let (stream_window, connection_window) = match adaptive {
-            Some(config) => (config.initial_window(), config.initial_window()),
+            Some(config) => (config.initial_window(), config.connection_window()),
             None => (
                 settings.initial_stream_window_size,
                 settings.initial_connection_window_size,
@@ -948,7 +974,7 @@ macro_rules! configure_http2 {
             .max_header_list_size(settings.max_header_list_size)
             .header_table_size(settings.header_table_size)
             .data_frame_budget(settings.data_budget())
-            .max_pending_accept_reset_streams(settings.max_pending_accept_reset_streams)
+            .max_pending_accept_reset_streams(settings.pending_accept_resets())
             .max_local_error_reset_streams(Some(settings.max_local_error_reset_streams))
             .max_concurrent_reset_streams(settings.max_concurrent_reset_streams)
             .reset_stream_duration(settings.reset_stream_duration);
@@ -1131,7 +1157,6 @@ impl<IO> ServerConnection<IO> {
         };
         match driver.poll(cx) {
             Poll::Ready(Ok(bdp::Event::SizeUpdate(window))) => {
-                self.inner.set_target_window_size(window);
                 match self.inner.set_initial_window_size(window) {
                     Ok(()) => Poll::Ready(Ok(())),
                     Err(error) => Poll::Ready(Err(Error(error))),
@@ -1294,6 +1319,11 @@ impl super::PingPong for PingPong {
 }
 
 impl PingPong {
+    /// Whether the peer sent DATA after it answered the last PING.
+    pub(crate) fn data_since_pong(&self) -> bool {
+        self.0.data_since_pong()
+    }
+
     pub(crate) fn send_ping(&mut self, ping: Ping) -> Result<(), Error> {
         self.0.send_ping(ping.0).map_err(Error)
     }

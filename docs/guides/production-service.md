@@ -49,7 +49,7 @@ These settings have defaults. Lower them when memory is tight.
 | `max_concurrent_streams` | 256 | Streams a peer can open on each connection |
 | `initial_connection_window_size` | 16 MiB | Unread bytes for each connection |
 | `initial_stream_window_size` | 8 MiB | Unread bytes for each stream |
-| `max_send_buffer_size` | 1 MiB | Queued bytes for each stream |
+| `max_send_buffer_size` | 1 MiB | Queued bytes for each stream. One message may pass it, up to three times over |
 | `max_header_list_size` | 16 KiB | Decoded headers |
 | `handshake_timeout` | 20 s | The TLS stage and the HTTP/2 stage, each |
 | `max_connection_age_grace` | 10 s | Time for active calls to finish on shutdown |
@@ -270,6 +270,29 @@ example, it allows one active call and 1 KiB messages. Do not copy the values.
 
 Mount every service on one `Router`. A call to a service you did not mount
 returns `UNIMPLEMENTED`.
+
+Services on a router can have settings of their own:
+
+```rust
+use pbrs_grpc::{Router, Service, ServerConfig, Server};
+use std::time::Duration;
+
+fn routes(uploads: impl Service, orders: impl Service) -> Router {
+    let large = ServerConfig::new()
+        .max_decoding_message_size(64 << 20)
+        .timeout(Duration::from_secs(60));
+    Router::new()
+        .max_decoding_message_size(1 << 20)
+        .add_service(Server::new(uploads).config(large))
+        .add_service(orders)
+}
+```
+
+Generated servers such as `GreeterServer` have the same setters. These settings
+apply per service: message limits, timeout, RPC cap, send buffer and
+compression. Windows, keepalive, connection limits and the rest apply to
+connections, which all services share, so set them on the router. Serving fails
+with `FAILED_PRECONDITION` if a service has a different value for one of them.
 
 The demo mounts the greeter and health, but not reflection. Reflection shows
 your service names and message definitions to anyone who can call it. TLS does

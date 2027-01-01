@@ -690,9 +690,14 @@ fn writes_for_ready_replies(gather: bool, count: u8) -> usize {
 
 #[test]
 fn ready_replies_share_a_write_on_a_busy_worker() {
-    assert_eq!(writes_for_ready_replies(true, 6), 1);
-    // The turn is what joins them. A lone reply never needs one.
-    assert!(writes_for_ready_replies(false, 6) > 1);
+    assert_eq!(writes_for_ready_replies(true, 12), 1);
+    // The turn is what joins them.
+    assert!(writes_for_ready_replies(false, 12) > 1);
+}
+
+#[test]
+fn a_few_replies_do_not_wait_for_each_other() {
+    assert!(writes_for_ready_replies(true, 8) > 1);
     assert_eq!(writes_for_ready_replies(true, 1), 1);
 }
 

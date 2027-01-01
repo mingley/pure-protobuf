@@ -439,7 +439,7 @@ async fn partial_message_terminal_discards_tail(pair: bool, ending: DeadlineEndi
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn buffered_data_wakes_a_capacity_waiter_after_unlock() {
+async fn buffered_data_wakes_a_waiter_for_room_after_unlock() {
     let mut peer = Peer::with_send_buffer(64, 8).await;
     // Reenter tries to finish this already committed sibling. It must be
     // able to lock the connection before the wake callback returns.
@@ -457,12 +457,11 @@ async fn buffered_data_wakes_a_capacity_waiter_after_unlock() {
     send.try_send_data(Bytes::from_static(b"abcdefgh"), false)
         .unwrap()
         .unwrap();
-    // More credit than local space is available. Sending the buffered
-    // bytes makes the writer ready before any WINDOW_UPDATE arrives.
-    send.reserve_capacity(3);
+    // Sending the buffered bytes makes the writer ready before any
+    // WINDOW_UPDATE arrives.
     let mut body;
     {
-        let mut waiting = std::pin::pin!(crate::wire::send::wait_capacity(&mut send, 3));
+        let mut waiting = std::pin::pin!(crate::wire::send::wait_room(&mut send, 3, 8, false));
         assert!(
             waiting
                 .as_mut()
@@ -473,7 +472,7 @@ async fn buffered_data_wakes_a_capacity_waiter_after_unlock() {
         let first = bounded(body.data()).await.unwrap().unwrap();
         assert_eq!(first.as_ref(), b"abcdefgh");
         assert_eq!(observed.load(Ordering::Acquire), 1);
-        assert_eq!(bounded(waiting).await.unwrap(), 3);
+        assert_eq!(bounded(waiting).await.unwrap().piece, 3);
         body.flow_control().release_capacity(first.len()).unwrap();
     }
     send.send_data(Bytes::new(), true).unwrap();
@@ -488,10 +487,11 @@ async fn buffered_data_uses_the_connections_actual_limit() {
     let mut peer = Peer::with_send_buffer(64, 4).await;
     let (response, mut respond) = peer.open().await;
     let mut send = respond.send_response(headers(None), false).unwrap();
-    // A per-call overlay can be larger than the bound set during dial.
+    // A per-call overlay can be larger than the bound set during dial. More
+    // than three times that bound goes out in pieces of its size.
     bounded(crate::wire::send::send_bytes(
         &mut send,
-        Bytes::from_static(b"abcdefghi"),
+        Bytes::from_static(b"abcdefghijklm"),
         true,
         16,
     ))
@@ -501,24 +501,25 @@ async fn buffered_data_uses_the_connections_actual_limit() {
     let mut bytes = Vec::new();
     while let Some(chunk) = bounded(body.data()).await {
         let chunk = chunk.unwrap();
-        assert!(chunk.len() <= 4);
+        assert_eq!(chunk.len(), if bytes.is_empty() { 4 } else { 9 });
         bytes.extend_from_slice(&chunk);
     }
-    assert_eq!(bytes, b"abcdefghi");
+    assert_eq!(bytes, b"abcdefghijklm");
     peer.recover().await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_full_queue_keeps_each_message_in_one_data_frame() {
-    // Ten bytes of queue hold one message and part of the next. A peer
-    // window below one message must still split it to make progress.
-    for (window, whole) in [(1024, true), (5, false)] {
+    // Ten bytes of queue hold one message and part of the next. A message
+    // of eleven bytes enters whole once the queue is empty. A peer window
+    // below one message must still split it to make progress.
+    for (window, len, whole) in [(1024, 7, true), (1024, 11, true), (5, 7, false)] {
         let mut peer = Peer::with_send_buffer(window, 10).await;
         let (response, mut respond) = peer.open().await;
         let mut send = respond.send_response(headers(None), false).unwrap();
         let writer = async {
             for i in 0..6_u8 {
-                let message = Bytes::from(vec![i; 7]);
+                let message = Bytes::from(vec![i; len]);
                 bounded(crate::wire::send::send_bytes(
                     &mut send,
                     message,
@@ -540,14 +541,53 @@ async fn a_full_queue_keeps_each_message_in_one_data_frame() {
             chunks
         };
         let ((), chunks) = tokio::join!(writer, reader);
-        let expected: Vec<u8> = (0..6).flat_map(|i| [i; 7]).collect();
+        let expected: Vec<u8> = (0..6).flat_map(|i| vec![i; len]).collect();
         assert_eq!(chunks.concat(), expected);
         if whole {
-            assert!(chunks.iter().all(|chunk| chunk.len() == 7), "{chunks:?}");
+            assert!(chunks.iter().all(|chunk| chunk.len() == len), "{chunks:?}");
         }
         drop(send);
         peer.recover().await;
     }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_writer_waits_until_an_oversized_message_fits_its_buffer() {
+    // The message enters the queue whole, but its byte permit must not return
+    // while more than the eight buffered bytes wait for credit.
+    let mut peer = Peer::with_send_buffer(4, 8).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    let message = Bytes::from_static(b"abcdefghijklmnopqrst");
+    let mut writer = std::pin::pin!(crate::wire::send::send_bytes(
+        &mut send,
+        message.clone(),
+        true,
+        8,
+    ));
+    let mut body = bounded(response).await.unwrap().into_body();
+    let mut bytes = Vec::new();
+    while bytes.len() < message.len() {
+        let chunk = tokio::select! {
+            biased;
+            done = &mut writer => {
+                done.unwrap();
+                break;
+            }
+            chunk = bounded(body.data()) => chunk.unwrap().unwrap(),
+        };
+        bytes.extend_from_slice(&chunk);
+        assert!(bytes.len() <= 12, "the writer is still waiting");
+        body.flow_control().release_capacity(chunk.len()).unwrap();
+    }
+    assert!(bytes.len() >= 8, "{} bytes read", bytes.len());
+    while let Some(chunk) = bounded(body.data()).await {
+        let chunk = chunk.unwrap();
+        bytes.extend_from_slice(&chunk);
+        body.flow_control().release_capacity(chunk.len()).unwrap();
+    }
+    assert_eq!(bytes, message);
+    peer.recover().await;
 }
 
 #[tokio::test(flavor = "current_thread")]

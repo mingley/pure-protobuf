@@ -30,6 +30,9 @@ pub(super) struct Prioritize {
     /// Frames made ready to send since the connection opened. Wraps.
     frames_queued: u32,
 
+    /// Counts every nonempty DATA frame handed to the codec.
+    data_frames: u32,
+
     /// Queue of streams waiting for window capacity to produce data.
     pending_capacity: store::Queue<stream::NextSendCapacity>,
 
@@ -54,8 +57,11 @@ pub(super) struct Prioritize {
     /// Stream ID of the last stream opened.
     last_opened_id: StreamId,
 
-    /// What `DATA` frame is currently being sent in the codec.
+    /// The `DATA` frame in the codec that is only part of its queued frame.
     in_flight_data_frame: InFlightData,
+
+    /// Streams of the other `DATA` frames in the codec. These have no tail.
+    in_codec: Vec<store::Key>,
 
     /// The maximum amount of bytes a stream should buffer.
     max_buffer_size: usize,
@@ -67,11 +73,11 @@ pub(super) struct Prioritize {
 
 #[derive(Debug, Eq, PartialEq)]
 enum InFlightData {
-    /// There is no `DATA` frame in flight.
+    /// There is no partial `DATA` frame in flight.
     Nothing,
-    /// There is a `DATA` frame in flight belonging to the given stream.
+    /// There is a partial `DATA` frame in flight belonging to the given stream.
     DataFrame(store::Key),
-    /// There was a `DATA` frame, but the stream's queue was since cleared.
+    /// There was a partial `DATA` frame, but the stream's queue was since cleared.
     Drop,
 }
 
@@ -172,11 +178,13 @@ impl Prioritize {
         Prioritize {
             pending_send: store::Queue::new(),
             frames_queued: 0,
+            data_frames: 0,
             pending_capacity: store::Queue::new(),
             pending_open: store::Queue::new(),
             flow,
             last_opened_id: StreamId::ZERO,
             in_flight_data_frame: InFlightData::Nothing,
+            in_codec: Vec::new(),
             // Each admitted write must fit the DATA size check below.
             // One window of queued bytes plus one window of newly
             // requested credit also fits the u32 reservation counter.
@@ -189,12 +197,10 @@ impl Prioritize {
         self.max_buffer_size
     }
 
+    /// Whether the codec holds DATA of this stream.
     #[inline]
-    pub(super) fn in_flight_stream(&self) -> Option<store::Key> {
-        match self.in_flight_data_frame {
-            InFlightData::DataFrame(key) => Some(key),
-            InFlightData::Nothing | InFlightData::Drop => None,
-        }
+    pub(super) fn is_in_flight(&self, key: store::Key) -> bool {
+        self.in_flight_data_frame == InFlightData::DataFrame(key) || self.in_codec.contains(&key)
     }
 
     /// Queue a frame to be sent to the remote
@@ -644,9 +650,14 @@ impl Prioritize {
         self.frames_queued
     }
 
+    pub(super) fn data_frames(&self) -> u32 {
+        self.data_frames
+    }
+
     /// No queued frame and no data frame sitting in the codec.
     pub(super) fn is_idle(&self) -> bool {
         matches!(self.in_flight_data_frame, InFlightData::Nothing)
+            && self.in_codec.is_empty()
             && self.pending_open.is_empty()
             && self.pending_send.is_empty()
     }
@@ -686,8 +697,10 @@ impl Prioritize {
         if self.is_idle() {
             return Ok(BufferStatus::Idle);
         }
-        // Reclaim any frame that has previously been written
-        self.reclaim_frame(buffer, store, dst, retired);
+        // Reclaim any frames that have previously been written
+        while dst.has_last_data_frame() {
+            self.reclaim_frame(buffer, store, dst, retired);
+        }
 
         loop {
             if !dst.has_send_capacity() {
@@ -710,9 +723,8 @@ impl Prioritize {
             // `pop_frame` writes the frame into the codec. Returning it
             // copied the 56-byte enum just so this loop could match DATA.
             if self.pop_frame(buffer, store, counts, dst, retired, discarded) {
-                // Only a fully encoded small DATA frame occupies the codec
-                // slot. A larger payload stays in `next` and a header block
-                // never sets it, so reclaim would only observe None.
+                // A small DATA frame is already copied. A larger one stays
+                // chained until the flush.
                 if dst.has_last_data_frame() {
                     self.reclaim_frame(buffer, store, dst, retired);
                 }
@@ -728,33 +740,16 @@ impl Prioritize {
         }
     }
 
-    pub fn reclaim_written_frame<T, B>(
-        &mut self,
-        buffer: &mut Buffer<Frame<B>>,
-        store: &mut Store,
-        dst: &mut Codec<T, Prioritized<B>>,
-        retired: &mut RetiredData<B>,
-    ) -> bool
-    where
-        B: Buf,
-    {
-        self.reclaim_frame(buffer, store, dst, retired)
-    }
-
-    /// The codec finished this data frame. Clear the in-flight mark.
-    /// The frame slab is not involved.
+    /// The codec finished this data frame, which has no tail. The frame slab
+    /// is not involved.
     pub(super) fn reclaim_consumed<B>(&mut self, frame: &frame::Data<Prioritized<B>>)
     where
         B: Buf,
     {
         let key = frame.payload().stream;
-        match mem::replace(&mut self.in_flight_data_frame, InFlightData::Nothing) {
-            InFlightData::Nothing => panic!("wasn't expecting a frame to reclaim"),
-            InFlightData::Drop => {}
-            InFlightData::DataFrame(found) => {
-                debug_assert_eq!(found, key);
-            }
-        }
+        let index = self.in_codec.iter().position(|held| *held == key);
+        self.in_codec
+            .swap_remove(index.expect("wasn't expecting a frame to reclaim"));
     }
 
     pub(super) fn reclaim_partial<B>(
@@ -805,6 +800,10 @@ impl Prioritize {
         B: Buf,
     {
         let frame = retired.last();
+        if !retired.has_tail() {
+            self.reclaim_consumed(frame);
+            return false;
+        }
         let key = frame.payload().stream;
         let eos = frame.payload().end_of_stream;
 
@@ -818,9 +817,6 @@ impl Prioritize {
             }
         }
 
-        if !retired.has_tail() {
-            return false;
-        }
         // Resolve before removing the frame from the outer owner batch.
         let mut stream = store.resolve(key);
         let mut frame = retired.pop().map(|prioritized| prioritized.inner);
@@ -1027,7 +1023,10 @@ impl Prioritize {
                             // other stream is waiting. The codec places the
                             // short prefix before the large DATA frame.
                             let credit = stream_capacity.as_size() as usize;
-                            let max_len = dst.max_send_frame_size();
+                            let frame_len = dst.max_send_frame_size();
+                            // A peer with small frames still gets a large
+                            // message in one write, as several DATA frames.
+                            let max_len = crate::h2_backend::codec::max_run(frame_len);
                             let len = if sz > max_len
                                 && sz - max_len <= crate::h2_backend::codec::MAX_DATA_PREFIX
                                 && sz <= credit
@@ -1068,6 +1067,8 @@ impl Prioritize {
                             // TODO: proper error handling
                             let _res = self.flow.send_data(len);
                             debug_assert!(_res.is_ok());
+                            let frames = len.div_ceil(frame_len as u32);
+                            self.data_frames = self.data_frames.wrapping_add(frames);
 
                             // Wrap the frame's data payload to ensure that the
                             // correct amount of data gets written.
@@ -1103,7 +1104,11 @@ impl Prioritize {
                             }
                             finish(self, stream, counts);
                             debug_assert_eq!(self.in_flight_data_frame, InFlightData::Nothing);
-                            self.in_flight_data_frame = InFlightData::DataFrame(key);
+                            if len < sz {
+                                self.in_flight_data_frame = InFlightData::DataFrame(key);
+                            } else {
+                                self.in_codec.push(key);
+                            }
                             let data = frame.map(|buf| Prioritized {
                                 inner: buf,
                                 limit: len as u32,

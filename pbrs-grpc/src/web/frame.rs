@@ -15,7 +15,7 @@ use crate::wire::grpc_trailers;
 use crate::wire::headers::{
     GRPC_ACCEPT_ENCODING, GRPC_ENCODING, HEADER_CAPACITY, accept_encoding_value, encoding_value,
 };
-use crate::wire::send::send_bytes;
+use crate::wire::send::{send_bytes, send_last_bytes};
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{
@@ -556,9 +556,9 @@ pub(crate) async fn send_trailers(
     send_buffer: usize,
 ) -> Result<(), Status> {
     if !mode.is_text() {
-        return send_bytes(send, frame, true, send_buffer).await;
+        return send_last_bytes(send, frame, send_buffer).await;
     }
-    send_bytes(send, text.encode(frame, true)?, true, send_buffer).await
+    send_last_bytes(send, text.encode(frame, true)?, send_buffer).await
 }
 
 /// Decode a unary grpc-web-text request body and parse its single message.

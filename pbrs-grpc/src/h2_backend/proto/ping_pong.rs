@@ -6,7 +6,7 @@ use crate::h2_backend::tracing;
 use atomic_waker::AtomicWaker;
 use bytes::Buf;
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -32,6 +32,17 @@ pub(crate) struct PingPolicy {
     pub(crate) without_streams: bool,
 }
 
+/// What a server had open and sent when a PING arrived.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PingLoad {
+    /// Streams the peer has open.
+    pub(crate) streams: usize,
+    /// Counter of the frames queued for the peer.
+    pub(crate) output: u32,
+    /// Counter of the DATA frames written to the peer.
+    pub(crate) data_frames: u32,
+}
+
 /// PINGs that arrived too early since the last output.
 #[derive(Debug)]
 struct PingEnforcement {
@@ -40,22 +51,33 @@ struct PingEnforcement {
     strikes: u8,
     /// Queued output at the last PING. Any output since then forgives.
     output: u32,
+    /// DATA frames written at the last PING.
+    data_frames: u32,
+    /// Early PINGs that DATA still accounts for. Clients measure bandwidth
+    /// with a PING when DATA arrives, so one reply that is written at once
+    /// can draw several while it is being read.
+    probes: u32,
 }
 
 impl PingEnforcement {
     /// Strikes tolerated before the connection closes.
     const MAX_STRIKES: u8 = 2;
+    /// Most probes kept: 16 MiB of DATA in frames of the default size.
+    const MAX_PROBES: u32 = 1024;
     /// Minimum interval without streams, like TCP keepalive.
     const IDLE_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
 
     /// Whether the peer may stay connected after this PING.
-    fn permit(&mut self, now: Instant, streams: usize, output: u32) -> bool {
-        if self.output != output {
-            self.output = output;
+    fn permit(&mut self, now: Instant, load: PingLoad) -> bool {
+        let written = load.data_frames.wrapping_sub(self.data_frames);
+        self.data_frames = load.data_frames;
+        self.probes = self.probes.saturating_add(written).min(Self::MAX_PROBES);
+        if self.output != load.output {
+            self.output = load.output;
             self.last_valid = None;
             self.strikes = 0;
         }
-        let interval = if streams == 0 && !self.policy.without_streams {
+        let interval = if load.streams == 0 && !self.policy.without_streams {
             Self::IDLE_INTERVAL
         } else {
             self.policy.min_interval
@@ -64,6 +86,10 @@ impl PingEnforcement {
             .last_valid
             .is_some_and(|last| now.duration_since(last) < interval)
         {
+            if self.probes > 0 {
+                self.probes -= 1;
+                return true;
+            }
             self.strikes += 1;
             return self.strikes <= Self::MAX_STRIKES;
         }
@@ -85,6 +111,8 @@ struct UserPingsInner {
     ping_task: AtomicWaker,
     /// Task to wake up `share::PingPong::poll_pong`.
     pong_task: AtomicWaker,
+    /// DATA arrived after the last PONG.
+    data: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -131,22 +159,27 @@ impl PingPong {
             last_valid: None,
             strikes: 0,
             output: 0,
+            data_frames: 0,
+            probes: 0,
         }));
     }
 
-    /// Whether the peer may send another PING now. `load` returns its open
-    /// streams and the output queued so far.
-    pub(crate) fn permits_ping(&mut self, load: impl FnOnce() -> (usize, u32)) -> bool {
+    /// Whether the peer may send another PING now. `load` is read only
+    /// if a policy is set.
+    pub(crate) fn permits_ping(&mut self, load: impl FnOnce() -> PingLoad) -> bool {
         let Some(enforcement) = &mut self.enforcement else {
             return true;
         };
-        let (streams, output) = load();
-        enforcement.permit(Instant::now(), streams, output)
+        enforcement.permit(Instant::now(), load())
     }
 
     #[inline]
     pub(crate) fn is_send_idle(&self) -> bool {
         self.send_idle
+    }
+
+    pub(crate) fn has_pending_pong(&self) -> bool {
+        self.pending_pong.is_some()
     }
 
     fn note_ping_change(&mut self) {
@@ -165,10 +198,19 @@ impl PingPong {
             state: AtomicUsize::new(USER_STATE_EMPTY),
             ping_task: AtomicWaker::new(),
             pong_task: AtomicWaker::new(),
+            data: AtomicBool::new(true),
         });
         self.user_pings = Some(UserPingsRx(user_pings.clone()));
         self.note_ping_change();
         Some(UserPings(user_pings))
+    }
+
+    /// Record that the peer sent DATA. See [`UserPings::data_since_pong`].
+    #[inline]
+    pub(crate) fn note_data(&self) {
+        if let Some(users) = &self.user_pings {
+            users.0.data.store(true, Ordering::Relaxed);
+        }
     }
 
     pub(crate) fn ping_shutdown(&mut self) {
@@ -344,6 +386,13 @@ impl UserPings {
         }
     }
 
+    /// Whether DATA followed the last PONG. The peer wrote it after it read
+    /// the PING before, which resets its count of early PINGs. A server may
+    /// close the connection on PINGs that come more often.
+    pub(crate) fn data_since_pong(&self) -> bool {
+        self.0.data.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn poll_pong(&self, cx: &mut Context) -> Poll<Result<(), proto::Error>> {
         // Must register before checking state, in case state were to change
         // before we could register, and then the ping would just be lost.
@@ -383,6 +432,7 @@ impl UserPingsRx {
             .unwrap_or_else(|v| v);
 
         if prev == USER_STATE_PENDING_PONG {
+            self.0.data.store(false, Ordering::Relaxed);
             self.0.pong_task.wake();
             true
         } else {

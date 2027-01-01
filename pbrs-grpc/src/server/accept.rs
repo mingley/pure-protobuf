@@ -1,7 +1,7 @@
 //! Service ownership, listener setup and accept loops.
 
 use super::connection::{ConnectionInfo, serve_io, wait_for_drain};
-use super::dispatch::{Dispatch, Hooks, Service, Single};
+use super::dispatch::{Dispatch, Hooks, Service, Single, check_mounted};
 use super::router::Router;
 use super::rpc::Rpc;
 use crate::config::ServerConfig;
@@ -40,7 +40,10 @@ pub type IncomingAccept<Io> = Option<Result<(Io, Option<SocketAddr>), Status>>;
 /// already, so `tokio_stream::wrappers::TcpListenerStream` can be served as it
 /// is. When its items are a Tokio TCP or Unix stream, or a Tokio Rustls stream
 /// over TCP, handlers see the same addresses, credentials and certificates as
-/// with the built-in listeners. An error item stops the server and is returned.
+/// with the built-in listeners. As with those, an I/O error that concerns one
+/// connection, such as a reset or a failed TLS handshake, is skipped, and a
+/// shortage of file descriptors is waited out. Any other error item stops the
+/// server and is returned.
 ///
 /// [`IncomingAccept`] stays `(Io, Option<SocketAddr>)`. Override [`Self::peer`]
 /// to return a [`ConnectionInfo`] with a local address, mTLS identity, Unix
@@ -115,8 +118,36 @@ where
     type Io = IO;
 
     async fn accept(&mut self) -> IncomingAccept<IO> {
-        let next = std::future::poll_fn(|cx| Pin::new(&mut *self).poll_next(cx)).await?;
-        Some(next.map(|io| (io, None)).map_err(Status::from_error))
+        let mut reported = false;
+        loop {
+            tokio::task::consume_budget().await;
+            let next = std::future::poll_fn(|cx| {
+                Pin::new(&mut *self)
+                    .poll_next(cx)
+                    // `E` need not be `Send`, so it cannot outlive this poll.
+                    .map(|next| next.map(|item| item.map_err(Into::into)))
+            });
+            let error: Box<dyn std::error::Error + Send + Sync> = match next.await? {
+                Ok(io) => return Some(Ok((io, None))),
+                Err(error) => error,
+            };
+            let failure = match error.downcast_ref::<std::io::Error>() {
+                Some(error) if is_handshake_failure(error) => AcceptFailure::Connection,
+                Some(error) => accept_failure(error),
+                None => AcceptFailure::Listener,
+            };
+            match failure {
+                AcceptFailure::Connection => {}
+                AcceptFailure::Shortage => {
+                    if !reported {
+                        tracing::warn!(%error, "cannot accept connections, retrying");
+                        reported = true;
+                    }
+                    tokio::time::sleep(ACCEPT_PAUSE).await;
+                }
+                AcceptFailure::Listener => return Some(Err(Status::from_error(error))),
+            }
+        }
     }
 
     fn peer(&self, io: &IO, _: Option<SocketAddr>) -> ConnectionInfo {
@@ -266,7 +297,8 @@ impl<S: Service> std::fmt::Debug for Server<S> {
 }
 
 impl<S: Service> Server<S> {
-    /// Serve `service` with the default configuration.
+    /// Serve `service` with the default configuration and the settings of
+    /// `service` itself. A setting made here wins over the same one there.
     #[must_use]
     pub fn new(service: S) -> Self {
         Self::from_arc(Arc::new(service))
@@ -303,24 +335,28 @@ impl<S: Service> Server<S> {
     }
 
     /// The settings of this server, then those of the service it wraps.
-    fn effective_config(&self) -> ServerConfig {
+    pub(super) fn effective_config(&self) -> ServerConfig {
         match self.service.mount_config() {
-            Some(inner) => self
-                .config
-                .rpc_settings_over(inner.rpc_settings_over(self.config)),
+            Some(inner) => self.config.over(inner.over(self.config)),
             None => self.config,
         }
     }
 
-    pub(super) fn into_dispatch(self) -> (Single<S>, ServerConfig) {
-        let channelz = crate::channelz::Registry::global_shared().register_server(S::NAME);
+    pub(super) fn into_dispatch(self) -> Result<(Single<S>, ServerConfig), Status> {
         let config = self.effective_config();
+        if let Some(inner) = self.service.mount_config() {
+            // Every setting of the service applies or gives way to one of
+            // this server. An executor or byte budget cannot be moved here.
+            check_mounted(S::NAME, &inner, &inner)?;
+        }
+        self.service.check_members(&config)?;
+        let channelz = crate::channelz::Registry::global_shared().register_server(S::NAME);
         let dispatch = Single {
             service: self.service,
             hooks: self.hooks,
             channelz: Some(channelz),
         };
-        (dispatch, config)
+        Ok((dispatch, config))
     }
 
     /// Mount a second service and route by service name.
@@ -339,8 +375,10 @@ impl<S: Service> Server<S> {
     #[must_use]
     pub fn into_router(self) -> Router {
         let effective = self.effective_config();
-        let mut router = Router::new().config(self.config).add_arc(self.service);
-        router.rescope(effective);
+        let mut router = Router::new()
+            .config(effective.transport_over(self.config))
+            .add_arc(self.service);
+        router.rescope(effective.without_transport());
         router.hooks = self.hooks;
         router
     }
@@ -348,7 +386,8 @@ impl<S: Service> Server<S> {
 
 /// Mounting a server in a [`Router`] keeps its interceptors, response hooks,
 /// observers, logger and per-RPC settings for that service. The router owns
-/// the connections, so its transport settings, executor and byte budget apply.
+/// the connections. Serving fails if this server has other transport settings,
+/// an executor or a byte budget, because they could not apply.
 impl<S: Service> Service for Server<S> {
     const NAME: &'static str = S::NAME;
     const ALIASES: &'static [&'static str] = S::ALIASES;
@@ -371,7 +410,14 @@ impl<S: Service> Service for Server<S> {
     }
 
     fn mount_config(&self) -> Option<ServerConfig> {
-        Some(self.effective_config())
+        Some(self.effective_config().with_server_parts(
+            self.hooks.executor.is_custom(),
+            self.hooks.byte_budget.limit().is_some(),
+        ))
+    }
+
+    fn check_members(&self, server: &ServerConfig) -> Result<(), Status> {
+        self.service.check_members(server)
     }
 }
 
@@ -647,6 +693,20 @@ fn accept_failure(error: &std::io::Error) -> AcceptFailure {
         _ if error.raw_os_error().is_none() => AcceptFailure::Listener,
         _ => AcceptFailure::Shortage,
     }
+}
+
+/// Whether an error from a stream of connections is about a handshake that
+/// the stream did itself, such as TLS. A listener reports none of these.
+fn is_handshake_failure(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::InvalidData
+            | ErrorKind::UnexpectedEof
+            | ErrorKind::BrokenPipe
+            | ErrorKind::NotConnected
+            | ErrorKind::TimedOut
+    )
 }
 
 /// The next connection, a fatal listener error, or `None` once `shutdown`

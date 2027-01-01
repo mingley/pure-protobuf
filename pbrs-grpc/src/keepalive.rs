@@ -574,6 +574,97 @@ mod tests {
         }
     }
 
+    /// Answers the client's PINGs until a PING of our own is acknowledged.
+    async fn count_pings(peer: &mut DuplexStream) -> usize {
+        write_frame(peer, 6, 0, 0, b"fencing!").await;
+        let mut pings = 0;
+        loop {
+            let frame = read_frame(peer).await;
+            if frame.kind == 6 && frame.flags == 0 {
+                write_frame(peer, 6, 1, 0, &frame.payload).await;
+                pings += 1;
+            } else if frame.kind == 6 && frame.payload == b"fencing!" {
+                return pings;
+            }
+        }
+    }
+
+    /// A server can have thousands of frames under way for calls that the
+    /// client cancelled.
+    #[tokio::test]
+    async fn late_frames_for_cancelled_calls_keep_the_connection() {
+        for config in [
+            ChannelConfig::new().max_concurrent_reset_streams(0),
+            ChannelConfig::new().reset_stream_duration(Duration::ZERO),
+        ] {
+            let (channel, mut peer) = channel(config).await;
+            drop(streaming_response(&channel, &mut peer).await);
+            while read_frame(&mut peer).await.kind != 3 {}
+            for _ in 0..crate::config::DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS + 1 {
+                write_frame(&mut peer, 0, 0, 1, &[0; 5]).await;
+            }
+            write_frame(&mut peer, 1, 5, 1, b"\x00\x0bgrpc-status\x010").await;
+            write_frame(&mut peer, 6, 0, 0, b"fencing!").await;
+            loop {
+                let frame = read_frame(&mut peer).await;
+                assert!(![3, 7].contains(&frame.kind), "RST_STREAM or GOAWAY");
+                if frame.kind == 6 {
+                    break;
+                }
+            }
+            drop(streaming_response(&channel, &mut peer).await);
+        }
+    }
+
+    /// A draining server takes the answer to its PING as proof that it has seen
+    /// every stream, and refuses any that come later.
+    #[tokio::test]
+    async fn streams_opened_before_goaway_precede_the_answer_to_its_ping() {
+        let (channel, mut peer) = channel(ChannelConfig::new()).await;
+        write_frame(&mut peer, 7, 0, 0, b"\x7f\xff\xff\xff\0\0\0\0").await;
+        write_frame(&mut peer, 6, 0, 0, b"draining").await;
+        // The client has not read those frames when this call opens its stream.
+        let mut call = std::pin::pin!(channel.unary::<HelloRequest, HelloReply>(
+            "/test.Service/Unary",
+            Request::new(HelloRequest::default()),
+        ));
+        let mut cx = std::task::Context::from_waker(Waker::noop());
+        assert!(call.as_mut().poll(&mut cx).is_pending());
+        loop {
+            let frame = read_frame(&mut peer).await;
+            assert!(
+                frame.kind != 6 || frame.flags != 1,
+                "answered before the HEADERS"
+            );
+            if frame.kind == 1 {
+                break;
+            }
+        }
+        while read_frame(&mut peer).await.payload != b"draining" {}
+    }
+
+    /// grpc-go and gRPC C core close a connection after a few PINGs to which
+    /// they had sent nothing new.
+    #[tokio::test(start_paused = true)]
+    async fn buffered_messages_do_not_cause_bandwidth_pings() {
+        let (channel, mut peer) = channel(ChannelConfig::new().adaptive_window(true)).await;
+        let mut stream = streaming_response(&channel, &mut peer).await;
+        for _ in 0..8 {
+            write_frame(&mut peer, 0, 0, 1, &[0; 5]).await;
+        }
+        let mut pings = count_pings(&mut peer).await;
+        for _ in 0..8 {
+            assert!(stream.message().await.expect("buffered message").is_some());
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            pings += count_pings(&mut peer).await;
+        }
+        assert!(pings <= 1, "{pings} PINGs for DATA that came at once");
+
+        write_frame(&mut peer, 0, 0, 1, &[0; 5]).await;
+        assert!(stream.message().await.expect("new message").is_some());
+        assert_eq!(count_pings(&mut peer).await, 1, "new DATA allows a PING");
+    }
+
     #[tokio::test]
     async fn too_many_pings_backs_off_the_next_connection() {
         for adaptive in [false, true] {
@@ -735,19 +826,32 @@ mod tests {
     /// A raw HTTP/2 client of a server with `config`. Stream 1 is open and
     /// its handler never replies if `streaming`.
     async fn raw_client(config: crate::ServerConfig, streaming: bool) -> DuplexStream {
-        struct Hold;
+        raw_call(config, streaming, None).await
+    }
+
+    /// Like [`raw_client`], with a handler that replies with `reply` bytes.
+    async fn raw_call(
+        config: crate::ServerConfig,
+        streaming: bool,
+        reply: Option<usize>,
+    ) -> DuplexStream {
+        struct Hold(Option<usize>);
         impl crate::hello::Greeter for Hold {
             async fn say_hello(
                 &self,
                 _: Request<HelloRequest>,
             ) -> Result<crate::Response<HelloReply>, crate::Status> {
-                tokio::time::sleep(Duration::from_secs(60 * 60)).await;
-                Ok(crate::Response::new(HelloReply::default()))
+                let mut reply = HelloReply::default();
+                match self.0 {
+                    Some(len) => reply.set_message("x".repeat(len)),
+                    None => tokio::time::sleep(Duration::from_secs(60 * 60)).await,
+                }
+                Ok(crate::Response::new(reply))
             }
         }
         let (mut client, server) = tokio::io::duplex(16 * 1024);
         tokio::spawn(
-            crate::hello::GreeterServer::new(Hold)
+            crate::hello::GreeterServer::new(Hold(reply))
                 .config(config)
                 .serve_connection(server),
         );
@@ -821,6 +925,31 @@ mod tests {
                 client.read_to_end(&mut rest).await.expect("closed");
             }
         }
+    }
+
+    /// grpc-go and others measure bandwidth with a PING when DATA arrives. A
+    /// reply that is already in the socket draws one PING after another while
+    /// the server has nothing more to write.
+    #[tokio::test(start_paused = true)]
+    async fn bandwidth_probes_of_a_large_reply_are_not_keepalives() {
+        let mut client = raw_call(crate::ServerConfig::new(), true, Some(60_000)).await;
+        let (mut frames, mut bytes) = (0, 0);
+        while bytes < 60_000 {
+            let frame = read_frame(&mut client).await;
+            if frame.kind == 0 {
+                frames += 1;
+                bytes += frame.payload.len();
+            }
+        }
+        assert!(frames >= 4, "{frames} DATA frames");
+        for probe in 0..=frames {
+            assert_eq!(ping(&mut client).await, Ok(()), "probe {probe}");
+        }
+        // DATA accounts for no more, so the usual two strikes remain.
+        for _ in 0..2 {
+            assert_eq!(ping(&mut client).await, Ok(()));
+        }
+        ping(&mut client).await.expect_err("too many PINGs");
     }
 
     #[tokio::test(start_paused = true)]

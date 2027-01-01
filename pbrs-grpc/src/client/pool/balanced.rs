@@ -1,7 +1,7 @@
 //! URI-keyed endpoint pools. Resolver address identity remains unchanged.
 
 use super::*;
-use crate::client::channel::{Endpoint as ClientEndpoint, balance_inputs};
+use crate::client::channel::{Endpoint as ClientEndpoint, balance_inputs, endpoint_tls};
 use crate::lb::{KeyedPick, KeyedRoundRobin};
 
 pub(crate) struct Route {
@@ -10,19 +10,34 @@ pub(crate) struct Route {
     /// Preserve the URI spelling, including a leading-zero port.
     authority: Authority,
     origin: Option<Arc<http::Uri>>,
-    tcp_target: String,
+    target: BalanceTarget,
+    /// What the endpoint asked for, to notice a change.
+    configured_tls: Option<ClientTls>,
+    /// What connections use.
+    tls: Option<ClientTls>,
     executor: crate::executor::TaskExecutor,
 }
 
 impl Route {
     pub(super) async fn dial(&self, config: &DialConfig) -> Result<Dialed, Status> {
         let limit = config.base.handshake_timeout();
-        let dial = dial_tcp(&self.tcp_target, config, None, &self.executor);
+        let dial = async {
+            match &self.target {
+                BalanceTarget::Tcp(host) => {
+                    dial_tcp(host, config, self.tls.as_ref(), &self.executor).await
+                }
+                #[cfg(unix)]
+                BalanceTarget::Unix(path) => {
+                    let endpoint = Endpoint::Unix(path.clone());
+                    super::connect::handshake_io(&endpoint, config, None, &self.executor).await
+                }
+            }
+        };
         let result = tokio::time::timeout(limit, dial).await;
         super::connect::counted(
             config,
             result.unwrap_or_else(|_| {
-                let message = format!("connect {}: timed out", self.uri);
+                let message = format!("connect {}: timed out", self.describe());
                 Err(Status::unavailable(message))
             }),
         )
@@ -35,8 +50,65 @@ impl Route {
             .unwrap_or(&self.authority)
     }
 
-    pub(crate) fn origin_scheme(&self) -> Option<&http::uri::Scheme> {
-        self.origin.as_deref().and_then(http::Uri::scheme)
+    pub(crate) fn request_scheme(&self) -> &http::uri::Scheme {
+        let origin = self.origin.as_deref().and_then(http::Uri::scheme);
+        origin.unwrap_or(if self.secure() {
+            &http::uri::Scheme::HTTPS
+        } else {
+            &http::uri::Scheme::HTTP
+        })
+    }
+
+    pub(crate) fn secure(&self) -> bool {
+        self.tls.is_some()
+    }
+
+    fn describe(&self) -> String {
+        match &self.target {
+            BalanceTarget::Tcp(_) => self.uri.to_string(),
+            #[cfg(unix)]
+            BalanceTarget::Unix(path) => format!("unix:{}", path.display()),
+        }
+    }
+
+    fn dial_name(&self) -> std::borrow::Cow<'_, str> {
+        match &self.target {
+            BalanceTarget::Tcp(host) => std::borrow::Cow::Borrowed(host),
+            #[cfg(unix)]
+            BalanceTarget::Unix(_) => std::borrow::Cow::Owned(self.describe()),
+        }
+    }
+
+    /// Whether a connection for `input` could be one for this route.
+    fn serves(&self, input: &BalanceInput) -> bool {
+        self.executor.same_instance(&input.executor)
+            && match (&self.configured_tls, &input.tls) {
+                (None, None) => true,
+                (Some(left), Some(right)) => left.same_instance(right),
+                _ => false,
+            }
+    }
+}
+
+/// Two endpoints with the same key share one connection. The URI of a Unix
+/// endpoint is the same for all of them, so its path counts too.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Key {
+    uri: http::Uri,
+    #[cfg(unix)]
+    path: Option<PathBuf>,
+}
+
+impl Key {
+    fn new(uri: &http::Uri, target: &BalanceTarget) -> Self {
+        Self {
+            uri: uri.clone(),
+            #[cfg(unix)]
+            path: match target {
+                BalanceTarget::Tcp(_) => None,
+                BalanceTarget::Unix(path) => Some(path.clone()),
+            },
+        }
     }
 }
 
@@ -76,7 +148,8 @@ fn snapshot(
     let mut positions = HashMap::new();
     let mut ordered: Vec<BalanceInput> = Vec::with_capacity(inputs.len());
     for input in inputs {
-        match positions.get(&input.uri).copied() {
+        let key = Key::new(&input.uri, &input.target);
+        match positions.get(&key).copied() {
             Some(index) => {
                 let old = ordered
                     .get_mut(index)
@@ -84,7 +157,7 @@ fn snapshot(
                 *old = input;
             }
             None => {
-                positions.insert(input.uri.clone(), ordered.len());
+                positions.insert(key, ordered.len());
                 ordered.push(input);
             }
         }
@@ -92,7 +165,7 @@ fn snapshot(
     let old: HashMap<_, _> = previous
         .ordered
         .iter()
-        .map(|route| (&route.uri, route))
+        .map(|route| (Key::new(&route.uri, &route.target), route))
         .collect();
     let mut result = Snapshot::default();
     for input in ordered {
@@ -101,9 +174,9 @@ fn snapshot(
                 Status::invalid_argument("balanced endpoint URI needs an authority")
             })?;
         let existing = old
-            .get(&input.uri)
+            .get(&Key::new(&input.uri, &input.target))
             .copied()
-            .filter(|route| route.executor.same_instance(&input.executor));
+            .filter(|route| route.serves(&input));
         // URI keys compare hostnames case-insensitively. A spelling-only
         // change can reuse the connection while updating the wire authority.
         let route = if let Some(route) = existing.filter(|route| {
@@ -122,12 +195,18 @@ fn snapshot(
                 })?;
                 id
             };
+            let tls = match existing {
+                Some(route) => route.tls.clone(),
+                None => endpoint_tls(&input.uri, input.tls.clone())?,
+            };
             Arc::new(Route {
                 id,
                 authority,
                 uri: input.uri,
                 origin: input.origin,
-                tcp_target: input.tcp_target,
+                target: input.target,
+                configured_tls: input.tls,
+                tls,
                 executor: input.executor,
             })
         };
@@ -150,10 +229,13 @@ pub(in crate::client) async fn connect(
     }
     let mut next_id = 1;
     let initial = Arc::new(snapshot(
-        balance_inputs(&endpoints)?,
+        balance_inputs(&endpoints, &config, false)?,
         &Snapshot::default(),
         &mut next_id,
     )?);
+    // Interceptors and credentials may rely on this for the whole life of
+    // the channel, so later endpoints have to keep the promise.
+    let secure = !initial.ordered.is_empty() && initial.ordered.iter().all(|r| r.secure());
     let policy = Arc::new(KeyedRoundRobin::new());
     policy.update(initial.ids()).await;
     let (publish, current) = watch::channel(Arc::clone(&initial));
@@ -179,7 +261,8 @@ pub(in crate::client) async fn connect(
             Arc::clone(&policy),
             Arc::clone(&entries),
             next_id,
-            config.age_grace(),
+            config,
+            secure,
             channel_id,
         )))),
         None => {
@@ -198,16 +281,17 @@ pub(in crate::client) async fn connect(
     shared.set(ServiceConfig::parse(
         r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#,
     )?);
-    Ok(finish_channel(
+    let channel = finish_channel(
         Endpoint::Balanced(state),
         Authority::from_static(authority),
-        DialConfig::named(config, display, false),
+        DialConfig::named(config, display, secure),
         None,
         Vec::new(),
         None,
         shared,
         channelz,
-    ))
+    );
+    Ok(channel.with_local(|local| local.https = secure))
 }
 
 #[allow(
@@ -221,12 +305,13 @@ async fn update_loop(
     policy: Arc<KeyedRoundRobin<usize>>,
     entries: Entries,
     mut next_id: usize,
-    grace: Duration,
+    config: ChannelConfig,
+    secure: bool,
     channel: crate::channelz::ChannelId,
 ) {
     while updates.changed().await.is_ok() {
         let endpoints = updates.borrow_and_update().clone();
-        let next = match balance_inputs(&endpoints)
+        let next = match balance_inputs(&endpoints, &config, secure)
             .and_then(|inputs| snapshot(inputs, &previous, &mut next_id))
         {
             Ok(next) => Arc::new(next),
@@ -269,7 +354,7 @@ async fn update_loop(
                     .collect();
                 old.into_iter().filter_map(|id| slots.remove(&id)).collect()
             };
-            drain_entries(removed, grace).await;
+            drain_entries(removed, config.age_grace()).await;
         }
         crate::channelz::Registry::global().trace_channel(
             channel,
@@ -419,7 +504,7 @@ impl Balanced {
             let limit = inner.dial.base.handshake_timeout();
             let dial = async {
                 inner
-                    .note_subchannel_dial_start(&entry, &route.tcp_target)
+                    .note_subchannel_dial_start(&entry, &route.dial_name())
                     .await;
                 route.dial(&inner.dial).await
             };
@@ -448,7 +533,8 @@ impl Balanced {
                     let (scaled, lease) = slot.start(inner);
                     let driver = slot.stop.clone();
                     let generation = slot.r#gen;
-                    let socket = Some(inner.note_dial_ok(&mut slot, None, peer, local));
+                    let socket =
+                        Some(inner.note_dial_ok(&mut slot, None, peer, local, route.secure()));
                     timers::arm(&mut slot, inner.dial.base, || {
                         timers::Owner::Entry(Arc::downgrade(&entry))
                     });
@@ -554,6 +640,7 @@ impl Balanced {
             let target = HealthTarget::Endpoint {
                 policy: Arc::clone(&self.policy),
                 id,
+                secure: route.secure(),
             };
             spawn_health_watch(
                 inner,

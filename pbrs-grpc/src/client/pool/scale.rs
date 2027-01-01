@@ -282,6 +282,10 @@ impl Scale {
         drop(state);
         let (scale, channel) = (Arc::downgrade(self), Arc::downgrade(inner));
         let (dial, tls) = (inner.dial.clone(), inner.tls.clone());
+        let secure = match &dialer {
+            Dialer::Balanced(route) => route.secure(),
+            _ => tls.is_some(),
+        };
         drop(tokio::spawn(async move {
             let limit = dial.base.handshake_timeout();
             let connect = tokio::time::timeout(limit, dialer.dial(&dial, tls.as_ref()));
@@ -297,7 +301,7 @@ impl Scale {
                 }
                 return;
             };
-            scale.finish(&channel, parent, result).await;
+            scale.finish(&channel, parent, secure, result).await;
         }));
         RECHECK
     }
@@ -306,6 +310,7 @@ impl Scale {
         &self,
         inner: &ChannelInner,
         parent: crate::channelz::SocketParent,
+        secure: bool,
         result: Result<(Option<ResolvedAddress>, Dialed), Status>,
     ) {
         let mut state = self.state.lock().await;
@@ -322,6 +327,7 @@ impl Scale {
                         .peer_addr
                         .clone()
                         .or_else(|| address.as_ref().map(crate::channelz::EndpointAddr::from)),
+                    secure,
                 );
                 let mut slot = ConnSlot {
                     send: Some(dialed.send),

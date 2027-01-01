@@ -8,6 +8,8 @@ pub(crate) mod deadline;
 pub(crate) mod dispatch;
 pub(crate) mod drain;
 pub(crate) mod http_name;
+#[cfg(feature = "tower")]
+pub(crate) mod layer;
 pub(crate) mod router;
 pub(crate) mod rpc;
 

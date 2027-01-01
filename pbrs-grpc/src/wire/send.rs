@@ -26,61 +26,107 @@ pub(crate) fn zero_send_buffer() -> Status {
     Status::invalid_argument("HTTP/2 send buffer size must be nonzero")
 }
 
-/// Return the capacity observed when the writer can make progress.
-pub(crate) async fn wait_capacity(
-    send: &mut backend::SendStream,
-    n: usize,
-) -> Result<usize, Status> {
-    // A positive per-call override cannot enlarge a zero-byte queue on
-    // an existing connection. A WINDOW_UPDATE will never unblock it.
-    let (available, limit) = send.capacity_and_limit();
-    if limit == 0 {
-        return Err(zero_send_buffer());
-    }
-    let n = n.min(limit);
-    if available >= n {
-        return Ok(available);
-    }
-    send.reserve_capacity(n);
-    let available = send.capacity();
-    if available > 0 {
-        return Ok(available);
-    }
-    match std::future::poll_fn(|cx| send.poll_capacity(cx)).await {
-        Some(credit) => credit.map_err(Status::from_h2_send),
-        None => Err(Status::stream_closed()),
-    }
-}
-
-/// Wait until the local queue can hold `len` more bytes. Returns false when
-/// the connection's queue is smaller than that.
+/// Wait until the local queue has room for the next piece of a `len`-byte
+/// frame.
+///
+/// A frame that fits the queue is one piece, as is one within
+/// [`whole_frame_limit`]. A piece that fills the queue waits until it is
+/// empty. Cutting one to the space left would split later messages at odd
+/// places too. With `strict`, no piece passes the send buffer.
 ///
 /// Peer credit is not part of the wait. A stream window smaller than one
 /// message still makes progress, since the connection sends what it can.
-async fn wait_room(send: &mut backend::SendStream, len: usize) -> Result<bool, Status> {
-    let (_, limit) = send.capacity_and_limit();
+pub(crate) async fn wait_room(
+    send: &mut backend::SendStream,
+    len: usize,
+    send_buffer: usize,
+    strict: bool,
+) -> Result<Room, Status> {
+    let limit = send.capacity_and_limit().1.min(send_buffer);
     if limit == 0 {
         return Err(zero_send_buffer());
     }
-    if len > limit {
-        return Ok(false);
+    let piece = if len <= limit || (!strict && len <= whole_frame_limit(limit)) {
+        len
+    } else {
+        limit
+    };
+    poll_room(send, piece, limit).await?;
+    Ok(Room { piece, limit })
+}
+
+/// Room in the local queue for one piece of a frame.
+pub(crate) struct Room {
+    pub(crate) piece: usize,
+    limit: usize,
+}
+
+impl Room {
+    /// After the piece is queued, wait until no more than the send buffer is
+    /// left. The call ends, and its byte permit returns, after its last write.
+    async fn settle(self, send: &mut backend::SendStream) -> Result<(), Status> {
+        // A piece that fits takes no second turn at the connection's lock.
+        if self.piece <= self.limit {
+            return Ok(());
+        }
+        poll_room(send, 0, self.limit).await
     }
-    match std::future::poll_fn(|cx| send.poll_room(cx, len)).await {
-        Some(room) => room.map(|()| true).map_err(Status::from_h2_send),
+}
+
+async fn poll_room(
+    send: &mut backend::SendStream,
+    want: usize,
+    limit: usize,
+) -> Result<(), Status> {
+    match std::future::poll_fn(|cx| send.poll_room(cx, want, limit)).await {
+        Some(room) => room.map_err(Status::from_h2_send),
         None => Err(Status::stream_closed()),
     }
 }
 
-/// Queue one gRPC frame in chunks no larger than the HTTP/2 send budget.
+/// The largest gRPC frame that enters a queue of `limit` bytes in one piece.
 ///
-/// Try the entire write first. If the local queue is full, make
-/// progress with as little as one byte of peer credit.
+/// A frame that fits one DATA frame may fill an empty queue up to three times
+/// over. Its memory is allocated already, and cutting it costs both ends more
+/// system calls and the reader a copy.
+fn whole_frame_limit(limit: usize) -> usize {
+    limit.max(
+        limit
+            .saturating_mul(3)
+            .min(crate::config::DEFAULT_MAX_FRAME_SIZE as usize),
+    )
+}
+
+/// Queue one gRPC frame in pieces that the HTTP/2 send budget can hold.
+///
+/// Try the entire write first, then wait for room.
 /// `Bytes` slices share the original allocation.
 pub(crate) async fn send_bytes(
+    send: &mut backend::SendStream,
+    frame: Bytes,
+    end: bool,
+    send_buffer: usize,
+) -> Result<(), Status> {
+    send_pieces(send, frame, end, send_buffer, false).await
+}
+
+/// Queue the status that ends a response. No piece passes the send buffer, so
+/// a deadline can still reset the stream before the last one is queued.
+#[cfg(feature = "grpc-web")]
+pub(crate) async fn send_last_bytes(
+    send: &mut backend::SendStream,
+    frame: Bytes,
+    send_buffer: usize,
+) -> Result<(), Status> {
+    send_pieces(send, frame, true, send_buffer, true).await
+}
+
+async fn send_pieces(
     send: &mut backend::SendStream,
     mut frame: Bytes,
     end: bool,
     send_buffer: usize,
+    strict: bool,
 ) -> Result<(), Status> {
     if send_buffer == 0 {
         return Err(zero_send_buffer());
@@ -88,31 +134,23 @@ pub(crate) async fn send_bytes(
     if frame.is_empty() {
         return send.send_data(frame, end).map_err(Status::from_h2_send);
     }
-    while !frame.is_empty() {
-        // Buffer space and peer credit are different limits. Keep the small
-        // write synchronous while space remains; a paused peer must still
-        // stop production when the configured buffer is full.
-        if frame.len() <= send_buffer {
-            match send.try_send_data(frame, end) {
-                Ok(result) => return result.map_err(Status::from_h2_send),
-                Err(unsent) => frame = unsent,
-            }
-            // Topping up the queue with a piece of this message would split
-            // it across DATA frames, and then every later message too.
-            if wait_room(send, frame.len()).await? {
-                continue;
-            }
+    // Keep the small write synchronous while space remains.
+    if frame.len() <= send_buffer {
+        match send.try_send_data(frame, end) {
+            Ok(result) => return result.map_err(Status::from_h2_send),
+            Err(unsent) => frame = unsent,
         }
-        let wanted = frame.len().min(send_buffer);
-        // Only this writer fills the queue. SETTINGS can shrink the peer
-        // window after the check, but the driver still applies the current
-        // window when it stages DATA. Avoid locking again for a second sample.
-        let n = wanted.min(wait_capacity(send, wanted).await?);
+    }
+    while !frame.is_empty() {
+        // Only this writer fills the queue, so the room stays free.
+        let room = wait_room(send, frame.len(), send_buffer, strict).await?;
+        let n = room.piece;
         let last = n == frame.len();
         // Advance the retained tail in place. Two slices would clone its
         // shared owner twice and then immediately release the old tail.
         send.send_data(frame.split_to(n), end && last)
             .map_err(Status::from_h2_send)?;
+        room.settle(send).await?;
     }
     Ok(())
 }
@@ -154,61 +192,76 @@ pub(crate) fn send_frame_if_ready(
     }
 }
 
-/// Send one framed message, retaining shared payload segments.
+/// Send framed messages, retaining shared payload segments.
 ///
-/// Admit a prefix and one large field together when the send buffer can
-/// hold both. HTTP/2 still splits DATA by the peer's frame and flow limits.
-/// On buffer refusal, send the original pieces using the per-segment path.
-#[expect(
-    clippy::expect_used,
-    reason = "SegFrame's segment count matches its iterator"
-)]
+/// Admit a prefix and one large field together, for each message of a batch.
+/// HTTP/2 still splits DATA by the peer's frame and flow limits.
 pub(crate) async fn send_frame(
     send: &mut backend::SendStream,
     frame: SegFrame,
     end: bool,
     send_buffer: usize,
 ) -> Result<(), Status> {
-    let total = frame.seg_count();
-    let len = frame.total_len();
-    let mut segments = frame.into_segments();
-    if total == 2 && len <= send_buffer {
-        let first = segments.next().expect("frame prefix");
-        let second = segments.next().expect("frame payload");
-        let (first, second) = if is_large_message_pair(&first, second.len(), len) {
-            match send.try_send_pair(first, second, end) {
-                Ok(result) => return result.map_err(Status::from_h2_send),
-                Err((first, second)) => {
-                    if wait_room(send, len).await? {
-                        match send.try_send_pair(first, second, end) {
-                            Ok(result) => return result.map_err(Status::from_h2_send),
-                            Err(pair) => pair,
-                        }
-                    } else {
-                        (first, second)
-                    }
-                }
-            }
-        } else {
-            (first, second)
-        };
-        send_bytes(send, first, false, send_buffer).await?;
-        return send_bytes(send, second, end, send_buffer).await;
-    }
-    for (i, seg) in segments.enumerate() {
-        let last = i + 1 == total;
-        send_bytes(send, seg, end && last, send_buffer).await?;
+    let segments = frame.into_segments();
+    send_segments(send, segments, end, send_buffer).await
+}
+
+/// [`send_frame`] for segments that already left their frame.
+pub(crate) async fn send_segments(
+    send: &mut backend::SendStream,
+    segments: impl IntoIterator<Item = Bytes>,
+    end: bool,
+    send_buffer: usize,
+) -> Result<(), Status> {
+    let mut segments = segments.into_iter().peekable();
+    while let Some(segment) = segments.next() {
+        let payload = segments.next_if(|next| is_large_message_pair(&segment, next.len()));
+        let end = end && segments.peek().is_none();
+        match payload {
+            Some(payload) => send_message_pair(send, segment, payload, end, send_buffer).await?,
+            None => send_bytes(send, segment, end, send_buffer).await?,
+        }
     }
     Ok(())
 }
 
-// A short prefix and one large field of a single uncompressed message.
-fn is_large_message_pair(prefix: &[u8], payload_len: usize, len: usize) -> bool {
-    const MAX_PREFIX_LEN: usize = 256;
-    if len > crate::config::DEFAULT_MAX_FRAME_SIZE as usize
-        || prefix.len() > MAX_PREFIX_LEN
-        || payload_len < pbrs::rt::SHARED_SEND_THRESHOLD
+async fn send_message_pair(
+    send: &mut backend::SendStream,
+    mut prefix: Bytes,
+    mut payload: Bytes,
+    end: bool,
+    send_buffer: usize,
+) -> Result<(), Status> {
+    let len = prefix.len().saturating_add(payload.len());
+    if len <= send_buffer {
+        match send.try_send_pair(prefix, payload, end) {
+            Ok(result) => return result.map_err(Status::from_h2_send),
+            Err(pair) => (prefix, payload) = pair,
+        }
+    }
+    let room = wait_room(send, len, send_buffer, false).await?;
+    if let Some(body) = room
+        .piece
+        .checked_sub(prefix.len())
+        .filter(|body| *body > 0)
     {
+        let first = payload.split_to(body);
+        send.send_pair(prefix, first, end && payload.is_empty())
+            .map_err(Status::from_h2_send)?;
+        room.settle(send).await?;
+        if payload.is_empty() {
+            return Ok(());
+        }
+    } else {
+        send_bytes(send, prefix, false, send_buffer).await?;
+    }
+    send_bytes(send, payload, end, send_buffer).await
+}
+
+// A short prefix and one large field of a single uncompressed message.
+pub(crate) fn is_large_message_pair(prefix: &[u8], payload_len: usize) -> bool {
+    const MAX_PREFIX_LEN: usize = 256;
+    if prefix.len() > MAX_PREFIX_LEN || payload_len < pbrs::rt::SHARED_SEND_THRESHOLD {
         return false;
     }
     let Some([0, a, b, c, d]) = prefix
@@ -218,23 +271,20 @@ fn is_large_message_pair(prefix: &[u8], payload_len: usize, len: usize) -> bool 
         return false;
     };
     let message_len = usize::try_from(u32::from_be_bytes([a, b, c, d]));
-    message_len
-        .is_ok_and(|message_len| message_len.checked_add(crate::codec::HEADER_LEN) == Some(len))
+    message_len.is_ok_and(|message_len| {
+        message_len.checked_add(crate::codec::HEADER_LEN) == prefix.len().checked_add(payload_len)
+    })
 }
 
 #[test]
-fn two_piece_data_only_groups_one_complete_message_under_the_frame_limit() {
-    let max = crate::config::DEFAULT_MAX_FRAME_SIZE as usize;
-    let prefix = [0, 0, 15, 255, 251];
-    assert!(is_large_message_pair(&prefix, max - 5, max));
-    assert!(!is_large_message_pair(
-        &[0, 0, 15, 255, 252],
-        max - 4,
-        max + 1,
-    ));
-    assert!(!is_large_message_pair(&prefix, max - 6, max - 1));
-    assert!(!is_large_message_pair(&prefix, max - 5, usize::MAX));
-    assert!(!is_large_message_pair(&[0, 0, 0, 4, 0], 1_024, 1_029));
+fn two_piece_data_only_groups_one_complete_message() {
+    let prefix = [0, 0, 16, 255, 251];
+    assert!(is_large_message_pair(&prefix, 1_114_107));
+    assert!(!is_large_message_pair(&prefix, 1_114_106));
+    assert!(!is_large_message_pair(&prefix, 1_114_108));
+    assert!(!is_large_message_pair(&prefix, usize::MAX));
+    assert!(!is_large_message_pair(&[1, 0, 16, 255, 251], 1_114_107));
+    assert!(!is_large_message_pair(&[0, 0, 0, 4, 0], 1_024));
 }
 
 /// `grpc-status: 0` and nothing else, from the trailer pool.

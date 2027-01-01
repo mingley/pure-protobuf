@@ -135,3 +135,27 @@ async fn unix_server_survives_descriptor_exhaustion() {
     server.abort();
     std::fs::remove_file(&path).ok();
 }
+
+#[tokio::test]
+async fn a_stream_of_connections_survives_failed_ones() {
+    use std::io::{Error, ErrorKind};
+    use tokio_stream::StreamExt as _;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("address");
+    // Peers that reset or fail a TLS handshake, and a full descriptor table.
+    let failed = tokio_stream::iter([
+        Err(Error::from(ErrorKind::ConnectionAborted)),
+        Err(Error::new(ErrorKind::InvalidData, "not a TLS record")),
+        Err(Error::from(ErrorKind::UnexpectedEof)),
+        Err(Error::from_raw_os_error(24)),
+    ]);
+    let incoming = failed.chain(tokio_stream::wrappers::TcpListenerStream::new(listener));
+    let server = tokio::spawn(GreeterServer::new(common::Echo).serve_with_incoming(incoming));
+    let client = GreeterClient::connect(addr).await.expect("connect");
+    hello(&client).await;
+    assert!(!server.is_finished());
+    server.abort();
+}

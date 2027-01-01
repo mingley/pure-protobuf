@@ -248,9 +248,7 @@ async fn a_unix_listener_stream_reports_credentials() {
 
 #[tokio::test]
 async fn an_error_item_ends_the_server() {
-    let failed = tokio_stream::iter([Err::<TcpStream, _>(std::io::Error::from(
-        std::io::ErrorKind::ConnectionRefused,
-    ))]);
+    let failed = tokio_stream::iter([Err::<TcpStream, _>(Status::unavailable("no listener"))]);
     let status = GreeterServer::new(Echo)
         .serve_with_incoming(failed)
         .await
@@ -363,7 +361,12 @@ async fn balanced_endpoints_come_and_go_by_key() {
     .await
     .expect("the removed endpoint gets no more calls");
     let refused = set
-        .insert(3, Endpoint::from_static("https://a.example").unwrap())
+        .insert(
+            3,
+            Endpoint::from_static("http://a.example")
+                .unwrap()
+                .tcp_nodelay(false),
+        )
         .unwrap_err();
     assert_eq!(refused.code(), Code::InvalidArgument);
     assert_eq!(set.len(), 1);

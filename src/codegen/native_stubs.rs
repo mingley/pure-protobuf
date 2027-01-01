@@ -244,6 +244,11 @@ pub(crate) fn emit_kernel_server(
         src,
         "/// [`Self::rpc_timeout`], [`Self::compresses_outbound`], [`Self::gzip_level`], [`Self::accepts_compressed`], [`Self::concurrent_rpc_limit`], [`Self::send_buffer_size`], and [`Self::limits`] read the server overlay without colliding with the setters. Same getters as [`{g}::Server`] / [`{g}::Router`]."
     );
+    let _ = writeln!(src, "///");
+    let _ = writeln!(
+        src,
+        "/// On a [`{g}::Router`] with other services, message limits, timeout, RPC cap, send buffer and compression set here apply to this service only. The other settings belong to connections, so set those on the router. If one here differs from the router's, serving fails instead of ignoring it."
+    );
     if svc.deprecated {
         let _ = writeln!(src, "///");
         let _ = writeln!(src, "/// # Deprecated");
@@ -880,6 +885,10 @@ pub(crate) fn emit_kernel_server(
             "    const ALIASES: &'static [&'static str] = &[\"grpc.reflection.v1alpha.ServerReflection\"];"
         );
     }
+    let _ = writeln!(
+        src,
+        "    fn mount_config(&self) -> ::core::option::Option<{g}::ServerConfig> {{ ::core::option::Option::Some(self.config) }}"
+    );
     for boxed in [false, true] {
         if boxed {
             let _ = writeln!(
@@ -945,7 +954,7 @@ pub(crate) fn emit_kernel_client_dialers(src: &mut String) {
     let g = grpc_crate_path();
     let _ = writeln!(
         src,
-        "    /// Dial `target` (`host:port`, not a tonic `http://` / `https://` URI). See [`{g}::Channel::connect`]. Applies to every call shape."
+        "    /// Dial `target`: `host:port` or an `http://`, `https://` or `unix://` URI. An `https://` target trusts the public web roots; use [`Self::connect_tls`] for others. See [`{g}::Target`]. Applies to every call shape."
     );
     let _ = writeln!(
         src,

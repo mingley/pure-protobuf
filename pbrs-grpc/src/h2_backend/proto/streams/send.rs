@@ -472,6 +472,10 @@ impl Send {
         self.prioritize.frames_queued()
     }
 
+    pub(super) fn data_frames(&self) -> u32 {
+        self.prioritize.data_frames()
+    }
+
     pub(super) fn is_idle(&self) -> bool {
         self.prioritize.is_idle()
     }
@@ -491,20 +495,6 @@ impl Send {
     {
         self.prioritize
             .buffer_pending(buffer, store, counts, dst, retired, discarded)
-    }
-
-    pub fn reclaim_written_frame<T, B>(
-        &mut self,
-        buffer: &mut Buffer<Frame<B>>,
-        store: &mut Store,
-        dst: &mut Codec<T, Prioritized<B>>,
-        retired: &mut RetiredData<B>,
-    ) -> bool
-    where
-        B: Buf,
-    {
-        self.prioritize
-            .reclaim_written_frame(buffer, store, dst, retired)
     }
 
     pub(super) fn reclaim_consumed<B>(&mut self, retired: &RetiredData<B>)
@@ -569,23 +559,35 @@ impl Send {
         Poll::Ready(Some(Ok(capacity)))
     }
 
-    /// Wait until the local queue can take `want` more bytes.
+    /// Wait until the local queue can take `want` more bytes without passing
+    /// `limit`, or is empty. A `want` of zero waits until no more than `limit`
+    /// is left, also after the stream ended.
     pub fn poll_room(
         &mut self,
         cx: &Context,
         want: usize,
+        limit: usize,
         stream: &mut store::Ptr,
         counts: &mut Counts,
     ) -> Poll<Option<Result<(), Error>>> {
         if !stream.state.is_send_streaming() {
-            return Poll::Ready(stream.state.send_error().map(Err));
+            let error = stream.state.send_error();
+            // A stream that ended cleanly can still drain its queue.
+            if error.is_some() || want > 0 || stream.state.is_scheduled_reset() {
+                return Poll::Ready(error.map(Err));
+            }
         }
-        let limit = self.max_buffer_size();
-        if stream.buffered_send_data + want <= limit {
+        let limit = limit.min(self.max_buffer_size());
+        if stream.buffered_send_data == 0 || stream.buffered_send_data + want <= limit {
             return Poll::Ready(Some(Ok(())));
         }
-        // Refill in batches, so that a producer does not wake for each frame.
-        stream.wait_send_queue((limit - want.min(limit)).min(limit / 2), cx, counts);
+        let mark = match want {
+            0 => limit,
+            // Refill in batches, so that a producer does not wake for each
+            // frame.
+            _ => (limit - want.min(limit)).min(limit / 2),
+        };
+        stream.wait_send_queue(mark, cx, counts);
         Poll::Pending
     }
 
@@ -595,8 +597,8 @@ impl Send {
     }
 
     #[inline]
-    pub(super) fn in_flight_stream(&self) -> Option<store::Key> {
-        self.prioritize.in_flight_stream()
+    pub(super) fn is_in_flight(&self, key: store::Key) -> bool {
+        self.prioritize.is_in_flight(key)
     }
 
     pub(super) fn poll_reset_cause(
@@ -632,7 +634,7 @@ impl Send {
             || (stream.buffered_send_data == 0
                 && stream.pending_send.is_empty()
                 && stream.retiring_data == 0
-                && self.prioritize.in_flight_stream() != Some(stream.key()))
+                && !self.prioritize.is_in_flight(stream.key()))
         {
             return Poll::Ready(Ok(()));
         }

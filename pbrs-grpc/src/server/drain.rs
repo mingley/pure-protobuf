@@ -850,6 +850,7 @@ impl ResponseWriter {
                     if let Err(status) = self.budget.acquire_into(&mut output.permit, frame_len) {
                         return output.fail(send, status).await;
                     }
+                    output.frames.prepare(encoded_len, send);
                     if let Err(status) =
                         output
                             .frames

@@ -47,6 +47,9 @@ pub(super) struct Recv {
     /// Locally reset streams that should be reaped when they expire
     pending_reset_expired: store::Queue<stream::NextResetExpire>,
 
+    /// Highest stream that this side reset and no longer remembers.
+    forgotten_reset: Option<StreamId>,
+
     /// How long locally reset streams should ignore received frames
     reset_duration: Duration,
 
@@ -180,6 +183,7 @@ impl Recv {
             max_stream_id: StreamId::MAX,
             pending_accept: store::Queue::new(),
             pending_reset_expired: store::Queue::new(),
+            forgotten_reset: None,
             reset_duration: config.local_reset_duration,
             buffer: Buffer::new(),
             refused: None,
@@ -1323,7 +1327,14 @@ impl Recv {
                 "enqueue_reset_expiration; dropped {:?}, over max_concurrent_reset_streams",
                 stream.id
             );
+            self.forgotten_reset = self.forgotten_reset.max(Some(stream.id));
         }
+    }
+
+    /// Whether `id`, which is no longer in the store, may be a stream that this
+    /// side reset. The peer can send on it until the RST_STREAM arrives.
+    pub(super) fn may_have_forgotten_reset(&self, id: StreamId) -> bool {
+        self.forgotten_reset.is_some_and(|reset| id <= reset)
     }
 
     pub(super) fn reset_queue_is_empty(&self) -> bool {
@@ -1371,6 +1382,7 @@ impl Recv {
                 // monotonic). We use a saturating operation to avoid this panic here.
                 now.saturating_duration_since(reset_at) > reset_duration
             }) {
+                self.forgotten_reset = self.forgotten_reset.max(Some(stream.id));
                 counts.transition_after(stream, true);
             }
         }

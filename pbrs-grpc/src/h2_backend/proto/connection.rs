@@ -344,6 +344,12 @@ where
         // The order of these calls don't really matter too much.
         // A live connection with no ping handle has nothing to write.
         if !self.inner.ping_pong.is_send_idle() {
+            // A server that drains sends GOAWAY and a PING, and takes the
+            // answer to mean that it has seen every stream. Streams that were
+            // opened before the GOAWAY arrived must go out first.
+            if self.inner.ping_pong.has_pending_pong() && self.inner.go_away.received.is_some() {
+                ready!(self.inner.streams.poll_complete(cx, &mut self.codec, false))?;
+            }
             ready!(self.inner.ping_pong.send_pending_pong(cx, &mut self.codec))?;
             ready!(self.inner.ping_pong.send_pending_ping(cx, &mut self.codec))?;
         }
@@ -501,6 +507,10 @@ where
                             if self.codec.has_spare_buffers() && !self.inner.streams.has_streams() {
                                 self.codec.release_spare_buffers();
                             }
+                            let spares = self.inner.streams.spares();
+                            if spares.needs_trim() && !self.inner.streams.has_streams() {
+                                spares.trim();
+                            }
 
                             return Poll::Pending;
                         }
@@ -562,6 +572,7 @@ where
             // Building that view copied five references on every frame.
             match ready!(Pin::new(&mut self.codec).poll_next(cx)?) {
                 Some(crate::h2_backend::frame::Frame::Data(frame)) => {
+                    self.inner.ping_pong.note_data();
                     // A larger frame rarely ends a message, so its reader
                     // could not go on.
                     if frame.payload().len() < READ_BURST_BYTES {

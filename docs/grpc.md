@@ -223,7 +223,29 @@ data. Binary metadata from users is masked by default, but a received
 
 Enable the `tower` feature to use Tower middleware.
 
-- **Server.** `Router::into_tower_service()` serves gRPC next to REST on one
+- **Server layers.** `Router::layer` wraps every service, and
+  `ServiceExt::layer` wraps one. The layers run on the native server:
+
+  ```rust
+  use pbrs_grpc::{Router, Service, ServiceExt};
+  use std::time::Duration;
+  use tower::ServiceBuilder;
+
+  fn routes(orders: impl Service, health: impl Service) -> Router {
+      let limits = ServiceBuilder::new()
+          .load_shed()
+          .concurrency_limit(64)
+          .timeout(Duration::from_secs(5));
+      Router::new()
+          .add_service(orders.layer(limits))
+          .add_service(health)
+  }
+  ```
+
+  Layers see HTTP requests and responses. Each call takes an extra in-memory
+  HTTP/2 stream, so prefer [interceptors](guides/interceptors.md) where they
+  are enough.
+- **Shared port.** `Router::into_tower_service()` serves gRPC next to REST on one
   port. See the [Axum example](../examples/axum-cohost/README.md).
 - **Client.** `Channel::tower_unary` and `tower_server_streaming` take a
   `Request<Req>`. `tower_client_streaming` and `tower_bidi` take a

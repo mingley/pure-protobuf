@@ -16,7 +16,7 @@ macro_rules! both {
 
 impl ServerConfig {
     fn choose(&mut self, setting: Chosen) {
-        self.chosen.0 |= setting.0;
+        self.chosen.add(setting);
     }
 }
 
@@ -66,6 +66,7 @@ both! {
     #[must_use]
     pub fn initial_stream_window_size(mut self, bytes: u32) -> Self {
         self.http2.initial_stream_window_size = bytes.min(crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::STREAM_WINDOW);
         self
     }
 
@@ -76,21 +77,25 @@ both! {
     #[must_use]
     pub fn initial_connection_window_size(mut self, bytes: u32) -> Self {
         self.http2.initial_connection_window_size = bytes.min(crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::CONNECTION_WINDOW);
         self
     }
 
     /// Enable or disable adaptive HTTP/2 receive windows. Disabled by default.
     ///
-    /// When enabled, the handshake starts at
-    /// [`crate::DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE`] for both stream and connection
-    /// receive windows, then grows both windows from BDP PING samples up to
-    /// [`Self::adaptive_window_max_size`]. This matches tonic/hyper's
-    /// `http2_adaptive_window(true)` behavior and overrides
-    /// [`Self::initial_stream_window_size`] /
-    /// [`Self::initial_connection_window_size`] while enabled.
+    /// Each stream then starts with
+    /// [`crate::DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE`] and grows from BDP PING
+    /// samples to at most half of [`Self::adaptive_window_max_size`], which is
+    /// the window of the connection. This overrides
+    /// [`Self::initial_stream_window_size`] and
+    /// [`Self::initial_connection_window_size`].
+    ///
+    /// A client sends such a PING only after the server sent more data, so
+    /// servers that refuse frequent PINGs accept them.
     #[must_use]
     pub fn adaptive_window(mut self, enable: bool) -> Self {
         self.http2.adaptive_window = enable;
+        self.choose(Chosen::ADAPTIVE_WINDOW);
         self
     }
 
@@ -102,20 +107,23 @@ both! {
     #[must_use]
     pub fn adaptive_window_initial_size(mut self, bytes: u32) -> Self {
         self.http2.adaptive_initial_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::ADAPTIVE_INITIAL);
         self
     }
 
     /// Adaptive receive-window cap. Default 16 MiB.
     ///
-    /// Only used when [`Self::adaptive_window`] is enabled. This is the
-    /// upper bound on window growth.
+    /// Only used when [`Self::adaptive_window`] is enabled. The connection
+    /// has this window from the start, so that a response nobody reads does
+    /// not stop other calls. The window of each stream grows to half of it.
     #[must_use]
     pub fn adaptive_window_max_size(mut self, bytes: u32) -> Self {
         self.http2.adaptive_max_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::ADAPTIVE_MAX);
         self
     }
 
-    /// Set HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. Default 1 MiB.
+    /// Set HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. Default 1,088 KiB.
     ///
     /// RFC 9113 limits this to 16,384 through 16,777,215 bytes. Values
     /// outside that range use the nearest limit. The peer splits larger
@@ -123,17 +131,21 @@ both! {
     #[must_use]
     pub fn max_frame_size(mut self, bytes: u32) -> Self {
         self.http2.max_frame_size = bytes.clamp(16_384, 16_777_215);
+        self.choose(Chosen::MAX_FRAME_SIZE);
         self
     }
 
     /// Set the HTTP/2 send buffer cap per stream. Default 1 MiB.
     ///
     /// The configured value is capped at `u32::MAX`. The transport queues
-    /// at most `2^31 - 1` bytes per stream and splits larger writes. Writes
-    /// wait when full. Account for all active streams when budgeting memory.
+    /// at most `2^31 - 1` bytes per stream. Writes wait when full. An empty
+    /// queue takes one whole message of up to three times this size, or
+    /// 1,088 KiB if that is less. Larger messages are split. Account for all
+    /// active streams when budgeting memory.
     #[must_use]
     pub fn max_send_buffer_size(mut self, bytes: usize) -> Self {
         self.http2.max_send_buffer_size = bytes.min(u32::MAX as usize);
+        self.choose(Chosen::MAX_SEND_BUFFER_SIZE);
         self
     }
 
@@ -143,6 +155,7 @@ both! {
     #[must_use]
     pub fn max_header_list_size(mut self, bytes: u32) -> Self {
         self.http2.max_header_list_size = bytes;
+        self.choose(Chosen::MAX_HEADER_LIST_SIZE);
         self
     }
 
@@ -152,15 +165,18 @@ both! {
     #[must_use]
     pub fn header_table_size(mut self, bytes: u32) -> Self {
         self.http2.header_table_size = bytes;
+        self.choose(Chosen::HEADER_TABLE_SIZE);
         self
     }
 
-    /// Cap remotely reset streams waiting in the accept queue. Default 20.
+    /// Cap remotely reset streams waiting in the accept queue. The default is
+    /// 256, or the stream limit up to 1,024 if that is higher.
     ///
     /// Exceeding the cap closes the connection with `ENHANCE_YOUR_CALM`.
     #[must_use]
     pub fn max_pending_accept_reset_streams(mut self, n: usize) -> Self {
-        self.http2.max_pending_accept_reset_streams = n;
+        self.http2.max_pending_accept_reset_streams = Some(n);
+        self.choose(Chosen::PENDING_ACCEPT_RESETS);
         self
     }
 
@@ -170,6 +186,7 @@ both! {
     #[must_use]
     pub fn max_local_error_reset_streams(mut self, n: usize) -> Self {
         self.http2.max_local_error_reset_streams = n;
+        self.choose(Chosen::LOCAL_ERROR_RESETS);
         self
     }
 
@@ -180,6 +197,7 @@ both! {
     #[must_use]
     pub fn max_concurrent_reset_streams(mut self, n: usize) -> Self {
         self.http2.max_concurrent_reset_streams = n;
+        self.choose(Chosen::CONCURRENT_RESETS);
         self
     }
 
@@ -190,6 +208,7 @@ both! {
     #[must_use]
     pub fn reset_stream_duration(mut self, dur: Duration) -> Self {
         self.http2.reset_stream_duration = dur;
+        self.choose(Chosen::RESET_STREAM_DURATION);
         self
     }
 
@@ -201,6 +220,7 @@ both! {
     #[must_use]
     pub fn keep_alive_timeout(mut self, timeout: Duration) -> Self {
         self.http2.keep_alive_timeout = timeout.max(Duration::from_millis(1));
+        self.choose(Chosen::KEEP_ALIVE_TIMEOUT);
         self
     }
 
@@ -211,6 +231,7 @@ both! {
     #[must_use]
     pub fn tcp_nodelay(mut self, enabled: bool) -> Self {
         self.tcp_nodelay = enabled;
+        self.choose(Chosen::TCP_NODELAY);
         self
     }
 
@@ -223,6 +244,7 @@ both! {
     #[must_use]
     pub fn tcp_keepalive(mut self, time: Duration) -> Self {
         self.tcp_keepalive = Some(time.max(Duration::from_millis(1)));
+        self.choose(Chosen::TCP_KEEPALIVE);
         self
     }
 
@@ -234,6 +256,7 @@ both! {
     #[must_use]
     pub fn tcp_keepalive_interval(mut self, interval: Duration) -> Self {
         self.tcp_keepalive_interval = Some(interval.max(Duration::from_millis(1)));
+        self.choose(Chosen::TCP_KEEPALIVE_INTERVAL);
         self
     }
 
@@ -392,7 +415,7 @@ both! {
     /// See [`Self::max_pending_accept_reset_streams`]. Applies to every call shape.
     #[must_use]
     pub fn pending_accept_reset_streams(self) -> usize {
-        self.http2.max_pending_accept_reset_streams
+        self.http2.pending_accept_resets()
     }
 
     /// Locally-reset HTTP/2 streams caused by a peer protocol error.

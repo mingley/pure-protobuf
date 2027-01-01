@@ -1,7 +1,7 @@
 //! Adaptive HTTP/2 receive-window estimation.
 //!
 //! The estimator follows hyper's BDP-ping shape: sample bytes received during
-//! a ping RTT, grow stream and connection receive windows when the sample is at
+//! a ping RTT, grow stream receive windows when the sample is at
 //! least two thirds of the current target, and back off probe frequency once
 //! bandwidth stabilizes. The driver owns the single h2 user [`PingPong`] for a
 //! connection whenever adaptive windows are enabled, so optional keepalive
@@ -49,9 +49,22 @@ impl Config {
         }
     }
 
-    /// Initial receive window advertised while the estimator is learning.
+    /// Initial receive window of a stream advertised while the estimator is learning.
     pub(crate) fn initial_window(self) -> u32 {
         self.initial_window
+    }
+
+    /// Receive window of the connection, for all streams together.
+    ///
+    /// It does not start small and grow like that of a stream. One response
+    /// that nobody reads could then use all of it and stop every other call.
+    pub(crate) fn connection_window(self) -> u32 {
+        self.max_window
+    }
+
+    /// Largest window of one stream, which leaves room for other streams.
+    fn max_stream_window(self) -> u32 {
+        (self.max_window / 2).max(self.initial_window)
     }
 
     fn keep_alive_interval(self) -> Option<Duration> {
@@ -104,7 +117,7 @@ impl Recorder {
 /// Result of polling the shared ping driver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
-    /// Adaptive estimator chose a larger receive window.
+    /// Adaptive estimator chose a larger receive window for each stream.
     SizeUpdate(u32),
     /// A keepalive probe timed out.
     KeepAliveTimedOut,
@@ -145,7 +158,7 @@ impl Driver {
         };
         let driver = Self {
             shared,
-            bdp: Bdp::new(config.initial_window, config.max_window),
+            bdp: Bdp::new(config.initial_window, config.max_stream_window()),
             keep_alive: config.keep_alive_interval().map(|interval| KeepAlive {
                 interval,
                 timeout: config.keep_alive_timeout,
@@ -242,7 +255,12 @@ impl Driver {
 
     fn send_requested_bdp_ping(&mut self, now: Instant) -> Result<bool, Error> {
         let mut shared = lock(&self.shared);
-        if !shared.bdp_ping_requested || shared.is_ping_sent() {
+        // The application can take buffered DATA long after the peer sent it.
+        // The request then stands until more arrives.
+        if !shared.bdp_ping_requested
+            || shared.is_ping_sent()
+            || !shared.ping_pong.data_since_pong()
+        {
             return Ok(false);
         }
         shared.bdp_ping_requested = false;

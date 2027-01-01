@@ -82,8 +82,9 @@ kept their original copy counts.
 
 The native sender can put the prefix and one large field in the same HTTP/2
 DATA frame. This applies to an uncompressed message in two buffers. The prefix
-can be up to 256 bytes, the field must be at least 32 KiB, and the framed
-message must fit the configured send buffer and be at most 1 MiB. Pairing
+can be up to 256 bytes and the field must be at least 32 KiB. A message that
+the [queue takes in pieces](resource-budgets.md#queue-room) puts the prefix in
+the first one. Pairing
 allocates a small descriptor that holds both buffer owners. The peer's
 maximum frame size and available flow-control credit determine how much can
 travel in one DATA frame.

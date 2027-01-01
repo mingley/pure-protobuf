@@ -58,7 +58,16 @@ impl RouterService {
 }
 
 impl Router {
-    /// Expose this router as a tower service.
+    /// Expose this router as a tower service, for example inside another HTTP
+    /// server.
+    ///
+    /// Extensions of the HTTP request reach interceptors and handlers. Peer
+    /// addresses and certificates come from a [`crate::TcpConnectInfo`] or
+    /// [`crate::TlsConnectInfo`] among them, or from Tonic's types with the
+    /// `tonic` feature. Interceptors, observers, message limits, timeouts,
+    /// RPC caps and compression work as usual. The listener and its
+    /// connections belong to the other server, so set TCP, TLS, keepalive and
+    /// connection limits there. Those of this router are not used.
     #[must_use]
     pub fn into_tower_service(self) -> RouterService {
         RouterService::new(self)
@@ -192,17 +201,35 @@ where
     B::Data: Buf,
     B::Error: std::fmt::Display,
 {
+    let mut request = request;
+    let extensions = std::mem::take(request.extensions_mut());
+    // Native admission runs after protocol validation and holds the permit
+    // through the handler's completion, including streaming responses.
+    let serve = crate::server::layer::serve_http(service.router, service.rpc_slots, extensions)?;
+    bridge(request, service.duplex_buffer, Run::Spawned, serve).await
+}
+
+/// Call a server over an in-memory connection.
+///
+/// `serve` starts the server on its end. Its future runs until the response
+/// is complete or dropped.
+async fn bridge<B, F>(
+    request: Request<B>,
+    buffer: usize,
+    run: Run,
+    serve: impl FnOnce(tokio::io::DuplexStream) -> F,
+) -> Result<Response<TowerBody>, Status>
+where
+    B: Body + Send + Unpin + 'static,
+    B::Data: Buf,
+    B::Error: std::fmt::Display,
+    F: Future<Output = ()> + Send + 'static,
+{
     let (mut parts, body) = request.into_parts();
     parts.uri = bridge_uri(&parts.uri)?;
 
-    let (client_io, server_io) = tokio::io::duplex(service.duplex_buffer);
-    // Native admission runs after protocol validation and holds the permit
-    // through the handler's completion, including streaming responses.
-    let server = AbortOnDrop(tokio::spawn(
-        service
-            .router
-            .serve_connection_with_slots(server_io, service.rpc_slots),
-    ));
+    let (client_io, server_io) = tokio::io::duplex(buffer);
+    let server = serve(server_io);
     let (mut send_request, connection) = h2::client::handshake(client_io)
         .await
         .map_err(bridge_error)?;
@@ -214,14 +241,17 @@ where
     drop(send_request);
 
     // Drive h2 even while the upstream body waits for the next reply.
-    let mut driver = AbortOnDrop(tokio::spawn(async move {
-        let _server = server;
+    let drive = async move {
         let mut connection = connection;
         let upload = async move {
             if !end_stream {
                 forward_body(body, send).await?;
             }
             pending::<Result<(), Status>>().await
+        };
+        let server = async move {
+            server.await;
+            pending::<()>().await;
         };
         tokio::select! {
             biased;
@@ -231,12 +261,17 @@ where
             }),
             // The response future and RecvStream carry h2 errors.
             _ = &mut connection => None,
+            () = server => None,
         }
-    }));
+    };
+    let mut driver = match run {
+        Run::Spawned => Driver::Task(AbortOnDrop(tokio::spawn(drive))),
+        Run::Inline => Driver::Inline(Exclusive::new(Box::pin(drive))),
+    };
 
     let (response, driver) = tokio::select! {
         biased;
-        result = &mut driver.0 => {
+        result = &mut driver => {
             if let Some(failure) = result.map_err(bridge_error)? {
                 return Err(failure.status);
             }
@@ -247,6 +282,69 @@ where
     let (parts, recv) = response.map_err(bridge_error)?.into_parts();
     let body = (!recv.is_end_stream()).then_some(BridgeBody { recv, driver });
     Ok(Response::from_parts(parts, TowerBody(body)))
+}
+
+/// Call a server on the task that polls the response, so it runs on the
+/// executor of its caller and stops with it.
+pub(crate) fn bridge_inline<B, F>(
+    request: Request<B>,
+    buffer: usize,
+    serve: impl FnOnce(tokio::io::DuplexStream) -> F + Send,
+) -> impl Future<Output = Result<Response<TowerBody>, Status>> + Send
+where
+    B: Body + Send + Unpin + 'static,
+    B::Data: Buf,
+    B::Error: std::fmt::Display,
+    F: Future<Output = ()> + Send + 'static,
+{
+    bridge(request, buffer, Run::Inline, serve)
+}
+
+#[derive(Clone, Copy)]
+enum Run {
+    Spawned,
+    Inline,
+}
+
+/// Moves the bytes of one bridged call.
+enum Driver {
+    Task(AbortOnDrop<Option<UploadFailure>>),
+    Inline(Exclusive<Pin<Box<dyn Future<Output = Option<UploadFailure>> + Send>>>),
+}
+
+impl std::fmt::Debug for Driver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Task(task) => task.fmt(f),
+            Self::Inline(_) => f.write_str("Inline"),
+        }
+    }
+}
+
+impl Future for Driver {
+    type Output = Result<Option<UploadFailure>, tokio::task::JoinError>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        match self.get_mut() {
+            Self::Task(task) => Pin::new(&mut task.0).poll(cx),
+            Self::Inline(drive) => drive.get_mut().as_mut().poll(cx).map(Ok),
+        }
+    }
+}
+
+/// Makes a value `Sync` by reaching it only through `&mut`.
+#[allow(clippy::disallowed_types, reason = "never locked, only for `Sync`")]
+struct Exclusive<T>(std::sync::Mutex<T>);
+
+impl<T> Exclusive<T> {
+    #[allow(clippy::disallowed_types, reason = "see the type")]
+    fn new(value: T) -> Self {
+        Self(std::sync::Mutex::new(value))
+    }
+
+    fn get_mut(&mut self) -> &mut T {
+        self.0.get_mut().unwrap_or_else(|p| p.into_inner())
+    }
 }
 
 async fn forward_body<B>(mut body: B, mut send: h2::SendStream<Bytes>) -> Result<(), Status>
@@ -339,7 +437,7 @@ fn status_headers(status: &Status) -> HeaderMap {
     })
 }
 
-fn status_response(status: Status) -> Response<TowerBody> {
+pub(crate) fn status_response(status: Status) -> Response<TowerBody> {
     let mut response = Response::new(TowerBody(None));
     *response.headers_mut() = status_headers(&status);
     response
@@ -355,13 +453,13 @@ pub struct TowerBody(Option<BridgeBody>);
 #[derive(Debug)]
 struct BridgeBody {
     recv: h2::RecvStream,
-    driver: Option<AbortOnDrop<Option<UploadFailure>>>,
+    driver: Option<Driver>,
 }
 
 impl BridgeBody {
     fn poll_frame(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Frame<Bytes>>, Status>> {
         if let Some(driver) = &mut self.driver {
-            if let Poll::Ready(result) = Pin::new(&mut driver.0).poll(cx) {
+            if let Poll::Ready(result) = Pin::new(driver).poll(cx) {
                 self.driver = None;
                 if let Some(failure) = result.map_err(bridge_error)? {
                     return Poll::Ready(Err(failure.status));

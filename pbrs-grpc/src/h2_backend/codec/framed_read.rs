@@ -66,9 +66,10 @@ struct Partial {
 }
 
 const INITIAL_READ_BUFFER_CAPACITY: usize = 68 * 1024;
-// One 1 MiB DATA payload plus its frame header. Larger frames can still
-// use the full negotiated size while a read is in progress.
-const IDLE_READ_BUFFER_LIMIT: usize = 1024 * 1024 + frame::HEADER_LEN;
+// One DATA frame of the default limit and a short one. Larger frames can
+// still use the full negotiated size while a read is in progress.
+const IDLE_READ_BUFFER_LIMIT: usize =
+    crate::config::DEFAULT_MAX_FRAME_SIZE as usize + frame::HEADER_LEN + SHORT_FRAME_ROOM;
 
 #[derive(Debug)]
 enum Continuable {
@@ -502,7 +503,10 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
         loop {
             if let Some(bytes) = self.decoder.decode(&mut self.buf)? {
                 self.oversized |= bytes.len() >= INITIAL_READ_BUFFER_CAPACITY;
-                if bytes.get(HEAD_LEN) == Some(&(Kind::Data as u8)) {
+                // A peer may cut a short DATA frame off each large message.
+                let sizes_buffer =
+                    bytes.len() >= LARGE_DATA_FRAME || self.last_data < LARGE_DATA_FRAME;
+                if sizes_buffer && bytes.get(HEAD_LEN) == Some(&(Kind::Data as u8)) {
                     self.last_data = bytes.len();
                     self.other_frames = 0;
                 } else if self.last_data != 0 {
@@ -514,6 +518,10 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
                 }
                 return Poll::Ready(Ok(Some(bytes)));
             }
+            let _rest = match self.decoder.state {
+                ReadState::Data(total) => crate::bulk_read::expect(total, self.buf.len()),
+                ReadState::Head => None,
+            };
             if (LARGE_DATA_FRAME..=MAX_REUSED_FRAME).contains(&self.last_data) {
                 let read = self.poll_large(cx);
                 self.decoder.window = self.decoder.window.max(self.buf.capacity());
@@ -559,7 +567,7 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
         let mut full = std::mem::replace(&mut self.buf, next);
         self.buf.extend_from_slice(&full);
         full.clear();
-        let keep = (IDLE_READ_BUFFER_LIMIT / size).clamp(1, MAX_SPARE_BUFFERS);
+        let keep = (MAX_SPARE_BUFFERS * IDLE_READ_BUFFER_LIMIT / size).clamp(1, MAX_SPARE_BUFFERS);
         while self.spares.len() >= keep {
             self.spares.pop_front();
         }
@@ -603,7 +611,7 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
         // `decode` stages the growth of a frame larger than any before it.
         let replaced = (total <= self.last_data.max(INITIAL_READ_BUFFER_CAPACITY)
             && !self.buf.try_reclaim(need))
-        .then(|| self.replace_buffer(total.max(INITIAL_READ_BUFFER_CAPACITY)));
+        .then(|| self.replace_buffer((total + SHORT_FRAME_ROOM).max(INITIAL_READ_BUFFER_CAPACITY)));
         let spare = self.buf.capacity() - len;
         let limit = need + spare.saturating_sub(need) / self.last_data * self.last_data;
         let mut buf = (&mut self.buf).limit(limit);
@@ -738,9 +746,10 @@ enum ReadState {
 const HEAD_LEN: usize = 3;
 // Smaller frames share a buffer well enough without matching their size.
 const LARGE_DATA_FRAME: usize = 16 * 1024;
-// A peer that cuts messages into larger frames ends each with a short one,
-// which would take a whole buffer from the next.
-const MAX_REUSED_FRAME: usize = 256 * 1024;
+// Room beside a large frame for the short one that came before it. Without
+// it the large frame would miss a few bytes and move to another buffer.
+const SHORT_FRAME_ROOM: usize = 4 * 1024;
+const MAX_REUSED_FRAME: usize = IDLE_READ_BUFFER_LIMIT - SHORT_FRAME_ROOM;
 // Enough for the frames read between two turns of the readers.
 const MAX_SPARE_BUFFERS: usize = 4;
 const MAX_OTHER_FRAMES: u8 = 8;
@@ -779,7 +788,7 @@ impl Decoder for H2FrameDecoder {
                 let target = if src.len() < INITIAL_READ_BUFFER_CAPACITY / 2 {
                     INITIAL_READ_BUFFER_CAPACITY
                 } else {
-                    total.max(INITIAL_READ_BUFFER_CAPACITY)
+                    (total + SHORT_FRAME_ROOM).max(INITIAL_READ_BUFFER_CAPACITY)
                 };
                 let additional = target - src.len();
                 if target > self.window || !src.try_reclaim(additional) {
@@ -1156,6 +1165,32 @@ mod tests {
                 reader.release_spare_buffers();
                 assert!(!reader.has_spare_buffers());
             }
+        }
+    }
+
+    #[test]
+    fn a_large_frame_stays_beside_the_short_one_before_it() {
+        const LARGE: usize = 1024 * 1024 + 9;
+        let mut input = Vec::new();
+        for _ in 0..12 {
+            input.extend(data_frame(22));
+            input.extend(data_frame(LARGE));
+        }
+        let mut reader = FramedRead::new(std::io::Cursor::new(input));
+        reader.set_max_frame_size(1024 * 1024);
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut next = || match reader.poll_frame(&mut cx) {
+            Poll::Ready(Ok(Some(bytes))) => bytes,
+            other => panic!("expected a frame, got {other:?}"),
+        };
+        for i in 0..12 {
+            let (short, large) = (next(), next());
+            assert_eq!((short.len(), large.len()), (22, LARGE));
+            assert!(large[9..].iter().all(|&byte| byte == 42));
+            // The first large frame teaches the reader its size. Until then
+            // it reads ahead, so the start of the second one moves.
+            let moved = large.as_ptr() != short.as_ptr().wrapping_add(22);
+            assert!(i < 2 || !moved, "frame {i} was copied");
         }
     }
 

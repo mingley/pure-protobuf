@@ -94,7 +94,8 @@ are those of other gRPC servers: one PING every five minutes during a call,
 and one every two hours without a call. The third PING that comes early gets
 GOAWAY with `ENHANCE_YOUR_CALM` and `too_many_pings`, and calls on that
 connection fail. Response headers and messages in between start the count
-again.
+again. PINGs that clients send to measure bandwidth, as grpc-go does when a
+message arrives, do not count: each DATA frame from the server allows one.
 
 If your clients send keepalives more often, permit it before you upgrade:
 
@@ -270,16 +271,36 @@ async fn connect() -> Result<Channel, Status> {
 }
 ```
 
-Endpoints are plaintext, with an IP address or a DNS name. For TLS, other
-policies or DNS refresh, use `Channel::connect_uri` or
+An `https` endpoint uses TLS and a `unix:///path` endpoint a Unix socket. By
+default, a certificate must match the host in the URI and lead to a public
+root. Set `tls_config` for a private CA or another name:
+
+```rust
+use pbrs_grpc::{Channel, ChannelConfig, ClientTls, Endpoint, Status};
+
+async fn connect_private(ca: &[u8]) -> Result<Channel, Status> {
+    let tls = ClientTls::ca("orders.internal", ca)?;
+    let endpoints = vec![
+        Endpoint::from_static("https://10.0.0.1:50051")?.tls_config(tls.clone())?,
+        Endpoint::from_static("https://10.0.0.2:50051")?.tls_config(tls)?,
+    ];
+    Endpoint::balance_list(endpoints, ChannelConfig::new()).await
+}
+```
+
+For other policies or DNS refresh, use `Channel::connect_uri` or
 `Channel::connect_tls_uri` with a [resolver target](../resolver-contract.md).
 
 - **Settings.** All endpoints share the configuration you pass. Each keeps its
-  own origin and executor.
+  own TLS settings, origin and executor. An endpoint with other connection
+  settings is rejected.
+- **Security.** If the first list has only TLS endpoints, later lists must too.
+  In a mixed list, credentials that need TLS fail on plaintext endpoints.
 - **Identity.** The full URI identifies an endpoint. Two URIs can point to the
   same socket. For duplicates, the last one wins.
 - **Updates.** Each update replaces the whole list. Unchanged endpoints keep
-  their connections. Calls on a removed endpoint get
+  their connections. Reuse clones of one `ClientTls`, because a new one
+  reconnects. Calls on a removed endpoint get
   `max_connection_age_grace` to finish.
 - **Bad updates.** An empty list removes every endpoint. An invalid list is
   ignored, the last valid one stays in use, and channelz records a warning.

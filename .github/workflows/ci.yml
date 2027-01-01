@@ -277,6 +277,11 @@ jobs:
         run: bash scripts/ci-install-apt.sh protobuf-compiler
       - name: Official interop cases, three ways
         run: ./scripts/grpc-interop.sh
+      - name: Stress against grpc-go and gRPC C core
+        run: |
+          python3 -m venv target/grpcio
+          target/grpcio/bin/pip install --quiet grpcio==1.86.1 protobuf==7.37.1
+          python3 scripts/grpc-peer-stress.py --quick --build --python target/grpcio/bin/python
       - name: HTTP/2 negative and recovery adapters
         run: ./scripts/grpc-http2-interop.sh --log-dir=target/interop-logs/http2-negative
       - name: Server framing and TLS probes

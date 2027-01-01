@@ -160,7 +160,9 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   A blocked TLS connection can hold 128 KiB of encrypted output, up from 64.
 - **Every `Stream` of connections is now an `Incoming`.** Pass a
   `TcpListenerStream` to `serve_with_incoming` as it is, and handlers see the
-  peer address, Unix credentials and client certificate. A type that is a
+  peer address, Unix credentials and client certificate. The server skips
+  I/O errors that concern one connection, such as a reset or a failed TLS
+  handshake, and waits out a shortage of file descriptors. A type that is a
   `Stream` of IO results and also implements `Incoming` itself no longer
   compiles; remove one of the two.
 - `Channel::connect`, `Endpoint` and generated clients take `http://`,
@@ -170,6 +172,27 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   timeout, RPC cap and compression: mount
   `Server::new(GreeterServer::new(g)).max_decoding_message_size(n)`, or the
   result of `GreeterServer::new(g).intercept(f)`, which did not compile there.
+- **Settings of a generated server now apply on a `Router`.** They were
+  dropped without notice. `GreeterServer::new(g).max_decoding_message_size(n)`
+  limits that service only, and so do its timeout, RPC cap, send buffer and
+  compression. Serving fails with `FAILED_PRECONDITION` if the service has a
+  different value for a connection setting such as keepalive; set that on the
+  router. Regenerate services to get this.
+  [Guide](docs/guides/production-service.md#choose-what-to-expose)
+- `ServiceExt::layer` puts one service inside a Tower layer, and
+  `Router::layer` all of them (`tower` feature).
+  [Guide](docs/grpc.md#tower-and-custom-codecs)
+- Handlers behind `Router::into_tower_service` see the request extensions, peer
+  address and client certificate of the outer HTTP server.
+- Balanced channels accept `https://` endpoints with their own `ClientTls`, and
+  `unix://` endpoints. An endpoint with other connection settings or a user
+  agent of its own is rejected; they had no effect before.
+  [Guide](docs/guides/transport-controls.md#balance-across-a-list-of-endpoints)
+- `Endpoint::tls_config` now also applies over the stream of a custom
+  connector, where it had no effect. Remove it if the connector already does
+  TLS.
+- `Endpoint` has setters for frame, header table, reset and send buffer limits
+  and compression, and `config` to read its settings.
 - `Endpoint` has builder methods for timeouts, TLS, user agent, windows,
   keepalive and TCP options. `connect_with_redial` and
   `connect_with_connector_lazy` call your connector again after a disconnect.
@@ -195,6 +218,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   bootstrap document with that field was an error before.
 - `CrlProvider` supplies certificate revocation lists. `DirectoryCrlProvider`
   follows a directory, and `StaticCrlProvider` takes lists you already have.
+  An issuer can have several lists with different scopes.
 - `observe_handshakes` on `ServerTls` and `ClientTls` also reports failed TLS
   handshakes, and why they failed. `otel::Metrics` can count them as
   `grpc.client.tls.handshakes` and `grpc.server.tls.handshakes`.
@@ -205,8 +229,30 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   The default permits one every five minutes during a call and one every two
   hours without, like other gRPC servers. If clients use a shorter keepalive
   interval, set `ServerConfig::permit_keep_alive_time` and
-  `permit_keep_alive_without_calls` before upgrading.
+  `permit_keep_alive_without_calls` before upgrading. PINGs that measure
+  bandwidth when a message arrives, as grpc-go sends, stay permitted.
   [Guide](docs/guides/transport-controls.md#limit-the-pings-that-clients-send)
+- Six causes of closed connections and stuck calls with grpc-go, gRPC C core
+  and grpc-js peers are fixed. The
+  [peer stress test](tests/interop/README.md#stress-against-other-implementations)
+  found them:
+  - A client that cancels many calls at once no longer loses its connection to
+    `too_many_resets`. `DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS` is now 256
+    instead of 20, and the default follows a higher stream limit up to 1,024.
+  - Messages that arrive for calls the client already cancelled no longer
+    close the connection with `too_many_internal_resets`.
+  - With connection ages or a graceful shutdown, a server no longer fails the
+    calls it accepted when a C core client starts another one too late.
+  - A call that starts just before a server's GOAWAY arrives now reaches that
+    server. Uploads and two-way calls could fail with `UNAVAILABLE`.
+  - With `adaptive_window`, responses that nobody reads no longer stop other
+    calls on the connection. The connection now has the window of
+    `adaptive_window_max_size` from the start, and each stream grows to half
+    of it.
+  - With `adaptive_window`, a client that reads slowly no longer sends PINGs
+    that grpc-go and C core servers refuse.
+- Connecting over TLS to a server that leaves Nagle's algorithm on no longer
+  waits 40 ms for a delayed acknowledgment on Linux.
 - **Client keepalive PINGs now stop while no call is active.** Set
   `ChannelConfig::keep_alive_while_idle(true)` for the old behavior.
 - A channel can open more connections to a backend while calls wait for its
@@ -295,23 +341,38 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   it early. It can read JWT files. Tokens are never sent without TLS.
 - The server writes output from concurrently ready streams together. On one
   saturated core this raised throughput for eight ping-pongs per call by
-  [about 46%](docs/evidence/server-gather-20261231/README.md).
+  [about 46%](docs/evidence/server-gather-20261231/README.md). Connections
+  with eight or fewer open streams write at once, which speeds up ping-pongs
+  by 2 to 4% when cores are idle.
 - A client-streaming handler stays on its connection's task until it has
   used 100 µs, then moves to its own task. With idle cores and a Tonic
   client, eight-message uploads went from 0.98× to
   [1.11× Tonic](docs/evidence/upload-placement-20261231/README.md) and
   server CPU per call fell by half.
+- Large messages that wait for the same connection now share a socket write, up
+  to 512 KiB. A peer with the default 16 KiB frame limit also gets a large
+  message in one write. Streams of 64 KiB messages to a Tonic client or server
+  used to trail Tonic and now lead it.
+  [Measurements](docs/evidence/mixed-ends-20270101/README.md)
 - Streams of 16 and 64 KiB messages over plaintext are faster. On 64 KiB
   messages the client went from 0.81× to
   [1.13× Tonic](docs/evidence/bulk-data-20261231/README.md) receiving
-  replies, and the server from 0.81× to 1.14× receiving uploads. Messages of
-  1 MiB still trail Tonic. On Linux the end of a long transfer can arrive
-  about 2 ms later.
+  replies, and the server from 0.81× to 1.14× receiving uploads. On Linux
+  the end of a long transfer can arrive about 2 ms later.
+- Four concurrent streams of 1 MiB messages over plaintext now lead Tonic with
+  both ends ours, at
+  [1.14× for replies and 1.06× for uploads](docs/evidence/large-messages-20270101/README.md).
+  They were at 0.84× and 0.88×. `DEFAULT_MAX_FRAME_SIZE` grew from 1 MiB to
+  1,088 KiB so that such a message fits one DATA frame. A message of up to
+  three times `max_send_buffer_size`, and at most 1,088 KiB, is now queued
+  whole. An active connection may keep up to 4 MiB of released buffers in each
+  direction. One call at a time, TLS and 3 MiB messages still trail Tonic.
 - A bidirectional stream that is alone on its connection runs on the
   connection's own tasks, and the connection lock retries before it sleeps.
   With idle cores, calls of eight ping-pongs reach
   [1.65× Tonic](docs/evidence/lone-pingpong-20261231/README.md) one at a time
-  and 1.16× eight at a time.
+  and 1.16× eight at a time. Do not block in such a stream or handler,
+  even with `block_in_place`: it stops the connection.
 - Resolvers can attach weights and nested groups to endpoints with
   `Resolution::from_endpoints`. `ring_hash` and shuffled `pick_first` use
   the weights, `priority` reads its members from the groups, and
@@ -327,7 +388,7 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   Only a GOAWAY from the server shows that a call was not processed.
 - TCP and Unix servers keep listening when `accept` fails for one
   connection or for lack of file descriptors. They used to stop serving
-  and return the error. A custom `Incoming` still decides for itself.
+  and return the error. A type that implements `Incoming` itself still decides.
 - The default small-DATA budget now follows the connection window and
   stream limit instead of a fixed 25,600 units. Default servers no longer
   close connections from clients with about 105 or more small unread

@@ -549,10 +549,9 @@ async fn campaign() -> Value {
                         // task instead of a task per RPC.
                         server_rpc_dispatch: 0,
                         client_server_stream_cancel: 0,
-                        // Echo prequeues and closes both request messages;
-                        // the bounded closed-upload path needs no pump task.
-                        // Other bidi modes retain a live request producer.
-                        client_bidi_upload: u64::from(shape == "bidi" && mode != "echo"),
+                        // One call has the connection to itself here, so
+                        // its upload runs on the connection task.
+                        client_bidi_upload: 0,
                         ..LibrarySpawns::default()
                     },
                     "named spawn counts for {shape}/{mode}",

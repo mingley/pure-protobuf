@@ -68,10 +68,23 @@ pub trait Service: Send + Sync + 'static {
     /// Settings this service keeps when it shares a [`Router`] with others.
     ///
     /// The router applies the per-RPC settings that were set explicitly:
-    /// message limits, timeout, RPC cap and compression. Connection settings
-    /// always come from the router. The default has no settings.
+    /// message limits, timeout, RPC cap, send buffer and compression. The
+    /// others belong to a connection, which services share. Serving fails with
+    /// [`crate::Code::FailedPrecondition`] if one of them differs from the
+    /// router's.
+    ///
+    /// The default has no settings. Generated servers report theirs. A wrapper
+    /// should forward this, or the settings of the service inside are lost.
     fn mount_config(&self) -> Option<crate::ServerConfig> {
         None
+    }
+
+    /// Whether services inside this one have settings that `server` cannot
+    /// apply. Only tuples and their wrappers need it.
+    #[doc(hidden)]
+    fn check_members(&self, server: &crate::ServerConfig) -> Result<(), crate::Status> {
+        let _ = server;
+        Ok(())
     }
 
     /// Build the per-method future used by both server and router.
@@ -86,6 +99,22 @@ pub trait Service: Send + Sync + 'static {
 /// Object-safe [`Service`], so [`Router`] can hold a heterogeneous map.
 pub(crate) trait DynService: Send + Sync + 'static {
     fn dispatch<'a>(&'a self, rpc: Rpc) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+}
+
+/// Refuse settings of `service` that `server` would have to drop.
+pub(super) fn check_mounted(
+    name: &str,
+    service: &ServerConfig,
+    server: &ServerConfig,
+) -> Result<(), crate::Status> {
+    let unusable = server.unusable(service);
+    if unusable.is_empty() {
+        return Ok(());
+    }
+    Err(crate::Status::failed_precondition(format!(
+        "{name} sets {}; this applies to whole connections, so set it on the Router or Server that accepts them",
+        unusable.join(", ")
+    )))
 }
 
 /// A routed service with per-RPC settings of its own.
@@ -109,6 +138,10 @@ impl Scoped {
             config: Arc::new(own),
             slots: super::accept::rpc_slots(own),
         }
+    }
+
+    pub(super) fn own(&self) -> &ServerConfig {
+        &self.own
     }
 
     pub(super) fn set_own(&mut self, own: ServerConfig) {

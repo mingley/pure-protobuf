@@ -53,8 +53,12 @@ large messages faster than our default provider does.
 
 ## Where we lose
 
+[Later changes](../mixed-ends-20270101/README.md) fixed the 64 KiB losses in
+plaintext. These are the results from before.
+
 - Streams of 1 MiB messages trail Tonic with both ends ours. Replies are level
-  when only the client is ours.
+  when only the client is ours. A [later change](../large-messages-20270101/README.md)
+  fixed this for concurrent streams.
 - With a Tonic client, our server trails on 64 KiB replies in plaintext, on
   long ping-pong calls and on 64 KiB ping-pongs over TLS.
 - With a Tonic server, our client trails on 64 KiB uploads in plaintext.

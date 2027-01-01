@@ -840,42 +840,8 @@ async fn h2c_ignores_a_peer_https_scheme() {
 async fn rst_flood_beyond_pending_reset_cap_drops_that_connection() {
     let (addr, _guard) =
         spawn_greeter_server(ServerConfig::new().max_pending_accept_reset_streams(1)).await;
-    let peer = RawPeer::connect(addr).await;
-    let mut send = peer.send.clone().ready().await.expect("settings");
-    let mut opened = Vec::new();
-    for _ in 0..32 {
-        let request = peer.request(SAY_HELLO, "application/grpc");
-        let (response, stream) = send.send_request(request, false).expect("open stream");
-        opened.push((response, stream));
-        let waker = std::task::Waker::noop();
-        let mut cx = Context::from_waker(waker);
-        match send.poll_ready(&mut cx) {
-            Poll::Ready(Ok(())) => {}
-            Poll::Ready(Err(e)) => panic!("connection died while opening the burst: {e}"),
-            Poll::Pending => {
-                panic!("burst must not yield; SETTINGS should already allow 32 streams")
-            }
-        }
-    }
-    for (_, stream) in &mut opened {
-        stream.send_reset(h2::Reason::CANCEL);
-    }
-    drop(opened);
-    drop(send);
-    let started = std::time::Instant::now();
-    let dropped = loop {
-        tokio::task::yield_now().await;
-        match tokio::time::timeout(Duration::from_millis(50), peer.send.clone().ready()).await {
-            Ok(Err(_)) | Err(_) => break true,
-            Ok(Ok(_)) => {
-                if started.elapsed() > Duration::from_millis(1500) {
-                    break false;
-                }
-            }
-        }
-    };
     assert!(
-        dropped,
+        open_and_reset(addr, 32).await,
         "RST flood must trip max_pending_accept_reset_streams and drop that connection"
     );
 
@@ -890,6 +856,53 @@ async fn rst_flood_beyond_pending_reset_cap_drops_that_connection() {
     assert_eq!(common::name_of(reply.get_ref()), "ada");
 }
 
+/// A client whose own caller gives up cancels all of its calls together. The
+/// server may read every HEADERS and RST_STREAM at once, before it accepts.
+#[tokio::test(flavor = "current_thread")]
+async fn cancelling_every_open_call_keeps_the_connection() {
+    let (addr, _guard) = spawn_greeter_server(ServerConfig::new()).await;
+    assert!(!open_and_reset(addr, 256).await, "connection dropped");
+}
+
+/// Open `count` streams, reset them all, and report whether the server then
+/// drops the connection.
+async fn open_and_reset(addr: SocketAddr, count: usize) -> bool {
+    let peer = RawPeer::connect(addr).await;
+    let mut send = peer.send.clone().ready().await.expect("settings");
+    let mut opened = Vec::new();
+    for _ in 0..count {
+        let request = peer.request(SAY_HELLO, "application/grpc");
+        let (response, stream) = send.send_request(request, false).expect("open stream");
+        opened.push((response, stream));
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        match send.poll_ready(&mut cx) {
+            Poll::Ready(Ok(())) => {}
+            Poll::Ready(Err(e)) => panic!("connection died while opening the burst: {e}"),
+            Poll::Pending => {
+                panic!("burst must not yield; SETTINGS should already allow {count} streams")
+            }
+        }
+    }
+    for (_, stream) in &mut opened {
+        stream.send_reset(h2::Reason::CANCEL);
+    }
+    drop(opened);
+    drop(send);
+    let started = std::time::Instant::now();
+    loop {
+        tokio::task::yield_now().await;
+        match tokio::time::timeout(Duration::from_millis(50), peer.send.clone().ready()).await {
+            Ok(Err(_)) | Err(_) => break true,
+            Ok(Ok(_)) => {
+                if started.elapsed() > Duration::from_millis(1500) {
+                    break false;
+                }
+            }
+        }
+    }
+}
+
 const H2_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 const FRAME_DATA: u8 = 0x0;
 const FRAME_HEADERS: u8 = 0x1;
@@ -897,6 +910,7 @@ const FRAME_PRIORITY: u8 = 0x2;
 const FRAME_SETTINGS: u8 = 0x4;
 const FRAME_PING: u8 = 0x6;
 const FRAME_GOAWAY: u8 = 0x7;
+const FRAME_WINDOW_UPDATE: u8 = 0x8;
 const FRAME_CONTINUATION: u8 = 0x9;
 const FLAG_ACK: u8 = 0x1;
 const FLAG_END_STREAM: u8 = 0x1;
@@ -1126,6 +1140,46 @@ async fn protocol_error_rst_flood_drops_that_connection() {
 }
 
 /// Holds every upload open without reading it.
+/// gRPC C core sends WINDOW_UPDATE right after the HEADERS of a call. Both can
+/// cross the final GOAWAY, which tells the client that the server ignored the
+/// call. The calls it did accept must go on.
+#[tokio::test]
+async fn window_update_for_a_call_after_goaway_is_ignored() {
+    let (addr, _guard) =
+        spawn_greeter_server(ServerConfig::new().max_connection_age(Duration::from_millis(1)))
+            .await;
+    let mut peer = RawH2::connect(addr).await;
+    let block = grpc_block_for(&addr.to_string(), "/helloworld.Greeter/ClientHello");
+    peer.write_all(&h2_frame(FRAME_HEADERS, FLAG_END_HEADERS, 1, &block))
+        .await;
+    let last_stream = |payload: &[u8]| u32::from_be_bytes(payload[..4].try_into().expect("id"));
+    loop {
+        let (kind, flags, _, payload) = peer.read_frame().await.expect("frame");
+        if kind == FRAME_PING && flags & FLAG_ACK == 0 {
+            peer.write_all(&h2_frame(FRAME_PING, FLAG_ACK, 0, &payload))
+                .await;
+        }
+        if kind == FRAME_GOAWAY && last_stream(&payload) == 1 {
+            break;
+        }
+    }
+    peer.write_all(&h2_frame(FRAME_HEADERS, FLAG_END_HEADERS, 3, &block))
+        .await;
+    peer.write_all(&h2_frame(FRAME_WINDOW_UPDATE, 0, 3, &[0, 0, 1, 0]))
+        .await;
+    // One empty message on the accepted call, then the end of the upload.
+    peer.write_all(&h2_frame(FRAME_DATA, FLAG_END_STREAM, 1, &[0; 5]))
+        .await;
+    loop {
+        let (kind, flags, stream, payload) = peer.read_frame().await.expect("reply");
+        assert_ne!(kind, FRAME_GOAWAY, "{payload:?}");
+        if kind == FRAME_HEADERS && flags & FLAG_END_STREAM != 0 {
+            assert_eq!(stream, 1);
+            return;
+        }
+    }
+}
+
 struct UnreadUploads;
 
 impl Greeter for UnreadUploads {

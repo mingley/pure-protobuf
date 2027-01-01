@@ -125,8 +125,6 @@ is not finished, and its [support policy](../support-policy.md) is a proposal.
 
 **Load balancing.**
 
-- `Endpoint::balance_list`, `balance_channel` and `balance_keyed` accept plaintext
-  endpoints only. Use `Channel::connect_tls_uri` for balancing over TLS.
 - xDS is optional and has [some limits](xds.md#limits).
 
 **Security.**
@@ -135,9 +133,6 @@ is not finished, and its [support policy](../support-policy.md) is a proposal.
 - Built-in TLS works on x86-64 and AArch64. Other targets need
   [your own rustls configuration](../release-readiness.md#target-portability).
 - Built-in TLS has no post-quantum key exchange.
-
-**Server policing.** The server does not limit how often clients send
-keepalive PINGs.
 
 <a id="6-benchmark-fairness-sb-01"></a>
 
@@ -178,6 +173,7 @@ gives the closest `pbrs-grpc` API and the behavior to check.
 | `WithCompressor` | `ChannelConfig::compression_codec` | Choose the codec, then enable outbound compression with `send_compressed`. The default is identity. |
 | `WithUnaryInterceptor` | `Channel::intercept` | Client interceptors run before opening the stream and apply to all four call shapes. |
 | `WithPerRPCCredentials` | `Channel::call_credentials` | `BearerCredentials` caches and renews a token. Implement `CallCredentials` for anything else. Tokens need a TLS channel. |
+| `layer` | `ServiceExt::layer`, `Router::layer` | Runs Tower layers around one service or the whole router. Needs the `tower` feature. |
 | `tls_config_with_verifier` | `ClientTls::from_rustls` | The caller owns the verification policy. `ClientTls::webpki` uses Mozilla roots. |
 | `assume_http2` | `ClientTls::ca` | The peer must negotiate HTTP/2 with ALPN, including with a private CA. |
 | `client_auth_optional` | `ServerTls::optional_mtls` | Verify a certificate when present. `ServerTls::mtls` requires one. |

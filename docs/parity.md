@@ -60,7 +60,7 @@ explains the runner's limits and the independent checks. The references are
 | `concurrency_limit_per_connection` | `max_concurrent_streams` | Differs |
 | `load_shed` | `max_concurrent_rpcs` | Differs |
 | `timeout` | `ServerConfig::timeout`, also for one service | Differs |
-| `layer` | Wrap `Router::into_tower_service()` | Differs |
+| `layer` | `Router::layer`, or `ServiceExt::layer` for one service | Differs |
 | `trace_fn` | The same name on `Router`, `Server` or one service | Same |
 | `accept_http1` | Tower and Hyper recipe | Differs |
 
@@ -76,7 +76,11 @@ What differs:
   the excess with `RESOURCE_EXHAUSTED`. Tonic counts per connection.
 - **`timeout`** is a gRPC deadline. The earlier of it and the client's deadline
   applies. Tonic drops the service future.
-- **Layers** wrap the whole router, not one service.
+- **Layers** see `pbrs_grpc::RequestBody` in place of Tonic's body type. Each
+  layered call takes an extra in-memory HTTP/2 stream.
+- **Service settings.** Message limits, timeout, RPC cap, send buffer and
+  compression can differ per service. Other settings belong to connections.
+  Serving fails if a mounted service has a different value for one.
 - **HTTP/1.1** works for gRPC-Web when you put `tonic_web::GrpcWebLayer`
   around the router. See the [decision](decisions/http1-grpc-web.md) and the
   [Axum example](../examples/axum-cohost/README.md).
@@ -90,6 +94,8 @@ Tests: [lifecycle](../pbrs-grpc/tests/lifecycle.rs) ·
 [hostile peers](../pbrs-grpc/tests/hostile.rs) ·
 [adaptive windows](../pbrs-grpc/tests/adaptive_window.rs) ·
 [Tower server](../pbrs-grpc/tests/tower_server.rs) ·
+[Tower layers](../pbrs-grpc/tests/tower_layers.rs) ·
+[service settings](../pbrs-grpc/tests/serving/mounted_settings.rs) ·
 [telemetry](../pbrs-grpc/tests/telemetry.rs) ·
 [generated stubs](../pbrs-grpc/tests/codegen.rs)
 
@@ -111,7 +117,7 @@ Tests: [lifecycle](../pbrs-grpc/tests/lifecycle.rs) ·
 | Window, frame and header limits | `ChannelConfig` setters | Same |
 | `http2_adaptive_window` | `adaptive_window(true)` | Differs |
 | `user_agent`, `origin` | The same names | Same |
-| `tls_config` | `connect_tls*` with a `ClientTls` | Differs |
+| `tls_config` | The same name on `Endpoint`, or `connect_tls*`, with a `ClientTls` | Differs |
 | `connect_with_connector`, `connect_with_connector_lazy` | `connect_with_redial`, `connect_with_connector_lazy` | Differs |
 | `balance_list`, `balance_channel` | On `Endpoint` | Differs |
 | `executor` | `Endpoint::executor` | Differs |
@@ -130,9 +136,9 @@ What differs:
   calls yours again after a disconnect. `connect_with_connector` uses one
   connection.
 - **Balancing** uses `balance_keyed` for keyed changes, where Tonic uses
-  `balance_channel`. It accepts plaintext endpoints with DNS names or IP addresses. TLS
-  balancing goes through a resolver. All endpoints share one connection
-  configuration.
+  `balance_channel`. Each endpoint has its own TLS settings and executor.
+  Other connection settings are shared, and an endpoint with different ones is
+  rejected.
 - **Executors** run connection tasks and handlers. Tokio still runs I/O,
   timers and helper tasks. See [connection executors](guides/transport-controls.md#connection-executors).
 
@@ -145,7 +151,8 @@ Tests: [connect](../pbrs-grpc/tests/serving/connect.rs) ·
 [keepalive](../pbrs-grpc/src/keepalive.rs) ·
 [policy retries](../pbrs-grpc/tests/policy_retry.rs) ·
 [custom executors](../pbrs-grpc/tests/custom_executor.rs) ·
-[balanced executors](../pbrs-grpc/tests/balance_executors.rs)
+[balanced executors](../pbrs-grpc/tests/balance_executors.rs) ·
+[balanced TLS](../pbrs-grpc/tests/balanced_tls.rs)
 
 <a id="envelopes-metadata-status-streaming-compression-and-codecs"></a>
 
@@ -301,7 +308,7 @@ The [code generation guide](guides/codegen.md) covers the options.
 ## How the transport comparison is matched
 
 `rpc-bench` gives both frameworks the same settings: TCP_NODELAY on, 8 MiB
-stream windows, 16 MiB connection windows, 1 MiB frames, 256 streams, fixed
+stream windows, 16 MiB connection windows, 1,088 KiB frames, 256 streams, fixed
 windows and a 16 KiB header list. These are the `pbrs-grpc` defaults, and the
 Tonic peer is configured to match them.
 

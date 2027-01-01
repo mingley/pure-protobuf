@@ -29,6 +29,12 @@ guard and waits for the worker to release its lease before returning the
 socket slot. Other execution modes keep a set of futures on the connection
 and poll the ones that wake.
 
+An upload, and a bidirectional call that is alone on its connection, can stay
+on the connection for more than one poll. So can the request stream of a lone
+client call. Any of their polls can block protocol progress, including inside
+`block_in_place`: a request stream that blocks on another RPC of the same
+channel deadlocks.
+
 The first poll can block protocol progress. Move blocking work off the
 executor and bound it separately. A deadline cannot interrupt synchronous
 code. Exercise [shutdown with busy handlers](../../pbrs-grpc/tests/server_worker_lifetime.rs)

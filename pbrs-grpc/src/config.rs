@@ -29,8 +29,10 @@ pub const DEFAULT_ADAPTIVE_WINDOW_INITIAL_SIZE: u32 = 65_535;
 /// Default adaptive-window cap: 16 MiB.
 pub const DEFAULT_ADAPTIVE_WINDOW_MAX_SIZE: u32 = DEFAULT_WINDOW_SIZE;
 
-/// Default HTTP/2 `SETTINGS_MAX_FRAME_SIZE`: 1 MiB.
-pub const DEFAULT_MAX_FRAME_SIZE: u32 = 1024 * 1024;
+/// Default HTTP/2 `SETTINGS_MAX_FRAME_SIZE`: 1 MiB of payload and 64 KiB for
+/// the headers and small fields around it, so that such a message arrives in
+/// one piece.
+pub const DEFAULT_MAX_FRAME_SIZE: u32 = (1024 + 64) * 1024;
 
 /// Default HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`: 256 in-flight RPCs.
 pub const DEFAULT_MAX_CONCURRENT_STREAMS: u32 = 256;
@@ -95,10 +97,12 @@ pub const DEFAULT_MAX_CONNECTION_AGE_GRACE: Duration = Duration::from_secs(10);
 
 /// HTTP/2 rapid-reset cap: remotely-reset streams waiting in the accept queue.
 ///
-/// h2's default, set explicitly. A peer that opens streams and immediately
-/// `RST_STREAM`s them sits in that queue until accepted; exceeding this is
-/// `ENHANCE_YOUR_CALM` and the connection is dropped.
-pub const DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS: usize = 20;
+/// A peer that opens streams and immediately `RST_STREAM`s them sits in that
+/// queue until accepted; exceeding this is `ENHANCE_YOUR_CALM` and the
+/// connection is dropped. A client may cancel every call it has open at once,
+/// so an endpoint that allows more streams than this gets a higher default,
+/// up to 1,024.
+pub const DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS: usize = DEFAULT_MAX_CONCURRENT_STREAMS as usize;
 
 /// HTTP/2 protocol-error RST cap: locally-reset streams after an invalid frame.
 ///
@@ -112,8 +116,8 @@ pub const DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS: usize = 1024;
 /// remembers so late frames are ignored (RFC 9113).
 ///
 /// h2's default, set explicitly. When the cap is reached, the oldest ID
-/// is purged from memory, not `ENHANCE_YOUR_CALM`. Frames on a purged ID
-/// are a connection `PROTOCOL_ERROR`. Distinct from
+/// is purged from memory, not `ENHANCE_YOUR_CALM`. DATA on a purged ID is
+/// dropped. Distinct from
 /// [`DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS`] (rapid reset, remote RSTs)
 /// and [`DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS`] (protocol-error RSTs we
 /// send). Zero is allowed.
@@ -123,8 +127,7 @@ pub const DEFAULT_MAX_CONCURRENT_RESET_STREAMS: usize = 50;
 /// this endpoint remembers so late frames are ignored (RFC 9113).
 ///
 /// h2's default, set explicitly. After this duration the ID is forgotten,
-/// not `ENHANCE_YOUR_CALM`. Frames on a forgotten ID are a connection
-/// `PROTOCOL_ERROR`. Distinct from [`DEFAULT_MAX_CONCURRENT_RESET_STREAMS`]
+/// not `ENHANCE_YOUR_CALM`. DATA on a forgotten ID is dropped. Distinct from [`DEFAULT_MAX_CONCURRENT_RESET_STREAMS`]
 /// (how many IDs). Zero is allowed.
 pub const DEFAULT_RESET_STREAM_DURATION: Duration = Duration::from_secs(1);
 
@@ -162,7 +165,8 @@ pub(crate) struct Http2Settings {
     pub(crate) header_table_size: u32,
     /// `None` derives the budget from the other limits.
     pub(crate) data_frame_budget: Option<usize>,
-    pub(crate) max_pending_accept_reset_streams: usize,
+    /// `None` follows the stream limit.
+    pub(crate) max_pending_accept_reset_streams: Option<usize>,
     pub(crate) max_local_error_reset_streams: usize,
     pub(crate) max_concurrent_reset_streams: usize,
     pub(crate) reset_stream_duration: Duration,
@@ -184,7 +188,7 @@ impl Default for Http2Settings {
             max_header_list_size: DEFAULT_MAX_HEADER_LIST_SIZE,
             header_table_size: DEFAULT_HEADER_TABLE_SIZE,
             data_frame_budget: None,
-            max_pending_accept_reset_streams: DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS,
+            max_pending_accept_reset_streams: None,
             max_local_error_reset_streams: DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS,
             max_concurrent_reset_streams: DEFAULT_MAX_CONCURRENT_RESET_STREAMS,
             reset_stream_duration: DEFAULT_RESET_STREAM_DURATION,
@@ -194,9 +198,9 @@ impl Default for Http2Settings {
     }
 }
 
-/// Streams counted towards the default framing budget. A configuration that
-/// allows more still shares this allowance.
-const DATA_BUDGET_STREAMS: u32 = 1024;
+/// Streams counted towards the default framing and reset budgets. A
+/// configuration that allows more still shares this allowance.
+const BUDGET_STREAMS: u32 = 1024;
 
 /// Covers the bookkeeping for one queued DATA event.
 const DATA_EVENT_UNITS: usize = 256;
@@ -212,10 +216,18 @@ impl Http2Settings {
             } else {
                 self.initial_connection_window_size
             };
-            let streams = self.max_concurrent_streams.min(DATA_BUDGET_STREAMS);
+            let streams = self.max_concurrent_streams.min(BUDGET_STREAMS);
             DEFAULT_DATA_FRAME_BUDGET
                 .max(window as usize / 2)
                 .max(streams as usize * DATA_EVENT_UNITS)
+        })
+    }
+
+    /// A client that cancels all of its calls must not look like an attack.
+    pub(crate) fn pending_accept_resets(&self) -> usize {
+        self.max_pending_accept_reset_streams.unwrap_or_else(|| {
+            let streams = self.max_concurrent_streams.min(BUDGET_STREAMS);
+            DEFAULT_MAX_PENDING_ACCEPT_RESET_STREAMS.max(streams as usize)
         })
     }
 
@@ -281,18 +293,19 @@ pub struct ServerConfig {
     grpc_web_cors: crate::web::CorsPolicy,
     #[cfg(feature = "grpc-web")]
     grpc_web_response_cors: bool,
-    /// Per-RPC settings a caller chose, so a mounted service can keep them.
+    /// Settings a caller chose, so a mounted service can keep them.
     chosen: Chosen,
 }
 
-/// Which per-RPC settings were set explicitly.
+/// Which settings were set explicitly.
 ///
 /// A router needs this to tell "this service wants 4 MiB" from "nobody asked".
 /// It does not change what a configuration means on its own, so it takes no
 /// part in equality.
 #[derive(Clone, Copy, Default)]
-struct Chosen(u16);
+struct Chosen(u64);
 
+/// Settings that each mounted service can have for itself.
 impl Chosen {
     const MAX_DECODING: Self = Self(1);
     const MAX_ENCODING: Self = Self(1 << 1);
@@ -303,10 +316,88 @@ impl Chosen {
     const GZIP_LEVEL: Self = Self(1 << 6);
     const CODING: Self = Self(1 << 7);
     const FRAME_LIMITS: Self = Self(1 << 8);
+    const MAX_SEND_BUFFER_SIZE: Self = Self(1 << 9);
+    const PER_RPC: Self = Self((1 << 10) - 1);
+
+    // Not settings of a `ServerConfig`. `Server` sets them on what it reports
+    // to a router, which has to refuse them.
+    const EXECUTOR: Self = Self(1 << 10);
+    const BYTE_BUDGET: Self = Self(1 << 11);
+    const PER_MOUNT: Self = Self((1 << 12) - 1);
 
     fn has(self, setting: Self) -> bool {
         self.0 & setting.0 != 0
     }
+
+    fn add(&mut self, setting: Self) {
+        self.0 |= setting.0;
+    }
+}
+
+/// Settings of a whole connection. A service that shares the connection with
+/// others cannot have its own.
+macro_rules! connection_settings {
+    ($($name:ident = $bit:literal, $setter:literal: $($field:ident).+;)*) => {
+        impl Chosen {
+            $(pub(super) const $name: Self = Self(1 << $bit);)*
+        }
+
+        impl ServerConfig {
+            /// `base` with the connection settings chosen on `self`.
+            pub(crate) fn connection_settings_over(self, base: Self) -> Self {
+                let mut merged = base;
+                $(if self.chosen.has(Chosen::$name) {
+                    merged.$($field).+ = self.$($field).+;
+                    merged.chosen.add(Chosen::$name);
+                })*
+                merged
+            }
+
+            /// Names of settings chosen here that `server` would override.
+            fn connection_conflicts(&self, server: &Self) -> Vec<&'static str> {
+                let mut names = Vec::new();
+                $(if self.chosen.has(Chosen::$name) && self.$($field).+ != server.$($field).+ {
+                    names.push($setter);
+                })*
+                names
+            }
+        }
+    };
+}
+
+connection_settings! {
+    STREAM_WINDOW = 12, "initial_stream_window_size": http2.initial_stream_window_size;
+    CONNECTION_WINDOW = 13, "initial_connection_window_size": http2.initial_connection_window_size;
+    ADAPTIVE_WINDOW = 14, "adaptive_window": http2.adaptive_window;
+    ADAPTIVE_INITIAL = 15, "adaptive_window_initial_size": http2.adaptive_initial_window_size;
+    ADAPTIVE_MAX = 16, "adaptive_window_max_size": http2.adaptive_max_window_size;
+    MAX_FRAME_SIZE = 17, "max_frame_size": http2.max_frame_size;
+    MAX_CONCURRENT_STREAMS = 18, "max_concurrent_streams": http2.max_concurrent_streams;
+    MAX_HEADER_LIST_SIZE = 19, "max_header_list_size": http2.max_header_list_size;
+    HEADER_TABLE_SIZE = 20, "header_table_size": http2.header_table_size;
+    DATA_FRAME_BUDGET = 21, "data_frame_budget": http2.data_frame_budget;
+    PENDING_ACCEPT_RESETS = 22, "max_pending_accept_reset_streams": http2.max_pending_accept_reset_streams;
+    LOCAL_ERROR_RESETS = 23, "max_local_error_reset_streams": http2.max_local_error_reset_streams;
+    CONCURRENT_RESETS = 24, "max_concurrent_reset_streams": http2.max_concurrent_reset_streams;
+    RESET_STREAM_DURATION = 25, "reset_stream_duration": http2.reset_stream_duration;
+    KEEP_ALIVE_INTERVAL = 26, "keep_alive_interval": http2.keep_alive_interval;
+    KEEP_ALIVE_TIMEOUT = 27, "keep_alive_timeout": http2.keep_alive_timeout;
+    TCP_NODELAY = 28, "tcp_nodelay": tcp_nodelay;
+    TCP_KEEPALIVE = 29, "tcp_keepalive": tcp_keepalive;
+    TCP_KEEPALIVE_INTERVAL = 30, "tcp_keepalive_interval": tcp_keepalive_interval;
+    TCP_KEEPALIVE_RETRIES = 31, "tcp_keepalive_retries": tcp_keepalive_retries;
+    HANDSHAKE_TIMEOUT = 32, "handshake_timeout": handshake_timeout;
+    PERMIT_KEEP_ALIVE_TIME = 33, "permit_keep_alive_time": permit_keep_alive_time;
+    PERMIT_WITHOUT_CALLS = 34, "permit_keep_alive_without_calls": permit_keep_alive_without_calls;
+    MAX_CONNECTION_AGE = 35, "max_connection_age": max_connection_age;
+    MAX_CONNECTION_IDLE = 36, "max_connection_idle": max_connection_idle;
+    MAX_CONNECTION_AGE_GRACE = 37, "max_connection_age_grace": max_connection_age_grace;
+    MAX_CONCURRENT_CONNECTIONS = 38, "max_concurrent_connections": max_concurrent_connections;
+}
+
+#[cfg(feature = "grpc-web")]
+impl Chosen {
+    const GRPC_WEB: Self = Self(1 << 39);
 }
 
 impl PartialEq for Chosen {
@@ -319,7 +410,7 @@ impl Eq for Chosen {}
 
 impl std::fmt::Debug for Chosen {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#011b}", self.0)
+        write!(f, "{:#x}", self.0)
     }
 }
 
@@ -371,6 +462,7 @@ impl ServerConfig {
     #[must_use]
     pub fn grpc_web_allow_any_origin(mut self) -> Self {
         self.grpc_web_cors = crate::web::CorsPolicy::AllowAny;
+        self.chosen.add(Chosen::GRPC_WEB);
         self
     }
 
@@ -383,6 +475,7 @@ impl ServerConfig {
     #[must_use]
     pub fn grpc_web_allow_origin(mut self, origin: &'static str) -> Self {
         self.grpc_web_cors = crate::web::CorsPolicy::AllowOrigin(origin);
+        self.chosen.add(Chosen::GRPC_WEB);
         self
     }
 
@@ -404,6 +497,7 @@ impl ServerConfig {
     #[must_use]
     pub fn grpc_web_cors_response_headers(mut self, enabled: bool) -> Self {
         self.grpc_web_response_cors = enabled;
+        self.chosen.add(Chosen::GRPC_WEB);
         self
     }
 
@@ -419,6 +513,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_concurrent_streams(mut self, streams: u32) -> Self {
         self.http2.max_concurrent_streams = streams;
+        self.chosen.add(Chosen::MAX_CONCURRENT_STREAMS);
         self
     }
 
@@ -449,6 +544,7 @@ impl ServerConfig {
     #[must_use]
     pub fn data_frame_budget(mut self, bytes: usize) -> Self {
         self.http2.data_frame_budget = Some(bytes);
+        self.chosen.add(Chosen::DATA_FRAME_BUDGET);
         self
     }
 
@@ -466,6 +562,7 @@ impl ServerConfig {
     #[must_use]
     pub fn keep_alive_interval(mut self, interval: Duration) -> Self {
         self.http2.keep_alive_interval = Some(interval.max(Duration::from_millis(1)));
+        self.chosen.add(Chosen::KEEP_ALIVE_INTERVAL);
         self
     }
 
@@ -474,11 +571,14 @@ impl ServerConfig {
     ///
     /// The third PING that arrives too early closes the connection with GOAWAY
     /// `ENHANCE_YOUR_CALM` and `too_many_pings`, which fails its RPCs. Any
-    /// response headers or messages in between start the count again. Set this
-    /// at or below the interval of clients that send keepalives.
+    /// response headers or messages in between start the count again. Each DATA
+    /// frame sent also allows one PING, because clients such as grpc-go
+    /// measure bandwidth when data arrives. Set this at or below the interval
+    /// of clients that send keepalives.
     #[must_use]
     pub fn permit_keep_alive_time(mut self, interval: Duration) -> Self {
         self.permit_keep_alive_time = interval;
+        self.chosen.add(Chosen::PERMIT_KEEP_ALIVE_TIME);
         self
     }
 
@@ -487,6 +587,7 @@ impl ServerConfig {
     #[must_use]
     pub fn permit_keep_alive_without_calls(mut self, permit: bool) -> Self {
         self.permit_keep_alive_without_calls = permit;
+        self.chosen.add(Chosen::PERMIT_WITHOUT_CALLS);
         self
     }
 
@@ -512,6 +613,7 @@ impl ServerConfig {
     #[must_use]
     pub fn tcp_keepalive_retries(mut self, retries: u32) -> Self {
         self.tcp_keepalive_retries = NonZeroU32::new(retries.max(1));
+        self.chosen.add(Chosen::TCP_KEEPALIVE_RETRIES);
         self
     }
 
@@ -522,6 +624,7 @@ impl ServerConfig {
     #[must_use]
     pub fn handshake_timeout(mut self, timeout: Duration) -> Self {
         self.handshake_timeout = timeout.max(Duration::from_millis(1));
+        self.chosen.add(Chosen::HANDSHAKE_TIMEOUT);
         self
     }
 
@@ -540,6 +643,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_connection_age(mut self, age: Duration) -> Self {
         self.max_connection_age = Some(age.max(Duration::from_millis(1)));
+        self.chosen.add(Chosen::MAX_CONNECTION_AGE);
         self
     }
 
@@ -557,6 +661,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_connection_idle(mut self, idle: Duration) -> Self {
         self.max_connection_idle = Some(idle.max(Duration::from_millis(1)));
+        self.chosen.add(Chosen::MAX_CONNECTION_IDLE);
         self
     }
 
@@ -578,6 +683,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_connection_age_grace(mut self, grace: Duration) -> Self {
         self.max_connection_age_grace = grace.max(Duration::from_millis(1));
+        self.chosen.add(Chosen::MAX_CONNECTION_AGE_GRACE);
         self
     }
 
@@ -589,7 +695,7 @@ impl ServerConfig {
     #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout.max(Duration::from_millis(1)));
-        self.chosen.0 |= Chosen::TIMEOUT.0;
+        self.chosen.add(Chosen::TIMEOUT);
         self
     }
 
@@ -603,6 +709,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_concurrent_connections(mut self, n: usize) -> Self {
         self.max_concurrent_connections = Some(semaphore_limit(n));
+        self.chosen.add(Chosen::MAX_CONCURRENT_CONNECTIONS);
         self
     }
 
@@ -619,7 +726,7 @@ impl ServerConfig {
     #[must_use]
     pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
         self.max_concurrent_rpcs = Some(semaphore_limit(n.max(1)));
-        self.chosen.0 |= Chosen::MAX_CONCURRENT_RPCS.0;
+        self.chosen.add(Chosen::MAX_CONCURRENT_RPCS);
         self
     }
 
@@ -636,7 +743,7 @@ impl ServerConfig {
     #[must_use]
     pub fn send_compressed(mut self, enable: bool) -> Self {
         self.send_compressed = enable;
-        self.chosen.0 |= Chosen::SEND_COMPRESSED.0;
+        self.chosen.add(Chosen::SEND_COMPRESSED);
         self
     }
 
@@ -649,7 +756,7 @@ impl ServerConfig {
     pub fn compression_codec(mut self, codec: Codec) -> Self {
         self.compression_codec = codec;
         self.compression_algorithm = codec.into();
-        self.chosen.0 |= Chosen::CODING.0;
+        self.chosen.add(Chosen::CODING);
         self
     }
 
@@ -671,7 +778,7 @@ impl ServerConfig {
             self.compression_codec = codec;
         }
         self.compression_algorithm = algorithm;
-        self.chosen.0 |= Chosen::CODING.0;
+        self.chosen.add(Chosen::CODING);
         self
     }
 
@@ -736,7 +843,7 @@ impl ServerConfig {
 
     /// Whether any per-RPC setting was chosen explicitly.
     pub(crate) fn has_rpc_settings(&self) -> bool {
-        self.chosen.0 != 0
+        self.chosen.has(Chosen::PER_RPC)
     }
 
     /// `base` with the per-RPC settings chosen on `self`. Connection settings
@@ -769,8 +876,93 @@ impl ServerConfig {
             merged.compression_codec = self.compression_codec;
             merged.compression_algorithm = self.compression_algorithm;
         }
-        merged.chosen.0 |= chosen.0;
+        if chosen.has(Chosen::MAX_SEND_BUFFER_SIZE) {
+            merged.http2.max_send_buffer_size = self.http2.max_send_buffer_size;
+        }
+        merged.chosen.add(Chosen(chosen.0 & Chosen::PER_MOUNT.0));
         merged
+    }
+
+    /// `base` with every setting chosen on `self`.
+    pub(crate) fn over(self, base: Self) -> Self {
+        let merged = self.connection_settings_over(self.rpc_settings_over(base));
+        #[cfg(feature = "grpc-web")]
+        let merged = self.grpc_web_over(merged);
+        merged
+    }
+
+    /// `base` with the transport of `self`, for a router that takes over the
+    /// connections of a server.
+    pub(crate) fn transport_over(self, base: Self) -> Self {
+        let merged = self.connection_settings_over(base);
+        #[cfg(feature = "grpc-web")]
+        let merged = self.grpc_web_over(merged);
+        merged
+    }
+
+    #[cfg(feature = "grpc-web")]
+    fn grpc_web_over(self, base: Self) -> Self {
+        let mut merged = base;
+        if self.chosen.has(Chosen::GRPC_WEB) {
+            merged.grpc_web_cors = self.grpc_web_cors;
+            merged.grpc_web_response_cors = self.grpc_web_response_cors;
+            merged.chosen.add(Chosen::GRPC_WEB);
+        }
+        merged
+    }
+
+    /// Forget which connection settings were chosen, once a router has them.
+    pub(crate) fn without_transport(mut self) -> Self {
+        self.chosen.0 &= Chosen::PER_MOUNT.0;
+        self
+    }
+
+    /// Settings for the in-memory connection of one call inside a Tower layer.
+    /// The real connection keeps the lifetime and keepalive rules.
+    #[cfg(feature = "tower")]
+    pub(crate) fn for_bridge(mut self) -> Self {
+        self.max_connection_age = None;
+        self.max_connection_idle = None;
+        self.max_concurrent_rpcs = None;
+        self.http2.keep_alive_interval = None;
+        // The real connection admitted the headers, and layers may add some.
+        self.http2.max_header_list_size = self.http2.max_header_list_size.max(16 * 1024 * 1024);
+        self
+    }
+
+    /// Report that the server has its own executor or byte budget.
+    pub(crate) fn with_server_parts(mut self, executor: bool, byte_budget: bool) -> Self {
+        if executor {
+            self.chosen.add(Chosen::EXECUTOR);
+        }
+        if byte_budget {
+            self.chosen.add(Chosen::BYTE_BUDGET);
+        }
+        self
+    }
+
+    /// Settings of a mounted service that `self`, the server, cannot apply.
+    pub(crate) fn unusable(&self, service: &Self) -> Vec<&'static str> {
+        let mut names = service.connection_conflicts(self);
+        #[cfg(feature = "grpc-web")]
+        if service.chosen.has(Chosen::GRPC_WEB)
+            && (service.grpc_web_cors, service.grpc_web_response_cors)
+                != (self.grpc_web_cors, self.grpc_web_response_cors)
+        {
+            names.push("grpc_web_allow_origin");
+        }
+        if service.chosen.has(Chosen::EXECUTOR) {
+            names.push("executor");
+        }
+        if service.chosen.has(Chosen::BYTE_BUDGET) {
+            names.push("byte_budget");
+        }
+        names
+    }
+
+    /// Whether [`Self::max_concurrent_rpcs`] was chosen here.
+    pub(crate) fn caps_rpcs(&self) -> bool {
+        self.chosen.has(Chosen::MAX_CONCURRENT_RPCS)
     }
 
     /// Settings for one service on a server configured with `self`.
