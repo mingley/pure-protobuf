@@ -506,7 +506,8 @@ fn memory_of_a_changing_list_is_bounded() {
 fn packed_lists_of_every_kind_and_length_are_written() {
     use super::schema::varint;
     // How each type turns a random number into one on the wire.
-    let kinds: [(Type, fn(u64) -> u64); 7] = [
+    type Value = fn(u64) -> u64;
+    let kinds: [(Type, Value); 7] = [
         (Type::Uint64, |v| v),
         (Type::Int64, |v| v),
         (Type::Sint64, |v| v),

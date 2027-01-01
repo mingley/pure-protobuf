@@ -316,12 +316,24 @@ impl Field {
         } else {
             0
         };
-        Entry::new(tag, self.offset as u16, kind as u8 + more, index as u8, 0)
+        let signed = if self.is(Self::SIGNED) {
+            Entry::SIGNED
+        } else {
+            0
+        };
+        Entry::new(
+            tag,
+            self.offset as u16,
+            kind as u8 + more,
+            index as u8 | signed,
+            0,
+        )
     }
 }
 
 /// `bit:8 | kind:8 | offset:16 | index:16 | tag:16`. The bit comes first because
-/// shifts on x86 use only the low six bits of a register.
+/// shifts on x86 use only the low six bits of a register. Above them is
+/// [`SIGNED`](Entry::SIGNED).
 #[derive(Clone, Copy)]
 #[repr(transparent)]
 pub struct Entry(u64);
@@ -330,6 +342,8 @@ impl Entry {
     pub const ONEOF: u8 = 32;
     /// Added to the kind of a number that is not written if it is zero.
     pub const IMPLICIT: u8 = 20;
+    /// The field has [`Field::SIGNED`].
+    const SIGNED: u8 = 128;
     const fn new(tag: u16, offset: u16, kind: u8, bit: u8, extra: u16) -> Entry {
         let low = bit as u64 | (kind as u64) << 8 | (offset as u64) << 16;
         Entry(low | (extra as u64) << 32 | (tag as u64) << 48)
@@ -350,6 +364,10 @@ impl Entry {
     #[inline(always)]
     pub fn bit(self) -> u32 {
         self.0 as u32 & 63
+    }
+    #[inline(always)]
+    pub fn is_signed(self) -> bool {
+        self.0 as u8 & Self::SIGNED != 0
     }
     /// Index of the field for [`Kind::Wide`].
     #[inline(always)]

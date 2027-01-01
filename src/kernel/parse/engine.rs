@@ -236,8 +236,9 @@ pub(super) mod $name {
         // SAFETY: see the module.
         unsafe {
             let new = has | 1 << e.bit();
-            if odd || new == has || ONE && has & others(t, e) != 0 {
-                return detached(cx, p, msg, has, t, e);
+            if odd || has & 1 << e.bit() != 0 || ONE && has & others(t, e) != 0 {
+                let new = if ONE { new & !others(t, e) } else { new };
+                return detached(cx, p, msg, new, t, Entry::EMPTY);
             }
             next(cx, p, msg, new, t)
         }
@@ -250,12 +251,12 @@ pub(super) mod $name {
     #[cold]
     #[inline(never)]
     unsafe fn detached(
-        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
+        cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, _: Entry,
     ) -> *const u8 {
         // SAFETY: see the module.
         unsafe {
             cx.detach(msg);
-            next(cx, p, msg, has & !others(t, e) | 1 << e.bit(), t)
+            next(cx, p, msg, has, t)
         }
     }
 
@@ -340,20 +341,23 @@ pub(super) mod $name {
             }
             store_varint(kind::<K>(), place, v);
             // A last byte of 0 adds nothing, unless it is the only one.
-            if !IMPLICIT && *last == 0 {
-                return zero::<ONE>(cx, last, msg, has, t, e);
+            if *last == 0 {
+                return zero::<ONE, IMPLICIT>(cx, last, msg, has, t, e);
             }
-            stored::<ONE>(cx, last.add(1), msg, has, t, e, IMPLICIT && *last == 0)
+            stored::<ONE>(cx, last.add(1), msg, has, t, e, false)
         }
     }
     /// Goes on after a stored number that ends with the byte 0, at `p`. The one
     /// before it is from the tag or from a number that is too long.
     #[inline(never)]
-    unsafe fn zero<const ONE: bool>(
+    unsafe fn zero<const ONE: bool, const IMPLICIT: bool>(
         cx: &mut Context, p: *const u8, msg: *mut Node, has: u64, t: &'static Table, e: Entry,
     ) -> *const u8 {
         // SAFETY: see the module.
-        unsafe { stored::<ONE>(cx, p.add(1), msg, has, t, e, *p.sub(1) >= 128) }
+        unsafe {
+            let odd = IMPLICIT || *p.sub(1) >= 128;
+            stored::<ONE>(cx, p.add(1), msg, has, t, e, odd)
+        }
     }
     /// Nine and ten bytes: negative numbers. All that is not in the shortest form,
     /// or not valid, goes on to `any`.
@@ -365,20 +369,26 @@ pub(super) mod $name {
         // SAFETY: see the module.
         unsafe {
             let q = p.add(1 + TWO as usize);
-            let last = load16(q.add(8));
-            let v = <$cpu>::gather(load64(q), LOWS) | (last as u64 & 127) << 56;
-            let wide = K == Kind::V64 as u8 || K == Kind::Z64 as u8;
-            if last & 0xff80 == 0x0180 {
-                let v = v | 1 << 63;
-                if wide || K == Kind::V32 as u8 && v == v as i32 as u64
-                    && t.fields.get_unchecked(e.bit() as usize).is(Field::SIGNED)
-                {
-                    store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
+            let place = at::<u8>(msg, e.offset() as u32);
+            if K == Kind::V32 as u8 {
+                // The upper half is all ones, which shows from the fifth byte on.
+                let ones = load64(q.add(2)) >> 16 | 7 == 0x01ff_ffff_ffff;
+                if ones && e.is_signed() {
+                    place.cast::<u32>().write(<$cpu>::gather(load64(q), t.lows) as u32);
                     return stored::<ONE>(cx, q.add(10), msg, has, t, e, false);
                 }
-            } else if wide && matches!(last as u8, 1..128) {
-                store_varint(kind::<K>(), at(msg, e.offset() as u32), v);
-                return stored::<ONE>(cx, q.add(9), msg, has, t, e, false);
+            }
+            if K == Kind::V64 as u8 || K == Kind::Z64 as u8 {
+                let last = load16(q.add(8));
+                let v = <$cpu>::gather(load64(q), t.lows) | (last as u64 & 127) << 56;
+                if last & 0xff80 == 0x0180 {
+                    store_varint(kind::<K>(), place, v | 1 << 63);
+                    return stored::<ONE>(cx, q.add(10), msg, has, t, e, false);
+                }
+                if matches!(last as u8, 1..128) {
+                    store_varint(kind::<K>(), place, v);
+                    return stored::<ONE>(cx, q.add(9), msg, has, t, e, false);
+                }
             }
             any(cx, p, msg, has, t, e)
         }
@@ -393,7 +403,7 @@ pub(super) mod $name {
         unsafe {
             let q = p.add(1 + TWO as usize);
             let signed = K != Kind::Z32 as u8
-                && t.fields.get_unchecked(e.bit() as usize).is(Field::SIGNED);
+                && e.is_signed();
             if K == Kind::Enum as u8 || signed || *q.add(4) > 15 {
                 return any(cx, p, msg, has, t, e);
             }

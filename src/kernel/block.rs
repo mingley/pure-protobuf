@@ -518,10 +518,12 @@ impl Hints {
             let first = Header::first(h);
             // An owner record also comes before the first block.
             let grown = !ptr::eq((*h).newest, h) && Header::held(h) != first;
-            if grown || left > FINE && is_turn() {
+            let hint = self.parsed(input);
+            let learns = || is_turn() || hint.load(Ordering::Relaxed) == 0;
+            if grown || left > FINE && learns() {
                 let room = first - HEADER - size - Header::input_len(h) - SLACK;
                 let used = (Header::held(h) - first + room).saturating_sub(left);
-                learn(self.parsed(input), room, used, grown);
+                learn(hint, room, used, grown);
             }
         }
     }
@@ -531,7 +533,8 @@ impl Hints {
         // SAFETY: as above, but joined children may have brought chunks.
         unsafe {
             let left = (*h).end.addr().wrapping_sub((*h).cur.addr());
-            if (*h).size & GREW != 0 || (*h).input == 0 && left > FINE && is_turn() {
+            let learns = || is_turn() || self.built.load(Ordering::Relaxed) == 0;
+            if (*h).size & GREW != 0 || (*h).input == 0 && left > FINE && learns() {
                 self.learn_changes(h, size, left);
             }
         }
