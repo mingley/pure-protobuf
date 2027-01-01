@@ -1026,8 +1026,7 @@ impl Prioritize {
                             let frame_len = dst.max_send_frame_size();
                             // A peer with small frames still gets a large
                             // message in one write, as several DATA frames.
-                            let max_len = (crate::h2_backend::codec::MAX_RUN / frame_len).max(1)
-                                * frame_len;
+                            let max_len = crate::h2_backend::codec::max_run(frame_len);
                             let len = if sz > max_len
                                 && sz - max_len <= crate::h2_backend::codec::MAX_DATA_PREFIX
                                 && sz <= credit

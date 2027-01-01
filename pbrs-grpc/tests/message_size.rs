@@ -236,20 +236,40 @@ async fn client_stream_oversize_send_is_resource_exhausted() {
 #[tokio::test]
 async fn large_messages_survive_every_way_of_splitting_them() {
     const MIB: usize = 1024 * 1024;
-    for send_buffer in [100 * 1024, 400 * 1024, MIB] {
+    // Most other implementations take frames of 16 KiB.
+    let limits = [
+        (100 * 1024, 1 << 20, 3),
+        (400 * 1024, 1 << 20, 3),
+        (MIB, 1 << 20, 3),
+        (MIB, 1 << 14, 3),
+        (MIB, 1 << 14, 1),
+        (4 * MIB, 100_000, 1),
+    ];
+    for (send_buffer, frame, calls) in limits {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("address");
         let server = tokio::spawn(
             GreeterServer::new(Echo)
                 .max_send_buffer_size(send_buffer)
+                .max_frame_size(frame)
                 .serve_listener(listener),
         );
-        let config = pbrs_grpc::ChannelConfig::new().max_send_buffer_size(send_buffer);
+        let config = pbrs_grpc::ChannelConfig::new()
+            .max_send_buffer_size(send_buffer)
+            .max_frame_size(frame);
         let channel = Channel::connect_with(addr, config).await.expect("connect");
-        let calls = (0..3_usize).map(|call| {
+        let calls = (0..calls).map(|call| {
             let client = GreeterClient::new(channel.clone());
             async move {
-                let sizes = [MIB - 8, MIB, 300 * 1024, MIB + 64 * 1024, 3 * MIB + 1, 5];
+                let sizes = [
+                    MIB - 8,
+                    MIB,
+                    128 * 1024,
+                    300 * 1024,
+                    MIB + 64 * 1024,
+                    3 * MIB + 1,
+                    5,
+                ];
                 let names: Vec<String> = sizes
                     .iter()
                     .enumerate()

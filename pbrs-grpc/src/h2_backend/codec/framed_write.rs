@@ -167,7 +167,17 @@ const MIN_JOIN_BYTES: usize = 48 * 1024;
 
 /// Most of one stream's queued DATA to send before another stream has a turn,
 /// unless the peer accepts larger frames than this.
-pub(crate) const MAX_RUN: usize = 128 * 1024;
+const MAX_RUN: usize = 128 * 1024;
+
+/// Most DATA of one stream in one turn: whole frames, up to [`MAX_RUN`] or one
+/// frame. Up to [`super::MAX_DATA_PREFIX`] more may join if it ends the DATA.
+pub(crate) const fn max_run(frame_len: usize) -> usize {
+    if frame_len < MAX_RUN {
+        MAX_RUN / frame_len * frame_len
+    } else {
+        frame_len
+    }
+}
 
 /// Bounds the scratch space on the stack. The rest waits for the next write.
 const MAX_SLICES: usize = 64;
@@ -459,7 +469,7 @@ where
         let len = v.payload().remaining();
 
         let max = self.max_frame_size();
-        if len > max && len > MAX_RUN.max(max + super::MAX_DATA_PREFIX) {
+        if len > max_run(max) + super::MAX_DATA_PREFIX {
             return Err(PayloadTooBig);
         }
 
