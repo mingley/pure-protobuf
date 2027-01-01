@@ -99,6 +99,10 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   lock for each edit. [Short lists and small edits](docs/evidence/kernel-short-20261231/) skip
   most of their allocations. Against the best of four [newer C upb builds](docs/evidence/kernel-peers-20261231/),
   the kernel leads in 250 of 310 cases.
+- **The experimental `fixed-kernel` feature** runs Google-generated messages on
+  a second kernel, which stores each field at a fixed offset. It passes the same
+  API suites and conformance cases as the default kernel, which has not
+  changed. See [how to try it](docs/upb.md#try-the-next-kernel).
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation

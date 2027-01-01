@@ -22,11 +22,11 @@ pub const TARGET: Target = match env!("CARGO_PKG_NAME").as_bytes() {
 
 /// `m` as bytes in the order of its fields. The kernel with fixed offsets writes
 /// a message that did not change as it was read, in whatever order that was.
-pub fn canonical<T: protobuf::Message>(m: &T) -> Vec<u8> {
+pub fn canonical<T: protobuf::Message + Default>(m: &T) -> Vec<u8> {
     if TARGET != Target::Fixed {
         return m.serialize().unwrap();
     }
-    let mut copy = T::new();
+    let mut copy = T::default();
     copy.merge_from(m);
     copy.serialize().unwrap()
 }

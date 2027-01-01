@@ -97,6 +97,32 @@ const STEPS: &[(&str, Grows, Step)] = &[
         child.set_payload(payload(i));
         m.set_child(child);
     }),
+    ("give away a large value", C, |mut m, i| {
+        let len = 3000 + (i % 100) as usize;
+        m.payload_mut().set_optional_bytes(vec![1; len]);
+        m.payload_mut().repeated_bytes_mut().clear();
+        m.payload_mut().repeated_bytes_mut().push(vec![2; len]);
+    }),
+    ("take a large message", ARENAS, |mut m, i| {
+        let mut other = NestedTestAllTypes::new();
+        other
+            .payload_mut()
+            .set_optional_string("x".repeat(3000 + (i % 100) as usize));
+        m.take_from(NestedTestAllTypes::parse(&other.serialize().unwrap()).unwrap());
+        m.child_mut().take_from(other.as_mut());
+    }),
+    ("add a message that took another", ARENAS, |mut m, i| {
+        let mut other = NestedTestAllTypes::new();
+        other
+            .payload_mut()
+            .set_optional_string("x".repeat(3000 + (i % 100) as usize));
+        let mut parsed = NestedTestAllTypes::parse(&other.serialize().unwrap()).unwrap();
+        for from in [&mut other, &mut parsed] {
+            let mut child = NestedTestAllTypes::new();
+            child.take_from(from);
+            m.set_child(child);
+        }
+    }),
     ("switch a oneof", ARENAS, |mut m, i| {
         m.payload_mut().set_oneof_string(format!("{TEXT} {i:9}"));
         m.payload_mut()

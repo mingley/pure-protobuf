@@ -36,8 +36,7 @@ where
         if serialized.is_empty() && T::EMPTY_PARSE_OK {
             return Ok(Self::default());
         }
-        let mut msg = Self::default();
-        ClearAndParse::merge_from_bytes_shared(&mut msg, serialized).map(|()| msg)
+        T::__parse_fresh_shared(serialized)
     }
 
     #[inline]
@@ -45,8 +44,7 @@ where
         if serialized.is_empty() {
             return Ok(Self::default());
         }
-        let mut msg = Self::default();
-        ClearAndParse::merge_from_bytes_dont_enforce_required(&mut msg, serialized).map(|()| msg)
+        T::__parse_fresh_partial(serialized)
     }
 }
 
@@ -150,6 +148,28 @@ pub trait ClearAndParse: SealedInternal {
             }
         }
         parsed
+    }
+
+    /// The same for [`Parse::parse_bytes`].
+    #[doc(hidden)]
+    #[inline(always)]
+    fn __parse_fresh_shared(data: bytes::Bytes) -> Result<Self, ParseError>
+    where
+        Self: Default,
+    {
+        let mut msg = Self::default();
+        msg.merge_from_bytes_shared(data).map(|()| msg)
+    }
+    /// The same for [`Parse::parse_dont_enforce_required`].
+    #[doc(hidden)]
+    #[inline(always)]
+    fn __parse_fresh_partial(data: &[u8]) -> Result<Self, ParseError>
+    where
+        Self: Default,
+    {
+        let mut msg = Self::default();
+        msg.merge_from_bytes_dont_enforce_required(data)
+            .map(|()| msg)
     }
 
     fn clear_and_parse(&mut self, data: &[u8]) -> Result<(), ParseError>;

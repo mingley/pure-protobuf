@@ -6,7 +6,8 @@ protoc and a current v36.x protoc for every upstream Rust test proto
 plus the SB-05 corpora, compiles each output against pbrs as the
 `protobuf` runtime crate, and records every `__internal::runtime` item
 gencode names as implemented/stub/missing with use sites and the
-compile-error count.
+compile-error count. It does so for both message kernels: the default one
+and the one of the `fixed-kernel` feature.
 
 Outputs: docs/evidence/rust-out-abi.json, docs/evidence/rust-out-abi.md.
 Scratch crates live under target/rust-out-abi/ (gitignored).
@@ -15,7 +16,7 @@ Usage:
     python3 scripts/rust-out-abi.py [--protoc35 P] [--protoc36 P] [--verify]
 """
 import argparse
-import hashlib
+import glob
 import json
 import os
 import re
@@ -29,30 +30,24 @@ SCRATCH = os.path.join(ROOT, "target", "rust-out-abi")
 PB_ROOT = os.path.join(ROOT, "third_party", "protobuf")
 PB_SRC = os.path.join(PB_ROOT, "src")
 
+# Message kernels: Cargo features, the file with the exports, and all files.
+KERNELS = {
+    "default": ([], "src/runtime.rs", ["src/runtime/**/*.rs"]),
+    "fixed": (["fixed-kernel"], "src/facade/mod.rs",
+              ["src/facade/*.rs", "src/runtime/extension.rs", "src/runtime/interop.rs"]),
+}
+
 # Curated stubs: (path, reason). Pattern-detected stubs (unimplemented! /
 # todo! / panic! / unreachable! in the body) are found automatically; these
 # need human judgment (null/constant/behavioral stubs).
 CURATED_STUBS = {
-    "build_enum_mini_table": "returns null; enum tables unimplemented "
-        "(link_mini_table also ignores _subenums)",
-    "message_eq": "constant false",
     "debug_string": 'constant "<msg>"',
     "MiniTableExtensionPtr": "type alias only; no extension table/link support",
     "ExtensionRegistryPtr": "type alias only; no extension registry",
     "MessageViewInterop::__unstable_wrap_raw_message": "unimplemented! default",
     "MessageViewInterop::__unstable_wrap_raw_message_unchecked_lifetime":
         "unimplemented! default",
-    "parse_into": "private kernel parser drops unknown fields via skip_field "
-        "instead of retaining them (decode.rs)",
 }
-
-def locate_def(fname, pattern):
-    lines = open(os.path.join(ROOT, "src", "runtime", fname),
-                 encoding="utf-8").read().splitlines()
-    for i, ln in enumerate(lines, 1):
-        if re.search(pattern, ln):
-            return [f"src/runtime/{fname}", i]
-    return [f"src/runtime/{fname}", 0]
 
 
 IMPORT_RE = re.compile(r'^\s*import\s+"([^"]+)"\s*;', re.M)
@@ -134,13 +129,14 @@ def find_generated_rs(outdir):
     return sorted(found)
 
 
-def build_crate(label, mods, crate_dir):
+def build_crate(label, mods, crate_dir, features):
     """mods: [(mod_name, generated_rs_abs)]. Writes + cargo checks."""
     os.makedirs(os.path.join(crate_dir, "src"), exist_ok=True)
     open(os.path.join(crate_dir, "Cargo.toml"), "w").write(
         '[package]\nname = "abi-probe-%s"\nversion = "0.0.0"\n'
         'edition = "2021"\npublish = false\n\n[workspace]\n\n'
-        '[dependencies]\npbrs = { path = "%s" }\n' % (label, ROOT))
+        '[dependencies]\npbrs = { path = "%s", features = %s }\n'
+        % (label, ROOT, json.dumps(features)))
     lib = ["extern crate pbrs as protobuf;", ""]
     for mod_name, gen_rs in mods:
         lib.append("#[allow(dead_code, unused, nonstandard_style)]")
@@ -197,27 +193,56 @@ def extract_uses(rs_path):
     return uses
 
 
-def parse_surface():
+def kernel_files(kernel):
+    """[(path below ROOT, lines)] of a kernel, exports first."""
+    _, hub, patterns = KERNELS[kernel]
+    paths = [hub]
+    for pattern in patterns:
+        for path in sorted(glob.glob(os.path.join(ROOT, pattern), recursive=True)):
+            path = os.path.relpath(path, ROOT)
+            if path not in paths:
+                paths.append(path)
+    return [(p, open(os.path.join(ROOT, p), encoding="utf-8").read().splitlines())
+            for p in paths]
+
+
+def exports(files):
+    """{exported name: name of its definition} from the first file."""
+    hub = "\n".join(files[0][1])
+    names = {}
+    for m in re.finditer(r"^pub use (?:\w+::)+(?:\{([^}]*)\}|(\w+));", hub, re.M):
+        for part in (m.group(1) or m.group(2)).split(","):
+            words = part.split()
+            if words:
+                names[words[-1]] = words[0]
+    for m in re.finditer(r"^pub (?:unsafe )?(?:struct|enum|trait|type|mod|fn|const) (\w+)",
+                         hub, re.M):
+        names[m.group(1)] = m.group(1)
+    return names
+
+
+def definition(name, files):
+    """(kind, file, line). Items can also come from elsewhere in the crate."""
+    sources = files + [(p, open(os.path.join(ROOT, p), encoding="utf-8").read().splitlines())
+                       for p in ("src/message.rs",)]
+    pattern = re.compile(
+        rf"pub (?:unsafe )?(struct|enum|trait|type|mod|fn|const) {re.escape(name)}\b"
+        rf"|(macro_rules!) {re.escape(name)}\b")
+    for path, lines in sources:
+        for i, ln in enumerate(lines, 1):
+            m = pattern.match(ln)
+            if m:
+                return ("macro" if m.group(2) else m.group(1), path, i)
+    return ("reexport", files[0][0], 0)
+
+
+def parse_surface(kernel):
     """pbrs runtime surface: {path: (kind, file, line)} + assoc map."""
-    rtdir = os.path.join(ROOT, "src", "runtime")
-    hub = open(os.path.join(ROOT, "src", "runtime.rs"), encoding="utf-8").read()
-    items = {}   # "Name" -> (kind, file, line)
+    files = kernel_files(kernel)
+    items = {name: definition(source, files) for name, source in exports(files).items()}
     assoc = {}   # "Type::member" -> (kind, file, line)
-    for m in re.finditer(r"^pub use (\w+)::(\w+);", hub, re.M):
-        mod, name = m.group(1), m.group(2)
-        src = open(os.path.join(rtdir, mod + ".rs"), encoding="utf-8").read().splitlines()
-        kind, line = "reexport", 0
-        for i, ln in enumerate(src, 1):
-            mm = re.match(rf"pub (?:unsafe )?(struct|enum|trait|type|mod|fn|const) {re.escape(name)}\b", ln)
-            if mm:
-                kind, line = mm.group(1), i
-                break
-        items[name] = (kind, f"src/runtime/{mod}.rs", line)
     # Inherent assoc fns/consts + enum variants + trait-default fns.
-    for fname in sorted(os.listdir(rtdir)):
-        if not fname.endswith(".rs"):
-            continue
-        lines = open(os.path.join(rtdir, fname), encoding="utf-8").read().splitlines()
+    for fname, lines in files:
         i = 0
         while i < len(lines):
             m = re.match(r"^impl(<[^;{]*>)?\s+(\w+)", lines[i])
@@ -230,9 +255,9 @@ def parse_surface():
                     fm = re.match(r"\s+pub (?:const )?(?:unsafe )?fn (\w+)", lines[j])
                     cm = re.match(r"\s+pub const (\w+)", lines[j])
                     if fm:
-                        assoc[f"{typ}::{fm.group(1)}"] = ("fn", f"src/runtime/{fname}", j + 1)
+                        assoc[f"{typ}::{fm.group(1)}"] = ("fn", fname, j + 1)
                     if cm:
-                        assoc[f"{typ}::{cm.group(1)}"] = ("const", f"src/runtime/{fname}", j + 1)
+                        assoc[f"{typ}::{cm.group(1)}"] = ("const", fname, j + 1)
                     j += 1
                     if depth <= 0 and j > i:
                         break
@@ -247,7 +272,7 @@ def parse_surface():
                     fm = re.match(r"\s+(?:unsafe )?fn (\w+)", lines[j])
                     if fm and depth == 1:
                         assoc.setdefault(f"{typ}::{fm.group(1)}",
-                                         ("trait-impl-fn", f"src/runtime/{fname}", j + 1))
+                                         ("trait-impl-fn", fname, j + 1))
                     depth += lines[j].count("{") - lines[j].count("}")
                     j += 1
                     if depth <= 0 and j > i:
@@ -264,7 +289,7 @@ def parse_surface():
                                   lines[j])
                     if im and depth == 1:
                         assoc[f"{mod}::{im.group(2)}"] = (
-                            im.group(1), f"src/runtime/{fname}", j + 1)
+                            im.group(1), fname, j + 1)
                     depth += lines[j].count("{") - lines[j].count("}")
                     j += 1
                     if depth <= 0 and j > i:
@@ -281,7 +306,7 @@ def parse_surface():
                         vm = re.match(r"\s+([A-Z]\w*)", lines[j])
                         if vm:
                             assoc[f"{typ}::{vm.group(1)}"] = (
-                                "variant", f"src/runtime/{fname}", j + 1)
+                                "variant", fname, j + 1)
                     depth += lines[j].count("{") - lines[j].count("}")
                     j += 1
                     if depth <= 0 and j > i:
@@ -297,7 +322,7 @@ def parse_surface():
                     fm = re.match(r"\s+(?:unsafe )?fn (\w+)", lines[j])
                     if fm and depth == 1:
                         assoc.setdefault(f"{typ}::{fm.group(1)}",
-                                         ("trait-fn", f"src/runtime/{fname}", j + 1))
+                                         ("trait-fn", fname, j + 1))
                     depth += lines[j].count("{") - lines[j].count("}")
                     j += 1
                     if depth <= 0 and j > i:
@@ -311,14 +336,10 @@ def parse_surface():
 STUB_MACROS = re.compile(r"\b(unimplemented!|todo!|panic!|unreachable!)\b")
 
 
-def find_body_stubs():
+def find_body_stubs(kernel):
     """{path: (file, line)} for fns whose body hits a stub macro."""
-    rtdir = os.path.join(ROOT, "src", "runtime")
     found = {}
-    for fname in sorted(os.listdir(rtdir)):
-        if not fname.endswith(".rs"):
-            continue
-        lines = open(os.path.join(rtdir, fname), encoding="utf-8").read().splitlines()
+    for fname, lines in kernel_files(kernel):
         # top-level fns
         for i, ln in enumerate(lines):
             m = re.match(r"^pub (?:unsafe )?fn (\w+)", ln)
@@ -339,7 +360,7 @@ def find_body_stubs():
                     break
             for ln_no, code in body:
                 if STUB_MACROS.search(code):
-                    found[m.group(1)] = (f"src/runtime/{fname}", ln_no)
+                    found[m.group(1)] = (fname, ln_no)
                     break
         # assoc + trait-default fns: reuse parse via assoc map scan
         _, assoc = parse_surface_cached(fname, lines)
@@ -361,7 +382,7 @@ def find_body_stubs():
                     break
             for b_no, code in body:
                 if STUB_MACROS.search(code):
-                    found[full] = (f"src/runtime/{fname}", b_no)
+                    found[full] = (fname, b_no)
                     break
     return found
 
@@ -404,6 +425,29 @@ def parse_surface_cached(fname, lines):
     return None, assoc
 
 
+def classify(kernel, uses):
+    """What a kernel does for each path that generated code names."""
+    surface, assoc = parse_surface(kernel)
+    surface.update(assoc)
+    body_stubs = find_body_stubs(kernel)
+    records = {}
+    for path in sorted(set(uses) | set(CURATED_STUBS)):
+        kind, file, line = surface.get(path, ("unknown", "?", 0))
+        rec = {"kind": kind, "evidence": [file, line]}
+        if path not in surface:
+            rec.update(status="missing", evidence=[],
+                       reason="named by gencode, not in pbrs runtime")
+        elif path in CURATED_STUBS:
+            rec.update(status="stub", reason="curated: " + CURATED_STUBS[path])
+        elif path in body_stubs:
+            rec.update(status="stub", reason="pattern: stub macro in body",
+                       evidence=list(body_stubs[path]))
+        else:
+            rec.update(status="implemented", reason="")
+        records[path] = rec
+    return records
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--protoc35", default=os.path.join(ROOT, "target",
@@ -418,18 +462,13 @@ def main():
     sets = collect_sets()
     print(f"sets: { {k: len(v[0]) for k, v in sets.items()} }", flush=True)
 
-    items_surface, assoc_surface = parse_surface()
-    surface = dict(items_surface)
-    surface.update(assoc_surface)
-    body_stubs = find_body_stubs()
-
     os.makedirs(SCRATCH, exist_ok=True)
     prepare = os.path.join(SCRATCH, "prepare-rust-out")
     subprocess.run(["rustc", "--edition=2021", os.path.join(ROOT, "scripts/prepare-rust-out.rs"),
                     "-o", prepare], check=True)
     runs = []
     uses = {}  # path -> {(protoc, proto): count}
-    compile_errors = {}
+    compile_errors = {kernel: {} for kernel in KERNELS}
     for label, protoc in protocs.items():
         mods = []
         for set_name, (roots, inc_dirs) in sorted(sets.items()):
@@ -470,47 +509,22 @@ def main():
         crate_dir = os.path.join(SCRATCH, label, "crate")
         # Inventory the original names above, then tighten proxy borrows.
         subprocess.run([prepare, os.path.join(SCRATCH, label)], check=True)
-        errors = build_crate(label, [(m, g) for m, g, _ in mods], crate_dir)
-        compile_errors[label] = errors
-        print(f"{label}: {len(mods)} mods, {len(errors)} errors", flush=True)
+        for kernel, (features, _, _) in KERNELS.items():
+            errors = build_crate(label, [(m, g) for m, g, _ in mods],
+                                 os.path.join(crate_dir, kernel), features)
+            compile_errors[kernel][label] = errors
+            print(f"{label} on the {kernel} kernel: {len(mods)} mods, "
+                  f"{len(errors)} errors", flush=True)
 
-    # Classify.
-    records = []
-    for path in sorted(set(uses) | set(CURATED_STUBS)):
-        rec = {"name": path, "used_by": [
-            {"protoc": p, "proto": f, "count": c}
-            for (p, f), c in sorted(uses.get(path, {}).items())]}
-        if path == "parse_into":
-            # Private kernel fn: locate dynamically for evidence.
-            rec["status"] = "stub"
-            rec["reason"] = "curated: " + CURATED_STUBS[path]
-            rec["evidence"] = locate_def("decode.rs", r"^fn parse_into\b")
-            rec["kind"] = "fn (private)"
-            records.append(rec)
-            continue
-        if path in CURATED_STUBS:
-            rec["status"] = "stub"
-            rec["reason"] = "curated: " + CURATED_STUBS[path]
-            rec["evidence"] = surface.get(path, ("?", "?", 0))[1:]
-        elif path not in surface:
-            rec["status"] = "missing"
-            rec["reason"] = "named by gencode, not in pbrs runtime"
-            rec["evidence"] = []
-        elif path in body_stubs:
-            rec["status"] = "stub"
-            rec["reason"] = "pattern: stub macro in body"
-            rec["evidence"] = list(body_stubs[path])
-        else:
-            rec["status"] = "implemented"
-            rec["reason"] = ""
-            rec["evidence"] = list(surface[path][1:])
-        rec["kind"] = surface.get(path, ("unknown",))[0]
-        records.append(rec)
-
+    classified = {kernel: classify(kernel, uses) for kernel in KERNELS}
+    records = [{"name": path,
+                "used_by": [{"protoc": p, "proto": f, "count": c}
+                            for (p, f), c in sorted(uses.get(path, {}).items())],
+                "kernels": {kernel: classified[kernel][path] for kernel in KERNELS}}
+               for path in sorted(classified["default"])]
     doc = {
-        "schema": "uk01/1",
-        "protoc": {k: {"path": protocs[k], "version": v}
-                   for k, v in versions.items()},
+        "schema": "uk01/2",
+        "protoc": {k: {"version": v} for k, v in versions.items()},
         "sets": {k: {"roots": len(v[0])} for k, v in sets.items()},
         "gen_runs": runs,
         "compile_errors": compile_errors,
@@ -519,8 +533,10 @@ def main():
     if args.verify:
         old = json.load(open(JSON_OUT))
         def sig(d):
-            return (sorted((i["name"], i["status"]) for i in d["items"]),
-                    {k: len(v) for k, v in d["compile_errors"].items()},
+            return ({i["name"]: {k: v["status"] for k, v in i["kernels"].items()}
+                     for i in d["items"]},
+                    {k: {p: len(e) for p, e in v.items()}
+                     for k, v in d["compile_errors"].items()},
                     sum(1 for r in d["gen_runs"] if not r["gen_ok"]))
         if sig(old) != sig(doc):
             raise SystemExit("inventory drifted: items/errors differ from recorded JSON")
@@ -534,80 +550,66 @@ def main():
 
 def write_md(doc):
     from collections import Counter
-    items = doc["items"]
-    by_status = Counter(i["status"] for i in items)
     n_protos = sum(v["roots"] for v in doc["sets"].values())
     gen_fail = [r for r in doc["gen_runs"] if not r["gen_ok"]]
+    kernels = list(KERNELS)
+    counts = {k: Counter(i["kernels"][k]["status"] for i in doc["items"]) for k in kernels}
     L = ["# rust_out kernel ABI inventory (UK-01)",
          "",
          f"protoc v35: `{doc['protoc']['v35']['version']}`; "
          f"protoc v36: `{doc['protoc']['v36']['version']}`. "
          f"{n_protos} upstream + corpus protos generated per protoc, "
-         "compiled against pbrs as the `protobuf` crate.",
+         "compiled against pbrs as the `protobuf` crate. **Fixed** is the kernel "
+         "of the `fixed-kernel` feature.",
          "",
          "## Item status",
          "",
-         "| Status | Count |",
-         "|---|---|",
-         f"| implemented | {by_status.get('implemented', 0)} |",
-         f"| stub | {by_status.get('stub', 0)} |",
-         f"| missing | {by_status.get('missing', 0)} |",
-         "",
-         "## Known stubs (acceptance checklist)",
-         ""]
-    for name in ["build_enum_mini_table", "ExtensionRegistryPtr",
-                 "MiniTableExtensionPtr",
-                 "MessageViewInterop::__unstable_wrap_raw_message",
-                 "message_eq", "debug_string", "parse_into"]:
-        hit = next((i for i in items if i["name"] == name), None)
-        if hit:
-            ev = ":".join(str(x) for x in hit["evidence"]) if hit["evidence"] else "curated"
-            nuse = sum(u["count"] for u in hit["used_by"])
-            L.append(f"- `{name}`: {hit['status']} ({hit['reason']}; {ev}; "
-                     f"{nuse} gencode uses)")
-        else:
-            L.append(f"- `{name}`: NOT CAPTURED")
-    L += ["",
-          "## Compile errors (cargo check per protoc)",
-          ""]
-    for label in ("v35", "v36"):
-        errs = doc["compile_errors"][label]
-        L.append(f"- {label}: {len(errs)} errors")
-        seen = set()
-        for e in errs[:15]:
-            key = (e["code"], e["message"][:80])
-            if key in seen:
+         "| Status | " + " | ".join(k.capitalize() for k in kernels) + " |",
+         "|---|" + "---:|" * len(kernels)]
+    for status in ("implemented", "stub", "missing"):
+        L.append(f"| {status} | "
+                 + " | ".join(str(counts[k].get(status, 0)) for k in kernels) + " |")
+    L += ["", "## Known stubs (acceptance checklist)", ""]
+    for item in doc["items"]:
+        for kernel in kernels:
+            hit = item["kernels"][kernel]
+            if hit["status"] != "stub":
                 continue
-            seen.add(key)
-            L.append(f"  - [{e['code']}] {e['file']}:{e['line']}: {e['message'][:120]}")
-        if len(errs) > 15:
-            L.append(f"  - ... and {len(errs) - 15} more (see JSON)")
-    L += ["",
-          "## Generation failures",
-          ""]
+            nuse = sum(u["count"] for u in item["used_by"])
+            L.append(f"- `{item['name']}`, {kernel}: {hit['reason']}; "
+                     f"{':'.join(str(x) for x in hit['evidence'])}; {nuse} gencode uses")
+    L += ["", "## Compile errors (cargo check per protoc)", ""]
+    for kernel in kernels:
+        for label in ("v35", "v36"):
+            errs = doc["compile_errors"][kernel][label]
+            L.append(f"- {label}, {kernel}: {len(errs)} errors")
+            seen = set()
+            for e in errs[:15]:
+                key = (e["code"], e["message"][:80])
+                if key in seen:
+                    continue
+                seen.add(key)
+                L.append(f"  - [{e['code']}] {e['file']}:{e['line']}: {e['message'][:120]}")
+            if len(errs) > 15:
+                L.append(f"  - ... and {len(errs) - 15} more (see JSON)")
+    L += ["", "## Generation failures", ""]
     if gen_fail:
         for r in gen_fail:
             L.append(f"- {r['protoc']} {r['set']}:{r['proto']}: {r['gen_error'][:200]}")
     else:
         L.append("None: every proto generated under both protocs.")
-    L += ["",
-          "## Missing items (named by gencode, absent from pbrs)",
-          ""]
-    missing = [i for i in items if i["status"] == "missing"]
-    if missing:
-        for i in missing:
-            users = ", ".join(f"{u['protoc']}:{u['proto']}" for u in i["used_by"][:3])
-            L.append(f"- `{i['name']}` (used by {users})")
-    else:
+    L += ["", "## Missing items (named by gencode, absent from pbrs)", ""]
+    missing = [(k, i) for k in kernels for i in doc["items"]
+               if i["kernels"][k]["status"] == "missing"]
+    for kernel, i in missing:
+        users = ", ".join(f"{u['protoc']}:{u['proto']}" for u in i["used_by"][:3])
+        L.append(f"- `{i['name']}`, {kernel} (used by {users})")
+    if not missing:
         L.append("None.")
-    L += ["",
-          "## Regenerating",
-          "",
-          "```bash",
+    L += ["", "## Regenerating", "", "```bash",
           "python3 scripts/rust-out-abi.py",
           "python3 scripts/rust-out-abi.py --verify   # fail on drift",
-          "```",
-          ""]
+          "```", ""]
     open(MD_OUT, "w").write("\n".join(L))
 
 

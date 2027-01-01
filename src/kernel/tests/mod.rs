@@ -11,6 +11,7 @@ mod extensions;
 mod limits;
 mod lists;
 mod maps;
+mod moves;
 mod schema;
 mod statics;
 

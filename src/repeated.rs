@@ -322,10 +322,25 @@ impl<'msg, T> RepeatedView<'msg, T> {
         T: crate::internal::EntityType,
         T::Tag: crate::runtime::KernelCollectionValue<T>,
     {
-        Self(Source::Kernel(
-            raw,
-            <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec(),
-        ))
+        let codec = <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec();
+        // SAFETY: by the contract.
+        unsafe { Self::from_kernel(raw, codec) }
+    }
+
+    /// # Safety
+    /// As for [`Self::from_raw_ptr`], and `codec` is that of `T`.
+    #[cfg(pbrs_std)]
+    #[inline(always)]
+    unsafe fn from_kernel(
+        raw: crate::runtime::RawRepeatedField,
+        codec: Option<crate::runtime::KernelCodec<'msg, T>>,
+    ) -> Self {
+        #[cfg(feature = "fixed-kernel")]
+        // SAFETY: by the contract.
+        if let Some(numbers) = unsafe { crate::runtime::kernel_numbers(raw, codec) } {
+            return Self::from_slice(numbers);
+        }
+        Self(Source::Kernel(raw, codec))
     }
 
     #[doc(hidden)]
@@ -603,10 +618,15 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     {
         #[cfg(feature = "fixed-kernel")]
         if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
-            if let Some(bytes) = value.borrowed_bytes(crate::internal::Private) {
-                // SAFETY: as in `push_raw`. Only strings lend their bytes.
-                unsafe { crate::runtime::kernel_array_push_bytes(raw, bytes, arena) };
-                return;
+            let private = crate::internal::Private;
+            if let Some(bytes) = value.borrowed_bytes(private) {
+                // The message keeps a large buffer instead of copying it.
+                let small = bytes.len() < crate::kernel::node::KEEP_FROM;
+                if small || !value.owns_bytes(private) {
+                    // SAFETY: as in `push_raw`. Only strings lend their bytes.
+                    unsafe { crate::runtime::kernel_array_push_bytes(raw, bytes, arena) };
+                    return;
+                }
             }
         }
         if let Some(v) = self.vec() {
@@ -837,6 +857,17 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             }
             return;
         }
+        #[cfg(feature = "fixed-kernel")]
+        if !core::mem::needs_drop::<T>() {
+            if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
+                let values = iter.map(|v| v.into_proxied(private));
+                // SAFETY: this has the only access to the list and its arena.
+                unsafe {
+                    crate::runtime::kernel_array_extend(raw, values, arena, self.kernel_codec);
+                }
+                return;
+            }
+        }
         for item in iter {
             self.push(item);
         }
@@ -893,6 +924,14 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
     {
         self.clear();
+        #[cfg(feature = "fixed-kernel")]
+        if let (Source::Slice(values), Some(raw), Some(arena)) = (&src.0, self.raw, self.arena) {
+            let codec = self.kernel_codec;
+            // SAFETY: this has the only access to the list and its arena.
+            if unsafe { crate::runtime::kernel_array_extend_numbers(raw, values, arena, codec) } {
+                return;
+            }
+        }
         for i in 0..src.len() {
             if let Some(v) = src.get(i) {
                 self.push(v);
@@ -933,7 +972,8 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     pub fn as_view(&self) -> RepeatedView<'_, T> {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
-            return RepeatedView(Source::Kernel(raw, self.kernel_codec));
+            // SAFETY: the view borrows this mutator, or its whole lifetime.
+            return unsafe { RepeatedView::from_kernel(raw, self.kernel_codec) };
         }
         RepeatedView::from_slice(self.inner.as_ref().map(|v| v.as_slice()).unwrap_or(&[]))
     }
@@ -1326,7 +1366,8 @@ impl<'msg, T: 'static> IntoView<'msg> for RepeatedMut<'msg, T> {
     {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
-            return RepeatedView(Source::Kernel(raw, self.kernel_codec));
+            // SAFETY: the view borrows this mutator, or its whole lifetime.
+            return unsafe { RepeatedView::from_kernel(raw, self.kernel_codec) };
         }
         RepeatedView::from_slice(self.inner.map(|v| v.as_slice()).unwrap_or(&[]))
     }
@@ -1440,16 +1481,37 @@ mod tests {
         assert_eq!(r, Repeated::new());
     }
 
-    #[cfg(not(feature = "fixed-kernel"))]
+    /// A list field of a message.
+    #[cfg(feature = "fixed-kernel")]
+    type ListField = crate::runtime::tests::Message;
+    /// A list in an arena.
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    struct ListField(crate::runtime::Arena, crate::runtime::RawRepeatedField);
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl Default for ListField {
+        fn default() -> Self {
+            let arena = crate::runtime::Arena::new();
+            let list = arena.alloc_array();
+            Self(arena, list)
+        }
+    }
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl ListField {
+        fn texts<T>(&mut self) -> RepeatedMut<'_, T>
+        where
+            T: crate::internal::EntityType<Tag = crate::internal::entity_tag::PrimitiveTag>,
+        {
+            let inner = crate::runtime::InnerRepeatedMut::new(self.1, &self.0);
+            // SAFETY: a test uses one type of text, and `self` is borrowed.
+            unsafe { RepeatedMut::from_inner(crate::internal::Private, inner) }
+        }
+    }
+
     #[test]
     #[cfg(pbrs_std)]
     fn arena_backed_repeated_strings_are_reclaimed() {
-        let arena = crate::runtime::Arena::new();
-        let raw = arena.alloc_array();
-        // SAFETY: raw is owned by arena and exclusively borrowed by values,
-        // whose lifetime ends before its arena is dropped.
-        let mut values: RepeatedMut<'_, crate::string::ProtoString> =
-            unsafe { RepeatedMut::from_raw_inner(raw) };
+        let mut field = ListField::default();
+        let mut values = field.texts::<crate::string::ProtoString>();
         values.push("alpha");
         values.extend(["beta", "delta"].map(crate::string::ProtoString::from));
         assert_eq!(values.len(), 3);
@@ -1466,7 +1528,6 @@ mod tests {
         assert!(values.is_empty());
     }
 
-    #[cfg(not(feature = "fixed-kernel"))]
     #[test]
     #[cfg(pbrs_std)]
     fn arena_backed_set_preserves_other_slots_and_survives_panics() {
@@ -1484,12 +1545,8 @@ mod tests {
             }
         }
 
-        let arena = crate::runtime::Arena::new();
-        let raw = arena.alloc_array();
-        // SAFETY: raw is owned by arena and exclusively borrowed by values,
-        // whose lifetime ends before its arena is dropped.
-        let mut values: RepeatedMut<'_, crate::string::ProtoBytes> =
-            unsafe { RepeatedMut::from_raw_inner(raw) };
+        let mut field = ListField::default();
+        let mut values = field.texts::<crate::string::ProtoBytes>();
         assert!(catch_unwind(AssertUnwindSafe(|| values.set(0, b"empty"))).is_err());
         for bytes in [b"one", b"two", b"end"] {
             values.push(bytes);
@@ -1501,11 +1558,16 @@ mod tests {
             }))
             .is_err()
         );
-        assert_eq!(values.len(), 3);
+        // The fixed-offset kernel copies the bytes before their owner goes.
+        let second = if cfg!(feature = "fixed-kernel") {
+            b"new"
+        } else {
+            b"two"
+        };
         assert!(
             values
                 .iter()
-                .eq([b"one", b"two", b"end"].map(|s| s.as_slice()))
+                .eq([b"one", second, b"end"].map(|s| s.as_slice()))
         );
         values.set(1, b"new");
         assert!(

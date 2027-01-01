@@ -6,7 +6,7 @@
 //! that calls has the only access to that message, and passes its arena.
 
 use super::bytes_to_view;
-use super::collection::{KernelCodec, is_text, read, store, text, width};
+use super::collection::{KernelCodec, buffer, is_text, read, store, text, width};
 use super::message::Arena;
 use crate::kernel::block::Header;
 use crate::kernel::list as lists;
@@ -55,6 +55,25 @@ pub fn empty_array<T>() -> crate::repeated::RepeatedView<'static, T> {
 #[inline(always)]
 fn list(raw: RawRepeatedField) -> *mut List {
     raw.cast_mut().cast()
+}
+
+/// Whether a list of `T` is an array of just that: numbers and bools. `T` may
+/// borrow here, so there is no `TypeId`. Strings are the plain values that are
+/// larger than a number.
+#[inline(always)]
+fn is_number<T>(codec: Option<KernelCodec<'_, T>>) -> bool {
+    const NUMBER: usize = size_of::<u64>();
+    const { assert!(size_of::<ProtoString>() > NUMBER && size_of::<ProtoBytes>() > NUMBER) };
+    codec.is_none() && size_of::<T>() <= NUMBER
+}
+/// The values of a list of numbers.
+#[inline(always)]
+pub(crate) unsafe fn kernel_numbers<'msg, T>(
+    raw: RawRepeatedField,
+    codec: Option<KernelCodec<'_, T>>,
+) -> Option<&'msg [T]> {
+    // SAFETY: see the module. The caller borrows the list.
+    is_number(codec).then(|| unsafe { (*list(raw)).as_slice::<T>() })
 }
 
 #[inline(always)]
@@ -120,6 +139,52 @@ unsafe fn grow(h: *mut Header, list: *mut List, width: usize) -> *mut u8 {
         (*list).ptr.add((*list).len as usize * width)
     }
 }
+/// Adds numbers without looking at each one. False when `T` is something else.
+pub(crate) unsafe fn kernel_array_extend_numbers<T>(
+    raw: RawRepeatedField,
+    values: &[T],
+    arena: &Arena,
+    codec: Option<KernelCodec<'_, T>>,
+) -> bool {
+    if !is_number(codec) {
+        return false;
+    }
+    if !values.is_empty() {
+        let list = list(raw);
+        // SAFETY: see the module. Numbers are stored as they are, and `values`
+        // are in another message.
+        unsafe {
+            node::reserve(arena.header(), list, values.len(), size_of::<T>());
+            let to = (*list).ptr.cast::<T>().add((*list).len as usize);
+            to.copy_from_nonoverlapping(values.as_ptr(), values.len());
+            (*list).len += values.len() as u32;
+        }
+    }
+    true
+}
+/// Adds what an iterator returns.
+#[inline]
+pub(crate) unsafe fn kernel_array_extend<T: 'static>(
+    raw: RawRepeatedField,
+    values: impl Iterator<Item = T>,
+    arena: &Arena,
+    codec: Option<KernelCodec<'_, T>>,
+) {
+    let (h, list) = (arena.header(), list(raw));
+    // SAFETY: see the module. The iterator can fail, so the length is right
+    // after each value.
+    unsafe {
+        let room = values.size_hint().0.min(1 << 16);
+        if room != 0 {
+            node::reserve(h, list, room, width::<T>());
+        }
+        for value in values {
+            let place = grow(h, list, width::<T>());
+            store(value, place, h, codec);
+            (*list).len += 1;
+        }
+    }
+}
 /// Pushes a string that need not be owned first.
 #[inline]
 pub(crate) unsafe fn kernel_array_push_bytes(raw: RawRepeatedField, bytes: &[u8], arena: &Arena) {
@@ -156,7 +221,11 @@ pub(crate) unsafe fn kernel_repeated_set<T: 'static>(
     // SAFETY: see the module.
     unsafe {
         if let Some(bytes) = text(&value) {
-            lists::set_string(h, list(raw), index, bytes);
+            if bytes.len() < node::KEEP_FROM {
+                lists::set_string(h, list(raw), index, bytes);
+            } else {
+                node::put_buffer(h, lists::string_place(h, list(raw), index), buffer(value));
+            }
             return;
         }
         let List { ptr, len, .. } = *list(raw);
@@ -169,8 +238,6 @@ pub(crate) unsafe fn kernel_repeated_set<T: 'static>(
     }
 }
 
-/// `T` may borrow here, so there is no `TypeId`. Strings are the plain values
-/// that are larger than a number.
 pub(crate) unsafe fn kernel_array_clear<T>(
     raw: RawRepeatedField,
     arena: &Arena,
@@ -180,9 +247,7 @@ pub(crate) unsafe fn kernel_array_clear<T>(
     // SAFETY: see the module.
     unsafe {
         let list = list(raw);
-        const NUMBER: usize = size_of::<u64>();
-        const { assert!(size_of::<ProtoString>() > NUMBER && size_of::<ProtoBytes>() > NUMBER) };
-        if codec.is_none() && size_of::<T>() > NUMBER {
+        if codec.is_none() && !is_number(codec) {
             const TEXT: Field = Field::new(1, Kind::Bytes, 0).with(Field::REPEATED);
             lists::clear(h, list, &TEXT);
         } else if let Some(table) = codec.and_then(KernelCodec::table) {
@@ -215,7 +280,22 @@ impl<T: 'static> NewList<T> {
             of: PhantomData,
         }
     }
-    pub(super) fn push(&mut self, value: T, codec: Option<KernelCodec<'_, T>>) {
+    /// Adds all values, for which there is room.
+    pub(super) fn fill(&mut self, values: Vec<T>, codec: Option<KernelCodec<'_, T>>) {
+        if is_number(codec) && !values.is_empty() {
+            assert!(values.len() <= self.list.cap as usize);
+            // SAFETY: `new` got the only access and made the room. Numbers are
+            // stored as they are.
+            unsafe {
+                let to = self.list.ptr.cast::<T>();
+                to.copy_from_nonoverlapping(values.as_ptr(), values.len());
+            }
+            self.list.len = values.len() as u32;
+        } else {
+            values.into_iter().for_each(|value| self.push(value, codec));
+        }
+    }
+    fn push(&mut self, value: T, codec: Option<KernelCodec<'_, T>>) {
         // SAFETY: `new` got the only access.
         unsafe {
             let place = grow(self.h, &mut self.list, width::<T>());

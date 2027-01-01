@@ -8,11 +8,11 @@
 //! As for [`array`](super::array): a raw map is a field of a live message, with
 //! keys `K` and values `V`. A mutator has the only access and passes its arena.
 
-use super::collection::{KernelCodec, is_text, read, store, text};
+use super::collection::{KernelCodec, buffer, is_text, read, store, text};
 use super::message::Arena;
 use crate::kernel::block::Header;
 use crate::kernel::map::{self, Entries, Key};
-use crate::kernel::node::{List, Node, Str};
+use crate::kernel::node::{self, List, Node, Str};
 use crate::kernel::table::Field;
 use crate::map::{MapKey, MapValue};
 use crate::proxied::{Mut, MutProxied, Proxied, View};
@@ -232,7 +232,14 @@ unsafe fn insert<K: 'static, V: 'static>(
     unsafe {
         if let Some(bytes) = text(&value) {
             return stored!(K => A, {
-                map::insert_string::<A>(h, list, key::<K, A>(new_key).query(), bytes)
+                let query = key::<K, A>(new_key).query();
+                if bytes.len() < node::KEEP_FROM {
+                    map::insert_string::<A>(h, list, query, bytes)
+                } else {
+                    let (place, new) = map::string_place::<A>(h, list, query);
+                    node::put_buffer(h, place, buffer(value));
+                    new
+                }
             });
         }
         stored!(K => A, V, codec => B, {

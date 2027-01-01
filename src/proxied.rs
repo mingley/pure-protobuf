@@ -47,6 +47,13 @@ pub trait IntoProxied<T> {
     fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
         None
     }
+    /// Whether the conversion gives away a buffer instead of making one. A
+    /// setter can then keep a large value.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        false
+    }
 
     /// Append the converted value to a list. String and bytes slices build
     /// it in place.

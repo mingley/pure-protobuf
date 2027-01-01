@@ -7,7 +7,7 @@ use crate::kernel::block::Header;
 use crate::kernel::node::{Node, UNKNOWN};
 use crate::kernel::parse::PIN_FROM;
 use crate::kernel::table::{Field, Kind, Table};
-use crate::kernel::{Failure, copy, encode, merge};
+use crate::kernel::{Failure, copy, encode, merge, take};
 use crate::message::{Clear, ClearAndParse, CopyFrom, MergeFrom, Serialize, TakeFrom};
 use crate::proxied::{AsMut, AsView, View};
 use crate::wire::WireOut;
@@ -188,12 +188,21 @@ where
     where
         Self: Default,
     {
-        let new = OwnedMessageInner::parse(data, false).and_then(checked);
-        match T::from_inner(Private, new.map_err(parse_error)?) {
-            Ok(new) => Ok(new),
-            // Only owners have a default value.
-            Err(_) => Err(ParseError),
-        }
+        owner(OwnedMessageInner::parse(data, false).and_then(checked))
+    }
+    #[inline]
+    fn __parse_fresh_shared(data: bytes::Bytes) -> Result<Self, ParseError>
+    where
+        Self: Default,
+    {
+        owner(Input::Shared(data).parse(false))
+    }
+    #[inline]
+    fn __parse_fresh_partial(data: &[u8]) -> Result<Self, ParseError>
+    where
+        Self: Default,
+    {
+        owner(Input::Slice(data).parse(true))
     }
     fn clear_and_parse(&mut self, data: &[u8]) -> Result<(), ParseError> {
         replace(self, data, false)
@@ -209,6 +218,16 @@ where
     }
     fn merge_from_bytes_shared(&mut self, data: bytes::Bytes) -> Result<(), ParseError> {
         merge_input(self, Input::Shared(data), false).map_err(parse_error)
+    }
+}
+#[inline(always)]
+fn owner<T: UpbGetMessagePtrMut>(
+    parsed: Result<OwnedMessageInner<T::Msg>, Failure>,
+) -> Result<T, ParseError> {
+    match T::from_inner(Private, parsed.map_err(parse_error)?) {
+        Ok(new) => Ok(new),
+        // Only owners have a default value.
+        Err(_) => Err(ParseError),
     }
 }
 /// Parses into a message whose old fields go away in any case.
@@ -259,13 +278,24 @@ where
 
 impl<T> TakeFrom for T
 where
-    T: CopyFrom + AsMut + UpbGetMessagePtrMut,
-    for<'a> crate::proxied::Mut<'a, <T as AsMut>::MutProxied>: Clear + UpbGetMessagePtrMut,
+    T: CopyFrom + Clear + AsMut + UpbGetMessagePtrMut,
+    for<'a> crate::proxied::Mut<'a, <T as AsMut>::MutProxied>:
+        Clear + UpbGetMessagePtrMut<Msg = <T as UpbGetMessagePtrMut>::Msg>,
 {
     fn take_from(&mut self, mut src: impl AsMut<MutProxied = Self::Proxied>) {
         let mut src = src.as_mut();
-        self.copy_from(AsView::as_view(&src));
-        src.clear();
+        let from = src.get_ptr_mut(Private);
+        self.clear();
+        let to = self.get_ptr_mut(Private);
+        // SAFETY: both borrows are exclusive, so these are two messages, and
+        // they have one type.
+        unsafe {
+            let t = table::<<T as UpbGetMessagePtrMut>::Msg>();
+            if !take::take(to.block, to.node, from.block, from.node, t) {
+                copy::into(to.block, to.node, from.node, t);
+                src.clear();
+            }
+        }
     }
 }
 

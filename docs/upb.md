@@ -18,6 +18,7 @@ is built.
 
 - [Which runtime are you measuring?](#which-runtime-are-you-measuring)
 - [Prepare the bindings](#prepare-google-generated-bindings)
+- [Try the next kernel](#try-the-next-kernel)
 - [Conformance results](#protobuf-conformance-by-rust-backend)
 - [Strings, presence and other wire behavior](#wire-behavior-of-google-generated-messages)
 - [Edit repeated messages and maps](#collection-access)
@@ -97,6 +98,32 @@ child proxy clears in place. Unprepared proxies fail to compile.
 For checked-in bindings, [prepare copies](../rust_out_person/build.rs).
 Raw kernel users should review the [arena and slot changes](../CHANGELOG.md#unreleased).
 
+## Try the next kernel
+
+A second kernel gives each field a fixed place in memory, as C upb does. It is
+**experimental** and off by default. To try it, add one feature to the
+dependency from [the setup above](#prepare-google-generated-bindings), and keep
+the build script.
+
+```toml
+pbrs = { path = "../pure-protobuf", default-features = false, features = ["rust-out-extensions", "fixed-kernel"] }
+```
+
+- Your code stays the same. Both kernels have the same API for generated
+  messages and pass the same conformance cases.
+- The bindings must be prepared by this version of pbrs. Run the build script
+  again, or [prepare copies](../rust_out_person/build.rs) of checked-in files.
+  Older ones do not compile.
+- The feature applies to all Google-generated messages in a program. Native
+  bindings do not change.
+- Code that builds MiniTables or arenas by hand needs the default kernel.
+
+Some results differ. For example, a message can be written with 100 nested
+levels instead of 99, and the memory of replaced child messages is given back.
+The [full list](../v4_parity/README.md#differences) compares both kernels with Google's crate. To measure the kernel on
+the [benchmark messages](benchmarks/google-kernel.md), run
+`bash bench/kernel.sh "$PWD/target/fixed" --features fixed-kernel`.
+
 <a id="tests-we-share-with-rust_upb"></a>
 
 ## Protobuf conformance by Rust backend
@@ -131,10 +158,13 @@ through binary serialization using a descriptor pool.
 ```sh
 bash scripts/conformance.sh
 bash scripts/conformance.sh --testee rust-out-formats
+bash scripts/conformance.sh --testee rust-out-formats --fixed-kernel
 ```
 
-Use any table row with `--testee`. Inspect `target/conformance-out/summary.json`
+Use any table row with `--testee`. Each row has the same counts on the
+[next kernel](#try-the-next-kernel). Inspect `target/conformance-out/summary.json`
 for native results or `target/conformance-<testee>/summary.json` for other modes.
+The next kernel adds `-fixed` to the directory.
 An [earlier comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-indexed-set/held/README.md#conformance) includes [native](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-indexed-set/held/native.json) and
 [Google-generated](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-indexed-set/held/rust-out.json) reports. All 6,540 response categories of
 the unmodified test program matched Google's Rust/upb peer, including skips.

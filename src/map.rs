@@ -1789,7 +1789,30 @@ mod tests {
         }
     }
 
-    #[cfg(not(feature = "fixed-kernel"))]
+    /// A map field of a message.
+    #[cfg(all(pbrs_std, feature = "fixed-kernel"))]
+    type MapField = crate::runtime::tests::Message;
+    /// A map in an arena.
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    struct MapField(crate::runtime::Arena, crate::runtime::RawMap);
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl Default for MapField {
+        fn default() -> Self {
+            let arena = crate::runtime::Arena::new();
+            let map = arena.alloc_map();
+            Self(arena, map)
+        }
+    }
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl MapField {
+        fn numbers(&mut self) -> MapMut<'_, i32, i32> {
+            let inner = crate::runtime::InnerMapMut::new(self.1, &self.0);
+            // SAFETY: the map has only these entries, and `self` is borrowed.
+            unsafe { MapMut::from_inner(crate::internal::Private, inner) }
+        }
+    }
+
+    #[cfg(pbrs_std)]
     #[test]
     fn edits_match_a_btree_model_across_backends() {
         use std::collections::BTreeMap;
@@ -1798,20 +1821,13 @@ mod tests {
             let mut model = BTreeMap::new();
             let mut owned = Map::new();
             let mut typed = Map::new();
-            let arena = crate::runtime::Arena::new();
-            let raw = arena.alloc_map();
+            let mut field = MapField::default();
             for step in 0..if cfg!(miri) { 200 } else { 4000 } {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
                 let key = ((state >> 8) % keys) as i32 - 9;
-                // SAFETY: exclusive matching map mutator is scoped to this step.
-                let mut raw_mut: MapMut<'_, i32, i32> = unsafe {
-                    MapMut::from_inner(
-                        crate::internal::Private,
-                        crate::runtime::InnerMapMut::new(raw, &arena),
-                    )
-                };
+                let mut raw_mut = field.numbers();
                 match state % 32 {
                     0..=3 => {
                         model.insert(key, step);
@@ -1861,7 +1877,7 @@ mod tests {
         }
     }
 
-    #[cfg(not(feature = "fixed-kernel"))]
+    #[cfg(pbrs_std)]
     #[test]
     fn mutator_keys_and_values_yield_each_key_once() {
         let mut map = Map::new();
@@ -1873,9 +1889,8 @@ mod tests {
         assert_eq!(keys, [b"b", b"a"]);
         assert_eq!(mutator.values().collect::<Vec<_>>(), [2, 3]);
 
-        let arena = crate::runtime::Arena::new();
-        // SAFETY: the arena outlives this exclusive mutator of matching types.
-        let mut raw: MapMut<'_, i32, i32> = unsafe { MapMut::from_raw_inner(arena.alloc_map()) };
+        let mut field = MapField::default();
+        let mut raw = field.numbers();
         raw.insert(4, 40);
         assert_eq!(raw.keys().collect::<Vec<_>>(), [4]);
         assert_eq!(raw.values().collect::<Vec<_>>(), [40]);

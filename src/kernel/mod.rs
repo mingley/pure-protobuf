@@ -14,6 +14,7 @@
 //! | [`extension`] | typed extensions and MessageSet |
 //! | [`copy`] | walks over whole trees: copy, compact, measure, check |
 //! | [`merge`] | two messages of one type to one |
+//! | [`take`] | moves the content of a message to another |
 //! | [`parse`] | wire bytes to a tree |
 //! | [`encode`] | a tree to wire bytes, driven by the table |
 //! | [`output`] | the writer that generated encoders use too |
@@ -56,6 +57,7 @@ mod packed;
 pub mod parse;
 pub mod spec;
 pub mod table;
+pub mod take;
 
 #[cfg(test)]
 mod tests;

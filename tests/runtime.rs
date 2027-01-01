@@ -1,7 +1,5 @@
 //! MessageSet, generated WKT accessors, and view reads.
 
-// These are the internals of the default kernel.
-#![cfg(not(feature = "fixed-kernel"))]
 #![allow(
     unsafe_code,
     clippy::disallowed_methods,
@@ -1425,210 +1423,7 @@ fn message_set_item_roundtrip() {
 }
 
 #[test]
-fn raw_message_ptr_survives_arena_growth_and_fusion() {
-    struct Example;
-    // SAFETY: This test uses the dangling MiniTable only for fields added to MsgData dynamically.
-    unsafe impl pbrs::runtime::AssociatedMiniTable for Example {
-        fn mini_table() -> pbrs::runtime::MiniTablePtr {
-            pbrs::runtime::MiniTablePtr::dangling()
-        }
-    }
-
-    let source = pbrs::runtime::Arena::new();
-    let first = pbrs::runtime::MessagePtr::<Example>::new(&source).expect("first message");
-    // SAFETY: The message is owned by source until fusion and by destination afterward.
-    unsafe { first.set_base_field_i32_at_index(0, 42) };
-    for _ in 0..128 {
-        assert!(pbrs::runtime::MessagePtr::<Example>::new(&source).is_some());
-    }
-
-    let destination = pbrs::runtime::Arena::new();
-    // SAFETY: destination owns the transferred pointers for all subsequent uses.
-    unsafe { destination.fuse(&source) };
-    drop(source);
-    for _ in 0..128 {
-        assert!(pbrs::runtime::MessagePtr::<Example>::new(&destination).is_some());
-    }
-    // SAFETY: Arena ownership has moved, but the boxed MsgData and its raw pointer stay live.
-    unsafe { assert_eq!(first.get_i32_at_index(0, 0), 42) };
-}
-
-struct ArenaTestMessage;
-
-// SAFETY: these tests use empty messages or dynamically allocated scalar slots.
-unsafe impl pbrs::runtime::AssociatedMiniTable for ArenaTestMessage {
-    fn mini_table() -> pbrs::runtime::MiniTablePtr {
-        pbrs::runtime::MiniTablePtr::dangling()
-    }
-}
-
-#[test]
-fn populated_arena_fusions_keep_message_pointers_and_allow_donor_reuse() {
-    use pbrs::runtime::{Arena, MessagePtr};
-
-    let source = Arena::new();
-    let destination = Arena::new();
-    let final_owner = Arena::new();
-    let allocate = |arena: &Arena, value: i32| {
-        let ptr = MessagePtr::<ArenaTestMessage>::new(arena).unwrap();
-        // SAFETY: the caller keeps the owner alive during initialization.
-        unsafe { ptr.set_base_field_i32_at_index(0, value) };
-        ptr
-    };
-    let source_first = allocate(&source, 11);
-    let source_next = allocate(&source, 22);
-    let destination_first = allocate(&destination, 33);
-    let final_first = allocate(&final_owner, 44);
-
-    // SAFETY: destination owns the transferred pointers for all subsequent uses.
-    unsafe { destination.fuse(&source) };
-    let reused = allocate(&source, 55);
-    // SAFETY: source owns the new message and destination owns its predecessors.
-    unsafe {
-        assert_eq!(reused.get_i32_at_index(0, 0), 55);
-        source_first.set_base_field_i32_at_index(0, 12);
-    }
-    drop(source);
-    // SAFETY: final_owner owns the transferred pointers for all subsequent uses.
-    unsafe { final_owner.fuse(&destination) };
-    drop(destination);
-    // SAFETY: all four messages are owned by final_owner until it drops.
-    unsafe {
-        for (ptr, value) in [
-            (source_first, 12),
-            (source_next, 22),
-            (destination_first, 33),
-            (final_first, 44),
-        ] {
-            assert_eq!(ptr.get_i32_at_index(0, 0), value);
-        }
-    }
-}
-
-#[test]
-fn fused_arena_drops_many_messages_on_a_small_stack() {
-    use pbrs::runtime::{Arena, MessagePtr};
-    // A short chain exercises the same ownership transfers in the interpreter.
-    let count = if cfg!(miri) { 16 } else { 32_768 };
-    std::thread::Builder::new()
-        .stack_size(64 * 1024)
-        .spawn(move || {
-            let destination = Arena::new();
-            let donor = Arena::new();
-            for arena in [&destination, &donor] {
-                for _ in 0..count {
-                    assert!(MessagePtr::<ArenaTestMessage>::new(arena).is_some());
-                }
-            }
-            // SAFETY: destination owns the transferred pointers for all subsequent uses.
-            unsafe { destination.fuse(&donor) };
-            drop(donor);
-            drop(destination);
-        })
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
-#[test]
-fn raw_message_strings_survive_slot_and_owner_growth() {
-    struct Example;
-    // SAFETY: The dynamically added fields are owned by the test's arena.
-    unsafe impl pbrs::runtime::AssociatedMiniTable for Example {
-        fn mini_table() -> pbrs::runtime::MiniTablePtr {
-            pbrs::runtime::MiniTablePtr::dangling()
-        }
-    }
-
-    let arena = pbrs::runtime::Arena::new();
-    let ptr = pbrs::runtime::MessagePtr::<Example>::new(&arena).expect("message");
-    // SAFETY: The arena owns the message while each field is inserted and read.
-    unsafe {
-        ptr.set_base_field_string_at_index(0, pbrs::runtime::StringView::from(b"alpha"));
-        for index in 1..128_u32 {
-            let bytes = index.to_le_bytes();
-            ptr.set_base_field_string_at_index(index, pbrs::runtime::StringView::from(&bytes));
-        }
-        let first = ptr.get_string_at_index(0, pbrs::runtime::StringView::empty());
-        assert_eq!(first.as_ref(), b"alpha");
-    }
-}
-
-#[test]
-fn inner_proto_string_raw_parts_are_reclaimed_with_arena() {
-    let (view, arena) = pbrs::runtime::InnerProtoString::from(b"alpha".as_slice()).into_raw_parts();
-    // SAFETY: the returned Arena owns the StringView's backing bytes until it is dropped.
-    unsafe { assert_eq!(view.as_ref(), b"alpha") };
-    drop(arena);
-}
-
-#[test]
-fn map_and_repeated_message_arena_adoption_fusion() {
-    // 1. Low-level MiniTable / Arena adoption and fusion safety
-    struct ChildMsg;
-    // SAFETY: Stand-in MiniTable implementation for runtime qualification test.
-    unsafe impl pbrs::runtime::AssociatedMiniTable for ChildMsg {
-        fn mini_table() -> pbrs::runtime::MiniTablePtr {
-            pbrs::runtime::MiniTablePtr::dangling()
-        }
-    }
-
-    struct ParentMsg;
-    // SAFETY: Stand-in MiniTable implementation for runtime qualification test.
-    unsafe impl pbrs::runtime::AssociatedMiniTable for ParentMsg {
-        fn mini_table() -> pbrs::runtime::MiniTablePtr {
-            pbrs::runtime::MiniTablePtr::dangling()
-        }
-    }
-
-    let child_arena = pbrs::runtime::Arena::new();
-    let child_ptr = pbrs::runtime::MessagePtr::<ChildMsg>::new(&child_arena).expect("alloc child");
-    // SAFETY: child_ptr points to valid allocated MsgData in child_arena.
-    unsafe {
-        child_ptr.set_base_field_i32_at_index(0, 42);
-        child_ptr.set_base_field_string_at_index(
-            1,
-            pbrs::runtime::StringView::from(b"adopted child string"),
-        );
-    }
-
-    let parent_arena = pbrs::runtime::Arena::new();
-    let parent_ptr =
-        pbrs::runtime::MessagePtr::<ParentMsg>::new(&parent_arena).expect("alloc parent");
-
-    // SAFETY: allocating repeated array and map slots in parent_arena.
-    unsafe {
-        let arr = parent_ptr
-            .get_or_create_mutable_array_at_index(5, &parent_arena)
-            .expect("alloc array");
-        assert!(!arr.is_null());
-
-        let map = parent_ptr
-            .get_or_create_mutable_map_at_index(6, &parent_arena)
-            .expect("alloc map");
-        assert!(!map.is_null());
-
-        parent_ptr.set_base_field_message_at_index(7, child_ptr);
-    }
-
-    // Fuse child arena into parent arena.
-    // SAFETY: parent_arena owns the transferred pointers for all subsequent uses.
-    unsafe { parent_arena.fuse(&child_arena) };
-
-    // Drop child_arena; parent_arena now holds ownership of child_ptr's allocation.
-    drop(child_arena);
-
-    // SAFETY: Verify child message fields remain valid after child_arena dropped (no use-after-free).
-    unsafe {
-        let retrieved = parent_ptr
-            .get_message_at_index::<ChildMsg>(7)
-            .expect("child message");
-        assert_eq!(retrieved.get_i32_at_index(0, 0), 42);
-        let s = retrieved.get_string_at_index(1, pbrs::runtime::StringView::empty());
-        assert_eq!(s.as_ref(), b"adopted child string");
-    }
-
-    // 2. High-level Repeated message and Map adoption and fusion in generated messages
+fn map_and_repeated_message_adoption() {
     let mut parent = TestAllTypesProto3::new();
     {
         let mut n1 = pbrs::gencode::NestedMessage::new();
@@ -1679,6 +1474,217 @@ fn map_and_repeated_message_arena_adoption_fusion() {
         "one"
     );
     assert_eq!(parsed_map.map_int32_int32().get(2), Some(20));
+}
+
+// Messages of hand-made types in arenas of the caller. The fixed-offset kernel
+// has only generated types, and an arena for each message.
+#[cfg(not(feature = "fixed-kernel"))]
+mod raw_arenas {
+    #[test]
+    fn raw_message_ptr_survives_arena_growth_and_fusion() {
+        struct Example;
+        // SAFETY: This test uses the dangling MiniTable only for fields added to MsgData dynamically.
+        unsafe impl pbrs::runtime::AssociatedMiniTable for Example {
+            fn mini_table() -> pbrs::runtime::MiniTablePtr {
+                pbrs::runtime::MiniTablePtr::dangling()
+            }
+        }
+
+        let source = pbrs::runtime::Arena::new();
+        let first = pbrs::runtime::MessagePtr::<Example>::new(&source).expect("first message");
+        // SAFETY: The message is owned by source until fusion and by destination afterward.
+        unsafe { first.set_base_field_i32_at_index(0, 42) };
+        for _ in 0..128 {
+            assert!(pbrs::runtime::MessagePtr::<Example>::new(&source).is_some());
+        }
+
+        let destination = pbrs::runtime::Arena::new();
+        // SAFETY: destination owns the transferred pointers for all subsequent uses.
+        unsafe { destination.fuse(&source) };
+        drop(source);
+        for _ in 0..128 {
+            assert!(pbrs::runtime::MessagePtr::<Example>::new(&destination).is_some());
+        }
+        // SAFETY: Arena ownership has moved, but the boxed MsgData and its raw pointer stay live.
+        unsafe { assert_eq!(first.get_i32_at_index(0, 0), 42) };
+    }
+
+    struct ArenaTestMessage;
+
+    // SAFETY: these tests use empty messages or dynamically allocated scalar slots.
+    unsafe impl pbrs::runtime::AssociatedMiniTable for ArenaTestMessage {
+        fn mini_table() -> pbrs::runtime::MiniTablePtr {
+            pbrs::runtime::MiniTablePtr::dangling()
+        }
+    }
+
+    #[test]
+    fn populated_arena_fusions_keep_message_pointers_and_allow_donor_reuse() {
+        use pbrs::runtime::{Arena, MessagePtr};
+
+        let source = Arena::new();
+        let destination = Arena::new();
+        let final_owner = Arena::new();
+        let allocate = |arena: &Arena, value: i32| {
+            let ptr = MessagePtr::<ArenaTestMessage>::new(arena).unwrap();
+            // SAFETY: the caller keeps the owner alive during initialization.
+            unsafe { ptr.set_base_field_i32_at_index(0, value) };
+            ptr
+        };
+        let source_first = allocate(&source, 11);
+        let source_next = allocate(&source, 22);
+        let destination_first = allocate(&destination, 33);
+        let final_first = allocate(&final_owner, 44);
+
+        // SAFETY: destination owns the transferred pointers for all subsequent uses.
+        unsafe { destination.fuse(&source) };
+        let reused = allocate(&source, 55);
+        // SAFETY: source owns the new message and destination owns its predecessors.
+        unsafe {
+            assert_eq!(reused.get_i32_at_index(0, 0), 55);
+            source_first.set_base_field_i32_at_index(0, 12);
+        }
+        drop(source);
+        // SAFETY: final_owner owns the transferred pointers for all subsequent uses.
+        unsafe { final_owner.fuse(&destination) };
+        drop(destination);
+        // SAFETY: all four messages are owned by final_owner until it drops.
+        unsafe {
+            for (ptr, value) in [
+                (source_first, 12),
+                (source_next, 22),
+                (destination_first, 33),
+                (final_first, 44),
+            ] {
+                assert_eq!(ptr.get_i32_at_index(0, 0), value);
+            }
+        }
+    }
+
+    #[test]
+    fn fused_arena_drops_many_messages_on_a_small_stack() {
+        use pbrs::runtime::{Arena, MessagePtr};
+        // A short chain exercises the same ownership transfers in the interpreter.
+        let count = if cfg!(miri) { 16 } else { 32_768 };
+        std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                let destination = Arena::new();
+                let donor = Arena::new();
+                for arena in [&destination, &donor] {
+                    for _ in 0..count {
+                        assert!(MessagePtr::<ArenaTestMessage>::new(arena).is_some());
+                    }
+                }
+                // SAFETY: destination owns the transferred pointers for all subsequent uses.
+                unsafe { destination.fuse(&donor) };
+                drop(donor);
+                drop(destination);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn raw_message_strings_survive_slot_and_owner_growth() {
+        struct Example;
+        // SAFETY: The dynamically added fields are owned by the test's arena.
+        unsafe impl pbrs::runtime::AssociatedMiniTable for Example {
+            fn mini_table() -> pbrs::runtime::MiniTablePtr {
+                pbrs::runtime::MiniTablePtr::dangling()
+            }
+        }
+
+        let arena = pbrs::runtime::Arena::new();
+        let ptr = pbrs::runtime::MessagePtr::<Example>::new(&arena).expect("message");
+        // SAFETY: The arena owns the message while each field is inserted and read.
+        unsafe {
+            ptr.set_base_field_string_at_index(0, pbrs::runtime::StringView::from(b"alpha"));
+            for index in 1..128_u32 {
+                let bytes = index.to_le_bytes();
+                ptr.set_base_field_string_at_index(index, pbrs::runtime::StringView::from(&bytes));
+            }
+            let first = ptr.get_string_at_index(0, pbrs::runtime::StringView::empty());
+            assert_eq!(first.as_ref(), b"alpha");
+        }
+    }
+
+    #[test]
+    fn inner_proto_string_raw_parts_are_reclaimed_with_arena() {
+        let (view, arena) =
+            pbrs::runtime::InnerProtoString::from(b"alpha".as_slice()).into_raw_parts();
+        // SAFETY: the returned Arena owns the StringView's backing bytes until it is dropped.
+        unsafe { assert_eq!(view.as_ref(), b"alpha") };
+        drop(arena);
+    }
+
+    #[test]
+    fn child_arena_joins_its_parent() {
+        struct ChildMsg;
+        // SAFETY: Stand-in MiniTable implementation for runtime qualification test.
+        unsafe impl pbrs::runtime::AssociatedMiniTable for ChildMsg {
+            fn mini_table() -> pbrs::runtime::MiniTablePtr {
+                pbrs::runtime::MiniTablePtr::dangling()
+            }
+        }
+
+        struct ParentMsg;
+        // SAFETY: Stand-in MiniTable implementation for runtime qualification test.
+        unsafe impl pbrs::runtime::AssociatedMiniTable for ParentMsg {
+            fn mini_table() -> pbrs::runtime::MiniTablePtr {
+                pbrs::runtime::MiniTablePtr::dangling()
+            }
+        }
+
+        let child_arena = pbrs::runtime::Arena::new();
+        let child_ptr =
+            pbrs::runtime::MessagePtr::<ChildMsg>::new(&child_arena).expect("alloc child");
+        // SAFETY: child_ptr points to valid allocated MsgData in child_arena.
+        unsafe {
+            child_ptr.set_base_field_i32_at_index(0, 42);
+            child_ptr.set_base_field_string_at_index(
+                1,
+                pbrs::runtime::StringView::from(b"adopted child string"),
+            );
+        }
+
+        let parent_arena = pbrs::runtime::Arena::new();
+        let parent_ptr =
+            pbrs::runtime::MessagePtr::<ParentMsg>::new(&parent_arena).expect("alloc parent");
+
+        // SAFETY: allocating repeated array and map slots in parent_arena.
+        unsafe {
+            let arr = parent_ptr
+                .get_or_create_mutable_array_at_index(5, &parent_arena)
+                .expect("alloc array");
+            assert!(!arr.is_null());
+
+            let map = parent_ptr
+                .get_or_create_mutable_map_at_index(6, &parent_arena)
+                .expect("alloc map");
+            assert!(!map.is_null());
+
+            parent_ptr.set_base_field_message_at_index(7, child_ptr);
+        }
+
+        // Fuse child arena into parent arena.
+        // SAFETY: parent_arena owns the transferred pointers for all subsequent uses.
+        unsafe { parent_arena.fuse(&child_arena) };
+
+        // Drop child_arena; parent_arena now holds ownership of child_ptr's allocation.
+        drop(child_arena);
+
+        // SAFETY: Verify child message fields remain valid after child_arena dropped (no use-after-free).
+        unsafe {
+            let retrieved = parent_ptr
+                .get_message_at_index::<ChildMsg>(7)
+                .expect("child message");
+            assert_eq!(retrieved.get_i32_at_index(0, 0), 42);
+            let s = retrieved.get_string_at_index(1, pbrs::runtime::StringView::empty());
+            assert_eq!(s.as_ref(), b"adopted child string");
+        }
+    }
 }
 
 #[test]

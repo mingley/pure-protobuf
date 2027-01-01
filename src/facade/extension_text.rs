@@ -22,7 +22,8 @@ pub(super) unsafe fn valid<T: AssociatedMiniTable>(m: *const Node) -> bool {
             let Some(mini) = mini.0.as_ref() else {
                 continue;
             };
-            let check = |number| verifies_utf8(mini, number);
+            // A field of the message with a wrong wire type is no extension.
+            let check = |number| t.find(number).is_none() && verifies_utf8(mini, number);
             if !unknown_runs(m).all(|run| valid_run(run, check)) {
                 return false;
             }
