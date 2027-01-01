@@ -70,12 +70,38 @@ Samples are in [gathering.csv](gathering.csv).
 With both ends ours and two CPUs each, 200 ping-pongs went from 1.06 to 1.10×
 (12/12). Four replies on a saturated CPU lose about 3%.
 
+## With the change for 1 MiB messages
+
+[Faster 1 MiB messages](../large-messages-20270101/README.md) were built
+separately and merged afterwards. These eight blocks compare the merged build.
+Before is the merge that [the first comparison](../endpoints-20261231/README.md)
+measured. Samples are in [merged.csv](merged.csv).
+
+| Work | Size | Load | Both, before → now | Our server | Our client |
+| --- | --- | --- | ---: | ---: | ---: |
+| 8 replies | 1 MiB | 4 | 0.90 → **1.14×** (8/8) | 1.07× (8/8) | 1.04× (8/8) |
+| 8 uploads | 1 MiB | 4 | 0.92 → **1.12×** (8/8) | 1.13× (8/8) | 1.05× (7/8) |
+| 64 replies | 64 KiB | 4 | 1.23 → 1.30× (7/8) | 1.30× (8/8) | 1.25× (5/8) |
+| 64 uploads | 64 KiB | 4 | 1.21 → 1.55× (8/8) | 1.19× (6/8) | 1.58× (8/8) |
+| 8 replies, TLS | 1 MiB | 4 | 0.93 → 1.00× (2/8) | 1.02× (7/8) | 1.11× (8/8) |
+| 8 uploads, TLS | 1 MiB | 4 | 0.88 → 0.92× (0/8) | 1.19× (8/8) | 0.96× (1/8) |
+| 64 replies, TLS | 64 KiB | 4 | 1.11 → 1.03× (7/8) | 1.04× (7/8) | 0.95× (1/8) |
+| 64 uploads, TLS | 64 KiB | 4 | 1.04 → 1.03× (6/8) | 1.03× (5/8) | 1.01× (4/8) |
+| 200 ping-pongs | 1 KiB | 4 | 1.06 → 1.09× (8/8) | 1.00× (3/8) | 0.98× (1/8) |
+| 8 ping-pongs | 1 KiB | 8 | 1.12 → 1.13× (8/8) | 1.04× (8/8) | 1.05× (8/8) |
+| Unary | 1 KiB | 8 | 2.04 → 2.55× (8/8) | 1.05× (8/8) | 1.21× (8/8) |
+| 4 replies | 1 KiB | 8 | 1.44 → 1.44× (8/8) | 1.05× (7/8) | 1.22× (8/8) |
+| 8 uploads | 1 KiB | 8 | 1.92 → 2.28× (8/8) | 1.09× (8/8) | 1.29× (8/8) |
+
+Replies of 64 KiB over TLS got slower with both ends ours. The cause is open.
+
 ## Still behind
 
 - Calls of 200 ping-pongs are level with Tonic or up to 2% behind when only
   one end is ours.
 - One upload at a time of 64 KiB messages trails with our client (0.93×).
-- Uploads of 1 MiB messages trail in every pairing.
+- Over TLS, uploads of 1 MiB messages (0.92×) and our client on 64 KiB replies
+  (0.95×) trail.
 
 ## Rejected
 
