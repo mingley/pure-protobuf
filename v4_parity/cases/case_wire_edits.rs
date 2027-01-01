@@ -1,5 +1,5 @@
 //! What a parsed message keeps, merges and writes after it changes.
-use crate::target::{TARGET, Target};
+use crate::target::{TARGET, Target, canonical};
 use googletest::prelude::*;
 use map_unittest_rust_proto::*;
 use parity_rust_proto::Enums;
@@ -120,7 +120,7 @@ fn the_last_oneof_member_wins() {
         let mut m = TestAllTypes::parse(&parts.concat()).unwrap();
         assert_eq!(m.oneof_field_case(), case);
         // Only the last member is written.
-        assert_eq!(m.serialize().unwrap(), *parts.last().unwrap());
+        assert_eq!(canonical(&m), *parts.last().unwrap());
         for _ in 0..3 {
             m.set_oneof_string("x");
             assert_eq!(m.serialize().unwrap(), field(113, "x"));
@@ -160,6 +160,13 @@ fn a_oneof_message_merges_only_with_itself() {
     // Another member in between drops the first half.
     let m = Enums::parse(&[&one[..], &field(6, "b"), &two].concat()).unwrap();
     assert_eq!((m.child().has_text(), m.child().open().len()), (false, 1));
+
+    // The same when the first half is in the message already.
+    let mut m = Enums::parse(&one).unwrap();
+    v4_parity::merge_bytes(&mut m, &two);
+    assert_eq!((m.child().has_text(), m.child().open().len()), (true, 1));
+    v4_parity::merge_bytes(&mut m, &[field(6, "b"), two].concat());
+    assert_eq!((m.child().has_text(), m.child().open().len()), (false, 1));
 }
 
 #[gtest]
@@ -177,7 +184,7 @@ fn parts_of_one_child_merge() {
     for part in &parts {
         merged.merge_from(NestedTestAllTypes::parse(part).unwrap().as_view());
     }
-    assert_eq!(merged.serialize().unwrap(), whole.serialize().unwrap());
+    assert_eq!(canonical(&merged), canonical(&whole));
     for mut m in [whole.clone(), whole, merged] {
         assert_eq!(m.child().payload().optional_int32(), 1);
         assert_eq!(m.child().payload().optional_int64(), 2);
@@ -303,8 +310,9 @@ fn nesting_stops_at_one_hundred() {
         for depth in [99, 100] {
             let wire = nested(1, depth, leaf.clone());
             let m = TestRecursiveMessage::parse(&wire).unwrap();
-            // The kernels can read one level more than they write.
-            let written = (depth == 99 || TARGET == Target::Native).then_some(wire);
+            // Google's kernel and ours can read one level more than they write.
+            let one_less = matches!(TARGET, Target::Google | Target::RustOut);
+            let written = (depth == 99 || !one_less).then_some(wire);
             assert_eq!(m.serialize().ok(), written);
             assert_eq!(m.clone().serialize().ok(), written);
         }

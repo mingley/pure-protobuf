@@ -284,7 +284,7 @@ enum Source<'a, T> {
         crate::runtime::RawRepeatedField,
         Option<crate::runtime::KernelCodec<'a, T>>,
     ),
-    #[cfg(pbrs_std)]
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
     Bytes(&'a crate::runtime::ByteRun),
 }
 
@@ -307,7 +307,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
         Self(Source::Slice(inner))
     }
 
-    #[cfg(pbrs_std)]
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
     pub(crate) fn run(run: &'msg crate::runtime::ByteRun) -> Self {
         Self(Source::Bytes(run))
     }
@@ -322,10 +322,25 @@ impl<'msg, T> RepeatedView<'msg, T> {
         T: crate::internal::EntityType,
         T::Tag: crate::runtime::KernelCollectionValue<T>,
     {
-        Self(Source::Kernel(
-            raw,
-            <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec(),
-        ))
+        let codec = <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec();
+        // SAFETY: by the contract.
+        unsafe { Self::from_kernel(raw, codec) }
+    }
+
+    /// # Safety
+    /// As for [`Self::from_raw_ptr`], and `codec` is that of `T`.
+    #[cfg(pbrs_std)]
+    #[inline(always)]
+    unsafe fn from_kernel(
+        raw: crate::runtime::RawRepeatedField,
+        codec: Option<crate::runtime::KernelCodec<'msg, T>>,
+    ) -> Self {
+        #[cfg(feature = "fixed-kernel")]
+        // SAFETY: by the contract.
+        if let Some(numbers) = unsafe { crate::runtime::kernel_numbers(raw, codec) } {
+            return Self::from_slice(numbers);
+        }
+        Self(Source::Kernel(raw, codec))
     }
 
     #[doc(hidden)]
@@ -384,7 +399,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
                 // SAFETY: construction ties the array to this view.
                 unsafe { (*raw).items.len() }
             }
-            #[cfg(pbrs_std)]
+            #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
             Source::Bytes(run) => run.len(),
         }
     }
@@ -405,7 +420,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
                 // SAFETY: construction ties the typed array to this view.
                 unsafe { crate::runtime::kernel_repeated_get::<T>(raw, index, codec) }
             }
-            #[cfg(pbrs_std)]
+            #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
             Source::Bytes(run) => crate::runtime::bytes_to_view::<T>(run.get(index)?),
         }
     }
@@ -419,6 +434,11 @@ impl<'msg, T> RepeatedView<'msg, T> {
         }
         #[cfg(pbrs_std)]
         {
+            #[cfg(feature = "fixed-kernel")]
+            if let Source::Slice(v) = self.0 {
+                return RepeatedIter(IterSource::Values(Values::Slice(v.iter())));
+            }
+            #[cfg(not(feature = "fixed-kernel"))]
             let records = match self.0 {
                 Source::Slice(v) => {
                     return RepeatedIter(IterSource::Values(Values::Slice(v.iter())));
@@ -429,6 +449,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
                     unsafe { &(*raw).items }.untouched()
                 }
             };
+            #[cfg(not(feature = "fixed-kernel"))]
             if let Some(run) = records {
                 if let Some((wire, width, prefix)) = run.fixed_records() {
                     return RepeatedIter(IterSource::FixedBytes {
@@ -526,7 +547,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     /// # Safety
     /// `raw` must contain `T` values in an arena that outlives `'msg` and be
     /// exclusively borrowed by this mutator, just as for [`Self::from_inner`].
-    #[cfg(pbrs_std)]
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
     pub unsafe fn from_raw_inner(raw: *const crate::runtime::RawArrayInner) -> Self
     where
         T: crate::internal::EntityType,
@@ -569,12 +590,46 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         }
     }
 
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    #[inline(always)]
+    fn push_raw(&mut self, raw: *const crate::runtime::RawArrayInner, value: T)
+    where
+        T: 'static,
+    {
+        crate::runtime::kernel_array_push(raw, value, self.arena, self.kernel_codec);
+    }
+    #[cfg(feature = "fixed-kernel")]
+    #[inline(always)]
+    fn push_raw(&mut self, raw: *const crate::runtime::RawArrayInner, value: T)
+    where
+        T: 'static,
+    {
+        if let Some(arena) = self.arena {
+            // SAFETY: this has the only access to the list and its arena.
+            unsafe { crate::runtime::kernel_array_push(raw, value, arena, self.kernel_codec) };
+        }
+    }
+
     #[cfg(pbrs_std)]
     #[inline]
     pub fn push(&mut self, value: impl crate::proxied::IntoProxied<T>)
     where
         T: 'static,
     {
+        #[cfg(feature = "fixed-kernel")]
+        if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
+            let private = crate::internal::Private;
+            if let Some(bytes) = value.borrowed_bytes(private) {
+                // The message keeps a large buffer instead of copying it.
+                let small = bytes.len() < crate::kernel::node::KEEP_FROM;
+                if small || !value.owns_bytes(private) {
+                    // SAFETY: as in `push_raw`. False if `T` is not a string.
+                    if unsafe { crate::runtime::kernel_array_push_bytes::<T>(raw, bytes, arena) } {
+                        return;
+                    }
+                }
+            }
+        }
         if let Some(v) = self.vec() {
             value.push_proxied(crate::internal::Private, v);
         } else {
@@ -590,7 +645,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         T: 'static,
     {
         if let Some(raw) = self.raw {
-            crate::runtime::kernel_array_push(raw, value, self.arena, self.kernel_codec);
+            self.push_raw(raw, value);
         }
     }
 
@@ -718,7 +773,19 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     where
         T: Default + crate::proxied::MutProxied + 'static,
     {
-        self.push(T::default());
+        #[cfg(feature = "fixed-kernel")]
+        let in_place = match (self.raw, self.arena) {
+            // SAFETY: this has the only access to the list and its arena.
+            (Some(raw), Some(arena)) => unsafe {
+                crate::runtime::kernel_array_push_default(raw, arena, self.kernel_codec)
+            },
+            _ => false,
+        };
+        #[cfg(not(feature = "fixed-kernel"))]
+        let in_place = false;
+        if !in_place {
+            self.push(T::default());
+        }
         let i = self.len() - 1;
         self.get_mut(i).expect("just pushed")
     }
@@ -732,7 +799,24 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         if let Some(v) = self.vec() {
             v[index] = value;
         } else if let Some(raw) = self.raw {
-            unsafe { crate::runtime::kernel_repeated_set(raw, index, value, self.kernel_codec) };
+            #[cfg(not(feature = "fixed-kernel"))]
+            // SAFETY: this has the only access to the list.
+            unsafe {
+                crate::runtime::kernel_repeated_set(raw, index, value, self.kernel_codec);
+            }
+            #[cfg(feature = "fixed-kernel")]
+            if let Some(arena) = self.arena {
+                // SAFETY: as above, and to its arena.
+                unsafe {
+                    crate::runtime::kernel_repeated_set(
+                        raw,
+                        index,
+                        value,
+                        arena,
+                        self.kernel_codec,
+                    );
+                }
+            }
         }
     }
 
@@ -773,6 +857,17 @@ impl<'msg, T> RepeatedMut<'msg, T> {
                 values.extend(iter.map(|v| v.into_proxied(private)));
             }
             return;
+        }
+        #[cfg(feature = "fixed-kernel")]
+        if !core::mem::needs_drop::<T>() {
+            if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
+                let values = iter.map(|v| v.into_proxied(private));
+                // SAFETY: this has the only access to the list and its arena.
+                unsafe {
+                    crate::runtime::kernel_array_extend(raw, values, arena, self.kernel_codec);
+                }
+                return;
+            }
         }
         for item in iter {
             self.push(item);
@@ -830,6 +925,14 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
     {
         self.clear();
+        #[cfg(feature = "fixed-kernel")]
+        if let (Source::Slice(values), Some(raw), Some(arena)) = (&src.0, self.raw, self.arena) {
+            let codec = self.kernel_codec;
+            // SAFETY: this has the only access to the list and its arena.
+            if unsafe { crate::runtime::kernel_array_extend_numbers(raw, values, arena, codec) } {
+                return;
+            }
+        }
         for i in 0..src.len() {
             if let Some(v) = src.get(i) {
                 self.push(v);
@@ -842,9 +945,16 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         if let Some(v) = self.inner.as_mut() {
             v.clear();
         } else if let Some(raw) = self.raw {
+            #[cfg(not(feature = "fixed-kernel"))]
+            // SAFETY: this has the only access to the list.
             unsafe {
                 (*raw).items.clear();
                 (*raw).strs.borrow_mut().clear();
+            }
+            #[cfg(feature = "fixed-kernel")]
+            if let Some(arena) = self.arena {
+                // SAFETY: as above, and to its arena.
+                unsafe { crate::runtime::kernel_array_clear::<T>(raw, arena, self.kernel_codec) };
             }
         }
     }
@@ -863,7 +973,8 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     pub fn as_view(&self) -> RepeatedView<'_, T> {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
-            return RepeatedView(Source::Kernel(raw, self.kernel_codec));
+            // SAFETY: the view borrows this mutator, or its whole lifetime.
+            return unsafe { RepeatedView::from_kernel(raw, self.kernel_codec) };
         }
         RepeatedView::from_slice(self.inner.as_ref().map(|v| v.as_slice()).unwrap_or(&[]))
     }
@@ -957,6 +1068,10 @@ pub struct RepeatedIter<'msg, T>(IterSource<'msg, T>);
 
 // A fixed byte run needs only the remaining wire, stride and payload offset.
 // Keep it separate so the record layout is chosen once for a whole scan.
+#[cfg_attr(
+    feature = "fixed-kernel",
+    allow(dead_code, reason = "only the default kernel has lists in wire form")
+)]
 enum IterSource<'a, T> {
     #[cfg(pbrs_std)]
     FixedBytes {
@@ -1252,7 +1367,8 @@ impl<'msg, T: 'static> IntoView<'msg> for RepeatedMut<'msg, T> {
     {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
-            return RepeatedView(Source::Kernel(raw, self.kernel_codec));
+            // SAFETY: the view borrows this mutator, or its whole lifetime.
+            return unsafe { RepeatedView::from_kernel(raw, self.kernel_codec) };
         }
         RepeatedView::from_slice(self.inner.map(|v| v.as_slice()).unwrap_or(&[]))
     }
@@ -1366,15 +1482,37 @@ mod tests {
         assert_eq!(r, Repeated::new());
     }
 
+    /// A list field of a message.
+    #[cfg(feature = "fixed-kernel")]
+    type ListField = crate::runtime::tests::Message;
+    /// A list in an arena.
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    struct ListField(crate::runtime::Arena, crate::runtime::RawRepeatedField);
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl Default for ListField {
+        fn default() -> Self {
+            let arena = crate::runtime::Arena::new();
+            let list = arena.alloc_array();
+            Self(arena, list)
+        }
+    }
+    #[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+    impl ListField {
+        fn texts<T>(&mut self) -> RepeatedMut<'_, T>
+        where
+            T: crate::internal::EntityType<Tag = crate::internal::entity_tag::PrimitiveTag>,
+        {
+            let inner = crate::runtime::InnerRepeatedMut::new(self.1, &self.0);
+            // SAFETY: a test uses one type of text, and `self` is borrowed.
+            unsafe { RepeatedMut::from_inner(crate::internal::Private, inner) }
+        }
+    }
+
     #[test]
     #[cfg(pbrs_std)]
     fn arena_backed_repeated_strings_are_reclaimed() {
-        let arena = crate::runtime::Arena::new();
-        let raw = arena.alloc_array();
-        // SAFETY: raw is owned by arena and exclusively borrowed by values,
-        // whose lifetime ends before its arena is dropped.
-        let mut values: RepeatedMut<'_, crate::string::ProtoString> =
-            unsafe { RepeatedMut::from_raw_inner(raw) };
+        let mut field = ListField::default();
+        let mut values = field.texts::<crate::string::ProtoString>();
         values.push("alpha");
         values.extend(["beta", "delta"].map(crate::string::ProtoString::from));
         assert_eq!(values.len(), 3);
@@ -1408,12 +1546,8 @@ mod tests {
             }
         }
 
-        let arena = crate::runtime::Arena::new();
-        let raw = arena.alloc_array();
-        // SAFETY: raw is owned by arena and exclusively borrowed by values,
-        // whose lifetime ends before its arena is dropped.
-        let mut values: RepeatedMut<'_, crate::string::ProtoBytes> =
-            unsafe { RepeatedMut::from_raw_inner(raw) };
+        let mut field = ListField::default();
+        let mut values = field.texts::<crate::string::ProtoBytes>();
         assert!(catch_unwind(AssertUnwindSafe(|| values.set(0, b"empty"))).is_err());
         for bytes in [b"one", b"two", b"end"] {
             values.push(bytes);
@@ -1425,11 +1559,16 @@ mod tests {
             }))
             .is_err()
         );
-        assert_eq!(values.len(), 3);
+        // The fixed-offset kernel copies the bytes before their owner goes.
+        let second = if cfg!(feature = "fixed-kernel") {
+            b"new"
+        } else {
+            b"two"
+        };
         assert!(
             values
                 .iter()
-                .eq([b"one", b"two", b"end"].map(|s| s.as_slice()))
+                .eq([b"one", second, b"end"].map(|s| s.as_slice()))
         );
         values.set(1, b"new");
         assert!(

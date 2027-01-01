@@ -141,6 +141,9 @@ pub mod wkt {
 mod internal;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "fixed-kernel")]
+#[doc(hidden)]
+pub mod kernel;
 mod lazy;
 mod map;
 mod map_convert;
@@ -151,8 +154,13 @@ mod packed;
 mod proxied;
 mod repeated;
 pub mod rt;
+// The same names on one of two message kernels.
 #[doc(hidden)]
-#[cfg(pbrs_std)]
+#[cfg(all(pbrs_std, not(feature = "fixed-kernel")))]
+pub mod runtime;
+#[doc(hidden)]
+#[cfg(feature = "fixed-kernel")]
+#[path = "facade/mod.rs"]
 pub mod runtime;
 mod shared_buf;
 mod string;

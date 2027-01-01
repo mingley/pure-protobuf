@@ -95,6 +95,9 @@ rust-out-extensions = ["std"]
 json = ["std", "reflect", "dep:serde", "dep:serde_json"]
 # Text-format support for DynamicMessage and generated field-wise helpers.
 text = ["std", "reflect"]
+# Runs Google-generated messages on the next kernel, which stores each field at
+# a fixed offset. Experimental: see "Try the next kernel" in docs/upb.md.
+fixed-kernel = ["std"]
 # Bench-only user-space copy counters (SB-13). Off by default; every
 # note call compiles to nothing without it. Bench binaries only.
 copy-counts = ["std"]

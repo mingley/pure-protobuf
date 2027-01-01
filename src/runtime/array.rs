@@ -126,7 +126,7 @@ pub(crate) unsafe fn kernel_repeated_get<'msg, T: crate::proxied::Proxied + 'sta
     // for 'msg. The slice is borrowed from the owner, never from a slot.
     let array = unsafe { &*raw };
     if let Some(run) = array.items.untouched() {
-        return super::reflect::bytes_to_view::<T>(run.get(index)?);
+        return super::bytes_to_view::<T>(run.get(index)?);
     }
     // SAFETY: the caller's contract is the same.
     unsafe { get_slot(array, index, kernel_codec) }
@@ -142,7 +142,7 @@ unsafe fn get_slot<'msg, T: crate::proxied::Proxied + 'static>(
     // SAFETY: the view excludes writers for 'msg.
     let slot = unsafe { array.items.shared() }.get(index)?;
     if let Some(bytes) = slot_bytes(&array.items, slot) {
-        return super::reflect::bytes_to_view::<T>(bytes);
+        return super::bytes_to_view::<T>(bytes);
     }
     unsafe { kernel_collection_value_to_view::<T>(*slot, kernel_codec) }
 }

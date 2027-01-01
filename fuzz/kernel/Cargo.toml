@@ -1,6 +1,8 @@
 # Separate from the parent so that only this target needs protoc and the
 # vendored Google sources. Run scripts/fetch-protobuf.sh first, then
 #   PROTOC=... cargo +nightly fuzz run --fuzz-dir fuzz/kernel kernel
+# The engine alone is `kernel_parse` and `kernel_edit`. The address sanitizer
+# rules out tail calls, so run them with `-s none` too to cover all engines.
 [package]
 name = "pbrs-kernel-fuzz"
 version = "0.0.0"
@@ -16,6 +18,8 @@ cargo-fuzz = true
 registered-extensions = []
 embedded-extensions = []
 formats = []
+# The new kernel below Google's bindings. The other targets need it.
+fixed-kernel = ["protobuf/fixed-kernel"]
 
 [dependencies]
 libfuzzer-sys = "0.4"
@@ -26,6 +30,22 @@ protobuf = { package = "pbrs", path = "../.." }
 [[bin]]
 name = "kernel"
 path = "fuzz_targets/kernel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kernel_parse"
+path = "fuzz_targets/kernel_parse.rs"
+required-features = ["fixed-kernel"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kernel_edit"
+path = "fuzz_targets/kernel_edit.rs"
+required-features = ["fixed-kernel"]
 test = false
 doc = false
 bench = false

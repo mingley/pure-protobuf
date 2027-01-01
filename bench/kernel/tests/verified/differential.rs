@@ -4,21 +4,24 @@ use gm12::GoogleMessage1 as Old;
 use gm13::GoogleMessage1 as New;
 use grpc::load_balancer_stats_response::RpcsByPeer;
 
-fn compare<T: Default + ClearAndParse + Serialize + UpbGetMessagePtr>(wire: &[u8]) -> Option<bool> {
+fn compare<T: protobuf::Message + UpbGetMessagePtr>(wire: &[u8]) -> Option<bool> {
     let mut eager = T::default();
-    let normal = eager.merge_from_bytes(wire);
+    let merged = eager.merge_from_bytes(wire);
     let direct = T::parse(wire);
     assert_eq!(
         direct.is_ok(),
-        normal.is_ok(),
+        merged.is_ok(),
         "{} accepted {:?} differently",
         std::any::type_name::<T>(),
         wire
     );
     let direct = direct.ok()?;
     let was_pending = pending(&direct);
+    if FIXED {
+        eager = changed(&eager);
+    }
     let expected = eager.serialize().unwrap();
-    if was_pending {
+    if was_pending && !FIXED {
         assert_eq!(
             wire,
             expected,
@@ -26,11 +29,13 @@ fn compare<T: Default + ClearAndParse + Serialize + UpbGetMessagePtr>(wire: &[u8
             std::any::type_name::<T>()
         );
     }
-    exact(&direct, &expected);
+    normal(&direct, &expected);
     let _ = direct.get_ptr(Private);
-    exact(&direct, &expected);
+    normal(&direct, &expected);
     Some(was_pending)
 }
+/// The result of `compare` for input that is not in canonical form.
+const ODD: Option<bool> = Some(FIXED);
 fn vint(mut n: u64) -> Vec<u8> {
     let mut v = Vec::new();
     while n >= 128 {
@@ -257,7 +262,7 @@ fn sorted_nested_and_sparse_fields() {
     assert!(!read.has_field15());
     assert!(!read.field15().has_field15());
     let duplicate = [bytes.clone(), bytes.clone()].concat();
-    assert_eq!(compare::<Old>(&duplicate), Some(false));
+    assert_eq!(compare::<Old>(&duplicate), ODD);
 }
 
 #[test]
@@ -291,21 +296,21 @@ fn scalar_widths_defaults_packing() {
             *padded.last_mut().unwrap() |= 128;
             padded.push(0);
             if padded.len() <= 10 {
-                assert_eq!(compare::<New>(&padded), Some(false));
+                assert_eq!(compare::<New>(&padded), ODD);
             }
         }
         let fixed64 = fixed(5, &v.to_le_bytes());
-        assert_eq!(compare::<New>(&fixed64), Some(false));
+        assert_eq!(compare::<New>(&fixed64), ODD);
         let packed = len(5, &v.to_le_bytes());
         assert_eq!(compare::<New>(&packed), Some(true));
-        assert_eq!(compare::<New>(&packed.repeat(2)), Some(false));
+        assert_eq!(compare::<New>(&packed.repeat(2)), ODD);
         let both = [fixed64, packed].concat();
-        assert_eq!(compare::<New>(&both), Some(false));
+        assert_eq!(compare::<New>(&both), ODD);
         let mut old = vec![10, 0, 16, 1, 24, 0];
         old.extend(&both);
         compare::<Old>(&old).unwrap();
     }
-    assert_eq!(compare::<New>(&len(5, &[])), Some(false));
+    assert_eq!(compare::<New>(&len(5, &[])), ODD);
     for v in [
         0u32,
         1,
@@ -438,7 +443,7 @@ fn variable_views_original_copy_and_mutation() {
         vec![10, 1, 1, 10, 1, 2, 10, 1, 3, 138, 0, 1, 4],
         vec![10, 0, 26, 1, 7, 26, 0],
     ] {
-        assert_eq!(compare::<Batch>(&wire), Some(false));
+        assert_eq!(compare::<Batch>(&wire), ODD);
     }
     // Another field may follow a list at the start of a frame.
     let wire = [10, 1, 0, 10, 1, 2, 10, 0, 10, 2, 1, 2, 26, 1, 3];
@@ -473,8 +478,8 @@ fn a_short_run_cannot_forward_padded_headers() {
         &[10, 1, 1, 10, 130, 0, 2, 3],
     ] {
         let value = Batch::parse(wire).unwrap();
-        assert!(!pending(&value));
-        exact(&value, &expected);
+        assert!(built(&value));
+        normal(&value, &expected);
         assert!(value.values().iter().eq([&[1][..], &[2, 3]]));
     }
 }
@@ -500,7 +505,7 @@ fn interleaved_large_values_normalize_a_padded_first_length() {
             expected.extend_from_slice(&payload);
         }
         expected.extend([18, 1, b'x']);
-        exact(&value, &expected);
+        normal(&value, &expected);
         assert!(value.values().iter().eq([payload.as_slice(); 2]));
     }
 }
@@ -520,7 +525,7 @@ fn interleaved_fields_keep_valid_prefixes_and_independent_edits() {
         assert!(Batch::parse(&broken).is_err());
         let mut prefix = Batch::new();
         assert!(prefix.merge_from_bytes(&broken).is_err());
-        exact(&prefix, &expected);
+        exact(&prefix, if FIXED { b"" } else { &expected });
     }
 
     let mut source = Batch::parse(&wire).unwrap();
@@ -529,7 +534,7 @@ fn interleaved_fields_keep_valid_prefixes_and_independent_edits() {
     source.values_mut().set(1, b"changed".as_slice());
     source.labels_mut().clear();
     drop(source);
-    exact(&copy, &expected);
+    normal(&copy, &expected);
     copy.labels_mut().set(0, "updated");
     assert_eq!(copy.values().get(1), Some([253, 252].as_slice()));
     assert_eq!(copy.labels().get(1).unwrap().as_bytes(), b"cd");
@@ -581,5 +586,5 @@ fn interleaved_group_fields_survive_transfer_and_replacement() {
         len(128, b"d"),
     ]
     .concat();
-    exact(&copy, &expected);
+    normal(&copy, &expected);
 }

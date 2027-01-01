@@ -204,7 +204,7 @@ fn size(m: &Model) -> usize {
 
 #[gtest]
 fn random_programs_match_the_model() {
-    for seed in 1..=60 {
+    for seed in 1..=if cfg!(miri) { 1 } else { 60 } {
         let mut r = Random(seed);
         let mut all: Vec<(NestedTestAllTypes, Model)> =
             (0..4).map(|_| Default::default()).collect();

@@ -3,6 +3,7 @@
 use googletest::prelude::*;
 use protobuf::prelude::*;
 use protobuf::*;
+use crate::target::canonical;
 use parity_rust_proto::*;
 
 #[gtest]
@@ -47,7 +48,7 @@ fn unnamed_closed_values_become_unknown_fields() {
     let m = keeps_unnamed(&[0x12, 0x03, 0x01, 0x2a, 0x02]);
     assert_that!(m.packed().len(), eq(2));
     assert_that!(m.packed().get(1), some(eq(Closed::Two)));
-    assert_that!(m.serialize().unwrap().len(), eq(6));
+    assert_that!(canonical(&m).len(), eq(6));
 
     // Expanded 42, 1.
     let m = keeps_unnamed(&[0x18, 0x2a, 0x18, 0x01]);
@@ -75,5 +76,5 @@ fn unnamed_repeated_values_move_out_of_the_field_unchanged() {
     let m = Enums::parse(&bytes).unwrap();
     assert_that!(m.packed().iter().collect::<Vec<_>>(), elements_are![eq(&Closed::One)]);
     let expected = [&[0x12, 1, 1, 0x10][..], &negative].concat();
-    assert_that!(m.serialize().unwrap(), eq(&expected));
+    assert_that!(canonical(&m), eq(&expected));
 }

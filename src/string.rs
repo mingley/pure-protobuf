@@ -507,20 +507,40 @@ impl IntoProxied<ProtoString> for &str {
     fn push_proxied(self, _private: crate::internal::Private, values: &mut Vec<ProtoString>) {
         ProtoString::push_copied(values, self.as_bytes());
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
+    }
 }
 impl IntoProxied<ProtoString> for String {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::from(self)
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
+    }
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        true
     }
 }
 impl IntoProxied<ProtoString> for &String {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::from(self.as_str())
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
+    }
 }
 impl IntoProxied<ProtoString> for &ProtoStr {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::from(self)
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
     }
 }
 impl IntoProxied<ProtoString> for alloc::borrow::Cow<'_, str> {
@@ -528,20 +548,44 @@ impl IntoProxied<ProtoString> for alloc::borrow::Cow<'_, str> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::owned_storage(OwnedStr::from_cow(self))
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
+    }
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        matches!(self, alloc::borrow::Cow::Owned(_))
+    }
 }
 impl IntoProxied<ProtoString> for Box<str> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::from(String::from(self))
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
+    }
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        true
     }
 }
 impl IntoProxied<ProtoString> for alloc::rc::Rc<str> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::from(self.as_ref())
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
+    }
 }
 impl IntoProxied<ProtoString> for alloc::sync::Arc<str> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
         ProtoString::from(self.as_ref())
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_bytes())
     }
 }
 #[cfg(pbrs_std)]
@@ -611,6 +655,10 @@ impl IntoProxied<ProtoBytes> for &[u8] {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::copied(self)
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
+    }
 
     #[inline(always)]
     fn push_proxied(self, _private: crate::internal::Private, values: &mut Vec<ProtoBytes>) {
@@ -621,20 +669,44 @@ impl IntoProxied<ProtoBytes> for Vec<u8> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::from(self)
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
+    }
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        true
+    }
 }
 impl IntoProxied<ProtoBytes> for bytes::Bytes {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::from(self)
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
+    }
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        true
     }
 }
 impl IntoProxied<ProtoBytes> for &Vec<u8> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::from(self.as_slice())
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
+    }
 }
 impl<const N: usize> IntoProxied<ProtoBytes> for &[u8; N] {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::from(self.as_slice())
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self.as_slice())
     }
 }
 impl IntoProxied<ProtoBytes> for alloc::borrow::Cow<'_, [u8]> {
@@ -644,20 +716,44 @@ impl IntoProxied<ProtoBytes> for alloc::borrow::Cow<'_, [u8]> {
             alloc::borrow::Cow::Owned(bytes) => ProtoBytes::from(bytes),
         }
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
+    }
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        matches!(self, alloc::borrow::Cow::Owned(_))
+    }
 }
 impl IntoProxied<ProtoBytes> for Box<[u8]> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::from(bytes::Bytes::from(self))
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
+    }
+    #[inline(always)]
+    fn owns_bytes(&self, _private: crate::internal::Private) -> bool {
+        true
     }
 }
 impl IntoProxied<ProtoBytes> for alloc::rc::Rc<[u8]> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::from(self.as_ref())
     }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
+    }
 }
 impl IntoProxied<ProtoBytes> for alloc::sync::Arc<[u8]> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoBytes {
         ProtoBytes::from(self.as_ref())
+    }
+    #[inline(always)]
+    fn borrowed_bytes(&self, _private: crate::internal::Private) -> Option<&[u8]> {
+        Some(self)
     }
 }
 

@@ -5,7 +5,7 @@ kernel stores and decodes the messages. `pbrs` includes an experimental one
 written in Rust. This page compares it with upb, Google's C kernel. For the
 short version, see [results at a glance](README.md#google-kernel-vs-c-upb).
 
-**On this page:** [Terms](#terms) · [Newest C upb](#newest-c-upb) · [Edits of parsed messages](#edits-of-parsed-messages) · [Previous comparison](#previous-comparison)
+**On this page:** [Terms](#terms) · [Newest C upb](#newest-c-upb) · [Fixed kernel](#the-optional-fixed-kernel) · [Edits of parsed messages](#edits-of-parsed-messages) · [Previous comparison](#previous-comparison)
 
 ## Terms
 
@@ -77,6 +77,14 @@ CPU ns per operation on December 31, 2026, including drop. The columns 35.1,
 [Another study](../evidence/kernel-newer-upb-20261231/) covers 1,000 different messages, building a
 reply and memory. The [main one](../evidence/kernel-peers-20261231/) has the small messages and
 [every case that C upb wins](../evidence/kernel-peers-20261231/#what-c-upb-still-wins).
+
+### The optional fixed kernel
+
+The [`fixed-kernel` feature](../upb.md#try-the-next-kernel) turns on a second kernel, which leads the best of these C
+builds in 287 of 310 cases. In the same run the default kernel led 240. It
+changes every part of a message 1.5 to 3.2 times as fast as the best C build,
+and is slower than the default kernel for small messages that nobody reads.
+See [the study](../evidence/kernel-fixed-20270101/).
 
 ### Edits of parsed messages
 

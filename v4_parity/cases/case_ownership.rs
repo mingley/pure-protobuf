@@ -320,7 +320,7 @@ fn maps_own_their_messages() {
 #[gtest]
 fn threads_read_one_fresh_message() {
     let wire = bytes(&tree(10));
-    for _ in 0..200 {
+    for _ in 0..if cfg!(miri) { 3 } else { 200 } {
         // Nothing has read the message yet, so all threads race for the first read.
         let m = NestedTestAllTypes::parse(&wire).unwrap();
         let start = std::sync::Barrier::new(4);
@@ -377,7 +377,7 @@ fn messages_die_on_other_threads() {
         }
         held
     });
-    for _ in 0..100 {
+    for _ in 0..if cfg!(miri) { 3 } else { 100 } {
         for m in forms(10) {
             // The clone dies here while the reader takes the original apart.
             let copy = m.clone();
@@ -391,4 +391,126 @@ fn messages_die_on_other_threads() {
     check(held.child().payload(), 11);
     assert_eq!(held.repeated_child().len(), 60);
     check(held.repeated_child().get(59).unwrap().payload(), 10);
+}
+
+/// Lengths around those at which a kernel may keep a value instead of a copy.
+const LENGTHS: [usize; 6] = [0, 7, 2047, 2048, 20_000, 300_000];
+
+#[gtest]
+fn large_owned_values_move_into_fields() {
+    for len in LENGTHS {
+        let mut m = TestAllTypes::new();
+        let text = "t".repeat(len);
+        let mut roomy = Vec::with_capacity(len * 3);
+        roomy.resize(len, 1);
+        m.set_optional_string(text.clone());
+        m.set_optional_bytes(roomy);
+        m.set_oneof_bytes(vec![2; len]);
+        m.set_repeated_string([text.clone(), String::new(), text.clone()].into_iter());
+        m.repeated_bytes_mut().push(vec![3; len]);
+        m.repeated_bytes_mut().push(vec![4; len]);
+        m.repeated_bytes_mut().set(0, vec![5; len]);
+        let copy = m.clone();
+        // A shorter value takes the place of the kept one.
+        m.set_optional_string("short");
+        m.repeated_bytes_mut().set(1, b"short");
+        for (m, short) in [(&m, true), (&copy, false)] {
+            let first: &[u8] = if short { b"short" } else { &vec![4; len] };
+            assert_eq!(m.optional_string().len(), if short { 5 } else { len });
+            assert_eq!(m.optional_bytes(), vec![1; len]);
+            assert_eq!(m.oneof_bytes(), vec![2; len]);
+            assert!(m.repeated_string().iter().eq([&text[..], "", &text]));
+            assert!(m.repeated_bytes().iter().eq([&vec![5; len][..], first]));
+            assert_eq!(bytes(&TestAllTypes::parse(&bytes(m)).unwrap()), bytes(m));
+        }
+    }
+}
+
+#[gtest]
+fn large_owned_values_move_into_maps() {
+    use map_unittest_rust_proto::TestMap;
+    for len in LENGTHS {
+        let mut m = TestMap::new();
+        for i in 0..3 {
+            m.map_int32_bytes_mut().insert(i, vec![i as u8; len]);
+            let key = format!("{i}{}", "k".repeat(len));
+            m.map_string_string_mut()
+                .insert(key.as_str(), "v".repeat(len));
+        }
+        let copy = m.clone();
+        assert!(m.map_int32_bytes_mut().remove(1));
+        assert!(m.map_int32_bytes_mut().insert(5, vec![5; len]));
+        assert!(!m.map_int32_bytes_mut().insert(5, vec![6; len]));
+        assert_eq!(m.map_int32_bytes().get(1), None);
+        assert_eq!(m.map_int32_bytes().get(5).unwrap(), vec![6; len]);
+        assert_eq!(copy.map_int32_bytes().get(1).unwrap(), vec![1; len]);
+        let key = format!("2{}", "k".repeat(len));
+        assert_eq!(
+            copy.map_string_string().get(key.as_str()).unwrap(),
+            "v".repeat(len).as_str()
+        );
+    }
+}
+
+#[gtest]
+fn large_messages_move_through_many_owners() {
+    let mut first = NestedTestAllTypes::new();
+    first.payload_mut().set_optional_bytes(vec![9; 5000]);
+    fill(first.child_mut().payload_mut(), 1);
+    let wire = bytes(&first);
+    let mut last = NestedTestAllTypes::parse(&wire).unwrap();
+    for m in [first, NestedTestAllTypes::parse(&wire).unwrap()] {
+        let mut m = m;
+        for i in 0..20 {
+            let mut next = NestedTestAllTypes::new();
+            next.take_from(&mut m);
+            assert!(bytes(&m).is_empty());
+            // The source is a message like any other after that.
+            m.payload_mut().set_optional_int32(i);
+            assert_eq!(m.payload().optional_int32(), i);
+            m = next;
+        }
+        assert_eq!(bytes(&m), wire);
+        last.take_from(&mut m);
+        assert_eq!(bytes(&last), wire);
+        last.child_mut().take_from(&mut m);
+        assert_eq!(last.has_child(), true);
+        fill(last.child_mut().payload_mut(), 1);
+        assert_eq!(bytes(&last), wire);
+    }
+}
+
+#[gtest]
+fn lists_of_numbers_are_copied_between_messages() {
+    for len in [0, 1, 5, 1000] {
+        let numbers: Vec<i32> = (0..len).map(|i| i * 77).collect();
+        let mut a = TestAllTypes::new();
+        a.repeated_int32_mut().extend(numbers.iter().copied());
+        a.set_repeated_bool(numbers.iter().map(|i| i % 2 == 0));
+        a.set_repeated_double(numbers.iter().map(|&i| f64::from(i)));
+        let mut b = TestAllTypes::new();
+        b.set_repeated_int32(a.repeated_int32());
+        b.repeated_int32_mut().extend(a.repeated_int32());
+        b.repeated_bool_mut().copy_from(a.repeated_bool());
+        b.repeated_double_mut().push(0.5);
+        b.repeated_double_mut().copy_from(a.repeated_double());
+        assert!(b.repeated_int32().iter().eq(numbers.iter().chain(&numbers).copied()));
+        assert!(b.repeated_bool().iter().eq(a.repeated_bool().iter()));
+        assert!(b.repeated_double().iter().eq(a.repeated_double().iter()));
+        assert_eq!(a.repeated_int32().len(), numbers.len());
+    }
+}
+
+/// The view of a message that is not set is a small constant, whatever its type.
+#[gtest]
+fn a_message_that_is_not_set_can_be_copied() {
+    let empty = NestedTestAllTypes::new();
+    let mut m = tree(1);
+    m.payload_mut().merge_from(empty.payload());
+    check(m.payload(), 1);
+    m.payload_mut().copy_from(empty.payload());
+    assert_eq!(bytes(&m.payload()), b"");
+    let mut owned = empty.child().payload().to_owned();
+    owned.copy_from(TestAllTypesView::default());
+    assert_eq!(bytes(&owned), b"");
 }

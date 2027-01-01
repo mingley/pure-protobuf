@@ -291,6 +291,31 @@ Otherwise the caller must prove the full range lies in one live allocation,
 contains initialized bytes, fits `isize::MAX` and stays immutable for the
 chosen lifetime. The raw pair carries no lifetime of its own.
 
+### 2.7 The fixed kernel
+
+With the `fixed-kernel` feature, the [facade](../src/facade/mod.rs) replaces
+the runtime above, and only this section applies to it.
+
+- `message_layout!` is the only source of a type's `FIELDS` and `TABLE`.
+  Accessors index `FIELDS` with the numbers that protoc wrote, and trust its
+  kinds and offsets.
+- An owner is one pointer to a counted block. Clones share it. Take mutable
+  pointers only from an owner that is unique, which `edit` sees to.
+- `edit` can move the message. While generated code holds a pointer to a child,
+  use `edit_in_place`.
+- A string, list or child that is adopted keeps its block alive through the
+  block of its new parent. Never store a pointer without that link.
+- A message may write to a [buffer that it keeps](../src/kernel/block.rs), so it
+  has to be the only owner. Input that others can see is kept for reading only.
+- [Moving a whole message](../src/kernel/take.rs) copies its root and empties the
+  source, so that nothing in the shared block has two owners. The source must be
+  the root of a block without other owners. A block keeps at most one other
+  block, and a block that is kept keeps none. That bounds memory and recursion.
+- Later chunks are freed first. A record that frees something else is in front
+  of the chunk that stores it.
+- Copies of up to 32 bytes read 32. Pass them the stored pointer, not one from
+  a slice, and only to memory of a block, which has padding at its end.
+
 ## 3. Strings
 
 [ProtoStr](../src/string.rs) is transparent over `[u8]`. Reinterpreting
@@ -469,6 +494,14 @@ Compatibility requests 300 seconds each. [Full CI](../.github/workflows/ci.yml)
 also runs the HTTP/2 frame smoke test. For a local harness check, use one
 target for at most five minutes, e.g. `./scripts/fuzz-campaign.sh --seconds 60 --target wire`.
 
+The kernel has targets of its own in [`fuzz/kernel`](../fuzz/kernel/Cargo.toml):
+`kernel` runs edits through Google's bindings and the native ones,
+`kernel_parse` compares every parser engine with reflection, and `kernel_edit`
+compares changed messages with plain Rust values. Half of their runs give every
+value an allocation of its own (`kernel::block::scatter`), so that the address
+sanitizer sees accesses that stay inside a chunk. Miri runs the same programs as
+tests.
+
 Record toolchain, seed and actual CPU time per target. Preserve
 `fuzz-campaign-logs` and `fuzz-crashers`. Commit minimized crashers under
 `fuzz/corpus/<target>/` and add deterministic regressions. Triage every
@@ -499,6 +532,10 @@ PROTOC="$PWD/target/pinned-protoc-build/protoc" \
 PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   cargo miri test --locked --manifest-path rust_out_shared/Cargo.toml \
   --lib --test accessors_map_test --test accessors_repeated_test --test message_copy_merge_test
+PROTOC="$PWD/target/pinned-protoc-build/protoc" \
+  cargo miri test --locked --manifest-path v4_parity/rust_out/Cargo.toml \
+  --features fixed-kernel --test suites message_copy_merge_test
+cargo miri test --locked -p pbrs --features fixed-kernel --lib kernel::tests::moves
 ```
 
 ## 7. Native gRPC and HTTP/2

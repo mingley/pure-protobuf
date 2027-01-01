@@ -7,6 +7,13 @@
     clippy::let_underscore_must_use,
     reason = "tests assert map semantics and deterministic thread-local allocation counts"
 )]
+#![cfg_attr(
+    feature = "fixed-kernel",
+    allow(
+        clippy::drop_non_drop,
+        reason = "with the default kernel these iterators own memory"
+    )
+)]
 
 use pbrs::{Map, MapView, ProtoString};
 use std::alloc::{GlobalAlloc, Layout, System};

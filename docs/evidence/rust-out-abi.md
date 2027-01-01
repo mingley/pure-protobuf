@@ -1,29 +1,34 @@
 # rust_out kernel ABI inventory (UK-01)
 
-protoc v35: `libprotoc 35.1`; protoc v36: `libprotoc 36.1`. 139 upstream + corpus protos generated per protoc, compiled against pbrs as the `protobuf` crate.
+protoc v35: `libprotoc 35.1`; protoc v36: `libprotoc 36.2`. 139 upstream + corpus protos generated per protoc, compiled against pbrs as the `protobuf` crate. **Fixed** is the kernel of the `fixed-kernel` feature.
 
 ## Item status
 
-| Status | Count |
-|---|---|
-| implemented | 33 |
-| stub | 8 |
-| missing | 0 |
+| Status | Default | Fixed |
+|---|---:|---:|
+| implemented | 34 | 34 |
+| stub | 5 | 5 |
+| missing | 0 | 0 |
 
 ## Known stubs (acceptance checklist)
 
-- `build_enum_mini_table`: stub (curated: returns null; enum tables unimplemented (link_mini_table also ignores _subenums); src/runtime/mini_table.rs:155; 196 gencode uses)
-- `ExtensionRegistryPtr`: stub (curated: type alias only; no extension registry; src/runtime/extension.rs:10; 0 gencode uses)
-- `MiniTableExtensionPtr`: stub (curated: type alias only; no extension table/link support; src/runtime/extension.rs:8; 0 gencode uses)
-- `MessageViewInterop::__unstable_wrap_raw_message`: stub (curated: unimplemented! default; src/runtime/reflect.rs:71; 0 gencode uses)
-- `message_eq`: stub (curated: constant false; src/runtime/reflect.rs:434; 0 gencode uses)
-- `debug_string`: stub (curated: constant "<msg>"; src/runtime/reflect.rs:137; 4368 gencode uses)
-- `parse_into`: stub (curated: private kernel parser drops unknown fields via skip_field instead of retaining them (decode.rs); src/runtime/decode.rs:23; 0 gencode uses)
+- `ExtensionRegistryPtr`, default: curated: type alias only; no extension registry; src/runtime/extension.rs:2; 0 gencode uses
+- `ExtensionRegistryPtr`, fixed: curated: type alias only; no extension registry; src/runtime/extension.rs:2; 0 gencode uses
+- `MessageViewInterop::__unstable_wrap_raw_message`, default: curated: unimplemented! default; src/runtime/interop.rs:23; 0 gencode uses
+- `MessageViewInterop::__unstable_wrap_raw_message`, fixed: curated: unimplemented! default; src/runtime/interop.rs:23; 0 gencode uses
+- `MessageViewInterop::__unstable_wrap_raw_message_unchecked_lifetime`, default: curated: unimplemented! default; src/runtime/interop.rs:29; 0 gencode uses
+- `MessageViewInterop::__unstable_wrap_raw_message_unchecked_lifetime`, fixed: curated: unimplemented! default; src/runtime/interop.rs:29; 0 gencode uses
+- `MiniTableExtensionPtr`, default: curated: type alias only; no extension table/link support; src/runtime/extension.rs:1; 0 gencode uses
+- `MiniTableExtensionPtr`, fixed: curated: type alias only; no extension table/link support; src/runtime/extension.rs:1; 0 gencode uses
+- `debug_string`, default: curated: constant "<msg>"; src/runtime/interop.rs:89; 4368 gencode uses
+- `debug_string`, fixed: curated: constant "<msg>"; src/runtime/interop.rs:89; 4368 gencode uses
 
 ## Compile errors (cargo check per protoc)
 
-- v35: 0 errors
-- v36: 0 errors
+- v35, default: 0 errors
+- v36, default: 0 errors
+- v35, fixed: 0 errors
+- v36, fixed: 0 errors
 
 ## Generation failures
 

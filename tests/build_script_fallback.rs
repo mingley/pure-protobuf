@@ -14,10 +14,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const SCRIPT: &str = include_str!("../build.rs");
 const DESCRIPTORS: &[u8] = include_bytes!("../vendor/google/conformance_fds.bin");
-const CHECK_CFG: &str = "cargo:rustc-check-cfg=cfg(pbrs_std)\n";
+const CHECK_CFG: &str = concat!(
+    "cargo:rustc-check-cfg=cfg(pbrs_std)\n",
+    "cargo:rustc-check-cfg=cfg(fuzzing)\n",
+    "cargo:rustc-check-cfg=cfg(pbrs_tail_calls)\n",
+);
 const STD_CFG: &str = concat!(
     "cargo:rustc-check-cfg=cfg(pbrs_std)\n",
-    "cargo:rustc-cfg=pbrs_std\n"
+    "cargo:rustc-cfg=pbrs_std\n",
+    "cargo:rustc-check-cfg=cfg(fuzzing)\n",
+    "cargo:rustc-check-cfg=cfg(pbrs_tail_calls)\n",
 );
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 

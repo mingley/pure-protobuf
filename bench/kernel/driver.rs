@@ -45,7 +45,9 @@ fn main() {
     for value in [&source, &source.clone()] {
         #[cfg(not(feature = "google"))]
         assert_eq!(value.serialized_len(), expected.len());
-        assert_eq!(value.serialize().unwrap(), expected);
+        // A kernel may write fields in the order in which they came.
+        let out = value.serialize().unwrap();
+        assert!(out == expected || out == wire, "other bytes than expected");
         assert_eq!(scan(value), checksum);
     }
     // Use a fresh, unvisited source so validation cannot warm a lazy field.

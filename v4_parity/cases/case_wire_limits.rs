@@ -3,6 +3,7 @@
 use googletest::prelude::*;
 use protobuf::prelude::*;
 use protobuf::*;
+use crate::target::canonical;
 use parity_rust_proto::*;
 use unittest_proto3_rust_proto::TestAllTypes;
 
@@ -27,7 +28,7 @@ fn bits_above_64_are_dropped() {
         assert_that!(m.all().iter().collect::<Vec<_>>(), eq(&vec![1, 2, value, 3]));
         let mut built = OtherView::new();
         built.set_all([1, 2, value, 3].into_iter());
-        assert_that!(m.serialize().unwrap(), eq(&built.serialize().unwrap()));
+        assert_that!(canonical(&m), eq(&built.serialize().unwrap()));
     }
 }
 

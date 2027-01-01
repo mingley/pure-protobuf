@@ -43,13 +43,42 @@ and arena-owned children.
    space. `serialized_len()` also works independently. After editing a
    child, test both operations against a fresh parse.
 
+## The second kernel
+
+The typed slots above cost time: each access finds out what a slot holds. The
+[second kernel](../../src/kernel/mod.rs) stores each field at an offset that is
+known when the program is compiled. It is off until the `fixed-kernel` feature
+[turns it on](../upb.md#try-the-next-kernel).
+
+- **Layout.** [`prepare_rust_out`](../../src/codegen/rust_out_layout.rs) writes a
+  table for each message into the bindings. A getter reads one bit for presence
+  and one value.
+- **Memory.** A message and its children, strings and lists share one
+  [block](../../src/kernel/block.rs) that grows in chunks. Clones share the block
+  until one of them changes. A message that is mostly garbage is copied to a new
+  block at the next change.
+- **Input.** A parsed string points into a copy of the input. `parse_bytes` keeps
+  the caller's buffer instead from 16 KiB on. Below that a copy is cheap, and a
+  small message would hold all of a large network buffer.
+- **Large values.** A message keeps an owned `Vec`, `String` or unique `Bytes`
+  of 2 KiB or more that a setter gets, and copies smaller ones. `take_from`
+  [shares the block](../../src/kernel/take.rs) of a whole message from 1 KiB on.
+- **Generated code.** The [facade](../../src/facade/mod.rs) gives the kernel the
+  interface that protoc's output calls. It lists the names for hand-made tables
+  that only the default kernel has.
+
+The default kernel stays until the second one has been used in real programs.
+Keeping both means two sets of unsafe code, so one of them should go then.
+
 ## How to evaluate a change
 
 Run `cargo test --locked -p pbrs --test upb_kernel` for the
 [component tests](../../tests/upb_kernel.rs) and
 `bash scripts/test-rust-out-shared.sh` for generated consumers. Run
 `bash scripts/conformance.sh --testee rust-out-formats` for binary, JSON
-and text. Check the binary-only handlers separately when changing
+and text. Repeat the last two for the second kernel, with
+`--features fixed-kernel` and `--fixed-kernel`. Its own tests run with
+`cargo test -p pbrs --features fixed-kernel --lib`. Check the binary-only handlers separately when changing
 extensions. A pass with the formats adapter does not cover those handlers.
 
 [Compare](../benchmark-contract.md#product-performance-targets) the same

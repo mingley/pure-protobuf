@@ -348,11 +348,42 @@ fn cloned_repeated_bytes_and_strings_keep_edits_local() {
     }
 }
 
-#[test]
-fn empty_slots_in_long_runs_survive_fusion_and_edits() {
-    use crate::unittest_rust_proto::{TestRepeatedString, TestRepeatedStringMut};
+/// Edits a message whose memory belongs to another arena. The fixture has no
+/// parent that could adopt it, so this joins the arenas by hand.
+#[cfg(not(feature = "fixed-kernel"))]
+fn edit_adopted<R>(
+    mut donor: crate::unittest_rust_proto::TestRepeatedString,
+    edit: impl FnOnce(crate::unittest_rust_proto::TestRepeatedStringMut<'_>) -> R,
+) -> R {
     use pbrs::__internal::Private;
     use pbrs::runtime::{Arena, MessageMutInner, UpbGetArena, UpbGetMessagePtrMut};
+    let owner = Arena::new();
+    let ptr = donor.get_ptr_mut(Private);
+    // SAFETY: the donor is consumed, and owner outlives the only mutator.
+    let mutator = unsafe {
+        owner.fuse(donor.get_arena(Private));
+        drop(donor);
+        for _ in 0..5 {
+            let wire = b"\x5a\x01z";
+            let mut sibling = crate::unittest_rust_proto::TestRepeatedString::parse(wire).unwrap();
+            owner.fuse(sibling.get_arena(Private));
+        }
+        MessageMutInner::wrap(ptr, &owner)
+    };
+    edit(mutator.into())
+}
+/// In the fixed-offset kernel only an owner or a parent has memory.
+#[cfg(feature = "fixed-kernel")]
+fn edit_adopted<R>(
+    mut owner: crate::unittest_rust_proto::TestRepeatedString,
+    edit: impl FnOnce(crate::unittest_rust_proto::TestRepeatedStringMut<'_>) -> R,
+) -> R {
+    edit(owner.as_mut())
+}
+
+#[test]
+fn empty_slots_in_long_runs_survive_fusion_and_edits() {
+    use crate::unittest_rust_proto::TestRepeatedString;
 
     // Interrupt the run 1–8 values after the first 64 entries.
     // Continue with seven nonempty values per block and a partial tail.
@@ -372,18 +403,8 @@ fn empty_slots_in_long_runs_survive_fusion_and_edits() {
                 .push(if empty { &[][..] } else { &bytes[..] });
         }
 
-        let copy = {
-            let owner = Arena::new();
-            let mut donor = TestRepeatedString::parse(&expected.serialize().unwrap()).unwrap();
-            // The fixture has no generated parent. Transfer its arena and
-            // bind the only remaining mutator to the owner of the pointer.
-            let ptr = donor.get_ptr_mut(Private);
-            // SAFETY: the donor is consumed and owner outlives the exclusive mutator.
-            let mut fused = unsafe {
-                owner.fuse(donor.get_arena(Private));
-                drop(donor);
-                TestRepeatedStringMut::from(MessageMutInner::wrap(ptr, &owner))
-            };
+        let donor = TestRepeatedString::parse(&expected.serialize().unwrap()).unwrap();
+        let copy = edit_adopted(donor, |mut fused| {
             let label = fused.repeated_string1().get(split).unwrap();
             assert_eq!(label.as_bytes(), b"");
             assert!(fused.repeated_bytes11().get(split).unwrap().is_empty());
@@ -393,7 +414,7 @@ fn empty_slots_in_long_runs_survive_fusion_and_edits() {
             fused.repeated_string1_mut().set(split, "later");
             fused.repeated_bytes11_mut().set(split, b"later".as_slice());
             copy
-        };
+        });
         expected.repeated_string1_mut().set(split, "edit");
         expected
             .repeated_bytes11_mut()
@@ -409,9 +430,7 @@ fn distinct_and_paired_bytes_share_immutable_backing_until_edited() {
 }
 
 fn check_cloned_buffers(paired: bool) {
-    use crate::unittest_rust_proto::{TestRepeatedString, TestRepeatedStringMut};
-    use pbrs::__internal::Private;
-    use pbrs::runtime::{Arena, MessageMutInner, UpbGetArena, UpbGetMessagePtrMut};
+    use crate::unittest_rust_proto::TestRepeatedString;
 
     // Distinct values and offset pairs share both endpoints. The pairs
     // cross block boundaries, followed by mixed lengths and a single tail.
@@ -444,7 +463,7 @@ fn check_cloned_buffers(paired: bool) {
         }
     }
 
-    let mut copy = {
+    let copy = {
         let mut donor = TestRepeatedString::parse(&expected.serialize().unwrap()).unwrap();
         let mut copy = donor.clone();
         for i in 0..expected.repeated_bytes11().len() {
@@ -473,23 +492,13 @@ fn check_cloned_buffers(paired: bool) {
 
     expected.repeated_bytes11_mut().set(64, b"first".as_slice());
     // Transfer ownership before applying further independent edits.
-    let parent = Arena::new();
-    let ptr = copy.get_ptr_mut(Private);
-    // SAFETY: each donor is dropped immediately, leaving parent as sole owner.
-    unsafe { parent.fuse(copy.get_arena(Private)) };
-    drop(copy);
-    for _ in 0..5 {
-        let mut sibling = TestRepeatedString::parse(b"\x5a\x01z").unwrap();
-        // SAFETY: this sibling has no other handles and drops here.
-        unsafe { parent.fuse(sibling.get_arena(Private)) };
-    }
-    // SAFETY: ptr is exclusively borrowed from parent after the transfer.
-    let mut copy = TestRepeatedStringMut::from(unsafe { MessageMutInner::wrap(ptr, &parent) });
-    for i in [0, 7, 8, 63, 79, 80, 255, 256, 336] {
-        copy.repeated_bytes11_mut().set(i, b"edited".as_slice());
-        expected.repeated_bytes11_mut().set(i, b"edited".as_slice());
-    }
-    assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
+    edit_adopted(copy, |mut copy| {
+        for i in [0, 7, 8, 63, 79, 80, 255, 256, 336] {
+            copy.repeated_bytes11_mut().set(i, b"edited".as_slice());
+            expected.repeated_bytes11_mut().set(i, b"edited".as_slice());
+        }
+        assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
+    });
 }
 
 // Generated messages and views implement Sync. Under Miri, even two reads

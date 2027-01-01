@@ -27,6 +27,8 @@ google = ["dep:google", "bindings"]
 bindings = []
 count = []
 records = []
+# The kernel that gives each field a fixed offset.
+fixed-kernel = ["protobuf?/fixed-kernel"]
 
 [dependencies]
 libc = "0.2"

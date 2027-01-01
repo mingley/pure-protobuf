@@ -153,7 +153,7 @@ def cpu(args):
                    *(f"vs {peer}" for peer in peers), *(f"Before vs {peer}" for peer in peers)],
                   case_rows(group, candidate, previous, peers))
             continue
-        if previous is None:
+        if kernel:
             ahead = [best_build(runs, own_arenas(peers))[1] > 1 for runs in group.values()]
             print(f"pbrs leads the best C build of each case in {sum(ahead)} of {len(ahead)}.\n")
         table(["Work", *filter(None, [previous]), *peers, "≥1.5× all peers", "Lowest pbrs speedup"],

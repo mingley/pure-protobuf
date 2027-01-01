@@ -17,6 +17,12 @@ fn main() {
     if explicit_std || !alloc_only {
         println!("cargo:rustc-cfg=pbrs_std");
     }
+    // Set by cargo-fuzz.
+    println!("cargo:rustc-check-cfg=cfg(fuzzing)");
+    println!("cargo:rustc-check-cfg=cfg(pbrs_tail_calls)");
+    if tail_calls() {
+        println!("cargo:rustc-cfg=pbrs_tail_calls");
+    }
     if std::env::var_os("CARGO_FEATURE_CONFORMANCE").is_none() {
         println!("cargo:rerun-if-changed=build.rs");
         return;
@@ -52,6 +58,18 @@ fn main() {
         "missing vendor/google/conformance_fds.bin; \
          refusing to write an empty conformance descriptor set"
     );
+}
+
+/// Whether calls in tail position become jumps, which the parser of
+/// `src/kernel` uses for speed. Its other engine is right for all builds.
+fn tail_calls() -> bool {
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    let set = |name: &str| std::env::var_os(name).is_some();
+    matches!(var("CARGO_CFG_TARGET_ARCH").as_str(), "x86_64" | "aarch64")
+        && var("CARGO_CFG_TARGET_POINTER_WIDTH") == "64"
+        && var("OPT_LEVEL") != "0"
+        && !set("CARGO_CFG_SANITIZE")
+        && !set("CARGO_CFG_MIRI")
 }
 
 fn copy_vendored_fds(vendored: &Path, fds: &Path) -> std::io::Result<()> {

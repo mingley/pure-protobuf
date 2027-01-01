@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Compare the Google-generated Rust API and C upb. Pass a git revision to
 # include an earlier Rust kernel with the same drivers and generated code.
+# Pass --fixed-kernel instead to measure the kernel of that feature, with the
+# default one in the place of the earlier kernel.
 # Use --test instead of a revision to run only the generated consumer tests.
+# Arguments after it go to Cargo, such as --features fixed-kernel.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:?new absolute output directory}
@@ -36,7 +39,7 @@ protoc -Ibench/corpora/grpc-testing/protos --rust_out="$RECORDS" \
 export BATCH_RS="$out/protos/generated.rs" CARGO_TARGET_DIR="$out/target"
 if [[ ${2:-} == --test ]]; then
     prepare current . "$out/protos"
-    exec cargo test --locked --manifest-path bench/kernel/Cargo.toml --features records --test verified
+    exec cargo test --locked --manifest-path bench/kernel/Cargo.toml --features records --test verified "${@:3}"
 fi
 
 bash scripts/fetch-protobuf.sh
@@ -73,6 +76,7 @@ cmake --build "$out/fast" --parallel "${CARGO_BUILD_JOBS:-2}"
 build() {
     local role=$1
     local root=$2
+    local features=records${3:+,$3}
     if [[ -f "$root/src/codegen/rust_out.rs" ]]; then
         # Each kernel must adapt the stock output with its own proxy hooks.
         local adjusted="$out/adjusted-$role"
@@ -81,18 +85,24 @@ build() {
         local -x RECORDS="$adjusted/records" BATCH_RS="$adjusted/generated.rs"
     fi
     for suffix in '' -alloc; do
-        cargo build --locked --release --bins --features "records${suffix:+,count}" \
+        cargo build --locked --release --bins --features "$features${suffix:+,count}" \
             --manifest-path "$root/bench/kernel/Cargo.toml"
         cp "$CARGO_TARGET_DIR/release/kernel-bench" "$out/$role$suffix"
         cp "$CARGO_TARGET_DIR/release/records" "$out/records-$role$suffix"
     done
 }
-build current .
+if [[ ${2:-} == --fixed-kernel ]]; then
+    build base .
+    build current . fixed-kernel
+    echo 'current has the fixed-kernel feature, base does not' >> "$out/versions.txt"
+else
+    build current .
+fi
 cargo build --locked --release --bins --no-default-features --features records,google \
     --manifest-path bench/kernel/Cargo.toml
 cp "$CARGO_TARGET_DIR/release/kernel-bench" "$out/google"
 cp "$CARGO_TARGET_DIR/release/records" "$out/records-google"
-if [[ -n ${2:-} ]]; then
+if [[ -n ${2:-} && $2 != --fixed-kernel ]]; then
     git rev-parse --verify "$2^{commit}" >> "$out/versions.txt"
     mkdir -p "$out/baseline/bench"
     git archive "$2" Cargo.toml Cargo.lock README.md build.rs src proto vendor | tar -x -C "$out/baseline"

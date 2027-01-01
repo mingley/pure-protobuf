@@ -693,10 +693,97 @@ impl Spare {
     }
 }
 
+/// Where the bulk decoder puts its values.
+pub(crate) trait Sink<T> {
+    fn len(&self) -> usize;
+    fn capacity(&self) -> usize;
+    /// Makes the capacity exactly this, which is more than now.
+    fn grow(&mut self, capacity: usize);
+    fn push(&mut self, value: T);
+    /// Append all. The length of `values` is exact.
+    fn append(&mut self, values: impl Iterator<Item = T>);
+    /// Replace a value before `len`.
+    fn set(&mut self, i: usize, value: T);
+}
+impl<T> Sink<T> for Vec<T> {
+    #[inline(always)]
+    fn len(&self) -> usize {
+        self.len()
+    }
+    #[inline(always)]
+    fn capacity(&self) -> usize {
+        self.capacity()
+    }
+    #[inline(always)]
+    fn grow(&mut self, capacity: usize) {
+        self.reserve_exact(capacity - self.len());
+    }
+    #[inline(always)]
+    fn push(&mut self, value: T) {
+        self.push(value);
+    }
+    #[inline(always)]
+    fn append(&mut self, values: impl Iterator<Item = T>) {
+        self.extend(values);
+    }
+    #[inline(always)]
+    fn set(&mut self, i: usize, value: T) {
+        self[i] = value;
+    }
+}
+/// Memory of a caller, who knows how many values come.
+#[cfg(feature = "fixed-kernel")]
+struct Space<T> {
+    to: *mut T,
+    len: usize,
+    capacity: usize,
+}
+#[cfg(feature = "fixed-kernel")]
+impl<T> Sink<T> for Space<T> {
+    #[inline(always)]
+    fn len(&self) -> usize {
+        self.len
+    }
+    #[inline(always)]
+    fn capacity(&self) -> usize {
+        self.capacity
+    }
+    fn grow(&mut self, capacity: usize) {
+        // `push` and `append` check the space that there is.
+        debug_assert!(capacity <= self.capacity, "the space holds all values");
+    }
+    #[inline(always)]
+    fn push(&mut self, value: T) {
+        assert!(self.len < self.capacity);
+        // SAFETY: the place is inside the space.
+        unsafe { self.to.add(self.len).write(value) };
+        self.len += 1;
+    }
+    #[inline(always)]
+    fn append(&mut self, values: impl Iterator<Item = T>) {
+        let n = values.size_hint().0;
+        assert!(n <= self.capacity - self.len);
+        // SAFETY: the space has `n` more places.
+        unsafe {
+            let to = self.to.add(self.len);
+            for (i, value) in values.take(n).enumerate() {
+                to.add(i).write(value);
+            }
+        }
+        self.len += n;
+    }
+    #[inline(always)]
+    fn set(&mut self, i: usize, value: T) {
+        assert!(i < self.len);
+        // SAFETY: the place is inside the space.
+        unsafe { self.to.add(i).write(value) };
+    }
+}
+
 /// Make room for `count` checked values. Double like repeated pushes, so
 /// that a batch leaves the same room for later edits.
 #[inline(always)]
-fn grow_for<T>(out: &mut Vec<T>, count: usize, spare: Spare) {
+fn grow_for<T>(out: &mut impl Sink<T>, count: usize, spare: Spare) {
     if out.capacity() - out.len() < count {
         grow_slow(out, count, spare);
     }
@@ -704,7 +791,7 @@ fn grow_for<T>(out: &mut Vec<T>, count: usize, spare: Spare) {
 
 #[cold]
 #[inline(never)]
-fn grow_slow<T>(out: &mut Vec<T>, count: usize, spare: Spare) {
+fn grow_slow<T>(out: &mut impl Sink<T>, count: usize, spare: Spare) {
     let need = out.len() + count;
     let mut capacity = out.capacity();
     if capacity == 0 {
@@ -713,11 +800,11 @@ fn grow_slow<T>(out: &mut Vec<T>, count: usize, spare: Spare) {
     while capacity < need {
         capacity *= 2;
     }
-    out.reserve_exact(capacity - out.len());
+    out.grow(capacity);
 }
 
 /// A complete varint ends at every clear continuation bit.
-fn count_varints(buf: &[u8]) -> usize {
+pub(crate) fn count_varints(buf: &[u8]) -> usize {
     // Eight independent byte counters can safely sum 255 words at once.
     let mut count = 0usize;
     for block in buf.chunks(8 * 255) {
@@ -913,14 +1000,14 @@ fn lane_value<const NARROW: bool>(word: u64, high: u16, compact: impl Compact) -
 #[inline(always)]
 fn extend_mixed<const NARROW: bool, T>(
     mut starts: u64,
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     load: impl Fn(usize) -> (u64, u16),
     conv: &impl Fn(u64) -> T,
     compact: impl Compact,
 ) {
     // The range has an exact length, so this reserves at most once and
     // then writes without checking the capacity for each value.
-    out.extend((0..starts.count_ones()).map(|_| {
+    out.append((0..starts.count_ones()).map(|_| {
         let start = starts.trailing_zeros() as usize;
         starts &= starts.wrapping_sub(1);
         let (word, high) = load(start);
@@ -936,7 +1023,7 @@ fn extend_mostly_short<const NARROW: bool, T>(
     window: &[u8; WINDOW],
     starts: u64,
     wide: u64,
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     load: impl Fn(usize) -> (u64, u16),
     conv: &impl Fn(u64) -> T,
     compact: impl Compact,
@@ -951,7 +1038,7 @@ fn extend_mostly_short<const NARROW: bool, T>(
     short[WINDOW - 1] = u16::from(window[WINDOW - 1]);
     let base = out.len();
     let mut rest = starts;
-    out.extend((0..starts.count_ones()).map(|_| {
+    out.append((0..starts.count_ones()).map(|_| {
         let start = rest.trailing_zeros() as usize & (WINDOW - 1);
         rest &= rest.wrapping_sub(1);
         conv(u64::from(short[start]))
@@ -962,7 +1049,8 @@ fn extend_mostly_short<const NARROW: bool, T>(
         wide &= wide - 1;
         let before = starts & ((1 << start) - 1);
         let (word, high) = load(start);
-        out[base + before.count_ones() as usize] = conv(lane_value::<NARROW>(word, high, compact));
+        let value = conv(lane_value::<NARROW>(word, high, compact));
+        out.set(base + before.count_ones() as usize, value);
     }
 }
 
@@ -991,7 +1079,7 @@ fn load_clamped<const NARROW: bool>(buf: &[u8], start: usize) -> (u64, u16) {
 fn extend_uniform<T>(
     buf: &[u8],
     width: usize,
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     spare: Spare,
     conv: &impl Fn(u64) -> T,
 ) -> usize {
@@ -1003,7 +1091,7 @@ fn extend_uniform<T>(
                 break;
             }
             grow_for(out, 16, spare);
-            out.extend(block.iter().map(|&b| conv(u64::from(b))));
+            out.append(block.iter().map(|&b| conv(u64::from(b))));
             len += 16;
         }
         return len;
@@ -1022,12 +1110,12 @@ fn extend_uniform<T>(
     let bytes = &buf[..len];
     grow_for(out, len / width, spare);
     match width {
-        2 => out.extend(groups(bytes).map(|pair| {
+        2 => out.append(groups(bytes).map(|pair| {
             let word = u16::from_le_bytes(pair);
             conv(u64::from((word & 0x7f) | ((word >> 1) & 0x3f80)))
         })),
         3 => extend_width::<3, _>(bytes, out, conv),
-        4 => out.extend(groups(bytes).map(|quad| {
+        4 => out.append(groups(bytes).map(|quad| {
             let word = u32::from_le_bytes(quad);
             let pairs = (word & 0x007f_007f) | ((word >> 1) & 0x3f80_3f80);
             conv(u64::from((pairs & 0x3fff) | ((pairs >> 2) & 0x0fff_c000)))
@@ -1041,8 +1129,12 @@ fn extend_uniform<T>(
 }
 
 #[inline(always)]
-fn extend_width<const WIDTH: usize, T>(bytes: &[u8], out: &mut Vec<T>, conv: &impl Fn(u64) -> T) {
-    out.extend(groups::<WIDTH>(bytes).map(|group| conv(packed_value::<WIDTH>(&group))));
+fn extend_width<const WIDTH: usize, T>(
+    bytes: &[u8],
+    out: &mut impl Sink<T>,
+    conv: &impl Fn(u64) -> T,
+) {
+    out.append(groups::<WIDTH>(bytes).map(|group| conv(packed_value::<WIDTH>(&group))));
 }
 
 /// Append a window with only a few values longer than one byte. Copy the
@@ -1052,7 +1144,7 @@ fn extend_mostly_single<const NARROW: bool, T>(
     window: &[u8],
     mut mask: u64,
     used: usize,
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     load: impl Fn(usize) -> (u64, u16),
     conv: &impl Fn(u64) -> T,
     compact: impl Compact,
@@ -1063,7 +1155,7 @@ fn extend_mostly_single<const NARROW: bool, T>(
         if start >= used {
             break;
         }
-        out.extend(window[at..start].iter().map(|&b| conv(u64::from(b))));
+        out.append(window[at..start].iter().map(|&b| conv(u64::from(b))));
         let (word, high) = load(start);
         out.push(conv(lane_value::<NARROW>(word, high, compact)));
         let width = (mask >> start).trailing_ones() as usize + 1;
@@ -1071,7 +1163,7 @@ fn extend_mostly_single<const NARROW: bool, T>(
         // The run of continuations ends before this value does.
         mask &= u64::MAX << (at - 1);
     }
-    out.extend(window[at..used].iter().map(|&b| conv(u64::from(b))));
+    out.append(window[at..used].iter().map(|&b| conv(u64::from(b))));
 }
 
 /// First bytes of the complete values in a window that begins with one,
@@ -1105,7 +1197,7 @@ fn value_starts(mask: u64, len: usize) -> (u64, u64, usize) {
 #[inline(never)]
 pub(crate) fn bulk_decode_varints<const NARROW: bool, T, F>(
     buf: &[u8],
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     spare: Spare,
     conv: F,
 ) -> usize
@@ -1127,7 +1219,7 @@ where
 #[target_feature(enable = "bmi1,bmi2,lzcnt,popcnt")]
 unsafe fn bulk_decode_pext<const NARROW: bool, T, F>(
     buf: &[u8],
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     spare: Spare,
     conv: F,
     pext: Pext,
@@ -1141,7 +1233,7 @@ where
 #[inline(always)]
 fn bulk_decode<const NARROW: bool, T>(
     buf: &[u8],
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     spare: Spare,
     conv: &impl Fn(u64) -> T,
     compact: impl Compact,
@@ -1240,14 +1332,14 @@ fn bulk_decode<const NARROW: bool, T>(
 fn decode_short_run<const NARROW: bool, T>(
     buf: &[u8],
     mask: u64,
-    out: &mut Vec<T>,
+    out: &mut impl Sink<T>,
     spare: Spare,
     conv: &impl Fn(u64) -> T,
     compact: impl Compact,
 ) -> usize {
     if mask == 0 {
         grow_for(out, buf.len(), spare);
-        out.extend(buf.iter().map(|&b| conv(u64::from(b))));
+        out.append(buf.iter().map(|&b| conv(u64::from(b))));
         return buf.len();
     }
     if validate_tenths(mask).is_err() {
@@ -1263,6 +1355,133 @@ fn decode_short_run<const NARROW: bool, T>(
         compact,
     );
     used
+}
+
+/// Decode a payload to `to`. False if a varint is too long, or if there are not
+/// `count` values.
+///
+/// # Safety
+/// `to` has space for `count` values.
+#[cfg(feature = "fixed-kernel")]
+#[inline(always)]
+pub(crate) unsafe fn decode_varints_to<const NARROW: bool, T>(
+    buf: &[u8],
+    to: *mut T,
+    count: usize,
+    conv: impl Fn(u64) -> T + Copy,
+) -> bool {
+    let mut out = Space {
+        to,
+        len: 0,
+        capacity: count,
+    };
+    let mut i = 0;
+    // `bulk_decode_varints` is faster where most values take one byte, and where
+    // all take the same number.
+    let long = buf.len() >= WINDOW + LOOKAHEAD && buf.len() - count >= buf.len() / 8;
+    let width = buf.len() / count.max(1);
+    let uniform = width * count == buf.len() && width <= 10 && UNIFORM_WIDTHS >> width & 1 != 0;
+    if long && !uniform {
+        i = decode_windows::<NARROW, _>(buf, &mut out, conv);
+    }
+    if buf.len() - i >= 8 {
+        i += bulk_decode_varints::<NARROW, _, _>(&buf[i..], &mut out, Spare::Bounded, conv);
+    }
+    while i < buf.len() {
+        let Ok(value) = decode_varint(buf, &mut i) else {
+            return false;
+        };
+        Sink::push(&mut out, conv(value));
+    }
+    out.len == count
+}
+
+/// Decode values of any width from all windows but the last. Stops before a
+/// value that is too long. Returns the bytes consumed.
+#[cfg(feature = "fixed-kernel")]
+#[inline(never)]
+fn decode_windows<const NARROW: bool, T>(
+    buf: &[u8],
+    out: &mut Space<T>,
+    conv: impl Fn(u64) -> T,
+) -> usize {
+    #[cfg(all(pbrs_std, target_arch = "x86_64"))]
+    if let Some(pext) = Pext::detect() {
+        /// # Safety
+        /// As for [`bulk_decode_pext`].
+        #[target_feature(enable = "bmi1,bmi2,lzcnt,popcnt")]
+        unsafe fn fast<const NARROW: bool, T>(
+            buf: &[u8],
+            out: &mut Space<T>,
+            conv: impl Fn(u64) -> T,
+            pext: Pext,
+        ) -> usize {
+            windows::<NARROW, _>(buf, out, conv, pext)
+        }
+        // SAFETY: `detect` checked for every feature the function enables.
+        return unsafe { fast::<NARROW, _>(buf, out, conv, pext) };
+    }
+    windows::<NARROW, _>(buf, out, conv, Portable)
+}
+/// Finds the end of each value in the mask of a window, so no value has to wait
+/// for the bytes of the one before it.
+#[cfg(feature = "fixed-kernel")]
+#[inline(always)]
+fn windows<const NARROW: bool, T>(
+    buf: &[u8],
+    out: &mut Space<T>,
+    conv: impl Fn(u64) -> T,
+    compact: impl Compact,
+) -> usize {
+    let mut i = 0;
+    while let Some(chunk) = buf[i..].first_chunk::<{ WINDOW + LOOKAHEAD }>() {
+        let mask = match chunk.first_chunk() {
+            Some(window) => cont_mask64(window),
+            None => break,
+        };
+        let mut ends = !mask;
+        // A window has at most this many values, so the loop needs no checks.
+        if out.capacity - out.len < ends.count_ones() as usize {
+            break;
+        }
+        let (to, mut len, mut start) = (out.to, out.len, 0);
+        while ends != 0 {
+            let end = ends.trailing_zeros() as usize;
+            ends &= ends - 1;
+            let width = end - start + 1;
+            if width > 10 {
+                out.len = len;
+                return i + start;
+            }
+            // SAFETY: a value starts in the window, and ten more bytes follow.
+            let at = unsafe { chunk.as_ptr().add(start) };
+            // SAFETY: as above.
+            let word = u64::from_le(unsafe { at.cast::<u64>().read_unaligned() });
+            let mut value = if width <= 8 {
+                compact.compact::<NARROW>(word & u64::MAX >> (64 - 8 * width))
+            } else {
+                compact.compact::<NARROW>(word)
+            };
+            if width > 8 && !NARROW {
+                // SAFETY: as above.
+                let high = u16::from_le(unsafe { at.add(8).cast::<u16>().read_unaligned() });
+                value |= (u64::from(high) & 0x7f) << 56;
+                if width == 10 {
+                    value |= u64::from(high >> 8) << 63;
+                }
+            }
+            // SAFETY: the space was checked for all values of the window.
+            unsafe { to.add(len).write(conv(value)) };
+            len += 1;
+            start = end + 1;
+        }
+        out.len = len;
+        if start == 0 {
+            break;
+        }
+        i += start;
+    }
+    i
 }
 
 /// Decode a validated run into a new vector. `spare` is not `Unchecked`.

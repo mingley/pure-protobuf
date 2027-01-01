@@ -5,14 +5,14 @@
     reason = "null MiniTable/MessagePtr is a rust_out kernel invariant, not a user Result"
 )]
 
-use crate::internal::{Private, SealedInternal};
-use crate::message::{Message, MessageMut, MessageView};
+use crate::internal::Private;
+use crate::message::Message;
 use crate::proxied::IntoProxied;
-use crate::string::{ProtoBytes, ProtoStr, ProtoString};
+use crate::string::{ProtoBytes, ProtoString};
 
 use super::{
-    Arena, FieldKind, MessageMutInner, MessagePtr, MessageViewInner, MiniTableEnumPtr,
-    MiniTablePtr, StringView, kernel_key_bytes, retain_bytes,
+    Arena, FieldKind, MessageMutInner, MessagePtr, MiniTableEnumPtr, MiniTablePtr, StringView,
+    kernel_key_bytes, retain_bytes,
 };
 
 /// MiniTable associated with a generated message.
@@ -72,6 +72,23 @@ pub unsafe trait UpbGetMessagePtrMut {
         false
     }
 
+    /// Whether this is an owner. For the fixed-offset kernel.
+    #[doc(hidden)]
+    const OWNED: bool = false;
+    /// Make an owner. A proxy gives the message back. This kernel fills owners
+    /// in place and does not use it.
+    #[doc(hidden)]
+    #[allow(clippy::result_large_err, reason = "gives the argument back")]
+    fn from_inner(
+        _: Private,
+        inner: super::OwnedMessageInner<Self::Msg>,
+    ) -> Result<Self, super::OwnedMessageInner<Self::Msg>>
+    where
+        Self: Sized,
+    {
+        Err(inner)
+    }
+
     /// Prepare for a replacement parse. Mutable proxies and raw wrappers
     /// clear in place because their arena can also own siblings. Generated
     /// owners can replace the whole tree, invalidating old raw pointers.
@@ -82,83 +99,6 @@ pub unsafe trait UpbGetMessagePtrMut {
     {
         crate::Clear::clear(self);
     }
-}
-
-pub trait OwnedMessageInterop: SealedInternal {}
-impl<T: Message> OwnedMessageInterop for T {}
-
-pub trait MessageViewInterop<'msg>: SealedInternal {
-    fn __unstable_as_raw_message(&self) -> *const std::ffi::c_void {
-        std::ptr::null()
-    }
-    unsafe fn __unstable_wrap_raw_message(_raw: &'msg *const std::ffi::c_void) -> Self
-    where
-        Self: Sized,
-    {
-        unimplemented!("raw wrap")
-    }
-    unsafe fn __unstable_wrap_raw_message_unchecked_lifetime(_raw: *const std::ffi::c_void) -> Self
-    where
-        Self: Sized,
-    {
-        unimplemented!("raw wrap")
-    }
-}
-
-pub trait MessageMutInterop<'msg>: SealedInternal {}
-impl<'a, T: MessageMut<'a>> MessageMutInterop<'a> for T {}
-
-impl<'a, T> MessageViewInterop<'a> for T
-where
-    Self: MessageView<'a> + From<MessageViewInner<'a, <Self as MessageView<'a>>::Message>>,
-{
-    fn __unstable_as_raw_message(&self) -> *const std::ffi::c_void {
-        std::ptr::null()
-    }
-}
-
-pub trait KernelMessage:
-    AssociatedMiniTable + UpbGetArena + UpbGetMessagePtr + UpbGetMessagePtrMut + OwnedMessageInterop
-{
-}
-impl<T> KernelMessage for T where
-    T: AssociatedMiniTable
-        + UpbGetArena
-        + UpbGetMessagePtr
-        + UpbGetMessagePtrMut
-        + OwnedMessageInterop
-{
-}
-
-pub trait KernelMessageView<'msg>:
-    UpbGetMessagePtr + From<MessageViewInner<'msg, Self::KMessage>>
-{
-    type KMessage;
-}
-impl<'msg, T> KernelMessageView<'msg> for T
-where
-    T: UpbGetMessagePtr + From<MessageViewInner<'msg, T::Msg>>,
-{
-    type KMessage = T::Msg;
-}
-
-pub trait KernelMessageMut<'msg>:
-    UpbGetMessagePtr + UpbGetMessagePtrMut + UpbGetArena + From<MessageMutInner<'msg, Self::KMessage>>
-{
-    type KMessage;
-}
-impl<'msg, T> KernelMessageMut<'msg> for T
-where
-    T: UpbGetMessagePtr
-        + UpbGetMessagePtrMut
-        + UpbGetArena
-        + From<MessageMutInner<'msg, <T as UpbGetMessagePtr>::Msg>>,
-{
-    type KMessage = <T as UpbGetMessagePtr>::Msg;
-}
-
-pub fn debug_string<T: UpbGetMessagePtr>(_msg: &T) -> String {
-    String::from("<msg>")
 }
 
 pub struct InnerProtoString(Vec<u8>, Arena);
@@ -279,30 +219,12 @@ pub(crate) unsafe fn kernel_fieldkind_to_view<'msg, T: crate::proxied::Proxied +
             || TypeId::of::<T>() == TypeId::of::<ProtoBytes>()
         {
             let FieldKind::Bytes(p) = fk else { return None };
-            return bytes_to_view::<T>(p.as_ref()?);
+            return super::bytes_to_view::<T>(p.as_ref()?);
         }
         // No numeric or message representation can be inferred from size.
         let _ = fk;
         None
     }
-}
-
-#[inline]
-pub(crate) fn bytes_to_view<'msg, T: crate::proxied::Proxied + 'static>(
-    bytes: &'msg [u8],
-) -> Option<crate::proxied::View<'msg, T>> {
-    use std::any::TypeId;
-    // SAFETY: TypeId fixes T and therefore its associated View type.
-    // In both cases the returned slice borrows its owner for 'msg.
-    unsafe {
-        if TypeId::of::<T>() == TypeId::of::<ProtoString>() {
-            return Some(std::mem::transmute_copy(&ProtoStr::from_bytes(bytes)));
-        }
-        if TypeId::of::<T>() == TypeId::of::<ProtoBytes>() {
-            return Some(std::mem::transmute_copy(&bytes));
-        }
-    }
-    None
 }
 
 pub(crate) unsafe fn kernel_bytes_to_view<'msg, K: crate::proxied::Proxied + 'static>(
@@ -331,7 +253,7 @@ pub(crate) unsafe fn kernel_bytes_to_view<'msg, K: crate::proxied::Proxied + 'st
             return Some(std::mem::transmute_copy(&v));
         }
         if TypeId::of::<K>() == TypeId::of::<ProtoString>() {
-            let s = ProtoStr::from_bytes(bytes);
+            let s = crate::string::ProtoStr::from_bytes(bytes);
             return Some(std::mem::transmute_copy(&s));
         }
         None

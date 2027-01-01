@@ -88,12 +88,15 @@ impl Entry {
     }
 }
 
+/// The longest chain of known children that is written. Google upb can decode
+/// 100 but encode only 99, and so does the default kernel.
+const DEEPEST: u32 = if cfg!(feature = "fixed-kernel") { 100 } else { 99 };
+
 fn public_entry(entry: Entry) {
     assert_linked::<Node>();
     let over_limit = chain(1, 101, Vec::new());
     assert!(over_limit.len() < 1024, "bounded raw oracle");
     for mutable_proxy in [false, true] {
-        // Google upb can decode 100 known children but encode only 99.
         for depth in [99, 100] {
             let wire = chain(1, depth, Vec::new());
             let mut msg = Node::new();
@@ -107,10 +110,10 @@ fn public_entry(entry: Entry) {
             } else {
                 assert!(!msg.has_payload(), "clear entry actually cleared the old payload");
             }
-            if depth == 99 {
-                assert_eq!(msg.serialize().expect("99 known children"), expected);
+            if depth <= DEEPEST {
+                assert_eq!(msg.serialize().expect("known children"), expected);
             } else {
-                assert!(msg.serialize().is_err(), "100 known children exceed the encode budget");
+                assert!(msg.serialize().is_err(), "too deep to encode");
             }
         }
         let mut rejected = Node::new();
@@ -146,7 +149,7 @@ fn arena_repeated_message_depth_100_101() {
     let encodable = chain(3, 99, Vec::new());
     assert_eq!(Node::parse(&encodable).unwrap().serialize().expect("repeat roundtrip"), encodable);
     let msg = Node::parse(&chain(3, 100, Vec::new())).expect("100 repeated-message frames");
-    assert!(msg.serialize().is_err(), "100 known children exceed the encode budget");
+    assert_eq!(msg.serialize().is_ok(), DEEPEST == 100, "100 known children");
     assert!(Node::parse(&chain(3, 101, Vec::new())).is_err(), "101 repeated-message frames");
 }
 
@@ -156,7 +159,7 @@ fn arena_lazy_declared_message_depth_100_101() {
     let encodable = chain(4, 99, Vec::new());
     assert_eq!(Node::parse(&encodable).unwrap().serialize().expect("lazy-declared roundtrip"), encodable);
     let msg = Node::parse(&chain(4, 100, Vec::new())).expect("100 lazy-declared messages in arena decoder");
-    assert!(msg.serialize().is_err(), "100 known children exceed the encode budget");
+    assert_eq!(msg.serialize().is_ok(), DEEPEST == 100, "100 known children");
     assert!(Node::parse(&chain(4, 101, Vec::new())).is_err(), "101 lazy-declared frames");
 }
 
@@ -244,7 +247,7 @@ fn arena_programmatic_merge_and_copy_at_the_wire_depth_boundary() {
 
         let mut dst = Node::new();
         dst.payload_mut().set_optional_int32(7);
-        if depth == 99 {
+        if depth <= DEEPEST {
             assert_eq!(src.serialize().expect("encodable source"), chain(1, depth, Vec::new()));
             dst.merge_from(src.as_view());
             assert_eq!(child_depth(&dst), depth);
@@ -271,7 +274,7 @@ fn arena_sibling_branches_reuse_the_depth_budget() {
         assert!(bytes.len() < 8192, "eight small branches, never a stress workload");
         let msg = Node::parse(&bytes).expect("each sibling fits the decode budget");
         assert_eq!(msg.repeated_child().len(), 8);
-        if depth == 99 {
+        if depth <= DEEPEST {
             assert_eq!(msg.serialize().expect("siblings roundtrip"), bytes);
         } else {
             assert!(msg.serialize().is_err(), "each sibling path exceeds the encode budget");
