@@ -72,7 +72,7 @@ fn tiny_len(state: *mut Header) -> Option<usize> {
 /// Up to 16 bytes, and zeroes after them. Made in registers, because a move of
 /// the owner would wait for bytes that were stored in several pieces.
 #[inline(always)]
-fn pad(wire: &[u8]) -> [u8; TINY] {
+pub(super) fn pad(wire: &[u8]) -> [u8; TINY] {
     let n = wire.len();
     let (low, high) = if let (Some(a), Some(b)) = (wire.first_chunk(), wire.last_chunk()) {
         let (a, b) = (u64::from_le_bytes(*a), u64::from_le_bytes(*b));

@@ -22,6 +22,7 @@ mod moves;
 mod schema;
 mod split;
 mod statics;
+mod tiny;
 
 pub(super) type Message = Owned<&'static Table>;
 

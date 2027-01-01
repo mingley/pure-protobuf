@@ -299,8 +299,11 @@ the runtime above, and only this section applies to it.
 - `message_layout!` is the only source of a type's `FIELDS` and `TABLE`.
   Accessors index `FIELDS` with the numbers that protoc wrote, and trust its
   kinds and offsets.
-- An owner is one pointer to a counted block. Clones share it. Take mutable
-  pointers only from an owner that is unique, which `edit` sees to.
+- An [owner](../src/kernel/owned.rs) points to a counted block. Clones share it.
+  Take mutable pointers only from an owner that is unique, which `edit` sees to.
+- An owner of up to 16 bytes of checked input may have no block yet. The first
+  look builds it and publishes it once, with a compare and swap. Never change
+  the bytes in the owner after that, because someone may still borrow them.
 - `edit` can move the message. While generated code holds a pointer to a child,
   use `edit_in_place`.
 - A string, list or child that is adopted keeps its block alive through the

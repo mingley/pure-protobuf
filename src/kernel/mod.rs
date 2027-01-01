@@ -18,7 +18,7 @@
 //! | [`parse`] | wire bytes to a tree |
 //! | [`encode`] | a tree to wire bytes, driven by the table |
 //! | [`output`] | the writer that generated encoders use too |
-//! | [`owned`] | the owner of a message: clone, first change, free |
+//! | [`owned`] | the owner of a message: tiny input, clone, first change, free |
 //!
 //! # Rules that hold everywhere
 //!

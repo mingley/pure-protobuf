@@ -1,6 +1,6 @@
 //! Memory of one message.
 //!
-//! A message is one pointer to its first block:
+//! A message that was built is one pointer to its first block:
 //!
 //! ```text
 //! [ Header | root node | bump space ... | copied input | SLACK ]
@@ -619,6 +619,10 @@ impl Hints {
             built: AtomicU16::new(0),
             read: AtomicU16::new(0),
         }
+    }
+    #[cfg(test)]
+    pub(super) fn set_read(&self, read: u16) {
+        self.read.store(read, Ordering::Relaxed);
     }
     /// Whether most tiny messages of this type are read.
     #[inline(always)]
