@@ -136,17 +136,21 @@ impl<D: Describe> Owned<D> {
         also: impl Fn(*const Node) -> bool,
     ) -> Result<Self, Failure> {
         // What builds the message later knows neither a budget nor extensions.
+        let hints = &desc.table().hints;
         if wire.len() <= TINY
             && options.budget.is_none()
             && options.registry.is_none()
-            && !desc.table().hints.build_at_once()
-            && parse::check(desc.table(), wire, options.partial, &also)?
+            && !hints.build_at_once()
         {
-            return Ok(Owned {
-                state: AtomicPtr::new(Self::tiny_state(wire.len())),
-                tiny: MaybeUninit::new(pad(wire)),
-                desc,
-            });
+            if parse::check(desc.table(), wire, options.partial, &also)? {
+                return Ok(Owned {
+                    state: AtomicPtr::new(Self::tiny_state(wire.len())),
+                    tiny: MaybeUninit::new(pad(wire)),
+                    desc,
+                });
+            }
+            // It has to be built anyway, so the check was in vain.
+            hints.learn_read(true);
         }
         let new = Self::parse_now(desc, wire, options)?;
         if also(new.root()) {
@@ -181,7 +185,7 @@ impl<D: Describe> Owned<D> {
         // Pairs with the release in `build`: the block is there for this thread.
         let state = self.state.load(Ordering::Acquire);
         if tiny_len(state).is_some() {
-            return self.build();
+            return self.look();
         }
         state
     }
@@ -189,21 +193,25 @@ impl<D: Describe> Owned<D> {
     #[inline(always)]
     pub fn block_mut(&mut self) -> &mut Block {
         if tiny_len(*self.state.get_mut()).is_some() {
-            self.build();
+            self.look();
         }
         // SAFETY: a pointer to a block is not null, and has the same layout.
         unsafe { &mut *ptr::from_mut(self.state.get_mut()).cast::<Block>() }
     }
-    /// Builds a tiny message.
+    /// Builds a tiny message for someone who reads or changes it.
     #[cold]
     #[inline(never)]
+    fn look(&self) -> *mut Header {
+        self.table().hints.learn_read(true);
+        self.build()
+    }
+    /// Builds a tiny message.
     fn build(&self) -> *mut Header {
         let Some(wire) = self.tiny() else {
             // Another thread was faster.
             return self.state.load(Ordering::Acquire);
         };
         let t = self.table();
-        t.hints.learn_read(true);
         // Whether fields may be missing was decided before.
         let options = Options {
             partial: true,
@@ -350,8 +358,8 @@ impl<D: Describe> Clone for Owned<D> {
     #[inline(always)]
     fn clone(&self) -> Self {
         let mut state = self.state.load(Ordering::Acquire);
-        if tiny_len(state).is_some() && self.table().hints.is_read() {
-            // All clones can use the same block then.
+        if tiny_len(state).is_some() && self.table().hints.build_to_share() {
+            // Later clones can use the same block.
             state = self.build();
         }
         if tiny_len(state).is_none() {

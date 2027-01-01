@@ -252,12 +252,15 @@ unsafe fn run(cx: &mut Context, t: &'static Table, options: &Options) -> Result<
 pub(super) const TINY: usize = 16;
 /// Enough for the first block of most types, and for some children.
 const SCRATCH: usize = 1024;
+// Larger input could make a map index, which `free_later` does not free.
+const _: () = assert!(TINY <= 2 * crate::kernel::map::SMALL);
 #[repr(C, align(16))]
 struct Scratch([MaybeUninit<u8>; SCRATCH]);
 
 /// Parses `wire` in memory of this function and forgets the message. True when
-/// the input is valid and what an encoder may copy. None when this is not the
-/// way to read it. `also` can look at the message.
+/// the input is valid and what an encoder may copy. `also` can look at the message.
+///
+/// False when the message has to be built, for a large type too.
 #[inline(never)]
 pub(super) fn check(
     t: &'static Table,

@@ -605,7 +605,8 @@ const FINE: usize = 128;
 thread_local! {
     // Has no destructor, so it works at any time and leaves nothing behind.
     static TICKS: Cell<u8> = const { Cell::new(0) };
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
+    // From 0 the first draw of each thread would be a hit.
+    static DRAWS: Cell<u32> = const { Cell::new(1) };
 }
 
 impl Hints {
@@ -620,7 +621,7 @@ impl Hints {
             read: AtomicU16::new(0),
         }
     }
-    #[cfg(test)]
+    #[cfg(any(test, fuzzing))]
     pub(super) fn set_read(&self, read: u16) {
         self.read.store(read, Ordering::Relaxed);
     }
@@ -634,6 +635,14 @@ impl Hints {
     #[inline(always)]
     pub(super) fn build_at_once(&self) -> bool {
         self.is_read() && !is_drawn(256)
+    }
+    /// Whether to build a tiny message when it is cloned. That helps if the
+    /// clones are read. If not, the others teach that. A message that stays
+    /// around for more clones is built soon, and so only once.
+    #[inline(always)]
+    pub(super) fn build_to_share(&self) -> bool {
+        let read = self.read.load(Ordering::Relaxed);
+        read > 0 && is_drawn(if read > MOST_READ / 2 { 2 } else { 16 })
     }
     /// Notes what happened to a message that was not built at once. Of a type
     /// that is not read only some count, so that threads seldom write to the

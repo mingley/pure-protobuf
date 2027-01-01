@@ -99,6 +99,8 @@ pub(super) fn parse_all_with(
 ) -> Result<(), Failure> {
     let mut first: Option<Result<(), Failure>> = None;
     engine_each(|| {
+        // Tiny messages are built at once, or not.
+        t.hints.set_read(rng.pick(&[0, 8]));
         let longest = rng.pick(&[1, 3, 50, 600, 5000]);
         let parts = cut(rng, wire, longest);
         let slices: Vec<&[u8]> = parts.iter().map(|b| &b[..]).collect();

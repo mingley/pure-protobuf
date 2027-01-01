@@ -194,12 +194,61 @@ fn types_that_are_read_are_built_at_once() {
 }
 
 #[test]
+fn clones_do_not_hide_that_nobody_reads() {
+    let set = tables();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    t.hints.set_read(8);
+    for _ in 0..20_000 {
+        let message = parse(t, &wire(9, 1));
+        assert_eq!(message.clone().encode().unwrap(), *wire(9, 1));
+    }
+    assert!(!t.hints.is_read());
+}
+
+#[test]
+fn input_that_is_built_anyway_is_not_checked_first() {
+    let set = tables();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    for _ in 0..200 {
+        parse(t, &[0x0a, 1, b'a', 0x0a, 1, b'b']);
+    }
+    assert!(t.hints.is_read());
+}
+
+#[test]
+fn a_new_thread_follows_the_hint() {
+    let set = tables();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    t.hints.set_read(8);
+    let built = || parse(t, &wire(9, 1)).held() > 0;
+    std::thread::scope(|s| assert!(s.spawn(built).join().unwrap()));
+}
+
+#[test]
+fn a_kept_message_is_built_once_for_many_clones() {
+    let set = tables();
+    // SAFETY: every message is dropped before the set.
+    let t = unsafe { set.get(0) };
+    let message = parse(t, &wire(9, 1));
+    for _ in 0..1000 {
+        // Others of its type that nobody reads.
+        (0..4).for_each(|_| drop(parse(t, &wire(5, 1))));
+        text(&message.clone());
+    }
+    assert!(message.held() > 0);
+}
+
+#[test]
 fn clones_share_what_is_read() {
     let set = tables();
     // SAFETY: every message is dropped before the set.
     let t = unsafe { set.get(0) };
     let message = parse(t, &wire(9, 1));
     t.hints.set_read(8);
+    (0..100).for_each(|_| drop(message.clone()));
     let clone = message.clone();
     assert!(ptr::eq(message.root(), clone.root()));
 }
