@@ -790,6 +790,7 @@ pub(crate) async fn serve_tcp<D: Dispatch>(
                 #[cfg(feature = "tonic")]
                 let connection = connection
                     .with_tonic_tls(tonic::transport::server::Connected::connect_info(&io));
+                let io = crate::tls::TlsTcp::server(io, config.steady_receive_window());
                 drop(serve_io(dispatch, io, connection, config, goaway, rpcs).await);
             }
         }

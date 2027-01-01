@@ -152,11 +152,11 @@ slowest first replies than a Tonic client did.
   <img src="charts/grpc-first-reply.svg" width="760" alt="Bar chart of first-reply p99 for a pbrs-grpc client and a Tonic client against the same Tonic server. The pbrs-grpc client is lower in all four loads.">
 </picture>
 
-**Where we lose:** uploads of 1 MiB messages over TLS run at 0.92× Tonic, and
-messages of 3 MiB trail too. With Tonic at the other end, long ping-pong calls
-are level or up to 2% behind, and our client trails on one upload of 64 KiB
-messages at a time (0.93×) and on 64 KiB replies over TLS (0.95×). Plaintext
-streams of 1 MiB messages lost in the charts above and
+**Where we lose:** messages of 3 MiB trail over plaintext. With Tonic at the
+other end, long ping-pong calls are level or up to 2% behind, and our client
+trails on one upload of 64 KiB messages at a time (0.93×). Large messages over
+TLS used to trail and [now lead by 11% to 38%](../evidence/tls-streams-20270101/README.md).
+Plaintext streams of 1 MiB messages lost in the charts above and
 [now lead by 12% to 14%](../evidence/mixed-ends-20270101/README.md#with-the-change-for-1-mib-messages).
 [Every size, load and TLS](../evidence/endpoints-20261231/README.md) ·
 [Full tables](grpc.md)

@@ -64,6 +64,12 @@ pub(crate) fn expect(total: usize, have: usize) -> Option<FrameRest> {
     })
 }
 
+/// Up to `bytes` of what the frame misses have left the socket already, in a
+/// TLS record that is not complete. Waiting for them would never end.
+pub(crate) fn already_read(bytes: usize) {
+    FRAME_REST.set(FRAME_REST.get().saturating_sub(bytes));
+}
+
 pub(crate) struct FrameRest(());
 
 impl Drop for FrameRest {
@@ -129,6 +135,14 @@ impl BulkTcp {
             #[cfg(test)]
             refuse: false,
         }
+    }
+
+    /// Acknowledge what the peer sent without the usual delay.
+    pub(crate) fn quick_ack(&self) {
+        #[cfg(target_os = "linux")]
+        socket2::SockRef::from(&self.tcp)
+            .set_tcp_quickack(true)
+            .ok();
     }
 
     /// The socket has less input than a partial frame needs.

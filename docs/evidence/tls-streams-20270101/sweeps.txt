@@ -1,0 +1,42 @@
+Medians against Tonic at both ends, both ends ours, 4 calls on one connection,
+TLS, BBR. Per-block samples were not kept. Experimental builds with switches.
+"piece" is plaintext per socket write, "ahead" the read-ahead buffer, "mark"
+whether SO_RCVLOWAT was used.
+
+64 KiB replies, eight blocks, before any other change
+  one message per write, piece 128K            1.137 (8/8)
+  eight messages, piece 128K (round 2)         1.038 (8/8)
+  eight messages, piece 64K                    1.108 (8/8)
+  eight messages, piece 128K, ahead 64K        1.023 (7/8)
+  one message, piece 128K, ahead 64K           1.250 (8/8)
+  one message, piece 128K, ahead 256K          1.313 (8/8)
+
+Ahead 128K, no mark, six blocks
+  piece                    16K    32K    48K    64K
+  64 KiB replies          1.10   1.14   1.26
+  64 KiB uploads          1.20   1.35   1.17
+  1 MiB replies           1.04   1.23   1.29
+  1 MiB uploads           1.28   1.36   1.27
+  no read-ahead                  1.06 1.05 1.14 1.21 (same order, piece 32K)
+
+Final code, eight blocks
+  piece                    32K    40K    48K    64K
+  64 KiB replies          1.26   1.27   1.31   1.28
+  64 KiB uploads          1.28   1.24   1.09   1.16
+  1 MiB replies           1.28   1.32   1.36   1.21
+  1 MiB uploads           1.33   1.32   1.30   1.14
+  piece                    32K    48K   128K   round 2
+  unary 64 KiB, 16 calls  1.16   1.27   1.32   1.31
+  8 ping-pongs, 64 KiB    1.09   1.16   1.17   1.14
+
+Our client, Tonic server, six blocks, piece 48K
+                               64 KiB replies   1 MiB replies
+  round 2                          0.955            1.083
+  ahead 128K                       0.993            0.950
+  ahead 128K, mark                 1.083            1.130
+  ahead 256K, mark                 1.048            1.082
+  mark only                        1.081            1.097
+
+Socket calls of our server for each MiB received, 1 MiB uploads, strace
+  before   64.7 recvfrom, 8.3 epoll_wait
+  now       8.2 recvfrom, 6.1 epoll_wait

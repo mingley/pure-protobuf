@@ -78,10 +78,12 @@ You can [share the same bytes](zero-copy.md#things-to-know) across threads.
 ### 3.1 Size connections, streams and queues
 
 Measure idle runtime memory first. A TLS connection whose peer stops reading
-can hold 128 KiB of encrypted output. Add measured TLS and HTTP/2 state per
-connection, stream state and queued bytes per open stream, then handler state,
-messages and replay storage per active RPC. Include application caches and
-allocator retention. Measure kernel socket memory separately from process RSS.
+can hold about 50 KiB of encrypted output. One that is receiving in bulk uses
+a 128 KiB read buffer, which is freed when the socket is empty. Add measured
+TLS and HTTP/2 state per connection, stream state and queued bytes per open
+stream, then handler state, messages and replay storage per active RPC.
+Include application caches and allocator retention. Measure kernel socket
+memory separately from process RSS.
 
 Bound server producers with `Streaming::channel(capacity)`. Four queued
 256 KiB messages on each of 100 streams can retain 100 MiB of payload alone.

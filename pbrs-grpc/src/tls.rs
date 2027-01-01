@@ -21,9 +21,9 @@
 
 mod builder;
 mod crl;
-mod quick_ack;
 mod reload;
 mod spiffe;
+mod stream;
 mod telemetry;
 mod verify;
 
@@ -34,11 +34,11 @@ pub use crl::{
     Crl, CrlProvider, CrlQuery, DirectoryCrlProvider, DirectoryCrlProviderBuilder,
     RevocationPolicy, StaticCrlProvider,
 };
-pub(crate) use quick_ack::QuickAck;
 pub(crate) use reload::ConfigSource;
 #[cfg(feature = "xds")]
 pub(crate) use reload::{KeySource, REFRESH_INTERVAL, TrustSource};
 pub use spiffe::SpiffeBundleMap;
+pub(crate) use stream::TlsTcp;
 pub use telemetry::{TlsHandshakeEvent, TlsHandshakeResult};
 #[cfg(feature = "xds")]
 pub(crate) use verify::ChainVerifier;
@@ -68,12 +68,13 @@ use tokio_rustls::TlsConnector;
 
 const ALPN_H2: &[u8] = b"h2";
 
-/// Encrypted bytes one connection may hold while its socket is blocked.
+/// Plaintext to encrypt for each socket write, and so about the most output
+/// that a connection holds while its socket is blocked.
 ///
-/// rustls allows 64 KiB by default. A 64 KiB message is slightly larger with
-/// its gRPC and HTTP/2 headers, so its last few bytes needed a second socket
-/// write and sent the peer an extra tiny packet.
-const TLS_WRITE_BUFFER_BYTES: usize = 128 * 1024;
+/// The peer can decrypt one piece while the next is encrypted, so streams of
+/// large messages lose speed with larger pieces. At 32 KiB a message of 64 KiB
+/// and its headers need a third write, and unary calls lost 8%.
+const TLS_WRITE_BUFFER_BYTES: usize = 48 * 1024;
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn provider() -> Result<Arc<rustls::crypto::CryptoProvider>, Status> {
@@ -1886,9 +1887,9 @@ mod handshake {
         let _server_outcome = server_task.await;
     }
 
-    /// One write takes a 64 KiB message together with its headers.
+    /// A third write would carry only the few bytes of the headers.
     #[tokio::test]
-    async fn a_64_kib_message_and_its_headers_fit_one_write() {
+    async fn a_64_kib_message_and_its_headers_take_two_writes() {
         use std::io::IoSlice;
         use std::pin::Pin;
         use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -1901,7 +1902,12 @@ mod handshake {
                 std::future::poll_fn(|cx| Pin::new(&mut stream).poll_write_vectored(cx, &frame))
                     .await
                     .expect("write");
-            assert_eq!(wrote, LEN);
+            assert_eq!(wrote, super::TLS_WRITE_BUFFER_BYTES);
+            let rest = body.get(wrote - 14..).expect("the rest");
+            let wrote = std::future::poll_fn(|cx| Pin::new(&mut stream).poll_write(cx, rest))
+                .await
+                .expect("write");
+            assert_eq!(wrote, rest.len());
             // Both ends send first. Read while flushing so neither can block.
             let (mut read, mut write) = tokio::io::split(stream);
             let mut got = vec![0; LEN];
