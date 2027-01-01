@@ -118,10 +118,9 @@ pbrs = { path = "../pure-protobuf", default-features = false, features = ["rust-
   bindings do not change.
 - Code that builds MiniTables or arenas by hand needs the default kernel.
 
-Some results differ. Input that would need far more memory than its size is an
-error, a message can be written with 100 nested levels instead of 99, and
-memory of replaced values is given back. The [full list](../v4_parity/README.md#differences)
-compares both kernels with Google's crate. To measure the kernel on
+Some results differ. For example, a message can be written with 100 nested
+levels instead of 99, and the memory of replaced child messages is given back.
+The [full list](../v4_parity/README.md#differences) compares both kernels with Google's crate. To measure the kernel on
 the [benchmark messages](benchmarks/google-kernel.md), run
 `bash bench/kernel.sh "$PWD/target/fixed" --features fixed-kernel`.
 
