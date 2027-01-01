@@ -186,8 +186,14 @@ fn check_table(
         compact.compact();
         drop(m);
         assert_eq!(write_all(&mut rng2, compact), out);
-        // Every way to parse gives the same message.
-        assert_eq!(*written.get_or_insert_with(|| out.clone()), out);
+        // Every way to parse gives the same message. A large map can keep entries
+        // that later ones replace, which depends on where the input was cut.
+        let first = written.get_or_insert_with(|| out.clone());
+        if *first != out {
+            let [first, out] = [&first[..], &out].map(|wire| schema.oracle(0, wire).unwrap());
+            assert!(has_map(&first));
+            assert_eq!(difference(&first, &out), None);
+        }
         if has_odd_entry(schema, &out) {
             return;
         }
