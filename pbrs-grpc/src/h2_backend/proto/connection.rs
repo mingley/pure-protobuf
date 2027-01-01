@@ -501,6 +501,10 @@ where
                             if self.codec.has_spare_buffers() && !self.inner.streams.has_streams() {
                                 self.codec.release_spare_buffers();
                             }
+                            let spares = self.inner.streams.spares();
+                            if spares.needs_trim() && !self.inner.streams.has_streams() {
+                                spares.trim();
+                            }
 
                             return Poll::Pending;
                         }

@@ -115,7 +115,7 @@ both! {
         self
     }
 
-    /// Set HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. Default 1 MiB.
+    /// Set HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. Default 1,088 KiB.
     ///
     /// RFC 9113 limits this to 16,384 through 16,777,215 bytes. Values
     /// outside that range use the nearest limit. The peer splits larger
@@ -129,8 +129,10 @@ both! {
     /// Set the HTTP/2 send buffer cap per stream. Default 1 MiB.
     ///
     /// The configured value is capped at `u32::MAX`. The transport queues
-    /// at most `2^31 - 1` bytes per stream and splits larger writes. Writes
-    /// wait when full. Account for all active streams when budgeting memory.
+    /// at most `2^31 - 1` bytes per stream. Writes wait when full. An empty
+    /// queue takes one whole message of up to three times this size, or
+    /// 1,088 KiB if that is less. Larger messages are split. Account for all
+    /// active streams when budgeting memory.
     #[must_use]
     pub fn max_send_buffer_size(mut self, bytes: usize) -> Self {
         self.http2.max_send_buffer_size = bytes.min(u32::MAX as usize);

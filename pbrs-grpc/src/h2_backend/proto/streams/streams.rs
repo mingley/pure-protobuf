@@ -268,6 +268,8 @@ struct Actions {
 #[derive(Debug)]
 struct SendBuffer<B> {
     inner: Mutex<Buffer<Frame<B>>>,
+    /// Large payload buffers that the connection has written.
+    spares: Arc<crate::wire::spares::Spares>,
 }
 
 // ===== impl Streams =====
@@ -1918,6 +1920,13 @@ where
     }
 }
 
+impl<B, P: Peer> Streams<B, P> {
+    #[inline]
+    pub(crate) fn spares(&self) -> &crate::wire::spares::Spares {
+        &self.send_buffer.spares
+    }
+}
+
 // no derive because we don't need B and P to be Clone.
 impl<B, P> Clone for Streams<B, P>
 where
@@ -2520,6 +2529,10 @@ impl<B> StreamRef<B> {
         self.capacity_and_limit().0
     }
 
+    pub(crate) fn spares(&self) -> Arc<crate::wire::spares::Spares> {
+        Arc::clone(&self.send_buffer.spares)
+    }
+
     /// Read available credit and the fixed queue bound under one lock.
     pub(crate) fn capacity_and_limit(&self) -> (WindowSize, usize) {
         let mut me = self.opaque.inner.lock().unwrap();
@@ -2541,18 +2554,20 @@ impl<B> StreamRef<B> {
             .poll_capacity(cx, &mut stream, &mut me.counts)
     }
 
-    /// Wait until the local queue can take `want` more bytes.
+    /// Wait until the local queue can take `want` more bytes without passing
+    /// `limit`, or is empty.
     pub(crate) fn poll_room(
         &mut self,
         cx: &Context,
         want: usize,
+        limit: usize,
     ) -> Poll<Option<Result<(), Error>>> {
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;
         let mut stream = me.store.resolve(self.opaque.key);
         me.actions
             .send
-            .poll_room(cx, want, &mut stream, &mut me.counts)
+            .poll_room(cx, want, limit, &mut stream, &mut me.counts)
     }
 
     /// Wait for outbound DATA to drain, failing on reset or disconnect.
@@ -3002,7 +3017,10 @@ fn maybe_cancel(
 impl<B> SendBuffer<B> {
     fn new() -> Self {
         let inner = Mutex::new(Buffer::new());
-        SendBuffer { inner }
+        SendBuffer {
+            inner,
+            spares: Arc::default(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {

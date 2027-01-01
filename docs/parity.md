@@ -301,7 +301,7 @@ The [code generation guide](guides/codegen.md) covers the options.
 ## How the transport comparison is matched
 
 `rpc-bench` gives both frameworks the same settings: TCP_NODELAY on, 8 MiB
-stream windows, 16 MiB connection windows, 1 MiB frames, 256 streams, fixed
+stream windows, 16 MiB connection windows, 1,088 KiB frames, 256 streams, fixed
 windows and a 16 KiB header list. These are the `pbrs-grpc` defaults, and the
 Tonic peer is configured to match them.
 

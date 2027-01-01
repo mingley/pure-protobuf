@@ -10,7 +10,12 @@
 //! fast for a while and writing little besides window updates. A peer that
 //! waits for our messages would wait for the timer too. A burst too short to
 //! repay the wait makes the next one harder to earn.
+//!
+//! The rest of a large DATA frame needs none of that. The peer has credit for
+//! all of it, and nobody can use the frame before it is complete, so the mark
+//! follows the bytes that are missing.
 
+use std::cell::Cell;
 use std::future::Future;
 use std::io::{self, Read};
 use std::pin::Pin;
@@ -37,6 +42,35 @@ const QUIET: Duration = Duration::from_millis(1);
 const REPAID_WAKEUPS: u32 = 128;
 /// Receive windows below this could stop the peer short of the mark.
 const MIN_WINDOW: u32 = 8 * LOW_WATER_BYTES;
+
+/// The most input to wait for inside one DATA frame. Reading the rest of a
+/// 1 MiB frame then takes two or three wakeups.
+const FRAME_WATER_BYTES: u32 = 512 * 1024;
+/// Smaller frames are left to the rules above.
+const MIN_LARGE_FRAME: usize = LOW_WATER_BYTES as usize;
+
+thread_local! {
+    /// Bytes missing from the DATA frame that is being read. The codec is
+    /// generic over its socket, so the count cannot be an argument.
+    static FRAME_REST: Cell<usize> = const { Cell::new(0) };
+}
+
+/// While this lives, reads on this thread belong to a frame of `total` bytes
+/// that has `have` of them. Hold it for one poll.
+pub(crate) fn expect(total: usize, have: usize) -> Option<FrameRest> {
+    (total >= MIN_LARGE_FRAME).then(|| {
+        FRAME_REST.set(total.saturating_sub(have));
+        FrameRest(())
+    })
+}
+
+pub(crate) struct FrameRest(());
+
+impl Drop for FrameRest {
+    fn drop(&mut self) {
+        FRAME_REST.set(0);
+    }
+}
 
 /// Length and type byte of an HTTP/2 WINDOW_UPDATE frame.
 const WINDOW_UPDATE_LEN: usize = 13;
@@ -67,6 +101,10 @@ enum State {
     Raised {
         wakeups: u32,
     },
+    /// The mark covers bytes that a partial frame still misses.
+    InFrame {
+        mark: u32,
+    },
     /// The mark was just lowered. Older kernels do not report input that
     /// arrived below it, so read without waiting for readiness.
     Lowered,
@@ -86,6 +124,28 @@ impl BulkTcp {
             needed: MIN_STREAK,
             quiet: None,
         }
+    }
+
+    /// The socket has less input than a partial frame needs.
+    fn poll_frame_rest(&mut self, rest: usize, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let want =
+            u32::try_from(rest).map_or(FRAME_WATER_BYTES, |rest| rest.min(FRAME_WATER_BYTES));
+        let mark = match self.state {
+            State::Normal | State::Lowered => 1,
+            State::Raised { .. } => LOW_WATER_BYTES,
+            State::InFrame { mark } => mark,
+        };
+        self.round = 0;
+        if want == mark {
+            return Poll::Pending;
+        }
+        self.set_low_water(want)?;
+        self.state = State::InFrame { mark: want };
+        if want < mark {
+            // Input between the two marks may not have been reported.
+            return self.read_now(buf);
+        }
+        Poll::Pending
     }
 
     /// The socket has no input to report.
@@ -125,6 +185,11 @@ impl BulkTcp {
                 } else {
                     (self.needed * 4).min(MAX_STREAK)
                 };
+                self.read_now(buf)
+            }
+            State::InFrame { .. } => {
+                self.set_low_water(1)?;
+                self.state = State::Lowered;
                 self.read_now(buf)
             }
             State::Lowered => self.read_now(buf),
@@ -185,7 +250,9 @@ impl BulkTcp {
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 // The stream registered this task before `poll_dry` ran.
-                self.state = State::Normal;
+                if matches!(self.state, State::Lowered) {
+                    self.state = State::Normal;
+                }
                 Poll::Pending
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => self.read_now(buf),
@@ -213,6 +280,10 @@ impl AsyncRead for BulkTcp {
         if read.is_ready() {
             this.round += buf.filled().len() - before;
             return read;
+        }
+        let rest = FRAME_REST.get();
+        if rest > 0 {
+            return this.poll_frame_rest(rest, buf);
         }
         if this.round < ROUND_BYTES && matches!(this.state, State::Normal) {
             return Poll::Pending;
@@ -336,6 +407,67 @@ mod tests {
             let mut tail = [0; 4];
             bounded(bulk.read_exact(&mut tail)).await.unwrap();
         }
+    }
+
+    /// One read for a frame that still misses all of `buf`.
+    async fn read_frame(bulk: &mut BulkTcp, buf: &mut [u8]) -> usize {
+        let total = buf.len().max(MIN_LARGE_FRAME);
+        let mut read = ReadBuf::new(buf);
+        let have = total - read.remaining();
+        bounded(std::future::poll_fn(|cx| {
+            let _rest = expect(total, have);
+            Pin::new(&mut *bulk).poll_read(cx, &mut read)
+        }))
+        .await
+        .unwrap();
+        read.filled().len()
+    }
+
+    #[tokio::test]
+    async fn a_large_frame_waits_for_its_rest_and_no_longer() {
+        let (mut peer, mut bulk) = pair().await;
+        for start in [State::Normal, State::Raised { wakeups: 0 }] {
+            if matches!(start, State::Raised { .. }) {
+                raise(&mut peer, &mut bulk).await;
+            }
+            let frame = vec![3; 1024 * 1024];
+            let mut got = vec![0; frame.len()];
+            let send = async {
+                // Pause inside the frame, below and above the mark.
+                for piece in [&frame[..1000], &frame[1000..700_000], &frame[700_000..]] {
+                    peer.write_all(piece).await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                // Less than any mark follows the frame.
+                peer.write_all(b"tail").await.unwrap();
+            };
+            let receive = async {
+                let mut at = 0;
+                while at < got.len() {
+                    at += read_frame(&mut bulk, &mut got[at..]).await;
+                }
+                let mut tail = [0; 4];
+                bounded(bulk.read_exact(&mut tail)).await.unwrap();
+                assert_eq!(&tail, b"tail");
+            };
+            tokio::join!(send, receive);
+            assert_eq!(got, frame);
+            assert_eq!(FRAME_REST.get(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_lost_inside_a_large_frame_is_reported() {
+        let (mut peer, mut bulk) = pair().await;
+        let mut buf = vec![0; 1024 * 1024];
+        let lost = async {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            peer.write_all(&[1; 1000]).await.unwrap();
+            drop(peer);
+        };
+        let ((), read) = tokio::join!(lost, read_frame(&mut bulk, &mut buf));
+        assert_eq!(read, 1000);
+        assert_eq!(read_frame(&mut bulk, &mut buf).await, 0);
     }
 
     #[tokio::test]

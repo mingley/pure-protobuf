@@ -49,7 +49,7 @@ These settings have defaults. Lower them when memory is tight.
 | `max_concurrent_streams` | 256 | Streams a peer can open on each connection |
 | `initial_connection_window_size` | 16 MiB | Unread bytes for each connection |
 | `initial_stream_window_size` | 8 MiB | Unread bytes for each stream |
-| `max_send_buffer_size` | 1 MiB | Queued bytes for each stream |
+| `max_send_buffer_size` | 1 MiB | Queued bytes for each stream. One message may pass it, up to three times over |
 | `max_header_list_size` | 16 KiB | Decoded headers |
 | `handshake_timeout` | 20 s | The TLS stage and the HTTP/2 stage, each |
 | `max_connection_age_grace` | 10 s | Time for active calls to finish on shutdown |

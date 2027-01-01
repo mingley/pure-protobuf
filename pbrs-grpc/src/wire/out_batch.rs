@@ -5,12 +5,14 @@ use super::encode::{
     SinkCheckpoint, append_frame_closed_upload, append_frame_with_ready,
 };
 use super::send::{ImmediateSend, send_frame, send_frame_if_ready};
+use super::spares::{MIN_SPARE_BYTES, Spares};
 use crate::binlog::CallLogger;
 use crate::codec::CodecMessage;
 use crate::config::Wire;
 use crate::status::Status;
 use crate::stream::Framed;
 use crate::transport::h2::SendStream;
+use std::sync::Arc;
 
 /// Accumulates encoded stream output and hands it to HTTP/2 in batches.
 pub(crate) struct OutBatch {
@@ -21,6 +23,8 @@ pub(crate) struct OutBatch {
     batch_target: usize,
     can_retain: bool,
     closed_upload: bool,
+    /// Set by the first large message.
+    spares: Option<Arc<Spares>>,
 }
 
 impl OutBatch {
@@ -39,6 +43,7 @@ impl OutBatch {
             batch_target: STREAM_BATCH_BYTES,
             can_retain: true,
             closed_upload: false,
+            spares: None,
         }
     }
 
@@ -51,6 +56,15 @@ impl OutBatch {
             batch_target: CLOSED_UPLOAD_SLAB_BYTES,
             can_retain: true,
             closed_upload: true,
+            spares: None,
+        }
+    }
+
+    /// Reuse the connection's buffers if the next message is a large one.
+    #[inline]
+    pub(crate) fn prepare(&mut self, encoded_len: usize, send: &SendStream) {
+        if encoded_len >= MIN_SPARE_BYTES && self.spares.is_none() {
+            self.spares = Some(send.spares());
         }
     }
 
@@ -127,6 +141,15 @@ impl OutBatch {
         self.can_retain &= reclaimed && item.compressed;
         let hint = measure(&item);
         let codec = item.compressed.then_some(self.wire.send_codec);
+        if let (Some(spares), None) = (&self.spares, codec) {
+            let copied = hint.encoded_len.saturating_sub(hint.shared);
+            if copied >= MIN_SPARE_BYTES && self.wire.limits.check_encode(hint.encoded_len).is_ok()
+            {
+                guard
+                    .sink
+                    .borrow_head(copied.saturating_add(crate::codec::HEADER_LEN), spares);
+            }
+        }
         if self.closed_upload {
             append_frame_closed_upload(
                 guard.sink,

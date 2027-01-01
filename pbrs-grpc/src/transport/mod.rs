@@ -18,10 +18,13 @@ use std::task::{Context, Poll};
 /// Outbound side of one HTTP/2 stream: capacity, DATA, trailers, reset.
 pub(crate) trait SendStream {
     /// Currently available send window (stream + connection minima).
+    #[cfg(test)]
     fn capacity(&self) -> usize;
     /// Ask the peer for more send window via WINDOW_UPDATE.
+    #[cfg(test)]
     fn reserve_capacity(&mut self, capacity: usize);
     /// Poll until `capacity` grows or the stream closes.
+    #[cfg(test)]
     fn poll_capacity(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<usize, Error>>>;
     /// Queue DATA, implicitly requesting capacity. This operation is unbounded.
     fn send_data(&mut self, data: Bytes, end_of_stream: bool) -> Result<(), Error>;

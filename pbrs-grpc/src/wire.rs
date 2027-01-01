@@ -6,6 +6,7 @@ pub(crate) mod frame_reader;
 pub(crate) mod headers;
 pub(crate) mod out_batch;
 pub(crate) mod send;
+pub(crate) mod spares;
 
 pub(crate) use encode::{SegFrame, encode_msg};
 pub(crate) use frame_reader::{

@@ -108,10 +108,10 @@ async fn closed_upload_keeps_the_oversized_segment_and_suffix_until_half_close()
                 deadline: None,
             },
         ) else {
-            panic!("only the prefix fits the call limit");
+            panic!("the first message exceeds the call limit");
         };
-        let [payload, last] = rest.segments.as_slice() else {
-            panic!("expected the shared payload and final message");
+        let [_prefix, payload, last] = rest.segments.as_slice() else {
+            panic!("expected both parts of the first message and the last one");
         };
         assert_eq!(payload.as_ptr(), original);
         assert_eq!(last.as_ref(), &[0; 5]);
