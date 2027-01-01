@@ -248,9 +248,7 @@ async fn a_unix_listener_stream_reports_credentials() {
 
 #[tokio::test]
 async fn an_error_item_ends_the_server() {
-    let failed = tokio_stream::iter([Err::<TcpStream, _>(std::io::Error::from(
-        std::io::ErrorKind::ConnectionRefused,
-    ))]);
+    let failed = tokio_stream::iter([Err::<TcpStream, _>(Status::unavailable("no listener"))]);
     let status = GreeterServer::new(Echo)
         .serve_with_incoming(failed)
         .await
