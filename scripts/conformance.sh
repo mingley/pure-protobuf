@@ -4,12 +4,22 @@
 # Uses cmake's protoc from that same build; does not require system protoc.
 set -euo pipefail
 TESTEE=native
-if (( $# )); then
-  if [[ $# != 2 || $1 != --testee || ! $2 =~ ^(native|rust-out|rust-out-registered|rust-out-embedded|rust-out-formats)$ ]]; then
-    echo 'usage: scripts/conformance.sh [--testee native|rust-out|rust-out-registered|rust-out-embedded|rust-out-formats]' >&2
+KERNEL=default
+while (( $# )); do
+  if [[ $1 == --fixed-kernel ]]; then
+    KERNEL=fixed
+    shift
+  elif [[ $1 == --testee && ${2:-} =~ ^(native|rust-out|rust-out-registered|rust-out-embedded|rust-out-formats)$ ]]; then
+    TESTEE="$2"
+    shift 2
+  else
+    echo 'usage: scripts/conformance.sh [--testee native|rust-out|rust-out-registered|rust-out-embedded|rust-out-formats] [--fixed-kernel]' >&2
     exit 2
   fi
-  TESTEE="$2"
+done
+if [[ $TESTEE == native && $KERNEL == fixed ]]; then
+  echo '--fixed-kernel needs a rust-out testee' >&2
+  exit 2
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -27,6 +37,10 @@ if [[ $TESTEE != native ]]; then
     rust-out-embedded) CARGO_ARGS+=(--features embedded-extensions) ;;
     rust-out-formats) CARGO_ARGS+=(--features formats) ;;
   esac
+  if [[ $KERNEL == fixed ]]; then
+    CARGO_ARGS+=(--features fixed-kernel)
+    DEFAULT_OUT+=-fixed
+  fi
 fi
 OUT="${CONFORMANCE_OUTPUT_DIR:-$DEFAULT_OUT}"
 OUT_REQ1="$OUT/required_1"
@@ -48,7 +62,7 @@ EDITION="2023"
 
 write_summary() {
   python3 "$ROOT/scripts/conformance-report.py" \
-    "$OUT" "$PIN" "$SHA" "$GIT_COMMIT" "$TIMESTAMP" "$EDITION" "$GIT_DIRTY" --testee "$TESTEE"
+    "$OUT" "$PIN" "$SHA" "$GIT_COMMIT" "$TIMESTAMP" "$EDITION" "$GIT_DIRTY" --testee "$TESTEE" --kernel "$KERNEL"
 }
 
 trap 'write_summary || echo "::error::$TESTEE conformance failed or incomplete" >&2' EXIT

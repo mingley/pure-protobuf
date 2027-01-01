@@ -131,12 +131,15 @@ def main() -> int:
         "--testee", choices=("native", "rust-out", "rust-out-registered", "rust-out-embedded", "rust-out-formats"),
         default="native",
     )
+    parser.add_argument("--kernel", choices=("default", "fixed"), default="default")
     args = parser.parse_args()
     summary = build_summary(
         args.out_dir, args.pin, args.sha, args.commit, args.timestamp,
         args.edition, args.dirty == "1",
     )
     summary["testee"] = args.testee
+    if args.testee != "native":
+        summary["kernel"] = args.kernel
     output = args.out_dir / "summary.json"
     output.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"Conformance summary written to {output}")
