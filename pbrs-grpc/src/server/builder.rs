@@ -156,25 +156,25 @@ server_methods! {
     /// The effective transport, message and admission settings.
     #[must_use]
     pub fn server_config(&self) -> ServerConfig {
-        self.config
+        self.effective_config()
     }
 
     /// Current per-message limits. See [`Self::message_limits`].
     #[must_use]
     pub fn limits(&self) -> MessageLimits {
-        self.config.limits()
+        self.effective_config().limits()
     }
 
     /// The cap set by [`Self::max_concurrent_rpcs`], or `None` if unlimited.
     #[must_use]
     pub fn concurrent_rpc_limit(&self) -> Option<usize> {
-        self.config.concurrent_rpc_limit()
+        self.effective_config().concurrent_rpc_limit()
     }
 
     /// The threshold set by [`Self::max_send_buffer_size`].
     #[must_use]
     pub fn send_buffer_size(&self) -> usize {
-        self.config.send_buffer_size()
+        self.effective_config().send_buffer_size()
     }
 
     /// Enable compression by default when the client accepts it.
@@ -188,25 +188,25 @@ server_methods! {
     /// The configured RPC timeout before applying an earlier client deadline.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
-        self.config.rpc_timeout()
+        self.effective_config().rpc_timeout()
     }
 
     /// Whether the server compresses responses by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
-        self.config.compresses_outbound()
+        self.effective_config().compresses_outbound()
     }
 
     /// Compression level for outgoing gzip messages.
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
-        self.config.gzip_level()
+        self.effective_config().gzip_level()
     }
 
     /// Whether the server accepts compressed requests.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
-        self.config.accepts_compressed()
+        self.effective_config().accepts_compressed()
     }
 
     /// Schedule accepted connection drivers on a custom [`crate::Executor`].
@@ -353,7 +353,7 @@ server_methods! {
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send,
     ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_dispatch();
+        let (dispatch, config) = self.into_dispatch()?;
         accept_loop(Arc::new(dispatch), listener, config, shutdown, None).await
     }
 
@@ -408,7 +408,7 @@ server_methods! {
         listener: UnixListener,
         shutdown: impl Future<Output = ()> + Send,
     ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_dispatch();
+        let (dispatch, config) = self.into_dispatch()?;
         accept_unix_loop(Arc::new(dispatch), listener, config, shutdown).await
     }
 
@@ -452,7 +452,7 @@ server_methods! {
         shutdown: impl Future<Output = ()> + Send,
         xds: crate::xds::XdsServerConfig,
     ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_dispatch();
+        let (dispatch, config) = self.into_dispatch()?;
         crate::xds::serve(Arc::new(dispatch), listener, config, shutdown, xds).await
     }
 
@@ -473,7 +473,7 @@ server_methods! {
         shutdown: impl Future<Output = ()> + Send,
         tls: ServerTls,
     ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_dispatch();
+        let (dispatch, config) = self.into_dispatch()?;
         accept_loop(Arc::new(dispatch), listener, config, shutdown, Some(tls)).await
     }
 
@@ -579,7 +579,7 @@ server_methods! {
         let config = self.server_config();
         let mut dispatches = Vec::with_capacity(listeners.len());
         for _ in 0..listeners.len() {
-            let (dispatch, _) = self.clone().into_dispatch();
+            let (dispatch, _) = self.clone().into_dispatch()?;
             dispatches.push(Arc::new(dispatch));
         }
         serve_per_core_shards(dispatches, config, listeners, shutdown, tls).await
@@ -614,16 +614,8 @@ server_methods! {
     where
         IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
-        let slots = rpc_slots(self.config);
-        self.serve_connection_with_slots(io, slots).await
-    }
-
-    pub(crate) async fn serve_connection_with_slots<IO: crate::rt::Io>(
-        self,
-        io: IO,
-        slots: Option<Arc<tokio::sync::Semaphore>>,
-    ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_dispatch();
+        let slots = rpc_slots(self.effective_config());
+        let (dispatch, config) = self.into_dispatch()?;
         serve_one(Arc::new(dispatch), io, None, config, slots).await
     }
 
@@ -659,7 +651,7 @@ server_methods! {
         incoming: I,
         shutdown: impl Future<Output = ()> + Send,
     ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_dispatch();
+        let (dispatch, config) = self.into_dispatch()?;
         accept_incoming(Arc::new(dispatch), incoming, config, shutdown).await
     }
 }

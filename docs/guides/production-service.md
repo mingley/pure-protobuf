@@ -271,6 +271,29 @@ example, it allows one active call and 1 KiB messages. Do not copy the values.
 Mount every service on one `Router`. A call to a service you did not mount
 returns `UNIMPLEMENTED`.
 
+Services on a router can have settings of their own:
+
+```rust
+use pbrs_grpc::{Router, Service, ServerConfig, Server};
+use std::time::Duration;
+
+fn routes(uploads: impl Service, orders: impl Service) -> Router {
+    let large = ServerConfig::new()
+        .max_decoding_message_size(64 << 20)
+        .timeout(Duration::from_secs(60));
+    Router::new()
+        .max_decoding_message_size(1 << 20)
+        .add_service(Server::new(uploads).config(large))
+        .add_service(orders)
+}
+```
+
+Generated servers such as `GreeterServer` have the same setters. These settings
+apply per service: message limits, timeout, RPC cap, send buffer and
+compression. Windows, keepalive, connection limits and the rest apply to
+connections, which all services share, so set them on the router. Serving fails
+with `FAILED_PRECONDITION` if a service has a different value for one of them.
+
 The demo mounts the greeter and health, but not reflection. Reflection shows
 your service names and message definitions to anyone who can call it. TLS does
 not change that. If you need it, decide who may use it and

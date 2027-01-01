@@ -14,6 +14,7 @@ pub(super) enum HealthTarget {
     Endpoint {
         policy: Arc<crate::lb::KeyedRoundRobin<usize>>,
         id: usize,
+        secure: bool,
     },
 }
 
@@ -32,7 +33,7 @@ impl HealthTarget {
                     slot.clear_health(policy).await;
                 }
             }
-            Self::Endpoint { policy, id } => policy.health_gone_from(id, stop).await,
+            Self::Endpoint { policy, id, .. } => policy.health_gone_from(id, stop).await,
         }
     }
 
@@ -50,7 +51,7 @@ impl HealthTarget {
                     policy.note_health(addr, signal).await;
                 }
             }
-            Self::Endpoint { policy, id } => policy.health_report_from(id, stop, signal).await,
+            Self::Endpoint { policy, id, .. } => policy.health_report_from(id, stop, signal).await,
         }
     }
 }
@@ -479,11 +480,15 @@ pub(super) fn spawn_health_watch(
     frame: &HealthDirective,
     stream: Option<crate::keepalive::Reserved>,
 ) {
+    let https = match &target {
+        HealthTarget::Endpoint { secure, .. } => *secure,
+        _ => inner.tls.is_some(),
+    };
     let watch = HealthWatch {
         channel_id: inner.channelz.id(),
         send,
         authority: authority.clone(),
-        https: inner.tls.is_some(),
+        https,
         wire: inner.dial.base.wire(),
         frame: frame.as_ref().clone(),
         target,

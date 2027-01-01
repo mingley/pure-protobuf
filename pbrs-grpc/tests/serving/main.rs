@@ -81,6 +81,7 @@ mod interop;
 mod lifetimes;
 mod limits;
 mod middleware;
+mod mounted_settings;
 mod overrides;
 mod pool;
 mod request_compression;

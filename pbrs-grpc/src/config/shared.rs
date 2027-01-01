@@ -16,7 +16,7 @@ macro_rules! both {
 
 impl ServerConfig {
     fn choose(&mut self, setting: Chosen) {
-        self.chosen.0 |= setting.0;
+        self.chosen.add(setting);
     }
 }
 
@@ -66,6 +66,7 @@ both! {
     #[must_use]
     pub fn initial_stream_window_size(mut self, bytes: u32) -> Self {
         self.http2.initial_stream_window_size = bytes.min(crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::STREAM_WINDOW);
         self
     }
 
@@ -76,6 +77,7 @@ both! {
     #[must_use]
     pub fn initial_connection_window_size(mut self, bytes: u32) -> Self {
         self.http2.initial_connection_window_size = bytes.min(crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::CONNECTION_WINDOW);
         self
     }
 
@@ -91,6 +93,7 @@ both! {
     #[must_use]
     pub fn adaptive_window(mut self, enable: bool) -> Self {
         self.http2.adaptive_window = enable;
+        self.choose(Chosen::ADAPTIVE_WINDOW);
         self
     }
 
@@ -102,6 +105,7 @@ both! {
     #[must_use]
     pub fn adaptive_window_initial_size(mut self, bytes: u32) -> Self {
         self.http2.adaptive_initial_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::ADAPTIVE_INITIAL);
         self
     }
 
@@ -112,6 +116,7 @@ both! {
     #[must_use]
     pub fn adaptive_window_max_size(mut self, bytes: u32) -> Self {
         self.http2.adaptive_max_window_size = bytes.clamp(1, crate::bdp::MAX_WINDOW_SIZE);
+        self.choose(Chosen::ADAPTIVE_MAX);
         self
     }
 
@@ -123,6 +128,7 @@ both! {
     #[must_use]
     pub fn max_frame_size(mut self, bytes: u32) -> Self {
         self.http2.max_frame_size = bytes.clamp(16_384, 16_777_215);
+        self.choose(Chosen::MAX_FRAME_SIZE);
         self
     }
 
@@ -134,6 +140,7 @@ both! {
     #[must_use]
     pub fn max_send_buffer_size(mut self, bytes: usize) -> Self {
         self.http2.max_send_buffer_size = bytes.min(u32::MAX as usize);
+        self.choose(Chosen::MAX_SEND_BUFFER_SIZE);
         self
     }
 
@@ -143,6 +150,7 @@ both! {
     #[must_use]
     pub fn max_header_list_size(mut self, bytes: u32) -> Self {
         self.http2.max_header_list_size = bytes;
+        self.choose(Chosen::MAX_HEADER_LIST_SIZE);
         self
     }
 
@@ -152,6 +160,7 @@ both! {
     #[must_use]
     pub fn header_table_size(mut self, bytes: u32) -> Self {
         self.http2.header_table_size = bytes;
+        self.choose(Chosen::HEADER_TABLE_SIZE);
         self
     }
 
@@ -161,6 +170,7 @@ both! {
     #[must_use]
     pub fn max_pending_accept_reset_streams(mut self, n: usize) -> Self {
         self.http2.max_pending_accept_reset_streams = n;
+        self.choose(Chosen::PENDING_ACCEPT_RESETS);
         self
     }
 
@@ -170,6 +180,7 @@ both! {
     #[must_use]
     pub fn max_local_error_reset_streams(mut self, n: usize) -> Self {
         self.http2.max_local_error_reset_streams = n;
+        self.choose(Chosen::LOCAL_ERROR_RESETS);
         self
     }
 
@@ -180,6 +191,7 @@ both! {
     #[must_use]
     pub fn max_concurrent_reset_streams(mut self, n: usize) -> Self {
         self.http2.max_concurrent_reset_streams = n;
+        self.choose(Chosen::CONCURRENT_RESETS);
         self
     }
 
@@ -190,6 +202,7 @@ both! {
     #[must_use]
     pub fn reset_stream_duration(mut self, dur: Duration) -> Self {
         self.http2.reset_stream_duration = dur;
+        self.choose(Chosen::RESET_STREAM_DURATION);
         self
     }
 
@@ -201,6 +214,7 @@ both! {
     #[must_use]
     pub fn keep_alive_timeout(mut self, timeout: Duration) -> Self {
         self.http2.keep_alive_timeout = timeout.max(Duration::from_millis(1));
+        self.choose(Chosen::KEEP_ALIVE_TIMEOUT);
         self
     }
 
@@ -211,6 +225,7 @@ both! {
     #[must_use]
     pub fn tcp_nodelay(mut self, enabled: bool) -> Self {
         self.tcp_nodelay = enabled;
+        self.choose(Chosen::TCP_NODELAY);
         self
     }
 
@@ -223,6 +238,7 @@ both! {
     #[must_use]
     pub fn tcp_keepalive(mut self, time: Duration) -> Self {
         self.tcp_keepalive = Some(time.max(Duration::from_millis(1)));
+        self.choose(Chosen::TCP_KEEPALIVE);
         self
     }
 
@@ -234,6 +250,7 @@ both! {
     #[must_use]
     pub fn tcp_keepalive_interval(mut self, interval: Duration) -> Self {
         self.tcp_keepalive_interval = Some(interval.max(Duration::from_millis(1)));
+        self.choose(Chosen::TCP_KEEPALIVE_INTERVAL);
         self
     }
 

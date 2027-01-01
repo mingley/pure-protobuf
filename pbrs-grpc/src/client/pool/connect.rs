@@ -61,7 +61,7 @@ pub(super) async fn dial_tcp(
     finish_tcp(tcp, begun, config, tls, executor).await
 }
 
-async fn handshake_io(
+pub(super) async fn handshake_io(
     endpoint: &Endpoint,
     config: &DialConfig,
     tls: Option<&ClientTls>,

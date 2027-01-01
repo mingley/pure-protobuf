@@ -208,7 +208,7 @@ impl CallDeadline {
         self.flags.load(Ordering::Acquire) & Self::STARTED != 0
     }
 
-    fn ended(&self) -> bool {
+    pub(crate) fn ended(&self) -> bool {
         self.flags.load(Ordering::Acquire) & Self::ENDED != 0
     }
 

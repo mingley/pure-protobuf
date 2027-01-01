@@ -623,12 +623,21 @@ impl RustlsClientCertVerifier for SpiffeClientCertVerifier {
 /// exposes no safe TCP_INFO API and this module is `forbid(unsafe_code)`,
 /// so that enrichment needs an `unsafe` `getsockopt` helper outside this
 /// module (follow-up).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TcpStats {
     /// Local socket address of the connection.
     pub local_addr: Option<SocketAddr>,
     /// Remote socket address of the connection.
     pub remote_addr: Option<SocketAddr>,
+}
+
+impl TcpStats {
+    fn of(tcp: &TcpStream) -> Self {
+        Self {
+            local_addr: tcp.local_addr().ok(),
+            remote_addr: tcp.peer_addr().ok(),
+        }
+    }
 }
 
 /// Per-handshake TLS telemetry snapshot (A118).
@@ -958,10 +967,7 @@ impl ServerTls {
                         .and_then(|proto| (proto == ALPN_H2).then_some("h2")),
                     peer_certificates: conn.peer_certificates().map_or(0, |certs| certs.len()),
                     handshake_duration: started.elapsed(),
-                    tcp: TcpStats {
-                        local_addr: tcp.local_addr().ok(),
-                        remote_addr: tcp.peer_addr().ok(),
-                    },
+                    tcp: TcpStats::of(tcp),
                 });
             }
             Ok(stream)
@@ -1090,6 +1096,17 @@ impl fmt::Debug for ClientTls {
 }
 
 impl ClientTls {
+    /// Whether both are clones of one value, so connections of one serve the
+    /// other as well.
+    pub(crate) fn same_instance(&self, other: &Self) -> bool {
+        let sources = match (&self.source, &other.source) {
+            (None, None) => true,
+            (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+            _ => false,
+        };
+        sources && Arc::ptr_eq(&self.config, &other.config) && self.server_name == other.server_name
+    }
+
     /// The name that a server's certificate must have.
     #[cfg(feature = "xds")]
     pub(crate) fn name(&self) -> String {
@@ -1342,6 +1359,37 @@ impl ClientTls {
         tcp: TcpStream,
     ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, Status> {
         let started = Instant::now();
+        let mut stream = self.handshake(tcp).await?;
+        // TLS 1.3 lets the client finish before the server has applied a
+        // mandatory client-certificate check. The alert is already in the
+        // socket; pull it in so connect fails instead of the first RPC.
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+            check_post_handshake_alert(&mut stream)?;
+        }
+        let (tcp, conn) = stream.get_ref();
+        self.observe(conn, started, || TcpStats::of(tcp));
+        Ok(stream)
+    }
+
+    /// [`Self::connect`] over a stream that the application opened.
+    pub(crate) async fn connect_io<IO>(
+        &self,
+        io: IO,
+    ) -> Result<tokio_rustls::client::TlsStream<IO>, Status>
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let started = Instant::now();
+        let stream = self.handshake(io).await?;
+        self.observe(stream.get_ref().1, started, TcpStats::default);
+        Ok(stream)
+    }
+
+    async fn handshake<IO>(&self, io: IO) -> Result<tokio_rustls::client::TlsStream<IO>, Status>
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
         let supplied = match &self.source {
             Some(source) => {
                 let config = Box::pin(source.config()).await?;
@@ -1351,7 +1399,7 @@ impl ClientTls {
         };
         let connector = supplied.as_ref().unwrap_or(&self.connector);
         let mut stream = connector
-            .connect(self.server_name.clone(), tcp)
+            .connect(self.server_name.clone(), io)
             .await
             .map_err(tls_handshake_status)?;
         require_h2(stream.get_ref().1.alpn_protocol())?;
@@ -1359,15 +1407,16 @@ impl ClientTls {
             .get_mut()
             .1
             .set_buffer_limit(Some(TLS_WRITE_BUFFER_BYTES));
-        // TLS 1.3 lets the client finish before the server has applied a
-        // mandatory client-certificate check. The alert is already in the
-        // socket; pull it in so connect fails instead of the first RPC.
-        for _ in 0..4 {
-            tokio::task::yield_now().await;
-            check_post_handshake_alert(&mut stream)?;
-        }
+        Ok(stream)
+    }
+
+    fn observe(
+        &self,
+        conn: &rustls::ClientConnection,
+        started: Instant,
+        tcp: impl FnOnce() -> TcpStats,
+    ) {
         if let Some(observer) = self.observer.as_ref() {
-            let (tcp, conn) = stream.get_ref();
             observer(&TlsHandshakeInfo {
                 version: protocol_name(conn.protocol_version()),
                 cipher_suite: conn.negotiated_cipher_suite().map_or_else(
@@ -1380,13 +1429,9 @@ impl ClientTls {
                     .and_then(|proto| (proto == ALPN_H2).then_some("h2")),
                 peer_certificates: conn.peer_certificates().map_or(0, |certs| certs.len()),
                 handshake_duration: started.elapsed(),
-                tcp: TcpStats {
-                    local_addr: tcp.local_addr().ok(),
-                    remote_addr: tcp.peer_addr().ok(),
-                },
+                tcp: tcp(),
             });
         }
-        Ok(stream)
     }
 }
 

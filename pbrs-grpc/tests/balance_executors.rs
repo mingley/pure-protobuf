@@ -381,13 +381,13 @@ async fn balanced_endpoint_admission_validates_names_and_explicit_ports_without_
         "http://does-not-exist.invalid",
         "http://[::1]",
         "http://[::1]:00080",
+        "https://localhost",
     ] {
         Endpoint::balance_list([Endpoint::from_static(uri).unwrap()], ChannelConfig::new())
             .await
             .unwrap();
     }
     for uri in [
-        "https://localhost",
         "http://user@localhost:80",
         "http://localhost:",
         "http://localhost:65536",

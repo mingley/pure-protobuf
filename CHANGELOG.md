@@ -172,6 +172,27 @@ The adapters expose `pbrs` types, so they need new versions too. The crates
   timeout, RPC cap and compression: mount
   `Server::new(GreeterServer::new(g)).max_decoding_message_size(n)`, or the
   result of `GreeterServer::new(g).intercept(f)`, which did not compile there.
+- **Settings of a generated server now apply on a `Router`.** They were
+  dropped without notice. `GreeterServer::new(g).max_decoding_message_size(n)`
+  limits that service only, and so do its timeout, RPC cap, send buffer and
+  compression. Serving fails with `FAILED_PRECONDITION` if the service has a
+  different value for a connection setting such as keepalive; set that on the
+  router. Regenerate services to get this.
+  [Guide](docs/guides/production-service.md#choose-what-to-expose)
+- `ServiceExt::layer` puts one service inside a Tower layer, and
+  `Router::layer` all of them (`tower` feature).
+  [Guide](docs/grpc.md#tower-and-custom-codecs)
+- Handlers behind `Router::into_tower_service` see the request extensions, peer
+  address and client certificate of the outer HTTP server.
+- Balanced channels accept `https://` endpoints with their own `ClientTls`, and
+  `unix://` endpoints. An endpoint with other connection settings or a user
+  agent of its own is rejected; they had no effect before.
+  [Guide](docs/guides/transport-controls.md#balance-across-a-list-of-endpoints)
+- `Endpoint::tls_config` now also applies over the stream of a custom
+  connector, where it had no effect. Remove it if the connector already does
+  TLS.
+- `Endpoint` has setters for frame, header table, reset and send buffer limits
+  and compression, and `config` to read its settings.
 - `Endpoint` has builder methods for timeouts, TLS, user agent, windows,
   keepalive and TCP options. `connect_with_redial` and
   `connect_with_connector_lazy` call your connector again after a disconnect.

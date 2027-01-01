@@ -67,8 +67,18 @@ use watches::{
 pub(super) struct BalanceInput {
     pub(super) uri: http::Uri,
     pub(super) origin: Option<Arc<http::Uri>>,
-    pub(super) tcp_target: String,
+    pub(super) target: BalanceTarget,
+    /// Settings of the endpoint. An https URI without any uses the web roots.
+    pub(super) tls: Option<ClientTls>,
     pub(super) executor: crate::executor::TaskExecutor,
+}
+
+/// Where a balanced endpoint is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum BalanceTarget {
+    Tcp(String),
+    #[cfg(unix)]
+    Unix(PathBuf),
 }
 
 /// One pooled HTTP/2 client. `gen` changes whenever the slot is redialed, so a
@@ -247,11 +257,18 @@ impl ConnectionRoute {
     }
 
     #[inline]
-    pub(crate) fn origin_scheme(&self) -> Option<&http::uri::Scheme> {
+    pub(crate) fn scheme(&self) -> Option<&http::uri::Scheme> {
         match self {
-            Self::Balanced { route, .. } => route.origin_scheme(),
+            Self::Balanced { route, .. } => Some(route.request_scheme()),
             _ => None,
         }
+    }
+
+    /// Whether the connection is known not to use TLS, although the channel
+    /// could not tell before it was picked.
+    #[inline]
+    pub(crate) fn cleartext(&self) -> bool {
+        matches!(self, Self::Balanced { route, .. } if !route.secure())
     }
 }
 
@@ -509,7 +526,8 @@ type Connector = Arc<
 >;
 
 impl Endpoint {
-    pub(crate) fn custom<IO, E, F, Fut>(display: String, connect: F) -> Self
+    /// Dial through `connect`. With `tls`, secure the stream that it returns.
+    pub(crate) fn custom<IO, E, F, Fut>(display: String, tls: Option<ClientTls>, connect: F) -> Self
     where
         IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
         E: Into<Box<dyn std::error::Error + Send + Sync>>,
@@ -518,8 +536,10 @@ impl Endpoint {
     {
         let label = display.clone();
         let connect: Connector = Arc::new(move |config, executor| {
+            let begun = tokio::time::Instant::now();
             let io = connect();
             let label = label.clone();
+            let tls = tls.clone();
             Box::pin(async move {
                 let io = match io.await {
                     Ok(io) => io,
@@ -531,7 +551,14 @@ impl Endpoint {
                         });
                     }
                 };
-                finish_h2_with_executor(&config, io, &executor).await
+                match tls {
+                    None => finish_h2_with_executor(&config, io, &executor).await,
+                    Some(tls) => {
+                        let limit = config.base.handshake_timeout();
+                        let io = tls.connect_io_reported(io, begun, limit).await?;
+                        finish_h2_with_executor(&config, io, &executor).await
+                    }
+                }
             })
         });
         Self::Custom { display, connect }
@@ -1408,6 +1435,7 @@ impl ChannelInner {
                         None,
                         Some(crate::channelz::EndpointAddr::from(&winner)),
                         dial_local,
+                        self.tls.is_some(),
                     ));
                     timers::arm(&mut slot, self.dial.base, || {
                         timers::Owner::Entry(Arc::downgrade(sticky))
@@ -1641,6 +1669,7 @@ impl ChannelInner {
                         Some(&addr),
                         Some(crate::channelz::EndpointAddr::from(&won_addr)),
                         dial_local,
+                        self.tls.is_some(),
                     ));
                     timers::arm(&mut slot, self.dial.base, || {
                         timers::Owner::Entry(Arc::downgrade(&entry))
@@ -1763,6 +1792,7 @@ impl ChannelInner {
         sub_addr: Option<&ResolvedAddress>,
         remote: Option<crate::channelz::EndpointAddr>,
         local: Option<crate::channelz::EndpointAddr>,
+        secure: bool,
     ) -> crate::channelz::SocketId {
         let registry = crate::channelz::Registry::global_shared();
         let global = crate::channelz::Registry::global();
@@ -1788,7 +1818,7 @@ impl ChannelInner {
                 crate::channelz::SocketParent::Channel(self.channelz.id())
             }
         };
-        let guard = self.register_socket(parent, local, remote);
+        let guard = self.register_socket(parent, local, remote, secure);
         let id = guard.id();
         slot.channelz_socket = Some(guard);
         id
@@ -1799,8 +1829,9 @@ impl ChannelInner {
         parent: crate::channelz::SocketParent,
         local: Option<crate::channelz::EndpointAddr>,
         remote: Option<crate::channelz::EndpointAddr>,
+        secure: bool,
     ) -> crate::channelz::SocketHandle {
-        let security = if self.tls.is_some() {
+        let security = if secure {
             crate::channelz::SocketSecurity::Tls {
                 local_certificate: Vec::new(),
                 remote_certificate: Vec::new(),
@@ -2125,8 +2156,13 @@ fn drive_direct_redial<'a>(
                 let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                 let driver = slot.stop.clone();
                 let generation = slot.r#gen;
-                let channelz_socket =
-                    Some(inner.note_dial_ok(&mut slot, None, dial_peer, dial_local));
+                let channelz_socket = Some(inner.note_dial_ok(
+                    &mut slot,
+                    None,
+                    dial_peer,
+                    dial_local,
+                    inner.tls.is_some(),
+                ));
                 timers::arm(&mut slot, inner.dial.base, || {
                     timers::Owner::Direct(Arc::downgrade(inner), slot_index)
                 });

@@ -1167,3 +1167,51 @@ async fn native_tls_unary_round_trips_large_shared_payloads() {
     assert_eq!(response.payload().body().len(), 314_159);
     assert!(response.payload().body().iter().all(|&byte| byte == 0));
 }
+
+/// TLS settings of an endpoint apply to the stream of its connector.
+#[tokio::test]
+async fn a_connector_gets_tls_from_its_endpoint() {
+    use pbrs_grpc::Endpoint;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::net::TcpStream;
+
+    let (addr, _guard) = serve_tls(ServerTls::new(server_identity()).expect("server tls")).await;
+    let handshakes = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&handshakes);
+    let endpoint = |ca| {
+        let seen = Arc::clone(&seen);
+        let tls = ClientTls::ca("localhost", ca)
+            .expect("client tls")
+            .observe_handshakes(move |_| {
+                seen.fetch_add(1, Ordering::Relaxed);
+            });
+        Endpoint::from_static("https://greeter.internal")
+            .and_then(|endpoint| endpoint.tls_config(tls))
+            .expect("endpoint")
+    };
+    let trusted = endpoint(CA);
+    let channels = [
+        trusted
+            .connect_with_connector(|_| async move { Ok(TcpStream::connect(addr).await?) })
+            .await,
+        trusted
+            .connect_with_redial(move |_| TcpStream::connect(addr))
+            .await,
+        trusted.connect_with_connector_lazy(move |_| TcpStream::connect(addr)),
+    ];
+    for channel in channels {
+        let channel = channel.expect("connect");
+        assert_eq!(channel.scheme(), "https");
+        echo_every_shape(&GreeterClient::new(channel), "ada").await;
+    }
+    assert_eq!(handshakes.load(Ordering::Relaxed), 3);
+
+    let error = endpoint(OTHER_CA)
+        .connect_with_redial(move |_| TcpStream::connect(addr))
+        .await
+        .err()
+        .map(|status| status.code());
+    assert_eq!(error, Some(Code::Unauthenticated));
+    assert_eq!(handshakes.load(Ordering::Relaxed), 4);
+}

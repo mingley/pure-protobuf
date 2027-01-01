@@ -249,6 +249,10 @@ impl<S: Service, I: Interceptor> Service for Intercepted<S, I> {
     fn mount_config(&self) -> Option<crate::ServerConfig> {
         self.inner.mount_config()
     }
+
+    fn check_members(&self, server: &crate::ServerConfig) -> Result<(), Status> {
+        self.inner.check_members(server)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -325,6 +329,50 @@ pub trait ServiceExt: Service + Sized {
         interceptor: R,
     ) -> Intercepted<Self, impl Interceptor> {
         Intercepted::new(self, AllowAll).on_response(interceptor)
+    }
+
+    /// Put this service inside a Tower layer. Other services keep their own.
+    ///
+    /// ```
+    /// use pbrs_grpc::{Greeter, GreeterServer, Router, ServiceExt};
+    /// use std::time::Duration;
+    /// use tower::ServiceBuilder;
+    ///
+    /// struct Hello;
+    /// impl Greeter for Hello {}
+    ///
+    /// let layers = ServiceBuilder::new()
+    ///     .load_shed()
+    ///     .concurrency_limit(64)
+    ///     .timeout(Duration::from_secs(5));
+    /// let (health, _) = pbrs_grpc::health::service();
+    /// let router = Router::new()
+    ///     .add_service(GreeterServer::new(Hello).layer(layers))
+    ///     .add_service(health);
+    /// ```
+    ///
+    /// A layer sees HTTP: an `http::Request` with a [`crate::RequestBody`],
+    /// and the `http::Response` with its trailers. The service inside is a
+    /// [`crate::RpcService`]. Its result must be `Clone + Send + Sync`, like
+    /// for a Tonic server. The extensions of the request hold connection
+    /// details and values from interceptors. Values a layer inserts reach the
+    /// handler. An error becomes the status in its source chain, or
+    /// `DEADLINE_EXCEEDED` for a Tower timeout, `RESOURCE_EXHAUSTED` for load
+    /// shedding and `UNKNOWN` for others.
+    ///
+    /// Settings, deadlines, limits and observers work as without a layer. An
+    /// observer sees the status that the service returned, or the status of
+    /// the layer if the service was not reached.
+    ///
+    /// Each RPC takes an extra in-memory HTTP/2 stream. Prefer
+    /// [`Self::intercept`] and [`Self::trace_fn`] where they are enough.
+    #[cfg(feature = "tower")]
+    #[must_use]
+    fn layer<L>(self, layer: L) -> crate::Layered<Self, L::Service>
+    where
+        L: tower::Layer<crate::RpcService>,
+    {
+        crate::Layered::new(self, &layer)
     }
 
     /// Run each RPC of this service inside the [`tracing::Span`] that `trace`
@@ -405,6 +453,10 @@ where
 
     fn mount_config(&self) -> Option<crate::ServerConfig> {
         self.inner.mount_config()
+    }
+
+    fn check_members(&self, server: &crate::ServerConfig) -> Result<(), Status> {
+        self.inner.check_members(server)
     }
 }
 

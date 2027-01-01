@@ -184,6 +184,17 @@ fn uri_host_port(uri: &Uri) -> Result<String, Status> {
     }
 }
 
+/// The TLS settings for an endpoint, given those it was configured with.
+pub(super) fn endpoint_tls(
+    uri: &Uri,
+    configured: Option<ClientTls>,
+) -> Result<Option<ClientTls>, Status> {
+    match configured {
+        None if uri.scheme() == Some(&http::uri::Scheme::HTTPS) => webpki_for(uri).map(Some),
+        tls => Ok(tls),
+    }
+}
+
 fn webpki_for(uri: &Uri) -> Result<ClientTls, Status> {
     let host = uri
         .host()
@@ -365,8 +376,9 @@ impl Endpoint {
     ///
     /// The server name comes from `tls`, not from the URI. An `http` or Unix
     /// endpoint returns [`Code::InvalidArgument`], so TLS settings are never
-    /// dropped silently. Connectors and balanced endpoints handle security
-    /// themselves and do not use this.
+    /// dropped silently. A balanced channel uses the settings of each
+    /// endpoint. With a connector, TLS runs over the stream it returns, so
+    /// leave this out if the connector secures the stream itself.
     pub fn tls_config(mut self, tls: ClientTls) -> Result<Self, Status> {
         if !self.is_https() {
             return Err(Status::invalid_argument(
@@ -378,8 +390,8 @@ impl Endpoint {
     }
 
     /// Put `prefix` before the library version in the `user-agent` header.
-    /// See [`Channel::user_agent`]. Balanced channels use one channel-wide
-    /// value instead.
+    /// See [`Channel::user_agent`]. A balanced channel has one value for all
+    /// endpoints, so set it on the channel there.
     pub fn user_agent(mut self, prefix: impl AsRef<str>) -> Result<Self, Status> {
         self.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
         Ok(self)
@@ -429,6 +441,12 @@ impl Endpoint {
         self
     }
 
+    /// The configuration that connections of this endpoint use.
+    #[must_use]
+    pub fn config(&self) -> ChannelConfig {
+        self.config
+    }
+
     /// The parsed endpoint URI.
     #[must_use]
     pub fn uri(&self) -> &Uri {
@@ -450,7 +468,8 @@ impl Endpoint {
     /// Connect through `connector`, and call it again for every reconnect.
     ///
     /// The connector gets the endpoint URI and returns connected IO, so it can
-    /// use a proxy, a tunnel, vsock or its own TLS stack. Each of the
+    /// use a proxy, a tunnel, vsock or its own TLS stack. To run TLS over its
+    /// stream here, set [`Self::tls_config`]. Each of the
     /// configured [connections](ChannelConfig::connections) calls it once
     /// before this returns. [`ChannelConfig::connect_timeout`] covers the
     /// connector and the HTTP/2 handshake. A [`Status`] error is returned as
@@ -515,10 +534,17 @@ impl Endpoint {
     {
         let uri = self.uri.clone();
         Ok(Dial {
-            endpoint: PoolEndpoint::custom(self.uri.to_string(), move || connector(uri.clone())),
+            endpoint: PoolEndpoint::custom(self.uri.to_string(), self.connector_tls(), move || {
+                connector(uri.clone())
+            }),
             authority: self.target()?.parse()?,
             tls: None,
         })
+    }
+
+    fn connector_tls(&self) -> Option<ClientTls> {
+        let tls = self.tls.clone()?;
+        Some(tls.for_target(&self.uri.to_string()))
     }
 
     fn finish_custom(&self, channel: Channel) -> Channel {
@@ -536,22 +562,28 @@ impl Endpoint {
     /// connector can be called again.
     ///
     /// The connector receives the endpoint URI and owns dialing. The returned
-    /// stream is handed to [`Channel::from_io_with`]; `https` only stamps
-    /// `:scheme https` because TLS has already been handled by the connector.
+    /// stream is handed to [`Channel::from_io_with`]. With
+    /// [`Self::tls_config`], TLS runs over it first. Otherwise an `https` URI
+    /// only sets the scheme, and the connector handles TLS.
     pub async fn connect_with_connector<IO, F, Fut>(&self, connector: F) -> Result<Channel, Status>
     where
         IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
         F: FnOnce(Uri) -> Fut,
         Fut: Future<Output = Result<IO, Status>>,
     {
+        let begun = tokio::time::Instant::now();
         let io = connector(self.uri.clone()).await?;
-        let channel = Channel::from_io_with_task_executor(
-            io,
-            self.target()?,
-            self.config,
-            self.executor.clone(),
-        )
-        .await?;
+        let (target, executor) = (self.target()?, self.executor.clone());
+        let channel = match self.connector_tls() {
+            None => Channel::from_io_with_task_executor(io, target, self.config, executor).await?,
+            Some(tls) => {
+                let limit = self.config.handshake_timeout();
+                let io = tokio::time::timeout(limit, tls.connect_io_reported(io, begun, limit))
+                    .await
+                    .map_err(|_| Status::unavailable("tls: handshake timed out"))??;
+                Channel::from_io_with_task_executor(io, target, self.config, executor).await?
+            }
+        };
         let channel = if self.is_https() {
             channel.https_scheme()
         } else {
@@ -562,8 +594,29 @@ impl Endpoint {
 
     /// Static round-robin balance over endpoint URIs.
     ///
-    /// Supports plaintext TCP endpoints with an IP literal or DNS hostname.
-    /// Each new connection dials the URI host (default port 80). Each RPC attempt uses
+    /// Endpoints can use TCP, with or without TLS, or Unix sockets. An `https`
+    /// endpoint verifies its URI host with the public web roots, or uses its
+    /// [`Self::tls_config`]:
+    ///
+    /// ```no_run
+    /// # async fn demo() -> Result<(), pbrs_grpc::Status> {
+    /// use pbrs_grpc::{ChannelConfig, ClientTls, Endpoint};
+    ///
+    /// // Every backend has a certificate for `orders.internal`.
+    /// let tls = ClientTls::ca("orders.internal", std::fs::read("ca.pem")?)?;
+    /// let channel = Endpoint::balance_list(
+    ///     [
+    ///         Endpoint::from_static("https://10.0.0.1:50051")?.tls_config(tls.clone())?,
+    ///         Endpoint::from_static("https://10.0.0.2:50051")?.tls_config(tls)?,
+    ///     ],
+    ///     ChannelConfig::new(),
+    /// )
+    /// .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// Each new connection dials the URI host. Each RPC attempt uses
     /// the logical scheme and authority of its selected endpoint's origin.
     /// Without an origin, it uses the transport scheme and selected URI
     /// authority. The method path is independent of endpoint and origin paths
@@ -571,8 +624,13 @@ impl Endpoint {
     /// while preserving each selected endpoint's logical scheme.
     /// Health watches use the selected target without caller-clone overrides.
     ///
-    /// Connection settings are shared through `config`. For TLS, use
-    /// [`Channel::connect_tls_uri`] with a resolver-managed target.
+    /// Connection settings are shared through `config`. An endpoint with other
+    /// settings, or with a [`Self::user_agent`], returns
+    /// [`Code::InvalidArgument`] instead of losing them.
+    ///
+    /// If every endpoint uses TLS, so does the channel: [`Channel::scheme`] is
+    /// `https`. Otherwise credentials that need TLS fail on the endpoints
+    /// without it.
     pub async fn balance_list(
         endpoints: impl IntoIterator<Item = Endpoint>,
         config: ChannelConfig,
@@ -587,12 +645,14 @@ impl Endpoint {
     /// [`Self::balance_list`].
     ///
     /// Each observed full list replaces membership. Full URI keys distinguish
-    /// entries, even when they dial the same socket. A changed executor for
-    /// an existing URI replaces that connection lazily; existing RPCs drain
+    /// entries, even when they dial the same socket. A changed executor or TLS
+    /// setting for an existing URI replaces that connection lazily, so reuse
+    /// clones of one [`ClientTls`]. Existing RPCs drain
     /// within the configured connection-age grace. Unchanged cloned endpoints
     /// retain their connections, including when only their origin changes.
     /// Invalid later lists retain the last valid list and emit a channelz
-    /// warning; an empty later list removes all peers.
+    /// warning; an empty later list removes all peers. If every endpoint of
+    /// the first list uses TLS, a later list with one that does not is invalid.
     ///
     /// This is a full-snapshot API. [`Self::balance_keyed`] adds and removes
     /// single endpoints instead. It stops
@@ -632,7 +692,12 @@ impl Endpoint {
         let (publish, updates) = watch::channel(Vec::new());
         let channel = Self::balance_channel(updates, config).await?;
         let endpoints = indexmap::IndexMap::new();
-        Ok((channel, EndpointSet { endpoints, publish }))
+        let set = EndpointSet {
+            endpoints,
+            publish,
+            config,
+        };
+        Ok((channel, set))
     }
 
     fn is_https(&self) -> bool {
@@ -648,11 +713,8 @@ impl Endpoint {
                 tls: None,
             });
         }
-        let tls = match &self.tls {
-            None if self.is_https() => Some(webpki_for(&self.uri)?),
-            tls => tls.clone(),
-        };
-        self.target()?.dial(tls)
+        self.target()?
+            .dial(endpoint_tls(&self.uri, self.tls.clone())?)
     }
 
     /// Apply the request settings of this endpoint to a new channel.
@@ -687,6 +749,7 @@ impl Endpoint {
 pub struct EndpointSet<K> {
     endpoints: indexmap::IndexMap<K, Endpoint>,
     publish: watch::Sender<Vec<Endpoint>>,
+    config: ChannelConfig,
 }
 
 impl<K: Eq + std::hash::Hash> EndpointSet<K> {
@@ -697,7 +760,7 @@ impl<K: Eq + std::hash::Hash> EndpointSet<K> {
     /// [`Code::InvalidArgument`] for an endpoint that a balanced channel
     /// cannot use. The set is then unchanged.
     pub fn insert(&mut self, key: K, endpoint: Endpoint) -> Result<(), Status> {
-        balance_inputs(std::slice::from_ref(&endpoint))?;
+        balance_inputs(std::slice::from_ref(&endpoint), &self.config, false)?;
         self.endpoints.insert(key, endpoint);
         self.publish();
         Ok(())
@@ -769,6 +832,20 @@ endpoint_setters! {
     initial_connection_window_size(bytes: u32);
     /// Size the receive windows from the measured bandwidth-delay product.
     adaptive_window(enable: bool);
+    /// Set the largest HTTP/2 frame payload that this side accepts.
+    max_frame_size(bytes: u32);
+    /// Limit the HPACK table for compressed headers.
+    header_table_size(bytes: u32);
+    /// Limit how many locally reset streams are remembered.
+    max_concurrent_reset_streams(n: usize);
+    /// Set how long locally reset streams are remembered.
+    reset_stream_duration(dur: Duration);
+    /// Limit streams reset for errors of the peer before disconnecting.
+    max_local_error_reset_streams(n: usize);
+    /// Limit buffered outgoing data.
+    max_send_buffer_size(bytes: usize);
+    /// Compress outgoing messages.
+    send_compressed(enable: bool);
     /// Limit uncompressed HTTP/2 header lists.
     max_header_list_size(bytes: u32);
     /// Set the interval between HTTP/2 keepalive PINGs.
@@ -788,13 +865,14 @@ endpoint_setters! {
 }
 
 /// Normalize the dial port separately from the request authority carried on the wire.
-/// An explicit invalid port must never fall back to port 80.
+/// An explicit invalid port must never fall back to the default.
 fn balanced_tcp_target(uri: &Uri) -> Result<String, Status> {
     let authority = uri
         .authority()
         .ok_or_else(|| Status::invalid_argument("balanced endpoint URI needs an authority"))?;
     let host = authority.host();
     let port = match authority.as_str().strip_prefix(host) {
+        Some("") if uri.scheme() == Some(&http::uri::Scheme::HTTPS) => 443,
         Some("") => 80,
         Some(suffix) => suffix
             .strip_prefix(':')
@@ -817,27 +895,45 @@ fn balanced_tcp_target(uri: &Uri) -> Result<String, Status> {
     }
 }
 
-pub(super) fn balance_inputs(endpoints: &[Endpoint]) -> Result<Vec<pool::BalanceInput>, Status> {
+/// Validate the members of a balanced channel. `shared` is its configuration.
+/// `secure` channels promised TLS for every member.
+pub(super) fn balance_inputs(
+    endpoints: &[Endpoint],
+    shared: &ChannelConfig,
+    secure: bool,
+) -> Result<Vec<pool::BalanceInput>, Status> {
     let mut out = Vec::with_capacity(endpoints.len());
     for endpoint in endpoints {
         if let Some(origin) = &endpoint.origin {
             origin_scheme(origin)?;
         }
+        if endpoint.config != ChannelConfig::default() && endpoint.config != *shared {
+            return Err(Status::invalid_argument(
+                "a balanced endpoint has connection settings of its own; pass them to the balanced channel as its ChannelConfig",
+            ));
+        }
+        if endpoint.user_agent.is_some() {
+            return Err(Status::invalid_argument(
+                "a balanced endpoint has its own user agent; set it with Channel::user_agent",
+            ));
+        }
+        if secure && !endpoint.is_https() {
+            return Err(Status::invalid_argument(
+                "a balanced channel that started with TLS endpoints only cannot add one without TLS",
+            ));
+        }
         #[cfg(unix)]
-        if endpoint.unix.is_some() {
-            return Err(Status::invalid_argument(
-                "balance_list/balance_channel do not support unix:// endpoints",
-            ));
-        }
-        if endpoint.is_https() {
-            return Err(Status::invalid_argument(
-                "balance_list/balance_channel currently support plaintext http endpoints; use Channel::connect_tls_uri for resolver-managed TLS",
-            ));
-        }
+        let target = match &endpoint.unix {
+            Some(path) => pool::BalanceTarget::Unix(path.clone()),
+            None => pool::BalanceTarget::Tcp(balanced_tcp_target(&endpoint.uri)?),
+        };
+        #[cfg(not(unix))]
+        let target = pool::BalanceTarget::Tcp(balanced_tcp_target(&endpoint.uri)?);
         out.push(pool::BalanceInput {
             uri: endpoint.uri.clone(),
             origin: endpoint.origin.clone(),
-            tcp_target: balanced_tcp_target(&endpoint.uri)?,
+            target,
+            tls: endpoint.tls.clone(),
             executor: endpoint.executor.clone(),
         });
     }
@@ -891,6 +987,16 @@ impl ChannelLocal {
             local: self,
             selected,
         }
+    }
+
+    /// Credentials that need TLS were added before this attempt had its
+    /// connection. Fail rather than send them.
+    fn refuse_cleartext_credentials(&self) -> Result<(), Status> {
+        let mut credentials = self.credentials.iter();
+        if credentials.any(|hook| hook.requires_transport_security()) {
+            return Err(crate::call_credentials::needs_tls());
+        }
+        Ok(())
     }
 
     #[inline]
@@ -947,7 +1053,10 @@ impl RequestRouting for AttemptRouting<'_> {
     }
 
     fn request_scheme(&self) -> Result<&http::uri::Scheme, Status> {
-        match self.selected.origin_scheme() {
+        if self.selected.cleartext() {
+            self.local.refuse_cleartext_credentials()?;
+        }
+        match self.selected.scheme() {
             Some(scheme) => Ok(scheme),
             None => self.local.request_scheme(),
         }
@@ -1025,7 +1134,7 @@ pub struct Channel {
 impl Channel {
     /// A setter's private copy of the overlays. Other clones keep the previous
     /// handle.
-    fn with_local(mut self, update: impl FnOnce(&mut ChannelLocal)) -> Self {
+    pub(super) fn with_local(mut self, update: impl FnOnce(&mut ChannelLocal)) -> Self {
         update(Arc::make_mut(&mut self.local));
         self
     }

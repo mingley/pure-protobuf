@@ -1,7 +1,7 @@
 //! Service ownership, listener setup and accept loops.
 
 use super::connection::{ConnectionInfo, serve_io, wait_for_drain};
-use super::dispatch::{Dispatch, Hooks, Service, Single};
+use super::dispatch::{Dispatch, Hooks, Service, Single, check_mounted};
 use super::router::Router;
 use super::rpc::Rpc;
 use crate::config::ServerConfig;
@@ -297,7 +297,8 @@ impl<S: Service> std::fmt::Debug for Server<S> {
 }
 
 impl<S: Service> Server<S> {
-    /// Serve `service` with the default configuration.
+    /// Serve `service` with the default configuration and the settings of
+    /// `service` itself. A setting made here wins over the same one there.
     #[must_use]
     pub fn new(service: S) -> Self {
         Self::from_arc(Arc::new(service))
@@ -334,24 +335,28 @@ impl<S: Service> Server<S> {
     }
 
     /// The settings of this server, then those of the service it wraps.
-    fn effective_config(&self) -> ServerConfig {
+    pub(super) fn effective_config(&self) -> ServerConfig {
         match self.service.mount_config() {
-            Some(inner) => self
-                .config
-                .rpc_settings_over(inner.rpc_settings_over(self.config)),
+            Some(inner) => self.config.over(inner.over(self.config)),
             None => self.config,
         }
     }
 
-    pub(super) fn into_dispatch(self) -> (Single<S>, ServerConfig) {
-        let channelz = crate::channelz::Registry::global_shared().register_server(S::NAME);
+    pub(super) fn into_dispatch(self) -> Result<(Single<S>, ServerConfig), Status> {
         let config = self.effective_config();
+        if let Some(inner) = self.service.mount_config() {
+            // Every setting of the service applies or gives way to one of
+            // this server. An executor or byte budget cannot be moved here.
+            check_mounted(S::NAME, &inner, &inner)?;
+        }
+        self.service.check_members(&config)?;
+        let channelz = crate::channelz::Registry::global_shared().register_server(S::NAME);
         let dispatch = Single {
             service: self.service,
             hooks: self.hooks,
             channelz: Some(channelz),
         };
-        (dispatch, config)
+        Ok((dispatch, config))
     }
 
     /// Mount a second service and route by service name.
@@ -370,8 +375,10 @@ impl<S: Service> Server<S> {
     #[must_use]
     pub fn into_router(self) -> Router {
         let effective = self.effective_config();
-        let mut router = Router::new().config(self.config).add_arc(self.service);
-        router.rescope(effective);
+        let mut router = Router::new()
+            .config(effective.transport_over(self.config))
+            .add_arc(self.service);
+        router.rescope(effective.without_transport());
         router.hooks = self.hooks;
         router
     }
@@ -379,7 +386,8 @@ impl<S: Service> Server<S> {
 
 /// Mounting a server in a [`Router`] keeps its interceptors, response hooks,
 /// observers, logger and per-RPC settings for that service. The router owns
-/// the connections, so its transport settings, executor and byte budget apply.
+/// the connections. Serving fails if this server has other transport settings,
+/// an executor or a byte budget, because they could not apply.
 impl<S: Service> Service for Server<S> {
     const NAME: &'static str = S::NAME;
     const ALIASES: &'static [&'static str] = S::ALIASES;
@@ -402,7 +410,14 @@ impl<S: Service> Service for Server<S> {
     }
 
     fn mount_config(&self) -> Option<ServerConfig> {
-        Some(self.effective_config())
+        Some(self.effective_config().with_server_parts(
+            self.hooks.executor.is_custom(),
+            self.hooks.byte_budget.limit().is_some(),
+        ))
+    }
+
+    fn check_members(&self, server: &ServerConfig) -> Result<(), Status> {
+        self.service.check_members(server)
     }
 }
 

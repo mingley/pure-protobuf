@@ -363,3 +363,48 @@ async fn router_reports_upload_error_as_grpc_status() {
     );
     assert!(response.body().is_end_stream());
 }
+
+struct WhoAmI;
+
+impl pbrs_grpc::Greeter for WhoAmI {
+    async fn say_hello(
+        &self,
+        request: pbrs_grpc::Request<pbrs_grpc::HelloRequest>,
+    ) -> Result<pbrs_grpc::Response<HelloReply>, pbrs_grpc::Status> {
+        let peer = request.remote_addr();
+        let user = request.extensions().get::<&str>();
+        Ok(pbrs_grpc::Response::new(common::reply(format!(
+            "{user:?} {peer:?}"
+        ))))
+    }
+}
+
+#[tokio::test]
+async fn handlers_see_the_extensions_and_peer_of_the_http_request() {
+    let service = Router::new()
+        .add_service(GreeterServer::new(WhoAmI))
+        .into_tower_service();
+    let mut request = grpc_request(
+        "/helloworld.Greeter/SayHello",
+        Serialize::serialize(&req("x")).expect("serialize"),
+    );
+    request.extensions_mut().insert("ann");
+    request.extensions_mut().insert(pbrs_grpc::TcpConnectInfo {
+        local_addr: None,
+        remote_addr: Some(([192, 0, 2, 1], 7).into()),
+    });
+    let response = service.oneshot(request).await.expect("service");
+    let (data, _) = collect(response).await;
+    let reply = HelloReply::parse_bytes(first_payload(data)).expect("reply");
+    assert_eq!(name_of(&reply), "Some(\"ann\") Some(192.0.2.1:7)");
+}
+
+#[tokio::test]
+async fn a_setting_that_cannot_apply_fails_the_call() {
+    let service = Router::new()
+        .add_service(GreeterServer::new(Echo).tcp_nodelay(false))
+        .into_tower_service();
+    let request = grpc_request("/helloworld.Greeter/SayHello", Vec::new());
+    let response = service.oneshot(request).await.expect("service");
+    assert_eq!(response.headers()["grpc-status"], "9");
+}

@@ -627,3 +627,24 @@ async fn a_client_interceptor_sees_every_shape_context() {
     echo_every_shape(&client, None).await;
     task.abort();
 }
+
+#[test]
+fn endpoint_setters_reach_its_configuration() {
+    let config = pbrs_grpc::Endpoint::from_static("http://greeter.internal")
+        .expect("endpoint")
+        .max_frame_size(1 << 16)
+        .header_table_size(8192)
+        .max_concurrent_reset_streams(7)
+        .reset_stream_duration(Duration::from_secs(3))
+        .max_local_error_reset_streams(9)
+        .max_send_buffer_size(1 << 17)
+        .send_compressed(true)
+        .config();
+    assert_eq!(config.frame_size(), 1 << 16);
+    assert_eq!(config.header_table(), 8192);
+    assert_eq!(config.concurrent_reset_streams(), 7);
+    assert_eq!(config.reset_stream_ttl(), Duration::from_secs(3));
+    assert_eq!(config.local_error_reset_streams(), 9);
+    assert_eq!(config.send_buffer_size(), 1 << 17);
+    assert!(config.compresses_outbound());
+}

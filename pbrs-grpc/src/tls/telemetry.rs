@@ -242,14 +242,16 @@ pub(super) struct Reports {
 }
 
 impl Reports {
-    fn start(&self, tcp: &TcpStream, begun: Instant, limit: Duration) -> Option<Box<Pending<'_>>> {
+    fn start(
+        &self,
+        tcp: impl FnOnce() -> TcpStats,
+        begun: Instant,
+        limit: Duration,
+    ) -> Option<Box<Pending<'_>>> {
         (!self.observers.is_empty()).then(|| {
             Box::new(Pending {
                 reports: self,
-                tcp: TcpStats {
-                    local_addr: tcp.local_addr().ok(),
-                    remote_addr: tcp.peer_addr().ok(),
-                },
+                tcp: tcp(),
                 started: Instant::now(),
                 begun,
                 limit,
@@ -360,8 +362,26 @@ impl ClientTls {
         begun: Instant,
         limit: Duration,
     ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, Status> {
-        let mut pending = self.reports.start(&tcp, begun, limit);
+        let mut pending = self.reports.start(|| TcpStats::of(&tcp), begun, limit);
         let outcome = self.connect(tcp).await;
+        if let Some(pending) = &mut pending {
+            pending.finish(&outcome, |stream| stream.get_ref().1.handshake_kind());
+        }
+        outcome
+    }
+
+    /// [`Self::connect_reported`] over a stream that the application opened.
+    pub(crate) async fn connect_io_reported<IO>(
+        &self,
+        io: IO,
+        begun: Instant,
+        limit: Duration,
+    ) -> Result<tokio_rustls::client::TlsStream<IO>, Status>
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let mut pending = self.reports.start(TcpStats::default, begun, limit);
+        let outcome = self.connect_io(io).await;
         if let Some(pending) = &mut pending {
             pending.finish(&outcome, |stream| stream.get_ref().1.handshake_kind());
         }
@@ -390,7 +410,9 @@ impl ServerTls {
         tcp: TcpStream,
         limit: Duration,
     ) -> Result<tokio_rustls::server::TlsStream<TcpStream>, io::Error> {
-        let mut pending = self.reports.start(&tcp, Instant::now(), limit);
+        let mut pending = self
+            .reports
+            .start(|| TcpStats::of(&tcp), Instant::now(), limit);
         let outcome = self.accept(tcp).await;
         if let Some(pending) = &mut pending {
             pending.finish(&outcome, |stream| stream.get_ref().1.handshake_kind());
