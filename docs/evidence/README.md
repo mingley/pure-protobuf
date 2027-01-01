@@ -81,6 +81,7 @@ with C upb. The current numbers are in the
 
 | Study | Date | Question and answer | Status |
 | --- | --- | --- | --- |
+| [The fixed kernel](kernel-fixed-20270101/) | Jan 1 | Does a fixed place for each field close the gaps to the newest C upb? Mostly. The optional kernel leads the best of four builds in 287 of 310 cases, and the default one in 240. The default one stays faster for small messages that nobody reads. | **Current** for the `fixed-kernel` feature |
 | [Newer C upb](kernel-peers-20261231/) | Dec 31 | Does pbrs still lead the newest C upb? In 250 of 310 cases against the best of four builds. The study lists every loss with its cause. | **Current** |
 | [Different messages, replies and memory](kernel-newer-upb-20261231/) | Dec 31 | Does the lead hold on 1,000 different messages, and what do they hold? Parsing led all 20 cases. C upb won eight of ten full changes and builds a reply in a third of the time. A fully changed pbrs message holds 1.6 to 7 times the bytes. | **Current** |
 | [Short lists and small edits](kernel-short-20261231/) | Dec 31 | Can small inputs catch up with C upb? Partly. First edits of short lists got 1.4 to 1.8 times as fast, and pbrs led FASTTABLE in 278 of 310 cases. The study names the cause of each loss. | **Current** for the last kernel change |
